@@ -133,7 +133,10 @@ pub async fn test(cfg: &Config, seconds: u64) -> anyhow::Result<()> {
         let Some(score) = detector.push(&chunk) else {
             continue;
         };
-        let Some(v) = &verifier else {
+        let Some(v) = verifier
+            .as_ref()
+            .filter(|_| !crate::voice::gate::confident(score, cfg.voice.wake_threshold))
+        else {
             hits += 1;
             println!("  ✓ heard it (score {score:.2})");
             continue;

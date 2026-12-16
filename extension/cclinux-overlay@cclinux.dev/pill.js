@@ -192,6 +192,10 @@ export class Pill {
         this._refresh();
     }
 
+    get entryVisible() {
+        return this._entry.visible;
+    }
+
     showEntry() {
         this._entry.show();
         this._entry.set_text('');

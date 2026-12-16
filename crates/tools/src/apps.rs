@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use cc_core::traits::{Tool, ToolOutput};
 use cc_core::{CoreError, Result};
 use cc_desktop::apps;
+use cc_desktop::shell::focus;
 
 /// `open_app`: launch an installed app by (spoken) name.
 pub struct OpenApp;
@@ -14,7 +15,7 @@ impl Tool for OpenApp {
         "open_app"
     }
     fn usage(&self) -> &'static str {
-        r#"launch an installed app by name (faster and more reliable than clicking). args: {"name":"Calculator"}. If the app is already open, switch to it with clicks or super key instead."#
+        r#"launch an installed app by name, or bring it to the front if it is already open (faster and more reliable than clicking). args: {"name":"Calculator"}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let name = args["name"]
@@ -29,13 +30,34 @@ impl Tool for OpenApp {
                 format!("no installed app matches `{name}`"),
             ));
         };
+        if focus::activate_app(&entry.id).await == Some(true) {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            return Ok(ToolOutput {
+                message: format!("Switched to {}, which was already open", entry.name),
+                ..Default::default()
+            });
+        }
+        let raises = focus::focus_next().await;
         apps::launch(entry).await?;
         // Give the window time to appear before the next screenshot.
         tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
         Ok(ToolOutput {
-            message: format!("Launched {}", entry.name),
+            message: launched(&entry.name, raises),
             ..Default::default()
         })
+    }
+}
+
+/// What the model is told after a launch. Without the overlay the shell may not
+/// raise an app that was already running, so say how to switch to it.
+fn launched(name: &str, raises: bool) -> String {
+    if raises {
+        format!("Launched {name}")
+    } else {
+        format!(
+            "Launched {name}. If it was already open its window may stay behind: \
+             press super, type its name and press return to switch to it."
+        )
     }
 }
 
@@ -69,6 +91,7 @@ impl Tool for Open {
             ));
         }
         let path = cc_core::config::expand_home(target);
+        focus::focus_next().await;
         apps::open_path(&path).await?;
         tokio::time::sleep(std::time::Duration::from_millis(800)).await;
         Ok(ToolOutput {
@@ -81,6 +104,12 @@ impl Tool for Open {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_message_explains_switching_without_the_overlay() {
+        assert_eq!(launched("Files", true), "Launched Files");
+        assert!(launched("Files", false).contains("press super"));
+    }
 
     #[test]
     fn filters_targets() {

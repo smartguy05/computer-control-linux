@@ -13,3 +13,4 @@
 - rustpotter 3.0.2 pulls candle-core 0.2.2, which breaks with `half` >= 2.5. Cargo.lock pins half 2.4.1 (`cargo update -p half --precise 2.4.1`).
 - Wake word fixtures in `audio/tests/fixtures/wake/` are synthetic (piper/espeak "hey computer" + negatives). Real-voice accuracy is **unverified**.
 - whisper base.en heard "Juniper" as "tuniper". With `--prompt "Juniper"` it drops the name and returns just the command. The user's chosen wake word is "juniper".
+- Unprompted whisper on a 1.6 s clip mishears names badly ("Jennifer", "Thank you.", "(indistinct chatter)"). Keep the wake verifier lenient; a strict edit distance of 2 rejected real wakes.

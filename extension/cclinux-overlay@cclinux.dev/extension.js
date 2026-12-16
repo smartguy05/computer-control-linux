@@ -16,6 +16,8 @@ import {Pill} from './pill.js';
 const DOUBLE_ESC_MS = 600;
 /** Agent states during which Escape is captured for the double-press stop. */
 const BUSY = new Set(['thinking', 'acting']);
+/** Longest FocusNext window the app may ask for. */
+const MAX_FOCUS_MS = 15000;
 
 export default class CclinuxOverlay extends Extension {
     enable() {
@@ -34,11 +36,19 @@ export default class CclinuxOverlay extends Extension {
             if (action === this._escAction)
                 this._onEscape();
         });
+        // An app the user asked for that is already running asks for attention
+        // instead of showing its window (GNOME's "… is ready" banner). Within a
+        // FocusNext window, bring such windows straight to the front.
+        this._focusUntil = 0;
+        this._attentionIds = ['window-demands-attention', 'window-marked-urgent'].map(sig =>
+            global.display.connect(sig, (_d, win) => this._onAttention(win)));
     }
 
     disable() {
         this._releaseEscape();
         global.display.disconnect(this._accelId);
+        for (const id of this._attentionIds)
+            global.display.disconnect(id);
         for (const card of this._cards.values())
             card.destroy();
         this._cards.clear();
@@ -69,6 +79,11 @@ export default class CclinuxOverlay extends Extension {
     }
 
     _onEscape() {
+        // The text box is open: Esc closes it rather than counting towards a stop.
+        if (this._pill.entryVisible) {
+            this._pill.hideEntry();
+            return;
+        }
         const now = GLib.get_monotonic_time() / 1000;
         if (now - this._lastEsc < DOUBLE_ESC_MS) {
             this._lastEsc = 0;
@@ -131,6 +146,28 @@ export default class CclinuxOverlay extends Extension {
      * silent screenshots need one from every monitor). */
     repaint() {
         global.stage.queue_redraw();
+    }
+
+    /** Bring a running app's window to the front. False if it has no window yet,
+     * so the caller launches it normally. */
+    activateApp(id) {
+        const app = Shell.AppSystem.get_default().lookup_app(id);
+        if (!app || app.get_n_windows() === 0)
+            return false;
+        app.activate();
+        return true;
+    }
+
+    /** For `ms`, raise windows that ask for attention (the app just opened one). */
+    focusNext(ms) {
+        const now = GLib.get_monotonic_time() / 1000;
+        this._focusUntil = now + Math.min(ms, MAX_FOCUS_MS);
+    }
+
+    _onAttention(win) {
+        if (!win || GLib.get_monotonic_time() / 1000 > this._focusUntil)
+            return;
+        Main.activateWindow(win);
     }
 
     _addCard(id, title, detail, seconds) {

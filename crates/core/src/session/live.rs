@@ -33,7 +33,7 @@ pub fn live_instructions(control: bool, tools: &[String]) -> String {
          Coordinates are fractions 0..1 of the latest screenshot, origin top-left.\n",
     );
     if control {
-        s.push_str("Use desktop_action for point, highlight, click, scroll, type and key. One action per call; look again to verify.\nWhen the result of an action is plain to see on screen, do not describe or confirm it out loud; stay silent unless there is an answer or a problem.\nSet review=true on steps that send, submit, post, delete, buy or are otherwise hard to undo.\nOnly act on explicit requests. Never type passwords or payment details.\n");
+        s.push_str("Use desktop_action for point, highlight, click, scroll, type and key. One action per call; look again to verify.\nWhen the result of an action is plain to see on screen, do not describe or confirm it out loud; stay silent unless there is an answer or a problem.\nAnswer questions from what you know or with a lookup tool, never by searching in the user's browser, unless they ask to see it.\nSet review=true on steps that send, submit, post, delete, buy or are otherwise hard to undo.\nOnly act on explicit requests. Never type passwords or payment details.\n");
     } else {
         s.push_str("You cannot send input: use desktop_action only with point or highlight to show where to act.\n");
     }

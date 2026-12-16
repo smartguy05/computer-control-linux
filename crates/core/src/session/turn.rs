@@ -219,6 +219,7 @@ impl Agent {
                 }
                 Err(e) => return Err(e),
             };
+            tracing::info!("step: {}", action.summary());
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),

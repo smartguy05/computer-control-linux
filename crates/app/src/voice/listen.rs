@@ -101,14 +101,20 @@ impl Voice {
     /// Second check on a detection: does whisper hear the phrase in that moment? The
     /// acoustic detector alone also fires on look-alikes ("paper", "June"). Fails
     /// open if whisper itself fails, so hands-free never silently stops working.
-    async fn wake_confirmed(&self, heard: &AudioClip, phrase: &str) -> bool {
+    async fn wake_confirmed(&self, heard: &AudioClip, phrase: &str, score: f32) -> bool {
         let Some(verifier) = &self.verifier else {
             return true;
         };
+        if gate::confident(score, self.cfg.voice.wake_threshold) {
+            return true;
+        }
         match verifier.transcribe(heard).await {
             Ok(t) if gate::heard_phrase(&t, phrase) => true,
             Ok(t) => {
-                tracing::info!("hands-free: ignored a look-alike ({:?})", t.trim());
+                tracing::info!(
+                    "hands-free: ignored a look-alike (score {score:.2}, {:?})",
+                    t.trim()
+                );
                 false
             }
             Err(e) => {
@@ -187,7 +193,8 @@ impl Voice {
                 detector.reset();
                 continue;
             }
-            let wake_hit = detector.push(&chunk).is_some();
+            let score = detector.push(&chunk);
+            let wake_hit = score.is_some();
             let speaking = self.is_speaking();
             let in_follow_up = self.in_follow_up();
             let mut speech_started = false;
@@ -219,13 +226,14 @@ impl Voice {
                         sample_rate: vad_cfg.sample_rate,
                     };
                     // Audio keeps queueing in `rx` meanwhile, so nothing said is lost.
-                    if !self.wake_confirmed(&heard, &phrase).await {
+                    let score = score.unwrap_or_default();
+                    if !self.wake_confirmed(&heard, &phrase, score).await {
                         detector.reset();
                         recent.clear();
                         window.clear();
                         continue;
                     }
-                    tracing::info!("hands-free: wake word");
+                    tracing::info!("hands-free: wake word (score {score:.2})");
                     self.interrupt_speech();
                     *self.follow_up_until.lock().unwrap() = None;
                     // Keep every sample from here on, so "Juniper, open my email" works in

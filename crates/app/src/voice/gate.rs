@@ -102,19 +102,44 @@ pub fn strip_wake(transcript: &str, phrase: &str) -> String {
         .to_string()
 }
 
-/// Whether a transcript of the moment the detector fired contains the wake phrase
-/// (allowing a letter or two of mishearing, e.g. "Tuniper"). Rejects look-alikes
-/// such as "paper" or "June" that fool the acoustic detector.
+/// Whether a transcript of the moment the detector fired contains the wake phrase.
+/// Whisper often mishears a name ("Jennifer", "June per", "Tuniper"), so a word, or
+/// two neighbouring words run together, may be a few letters off as long as it
+/// starts like the name and is about as long. Rejects look-alikes such as "paper"
+/// or "June" that fool the acoustic detector.
 pub fn heard_phrase(transcript: &str, phrase: &str) -> bool {
     let phrase: Vec<String> = phrase.split_whitespace().map(bare).collect();
     let Some(last) = phrase.last().filter(|w| !w.is_empty()) else {
         return false;
     };
-    let tolerance = if last.len() >= 6 { 2 } else { 1 };
-    transcript
+    let words: Vec<String> = transcript
         .split_whitespace()
         .map(bare)
-        .any(|w| !w.is_empty() && distance(&w, last) <= tolerance)
+        .filter(|w| !w.is_empty())
+        .collect();
+    let pairs = words.windows(2).map(|p| format!("{}{}", p[0], p[1]));
+    words
+        .iter()
+        .cloned()
+        .chain(pairs)
+        .any(|w| sounds_like(&w, last))
+}
+
+/// A heard word close enough to the wake word: one letter off for short names; for
+/// longer ones up to a third of the letters, if the first letter and length match.
+fn sounds_like(heard: &str, name: &str) -> bool {
+    let d = distance(heard, name);
+    if d <= 1 {
+        return true;
+    }
+    let (h, n) = (heard.chars().count(), name.chars().count());
+    n >= 6 && h.abs_diff(n) <= 1 && heard.chars().next() == name.chars().next() && d <= n / 3 + 1
+}
+
+/// A detection this confident is accepted without whisper's agreement: a clear
+/// "Juniper" that whisper writes as something odd still wakes it.
+pub fn confident(score: f32, threshold: f32) -> bool {
+    score >= (threshold + 0.2).max(0.6)
 }
 
 #[cfg(test)]
@@ -128,6 +153,9 @@ mod tests {
             "Tuniper",
             "juniper open my email",
             "Hey, Juniper!",
+            "Jennifer go ahead and",
+            "June per",
+            "Junipur",
         ] {
             assert!(heard_phrase(heard, "juniper"), "{heard}");
         }
@@ -135,7 +163,9 @@ mod tests {
             "Paper",
             "Tune.",
             "June",
-            "Jennifer",
+            "Jenny",
+            "Juno",
+            "dinner",
             "",
             "[BLANK_AUDIO]",
             "the paper",
@@ -143,6 +173,14 @@ mod tests {
             assert!(!heard_phrase(heard, "juniper"), "{heard}");
         }
         assert!(heard_phrase("hey computer", "hey computer"));
+    }
+
+    #[test]
+    fn confident_detections_skip_the_whisper_check() {
+        assert!(confident(0.7, 0.45));
+        assert!(!confident(0.5, 0.45));
+        assert!(!confident(0.62, 0.5));
+        assert!(confident(0.71, 0.5));
     }
 
     #[test]

@@ -35,6 +35,11 @@ pub trait Overlay {
     fn show_entry(&self) -> zbus::Result<()>;
     /// Redraw every monitor, so the screen-cast streams send a fresh frame.
     fn repaint(&self) -> zbus::Result<()>;
+    /// v2: raise a running app's window (by desktop file id). False when it has
+    /// no window, so the caller launches it.
+    fn activate_app(&self, desktop_id: &str) -> zbus::Result<bool>;
+    /// v2: for `ms`, bring windows that ask for attention to the front.
+    fn focus_next(&self, ms: u32) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn stop(&self) -> zbus::Result<()>;

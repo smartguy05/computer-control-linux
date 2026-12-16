@@ -82,6 +82,8 @@ mod tests {
         .render();
         assert!(full.contains("\"click\""));
         assert!(full.contains("say nothing"));
+        assert!(full.contains("never answered by typing into the browser"));
+        assert!(full.contains("Do not open a new tab"));
         assert!(full.contains("- calc: math"));
     }
 }

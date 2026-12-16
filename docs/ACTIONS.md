@@ -39,7 +39,7 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `calculator` | `{"expression":"(3+4)*2^3"}` | number |
 | `chart` | `{"kind":"bar"\|"line"\|"pie","title","labels":[…],"values":[…]}` or `"series":[{"name","values":[…]}]` | PNG+SVG in `~/Pictures/cclinux` |
 | `diagram` | `{"title","direction":"right"\|"down","nodes":["A","B"],"edges":[[0,1],[1,2,"label"]]}` | PNG+SVG |
-| `open_app` | `{"name":"firefox"}` | launches the best-matching .desktop entry |
+| `open_app` | `{"name":"firefox"}` | launches the best-matching .desktop entry, or brings it to the front if it is already open (overlay v2) |
 | `open` | `{"target":"https://…" \| "/path" \| "~/path"}` | opens with the default app |
 | `draft_email` | `{"to","subject","body","attachments":[paths]}` | `.eml` draft (X-Unsent), opened in the mail client |
 | `find_files` | `{"query","kind"?,"days"?,"folder"?,"contents"?}` | up to 20 paths in the home folder, newest first (read-only; hidden and build folders skipped; `contents` uses GNOME LocalSearch) |

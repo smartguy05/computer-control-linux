@@ -99,6 +99,28 @@ impl Action {
     }
 
     /// The point of a positional action, if any.
+    /// One line for the log, so a misbehaving turn can be read back. Typed text is
+    /// never included (it may be private), only its length.
+    pub fn summary(&self) -> String {
+        let detail = match self.action {
+            ActionKind::Type => format!(
+                "{} chars",
+                self.text.as_deref().unwrap_or("").chars().count()
+            ),
+            ActionKind::Key => self.text.clone().unwrap_or_default(),
+            ActionKind::Tool => self.name.clone().unwrap_or_default(),
+            _ => self
+                .point()
+                .map(|p| format!("({:.3}, {:.3})", p.x, p.y))
+                .unwrap_or_default(),
+        };
+        format!(
+            "{:?} {detail} {:?}",
+            self.action,
+            self.message.as_deref().unwrap_or("")
+        )
+    }
+
     pub fn point(&self) -> Option<Point> {
         Some(Point {
             x: self.x?,
@@ -237,6 +259,20 @@ mod tests {
         assert!(!ActionKind::Point.needs_input());
         assert!(ActionKind::Highlight.is_terminal());
         assert!(!ActionKind::Tool.is_terminal());
+    }
+
+    #[test]
+    fn summary_hides_typed_text() {
+        let typed =
+            act(r#"{"action":"type","text":"my secret note","message":"Type note"}"#).unwrap();
+        let line = typed.summary();
+        assert!(
+            line.contains("14 chars") && line.contains("Type note"),
+            "{line}"
+        );
+        assert!(!line.contains("secret"));
+        let tool = act(r#"{"action":"tool","name":"open_app","args":{"name":"x"}}"#).unwrap();
+        assert!(tool.summary().contains("open_app"));
     }
 
     #[test]

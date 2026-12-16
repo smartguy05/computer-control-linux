@@ -1,2 +1,3 @@
 # overlay: Completed
 - 2026-12-16: Extension v1 (pill, captions, highlights, agent pointer rings, review/ask cards, text entry, Esc Esc). Verified in a headless GNOME 50 shell: all methods, the Version property and the Decided signal after the countdown; screenshots checked.
+- 2026-12-16: Overlay protocol v2: `ActivateApp(desktop_id) -> b` raises a running app (`Shell.App.activate`), `FocusNext(ms)` raises windows that demand attention for a few seconds after a launch/open (GNOME's "… is ready" banner otherwise). Esc now closes the text box even while the agent is busy (the Esc-Esc stop grab used to swallow it).
