@@ -62,14 +62,23 @@ pub struct ModelConfig {
 
 impl Default for ModelConfig {
     fn default() -> Self {
-        Self { provider: ProviderKind::Demo, model: String::new(), endpoint: String::new(), max_tokens: 1024 }
+        Self {
+            provider: ProviderKind::Demo,
+            model: String::new(),
+            endpoint: String::new(),
+            max_tokens: 1024,
+        }
     }
 }
 
 impl ModelConfig {
     /// The model id to use.
     pub fn model_id(&self) -> &str {
-        if self.model.is_empty() { self.provider.default_model() } else { &self.model }
+        if self.model.is_empty() {
+            self.provider.default_model()
+        } else {
+            &self.model
+        }
     }
 }
 
@@ -180,7 +189,11 @@ pub struct UiConfig {
 
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { tray: true, hotkey: "<Super><Alt>space".into(), output_dir: String::new() }
+        Self {
+            tray: true,
+            hotkey: "<Super><Alt>space".into(),
+            output_dir: String::new(),
+        }
     }
 }
 

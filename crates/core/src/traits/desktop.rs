@@ -1,8 +1,8 @@
 //! Seeing and driving the desktop. Implemented by `cc-desktop` (Wayland portals)
 //! and by [`crate::testing::MockDesktop`].
 
-use crate::action::{Button, Point};
 use crate::action::keys::Chord;
+use crate::action::{Button, Point};
 use crate::error::Result;
 use async_trait::async_trait;
 

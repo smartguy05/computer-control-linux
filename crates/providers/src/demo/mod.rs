@@ -11,11 +11,22 @@ pub struct DemoModel;
 
 fn reply(req: &StepRequest) -> serde_json::Value {
     let user = req.user.to_lowercase();
-    let request = user.rsplit("user request:").next().unwrap_or("").trim().to_string();
+    let request = user
+        .rsplit("user request:")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let first_step = !user.contains("already done this turn");
     let has_tool = |name: &str| req.system.contains(&format!("- {name}:"));
     if !first_step {
-        let last = user.lines().rev().find(|l| l.contains(" -> ")).unwrap_or("");
+        // Use the original text so file paths keep their case.
+        let last = req
+            .user
+            .lines()
+            .rev()
+            .find(|l| l.contains(" -> "))
+            .unwrap_or("");
         let outcome = last.split(" -> ").nth(1).unwrap_or("done");
         return json!({"action":"done","message": format!("Demo finished. Last step: {outcome}")});
     }
@@ -61,7 +72,8 @@ mod tests {
     fn chart_then_finish() {
         let mut req = StepRequest::text("Tools:\n- chart: x", "User request: make a pie chart");
         assert_eq!(reply(&req)["args"]["kind"], "pie");
-        req.user = "Already done this turn:\n1. {} -> ok: saved\nUser request: make a pie chart".into();
+        req.user =
+            "Already done this turn:\n1. {} -> ok: saved\nUser request: make a pie chart".into();
         assert_eq!(reply(&req)["action"], "done");
     }
 }

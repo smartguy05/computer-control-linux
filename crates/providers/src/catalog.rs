@@ -12,16 +12,35 @@ pub fn supports_vision(provider: ProviderKind, model: &str) -> bool {
         ProviderKind::Anthropic => m.starts_with("claude"),
         ProviderKind::Gemini => !m.contains("embedding"),
         ProviderKind::OpenAi => {
-            let text_only = ["gpt-3.5", "o1-mini", "o3-mini", "embedding", "whisper", "tts"];
+            let text_only = [
+                "gpt-3.5",
+                "o1-mini",
+                "o3-mini",
+                "embedding",
+                "whisper",
+                "tts",
+            ];
             if text_only.iter().any(|t| m.contains(t)) {
                 return false;
             }
             // Local servers: assume vision only for model names that say so.
-            m.starts_with("gpt-4o") || m.starts_with("gpt-4.1") || m.starts_with("gpt-5")
-                || m.starts_with("o3") || m.starts_with("o4")
-                || ["vision", "-vl", "llava", "pixtral", "gemma3", "qwen2.5vl", "qwen3-vl", "minicpm-v"]
-                    .iter()
-                    .any(|t| m.contains(t))
+            m.starts_with("gpt-4o")
+                || m.starts_with("gpt-4.1")
+                || m.starts_with("gpt-5")
+                || m.starts_with("o3")
+                || m.starts_with("o4")
+                || [
+                    "vision",
+                    "-vl",
+                    "llava",
+                    "pixtral",
+                    "gemma3",
+                    "qwen2.5vl",
+                    "qwen3-vl",
+                    "minicpm-v",
+                ]
+                .iter()
+                .any(|t| m.contains(t))
         }
     }
 }
@@ -32,7 +51,10 @@ mod tests {
 
     #[test]
     fn infers_vision() {
-        assert!(supports_vision(ProviderKind::Anthropic, "claude-sonnet-5-5"));
+        assert!(supports_vision(
+            ProviderKind::Anthropic,
+            "claude-sonnet-5-5"
+        ));
         assert!(supports_vision(ProviderKind::OpenAi, "gpt-5.2"));
         assert!(supports_vision(ProviderKind::OpenAi, "qwen2.5vl:7b"));
         assert!(!supports_vision(ProviderKind::OpenAi, "llama3.1:8b"));

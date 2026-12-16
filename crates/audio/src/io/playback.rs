@@ -40,7 +40,9 @@ impl Speaker {
                 }
             })
             .map_err(|e| CoreError::Audio(e.to_string()))?;
-        let rate = ready_rx.recv().map_err(|_| CoreError::Audio("speaker thread died".into()))??;
+        let rate = ready_rx
+            .recv()
+            .map_err(|_| CoreError::Audio("speaker thread died".into()))??;
         Ok(Self { queue, rate, stop })
     }
 
@@ -81,7 +83,9 @@ fn open(queue: Arc<Mutex<VecDeque<f32>>>) -> Result<(cpal::Stream, u32)> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or_else(|| CoreError::Audio("no speaker found".into()))?;
-    let config = device.default_output_config().map_err(|e| CoreError::Audio(e.to_string()))?;
+    let config = device
+        .default_output_config()
+        .map_err(|e| CoreError::Audio(e.to_string()))?;
     let channels = config.channels() as usize;
     let rate = config.sample_rate();
     let format = config.sample_format();
@@ -91,7 +95,9 @@ fn open(queue: Arc<Mutex<VecDeque<f32>>>) -> Result<(cpal::Stream, u32)> {
         SampleFormat::I16 => build::<i16>(&device, sc, channels, queue),
         SampleFormat::I32 => build::<i32>(&device, sc, channels, queue),
         SampleFormat::U16 => build::<u16>(&device, sc, channels, queue),
-        other => Err(CoreError::Audio(format!("unsupported speaker format {other:?}"))),
+        other => Err(CoreError::Audio(format!(
+            "unsupported speaker format {other:?}"
+        ))),
     }?;
     stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
     Ok((stream, rate))

@@ -9,3 +9,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+async-channel = "2.5.0"
+cc-core.workspace = true
+gtk4 = { version = "0.10.3", features = ["v4_10"] }
+ksni = "0.3.9"
+tokio = { version = "1.54.2", features = ["sync", "rt"] }
+tracing = "0.1.45"

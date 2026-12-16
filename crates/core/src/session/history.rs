@@ -18,13 +18,22 @@ impl Default for History {
 impl History {
     /// Keep at most `max_exchanges` request/answer pairs.
     pub fn new(max_exchanges: usize) -> Self {
-        Self { turns: Vec::new(), max_exchanges }
+        Self {
+            turns: Vec::new(),
+            max_exchanges,
+        }
     }
 
     /// Record a finished exchange.
     pub fn push(&mut self, request: &str, answer: &str) {
-        self.turns.push(ChatTurn { role: Role::User, text: request.to_string() });
-        self.turns.push(ChatTurn { role: Role::Assistant, text: answer.to_string() });
+        self.turns.push(ChatTurn {
+            role: Role::User,
+            text: request.to_string(),
+        });
+        self.turns.push(ChatTurn {
+            role: Role::Assistant,
+            text: answer.to_string(),
+        });
         let excess = self.turns.len().saturating_sub(self.max_exchanges * 2);
         self.turns.drain(..excess);
     }

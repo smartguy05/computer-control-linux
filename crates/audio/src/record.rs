@@ -30,13 +30,20 @@ pub async fn record_utterance(
                 Err(_) => return Err(CoreError::Audio("no speech heard".into())),
             }
         };
-        let Some(chunk) = chunk else { return Err(CoreError::Audio("microphone closed".into())) };
+        let Some(chunk) = chunk else {
+            return Err(CoreError::Audio("microphone closed".into()));
+        };
         pending.extend(chunk);
         while pending.len() >= frame {
             let f: Vec<i16> = pending.drain(..frame).collect();
             samples.extend_from_slice(&f);
             match vad.push(&f) {
-                VadEvent::SpeechEnd => return Ok(AudioClip { samples, sample_rate: cfg.sample_rate }),
+                VadEvent::SpeechEnd => {
+                    return Ok(AudioClip {
+                        samples,
+                        sample_rate: cfg.sample_rate,
+                    });
+                }
                 VadEvent::SpeechStart | VadEvent::None => {}
             }
             if !vad.is_speaking() && samples.len() > pre_roll * 2 {
@@ -54,7 +61,9 @@ mod tests {
     #[tokio::test]
     async fn records_until_silence() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let loud: Vec<i16> = (0..320).map(|i| if i % 2 == 0 { 9000 } else { -9000 }).collect();
+        let loud: Vec<i16> = (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect();
         for _ in 0..50 {
             tx.send(vec![0; 320]).unwrap();
         }
@@ -64,14 +73,24 @@ mod tests {
         for _ in 0..60 {
             tx.send(vec![0; 320]).unwrap();
         }
-        let clip = record_utterance(&mut rx, VadConfig::default(), Duration::from_secs(1)).await.unwrap();
-        assert!(clip.seconds() > 0.5 && clip.seconds() < 2.5, "{}", clip.seconds());
-        assert!(clip.samples.iter().any(|s| *s == 9000));
+        let clip = record_utterance(&mut rx, VadConfig::default(), Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert!(
+            clip.seconds() > 0.5 && clip.seconds() < 2.5,
+            "{}",
+            clip.seconds()
+        );
+        assert!(clip.samples.contains(&9000));
     }
 
     #[tokio::test]
     async fn times_out_without_speech() {
         let (_tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
-        assert!(record_utterance(&mut rx, VadConfig::default(), Duration::from_millis(50)).await.is_err());
+        assert!(
+            record_utterance(&mut rx, VadConfig::default(), Duration::from_millis(50))
+                .await
+                .is_err()
+        );
     }
 }

@@ -1,0 +1,148 @@
+//! Command-line interface.
+
+use crate::{daemon, doctor, ipc, secrets, wiring};
+use anyhow::{Context, bail};
+use cc_core::config::{self, ProviderKind};
+use clap::{Parser, Subcommand};
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "cclinux",
+    version,
+    about = "Voice + vision assistant that can drive your Ubuntu desktop"
+)]
+pub struct Args {
+    /// Use the offline demo model (no API key needed).
+    #[arg(long, global = true)]
+    pub demo: bool,
+    /// Verbose logs (or set CCLINUX_LOG=debug).
+    #[arg(short, long, global = true)]
+    pub verbose: bool,
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Start the assistant (panel + tray + hotkey). This is the default.
+    Run {
+        /// Start with the panel hidden (for autostart).
+        #[arg(long)]
+        hidden: bool,
+    },
+    /// Ask once in the terminal, without the panel.
+    Ask {
+        /// The request.
+        text: Vec<String>,
+        /// Attach a screenshot.
+        #[arg(long)]
+        screen: bool,
+        /// Allow input actions (each one is confirmed in the terminal).
+        #[arg(long)]
+        act: bool,
+    },
+    /// Show/hide the panel of the running assistant (bind this to a GNOME shortcut).
+    Toggle,
+    /// Start talking to the running assistant.
+    Talk,
+    /// Stop everything the running assistant is doing.
+    Stop,
+    /// Check portals, audio, models and keys.
+    Doctor {
+        /// Also take a test screenshot.
+        #[arg(long)]
+        screenshot: bool,
+        /// Also connect remote input (shows GNOME's consent dialog once).
+        #[arg(long)]
+        input: bool,
+    },
+    /// Manage API keys in the GNOME keyring.
+    Key {
+        #[command(subcommand)]
+        action: KeyAction,
+    },
+    /// Show or create the config file.
+    Config {
+        /// Write a config file with all defaults if none exists.
+        #[arg(long)]
+        init: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum KeyAction {
+    /// Store a key (read from stdin, never from the command line).
+    Set { provider: String },
+    /// Remove a stored key.
+    Clear { provider: String },
+    /// Show which keys are available.
+    Status,
+}
+
+fn provider(name: &str) -> anyhow::Result<ProviderKind> {
+    Ok(match name.to_ascii_lowercase().as_str() {
+        "anthropic" | "claude" => ProviderKind::Anthropic,
+        "openai" | "gpt" => ProviderKind::OpenAi,
+        "gemini" | "google" => ProviderKind::Gemini,
+        other => bail!("unknown provider `{other}` (anthropic, openai, gemini)"),
+    })
+}
+
+pub fn dispatch(args: Args) -> anyhow::Result<()> {
+    let mut cfg = config::load().context("reading config")?;
+    if args.demo {
+        cfg.model.provider = ProviderKind::Demo;
+    }
+    match args.command.unwrap_or(Command::Run { hidden: false }) {
+        Command::Run { hidden } => daemon::run(cfg, !hidden),
+        Command::Ask { text, screen, act } => {
+            let text = text.join(" ");
+            if text.trim().is_empty() {
+                bail!("say what to do, e.g. cclinux ask \"what is 17% of 230?\"");
+            }
+            cfg.control.screen_context |= screen || act;
+            cfg.control.allow_actions |= act;
+            runtime()?.block_on(wiring::ask_once(cfg, &text))
+        }
+        Command::Toggle => runtime()?.block_on(ipc::send("toggle")),
+        Command::Talk => runtime()?.block_on(ipc::send("talk")),
+        Command::Stop => runtime()?.block_on(ipc::send("stop")),
+        Command::Doctor { screenshot, input } => {
+            runtime()?.block_on(doctor::run(&cfg, screenshot, input))
+        }
+        Command::Key { action } => match action {
+            KeyAction::Set { provider: p } => secrets::set_interactive(provider(&p)?),
+            KeyAction::Clear { provider: p } => secrets::clear(provider(&p)?),
+            KeyAction::Status => {
+                for p in [
+                    ProviderKind::Anthropic,
+                    ProviderKind::OpenAi,
+                    ProviderKind::Gemini,
+                ] {
+                    let state = match secrets::source(p) {
+                        Some(s) => format!("available ({s})"),
+                        None => "missing".into(),
+                    };
+                    println!("{:<10} {state}", p.key_name());
+                }
+                Ok(())
+            }
+        },
+        Command::Config { init } => {
+            let path = config::config_path()?;
+            if init && !path.exists() {
+                config::save_to(&path, &cfg)?;
+                println!("wrote {}", path.display());
+            } else {
+                println!("{}", path.display());
+            }
+            Ok(())
+        }
+    }
+}
+
+fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?)
+}

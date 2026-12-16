@@ -20,8 +20,15 @@ pub struct WhisperCli {
 
 impl WhisperCli {
     pub fn new(bin: impl Into<String>, model: PathBuf) -> Self {
-        let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4);
-        Self { bin: bin.into(), model, language: "auto".into(), threads }
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(8))
+            .unwrap_or(4);
+        Self {
+            bin: bin.into(),
+            model,
+            language: "auto".into(),
+            threads,
+        }
     }
 }
 
@@ -66,14 +73,25 @@ impl SpeechToText for WhisperCli {
             .arg(&self.model)
             .args(["-f"])
             .arg(&path)
-            .args(["-nt", "-np", "-l", &self.language, "-t", &self.threads.to_string()])
+            .args([
+                "-nt",
+                "-np",
+                "-l",
+                &self.language,
+                "-t",
+                &self.threads.to_string(),
+            ])
             .output()
             .await;
         let _ = std::fs::remove_file(&path);
-        let output = output.map_err(|e| CoreError::Audio(format!("could not run {}: {e}", self.bin)))?;
+        let output =
+            output.map_err(|e| CoreError::Audio(format!("could not run {}: {e}", self.bin)))?;
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
-            return Err(CoreError::Audio(format!("whisper failed: {}", err.lines().last().unwrap_or(""))));
+            return Err(CoreError::Audio(format!(
+                "whisper failed: {}",
+                err.lines().last().unwrap_or("")
+            )));
         }
         Ok(clean(&String::from_utf8_lossy(&output.stdout)))
     }
@@ -85,7 +103,10 @@ mod tests {
 
     #[test]
     fn cleans_output() {
-        assert_eq!(clean("\n [BLANK_AUDIO]\n Open the files app.\n  And then wait. \n"), "Open the files app. And then wait.");
+        assert_eq!(
+            clean("\n [BLANK_AUDIO]\n Open the files app.\n  And then wait. \n"),
+            "Open the files app. And then wait."
+        );
         assert_eq!(clean("(music) hi"), "(music) hi");
     }
 }

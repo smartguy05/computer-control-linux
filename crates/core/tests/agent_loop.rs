@@ -2,7 +2,9 @@
 
 use cc_core::action::keys::{Key, Modifier};
 use cc_core::action::{Button, Point};
-use cc_core::session::{Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, Decision, ToolBox};
+use cc_core::session::{
+    Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, Decision, ToolBox,
+};
 use cc_core::testing::{DesktopCall, EchoTool, MockDesktop, MockModel, ScriptedConfirm};
 use cc_core::traits::{Desktop, Tool};
 use cc_core::workers::{AgentFactory, Coordinator};
@@ -58,22 +60,44 @@ async fn click_type_key_then_done() {
         r#"{"action":"done","message":"Sent."}"#,
     ]));
     let desktop = Arc::new(MockDesktop::default());
-    let mut a = agent(model.clone(), desktop.clone(), Arc::new(AutoConfirm), settings(true));
+    let mut a = agent(
+        model.clone(),
+        desktop.clone(),
+        Arc::new(AutoConfirm),
+        settings(true),
+    );
     let (out, events) = run(&mut a, "send hello").await;
     assert_eq!(out.unwrap(), "Sent.");
     let calls = desktop.calls();
-    assert!(calls.contains(&DesktopCall::Click(Point { x: 0.5, y: 0.25 }, Button::Left, false)));
+    assert!(calls.contains(&DesktopCall::Click(
+        Point { x: 0.5, y: 0.25 },
+        Button::Left,
+        false
+    )));
     assert!(calls.contains(&DesktopCall::Type("hello".into())));
     assert!(calls.iter().any(|c| matches!(c, DesktopCall::Key(ch)
         if ch.modifiers == vec![Modifier::Ctrl] && ch.key == Some(Key::Return))));
-    assert_eq!(calls.iter().filter(|c| **c == DesktopCall::Screenshot).count(), 4);
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|c| **c == DesktopCall::Screenshot)
+            .count(),
+        4
+    );
     // The model saw its earlier steps in later requests.
     let reqs = model.requests.lock().unwrap();
     assert!(reqs[3].user.contains("Already done this turn"));
     assert!(reqs[0].image.is_some());
     assert!(reqs[0].system.contains("\"click\""));
-    assert!(matches!(events.last(), Some(AgentEvent::Finished { worker: 0 })));
-    assert!(events.iter().any(|e| matches!(e, AgentEvent::Reply { text, .. } if text == "Sent.")));
+    assert!(matches!(
+        events.last(),
+        Some(AgentEvent::Finished { worker: 0 })
+    ));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text == "Sent."))
+    );
 }
 
 #[tokio::test]
@@ -83,13 +107,35 @@ async fn input_refused_when_actions_disabled() {
         r#"{"action":"point","x":0.5,"y":0.5,"message":"Click here"}"#,
     ]));
     let desktop = Arc::new(MockDesktop::default());
-    let mut a = agent(model.clone(), desktop.clone(), Arc::new(AutoConfirm), settings(false));
+    let mut a = agent(
+        model.clone(),
+        desktop.clone(),
+        Arc::new(AutoConfirm),
+        settings(false),
+    );
     let (out, events) = run(&mut a, "click it").await;
     assert_eq!(out.unwrap(), "Click here");
-    assert!(!desktop.calls().iter().any(|c| matches!(c, DesktopCall::Click(..) | DesktopCall::Move(_))));
-    assert!(model.requests.lock().unwrap()[1].user.contains("not allowed"));
-    assert!(model.requests.lock().unwrap()[0].system.contains("cannot send input"));
-    assert!(events.iter().any(|e| matches!(e, AgentEvent::Highlight { .. })));
+    assert!(
+        !desktop
+            .calls()
+            .iter()
+            .any(|c| matches!(c, DesktopCall::Click(..) | DesktopCall::Move(_)))
+    );
+    assert!(
+        model.requests.lock().unwrap()[1]
+            .user
+            .contains("not allowed")
+    );
+    assert!(
+        model.requests.lock().unwrap()[0]
+            .system
+            .contains("cannot send input")
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Highlight { .. }))
+    );
 }
 
 #[tokio::test]
@@ -103,9 +149,22 @@ async fn skip_and_stop_decisions() {
     let mut a = agent(model.clone(), desktop.clone(), confirm, settings(true));
     let (out, events) = run(&mut a, "do it").await;
     assert!(matches!(out, Err(CoreError::Cancelled)));
-    assert!(!desktop.calls().iter().any(|c| matches!(c, DesktopCall::Click(..))));
-    assert!(events.iter().any(|e| matches!(e, AgentEvent::Skipped { .. })));
-    assert!(model.requests.lock().unwrap()[1].user.contains("skipped by the user"));
+    assert!(
+        !desktop
+            .calls()
+            .iter()
+            .any(|c| matches!(c, DesktopCall::Click(..)))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Skipped { .. }))
+    );
+    assert!(
+        model.requests.lock().unwrap()[1]
+            .user
+            .contains("skipped by the user")
+    );
 }
 
 #[tokio::test]
@@ -115,14 +174,23 @@ async fn tool_result_is_fed_back() {
         r#"{"action":"tool","name":"missing"}"#,
         r#"{"action":"done","message":"ok"}"#,
     ]));
-    let mut a = agent(model.clone(), Arc::new(MockDesktop::default()), Arc::new(AutoConfirm), settings(false));
+    let mut a = agent(
+        model.clone(),
+        Arc::new(MockDesktop::default()),
+        Arc::new(AutoConfirm),
+        settings(false),
+    );
     let (out, events) = run(&mut a, "echo").await;
     assert_eq!(out.unwrap(), "ok");
     let reqs = model.requests.lock().unwrap();
     assert!(reqs[1].user.contains("ok: echo hi"));
     assert!(reqs[2].user.contains("unknown tool; available: echo"));
     assert!(reqs[0].system.contains("- echo:"));
-    assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolOutput { name, .. } if name == "echo")));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::ToolOutput { name, .. } if name == "echo"))
+    );
 }
 
 #[tokio::test]
@@ -131,13 +199,26 @@ async fn invalid_replies_retry_then_fail() {
         r#"{"action":"click","x":7,"y":0}"#,
         r#"{"action":"done","message":"recovered"}"#,
     ]));
-    let mut a = agent(model.clone(), Arc::new(MockDesktop::default()), Arc::new(AutoConfirm), settings(true));
+    let mut a = agent(
+        model.clone(),
+        Arc::new(MockDesktop::default()),
+        Arc::new(AutoConfirm),
+        settings(true),
+    );
     assert_eq!(run(&mut a, "x").await.0.unwrap(), "recovered");
 
     let bad = r#"{"action":"scroll","x":0.5,"y":0.5,"pixels":0}"#;
     let model = Arc::new(MockModel::new([bad, bad, bad]));
-    let mut a = agent(model, Arc::new(MockDesktop::default()), Arc::new(AutoConfirm), settings(true));
-    assert!(matches!(run(&mut a, "x").await.0, Err(CoreError::InvalidAction(_))));
+    let mut a = agent(
+        model,
+        Arc::new(MockDesktop::default()),
+        Arc::new(AutoConfirm),
+        settings(true),
+    );
+    assert!(matches!(
+        run(&mut a, "x").await.0,
+        Err(CoreError::InvalidAction(_))
+    ));
 }
 
 #[tokio::test]
@@ -146,11 +227,27 @@ async fn step_limit_and_history() {
     let model = Arc::new(MockModel::new(vec![click; 6]));
     let mut s = settings(true);
     s.confirm_each_step = false;
-    let mut a = agent(model, Arc::new(MockDesktop::default()), Arc::new(AutoConfirm), s.clone());
-    assert!(matches!(run(&mut a, "loop").await.0, Err(CoreError::StepLimit(6))));
+    let mut a = agent(
+        model,
+        Arc::new(MockDesktop::default()),
+        Arc::new(AutoConfirm),
+        s.clone(),
+    );
+    assert!(matches!(
+        run(&mut a, "loop").await.0,
+        Err(CoreError::StepLimit(6))
+    ));
 
-    let model = Arc::new(MockModel::new([r#"{"action":"done","message":"one"}"#, r#"{"action":"done","message":"two"}"#]));
-    let mut a = agent(model.clone(), Arc::new(MockDesktop::default()), Arc::new(AutoConfirm), s);
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"done","message":"one"}"#,
+        r#"{"action":"done","message":"two"}"#,
+    ]));
+    let mut a = agent(
+        model.clone(),
+        Arc::new(MockDesktop::default()),
+        Arc::new(AutoConfirm),
+        s,
+    );
     run(&mut a, "first").await.0.unwrap();
     run(&mut a, "second").await.0.unwrap();
     let reqs = model.requests.lock().unwrap();
@@ -167,7 +264,11 @@ async fn no_screenshot_without_screen_context() {
     let mut a = agent(model.clone(), desktop.clone(), Arc::new(AutoConfirm), s);
     run(&mut a, "hello").await.0.unwrap();
     assert!(desktop.calls().is_empty());
-    assert!(model.requests.lock().unwrap()[0].system.contains("cannot see the screen"));
+    assert!(
+        model.requests.lock().unwrap()[0]
+            .system
+            .contains("cannot see the screen")
+    );
 }
 
 #[tokio::test]
@@ -175,7 +276,12 @@ async fn coordinator_runs_parallel_and_queued() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let factory: AgentFactory = Arc::new(|| {
         let model = Arc::new(MockModel::new([r#"{"action":"done","message":"ok"}"#; 4]));
-        agent(model, Arc::new(MockDesktop::default()), Arc::new(AutoConfirm), settings(false))
+        agent(
+            model,
+            Arc::new(MockDesktop::default()),
+            Arc::new(AutoConfirm),
+            settings(false),
+        )
     });
     let coord = Coordinator::new(factory, tx);
     assert_eq!(coord.submit("what time is it"), 0);

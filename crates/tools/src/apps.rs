@@ -1,0 +1,92 @@
+//! Launch apps and open things.
+
+use async_trait::async_trait;
+use cc_core::traits::{Tool, ToolOutput};
+use cc_core::{CoreError, Result};
+use cc_desktop::apps;
+
+/// `open_app`: launch an installed app by (spoken) name.
+pub struct OpenApp;
+
+#[async_trait]
+impl Tool for OpenApp {
+    fn name(&self) -> &'static str {
+        "open_app"
+    }
+    fn usage(&self) -> &'static str {
+        r#"launch an installed app by name (faster and more reliable than clicking). args: {"name":"Calculator"}. If the app is already open, switch to it with clicks or super key instead."#
+    }
+    async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        let name = args["name"]
+            .as_str()
+            .ok_or_else(|| CoreError::tool("open_app", "missing name"))?;
+        let entries = tokio::task::spawn_blocking(apps::installed)
+            .await
+            .unwrap_or_default();
+        let Some(entry) = apps::find_best(&entries, name) else {
+            return Err(CoreError::tool(
+                "open_app",
+                format!("no installed app matches `{name}`"),
+            ));
+        };
+        apps::launch(entry).await?;
+        // Give the window time to appear before the next screenshot.
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+        Ok(ToolOutput {
+            message: format!("Launched {}", entry.name),
+            ..Default::default()
+        })
+    }
+}
+
+/// `open`: a file, folder or http(s) URL with the default handler.
+pub struct Open;
+
+/// Only local paths and web URLs; never `javascript:`, `file:` tricks or custom schemes.
+pub fn allowed_target(target: &str) -> bool {
+    target.starts_with("https://")
+        || target.starts_with("http://")
+        || target.starts_with('/')
+        || target.starts_with("~/")
+}
+
+#[async_trait]
+impl Tool for Open {
+    fn name(&self) -> &'static str {
+        "open"
+    }
+    fn usage(&self) -> &'static str {
+        r#"open a file, folder or web URL with the default app. args: {"target":"https://example.com" | "~/Documents"}"#
+    }
+    async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        let target = args["target"]
+            .as_str()
+            .ok_or_else(|| CoreError::tool("open", "missing target"))?;
+        if !allowed_target(target) {
+            return Err(CoreError::tool(
+                "open",
+                "only http(s) URLs and absolute or ~/ paths are allowed",
+            ));
+        }
+        let path = cc_core::config::expand_home(target);
+        apps::open_path(&path).await?;
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        Ok(ToolOutput {
+            message: format!("Opened {target}"),
+            ..Default::default()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_targets() {
+        assert!(allowed_target("https://ubuntu.com"));
+        assert!(allowed_target("~/Documents"));
+        assert!(!allowed_target("javascript:alert(1)"));
+        assert!(!allowed_target("ftp://x"));
+    }
+}

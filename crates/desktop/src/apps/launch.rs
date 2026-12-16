@@ -18,7 +18,10 @@ pub async fn launch(entry: &DesktopEntry) -> Result<()> {
     if status.success() {
         Ok(())
     } else {
-        Err(CoreError::Desktop(format!("could not launch {}", entry.name)))
+        Err(CoreError::Desktop(format!(
+            "could not launch {}",
+            entry.name
+        )))
     }
 }
 

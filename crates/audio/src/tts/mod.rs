@@ -55,7 +55,10 @@ pub(crate) async fn run(cmd: &mut tokio::process::Command, stdin: &str) -> Resul
     let out = child.wait_with_output().await?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(cc_core::CoreError::Audio(format!("TTS failed: {}", err.lines().last().unwrap_or(""))));
+        return Err(cc_core::CoreError::Audio(format!(
+            "TTS failed: {}",
+            err.lines().last().unwrap_or("")
+        )));
     }
     Ok(out.stdout)
 }
@@ -64,6 +67,9 @@ pub(crate) async fn run(cmd: &mut tokio::process::Command, stdin: &str) -> Resul
 mod tests {
     #[test]
     fn speakable_text() {
-        assert_eq!(super::speakable("**Done!**  Saved `chart.png`"), "Done! Saved chart.png");
+        assert_eq!(
+            super::speakable("**Done!**  Saved `chart.png`"),
+            "Done! Saved chart.png"
+        );
     }
 }

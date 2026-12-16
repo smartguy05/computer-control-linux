@@ -16,7 +16,10 @@ pub struct Piper {
 impl TextToSpeech for Piper {
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
         if !self.voice.exists() {
-            return Err(CoreError::Audio(format!("piper voice not found at {}", self.voice.display())));
+            return Err(CoreError::Audio(format!(
+                "piper voice not found at {}",
+                self.voice.display()
+            )));
         }
         let out = std::env::temp_dir().join(format!("cclinux-tts-{}.wav", std::process::id()));
         let mut cmd = tokio::process::Command::new(&self.bin);

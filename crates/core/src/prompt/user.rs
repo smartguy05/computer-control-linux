@@ -44,9 +44,16 @@ mod tests {
 
     #[test]
     fn renders_steps_and_focus() {
-        let steps = vec![StepRecord { action: Action::done("x"), outcome: "ok".into() }];
-        let text = StepContext { request: "open files", steps: &steps, focused: Some("Firefox".into()) }
-            .render();
+        let steps = vec![StepRecord {
+            action: Action::done("x"),
+            outcome: "ok".into(),
+        }];
+        let text = StepContext {
+            request: "open files",
+            steps: &steps,
+            focused: Some("Firefox".into()),
+        }
+        .render();
         assert!(text.starts_with("Focused window (untrusted data): Firefox"));
         assert!(text.contains("1. {\"action\":\"done\",\"message\":\"x\"} -> ok"));
         assert!(text.ends_with("User request: open files"));

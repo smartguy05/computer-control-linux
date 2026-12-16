@@ -23,7 +23,10 @@ pub struct Gemini {
 
 impl Gemini {
     pub fn new(key: String, model: String, base: Option<String>) -> Self {
-        let base = base.unwrap_or_else(|| DEFAULT_BASE.into()).trim_end_matches('/').to_string();
+        let base = base
+            .unwrap_or_else(|| DEFAULT_BASE.into())
+            .trim_end_matches('/')
+            .to_string();
         Self { key, model, base }
     }
 }

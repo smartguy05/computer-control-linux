@@ -74,10 +74,16 @@ impl Turn<'_> {
         let _ = self.events.send(event);
     }
     fn status(&self, text: &str) {
-        self.emit(AgentEvent::Status { worker: self.worker, text: text.into() });
+        self.emit(AgentEvent::Status {
+            worker: self.worker,
+            text: text.into(),
+        });
     }
     fn record(&mut self, action: Action, outcome: impl Into<String>) {
-        self.steps.push(StepRecord { action, outcome: outcome.into() });
+        self.steps.push(StepRecord {
+            action,
+            outcome: outcome.into(),
+        });
     }
 }
 
@@ -106,18 +112,69 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let mut turn = Turn { worker, request, events, cancel, steps: Vec::new() };
-        turn.emit(AgentEvent::Started { worker, prompt: request.into() });
+        let mut turn = Turn {
+            worker,
+            request,
+            events,
+            cancel,
+            steps: Vec::new(),
+        };
+        turn.emit(AgentEvent::Started {
+            worker,
+            prompt: request.into(),
+        });
         let result = self.drive(&mut turn).await;
         match &result {
             Ok(answer) => {
                 self.history.push(request, answer);
-                turn.emit(AgentEvent::Reply { worker, text: answer.clone() });
+                turn.emit(AgentEvent::Reply {
+                    worker,
+                    text: answer.clone(),
+                });
             }
-            Err(e) => turn.emit(AgentEvent::Error { worker, message: e.to_string() }),
+            Err(e) => turn.emit(AgentEvent::Error {
+                worker,
+                message: e.to_string(),
+            }),
         }
         turn.emit(AgentEvent::Finished { worker });
         result
+    }
+
+    /// Run a single action outside the planning loop (used by live voice tool calls).
+    /// Returns the outcome text to send back to the model.
+    pub async fn perform(
+        &self,
+        worker: WorkerId,
+        action: Action,
+        events: &UnboundedSender<AgentEvent>,
+        cancel: &CancelFlag,
+    ) -> Result<String> {
+        let action = action.validated()?;
+        let mut turn = Turn {
+            worker,
+            request: "",
+            events,
+            cancel,
+            steps: Vec::new(),
+        };
+        turn.emit(AgentEvent::Planned {
+            worker,
+            action: action.clone(),
+        });
+        Ok(match self.apply(&mut turn, action).await? {
+            Some(answer) => {
+                if answer.is_empty() {
+                    "shown to the user".into()
+                } else {
+                    answer
+                }
+            }
+            None => turn
+                .steps
+                .last()
+                .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
+        })
     }
 
     async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
@@ -131,8 +188,12 @@ impl Agent {
             let request = StepRequest {
                 system: system.clone(),
                 history: self.history.turns().to_vec(),
-                user: StepContext { request: turn.request, steps: &turn.steps, focused: self.focused().await }
-                    .render(),
+                user: StepContext {
+                    request: turn.request,
+                    steps: &turn.steps,
+                    focused: self.focused().await,
+                }
+                .render(),
                 image,
                 json: true,
                 max_tokens: self.settings.max_tokens,
@@ -150,12 +211,18 @@ impl Agent {
                 Err(e) if parse_failures < MAX_PARSE_RETRIES => {
                     parse_failures += 1;
                     tracing::warn!("model reply rejected: {e}");
-                    turn.record(Action::done("(invalid reply)"), format!("rejected: {e}. Reply with one valid JSON action."));
+                    turn.record(
+                        Action::done("(invalid reply)"),
+                        format!("rejected: {e}. Reply with one valid JSON action."),
+                    );
                     continue;
                 }
                 Err(e) => return Err(e),
             };
-            turn.emit(AgentEvent::Planned { worker: turn.worker, action: action.clone() });
+            turn.emit(AgentEvent::Planned {
+                worker: turn.worker,
+                action: action.clone(),
+            });
             if let Some(answer) = self.apply(turn, action).await? {
                 return Ok(answer);
             }
@@ -167,10 +234,22 @@ impl Agent {
         if !self.uses_screen() {
             return Ok(None);
         }
-        let Some(desktop) = &self.desktop else { return Ok(None) };
+        let Some(desktop) = &self.desktop else {
+            return Ok(None);
+        };
         turn.status("Looking at the screen…");
         let shot = desktop.screenshot().await?;
-        Ok(Some(ImagePart { jpeg: shot.jpeg, width: shot.width, height: shot.height }))
+        turn.emit(AgentEvent::Screen {
+            worker: turn.worker,
+            jpeg: shot.jpeg.clone().into(),
+            width: shot.width,
+            height: shot.height,
+        });
+        Ok(Some(ImagePart {
+            jpeg: shot.jpeg,
+            width: shot.width,
+            height: shot.height,
+        }))
     }
 
     async fn focused(&self) -> Option<String> {
@@ -192,13 +271,18 @@ impl Agent {
             ActionKind::Point | ActionKind::Highlight => {
                 let message = action.message.clone().unwrap_or_default();
                 if let Some(rect) = action.rect() {
-                    turn.emit(AgentEvent::Highlight { worker, rect, message: message.clone() });
+                    turn.emit(AgentEvent::Highlight {
+                        worker,
+                        rect,
+                        message: message.clone(),
+                    });
                 }
                 // Moving the real pointer is visible feedback that works even without an overlay.
-                if let (Some(desktop), Some(p), true) = (&self.desktop, action.point(), self.settings.allow_actions) {
-                    if let Err(e) = desktop.move_pointer(p).await {
-                        tracing::debug!("could not move pointer for guidance: {e}");
-                    }
+                if let (Some(desktop), Some(p), true) =
+                    (&self.desktop, action.point(), self.settings.allow_actions)
+                    && let Err(e) = desktop.move_pointer(p).await
+                {
+                    tracing::debug!("could not move pointer for guidance: {e}");
                 }
                 Ok(Some(message))
             }
@@ -242,7 +326,10 @@ impl Agent {
     async fn run_input(&self, turn: &mut Turn<'_>, action: Action) -> Result<()> {
         let worker = turn.worker;
         let Some(desktop) = self.desktop.clone().filter(|_| self.settings.allow_actions) else {
-            turn.record(action, "not allowed: desktop input is disabled; guide with point or highlight instead");
+            turn.record(
+                action,
+                "not allowed: desktop input is disabled; guide with point or highlight instead",
+            );
             return Ok(());
         };
         if self.settings.confirm_each_step {
@@ -250,7 +337,10 @@ impl Agent {
             match self.confirmer.confirm(worker, &action).await {
                 Decision::Run => {}
                 Decision::Skip => {
-                    turn.emit(AgentEvent::Skipped { worker, action: action.clone() });
+                    turn.emit(AgentEvent::Skipped {
+                        worker,
+                        action: action.clone(),
+                    });
                     turn.record(action, "skipped by the user; choose another step or finish");
                     return Ok(());
                 }
@@ -264,7 +354,10 @@ impl Agent {
         let outcome = execute(desktop.as_ref(), &action).await;
         match outcome {
             Ok(()) => {
-                turn.emit(AgentEvent::Executed { worker, action: action.clone() });
+                turn.emit(AgentEvent::Executed {
+                    worker,
+                    action: action.clone(),
+                });
                 tokio::time::sleep(self.settings.pace.settle(&action)).await;
                 turn.record(action, "ok");
             }
@@ -276,13 +369,27 @@ impl Agent {
 
 /// Send one validated input action to the desktop.
 pub async fn execute(desktop: &dyn Desktop, action: &Action) -> Result<()> {
-    let at = || action.point().ok_or_else(|| CoreError::InvalidAction("missing x/y".into()));
+    let at = || {
+        action
+            .point()
+            .ok_or_else(|| CoreError::InvalidAction("missing x/y".into()))
+    };
     match action.action {
         ActionKind::Click => {
-            desktop.click(at()?, action.button.unwrap_or_default(), action.double == Some(true)).await
+            desktop
+                .click(
+                    at()?,
+                    action.button.unwrap_or_default(),
+                    action.double == Some(true),
+                )
+                .await
         }
         ActionKind::Scroll => desktop.scroll(at()?, action.pixels.unwrap_or(0)).await,
-        ActionKind::Type => desktop.type_text(action.text.as_deref().unwrap_or("")).await,
+        ActionKind::Type => {
+            desktop
+                .type_text(action.text.as_deref().unwrap_or(""))
+                .await
+        }
         ActionKind::Key => {
             let chord = keys::parse_chord(action.text.as_deref().unwrap_or(""))
                 .map_err(CoreError::InvalidAction)?;

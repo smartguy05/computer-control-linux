@@ -41,10 +41,20 @@ mod tests {
     fn builds_body_with_history_and_image() {
         let mut req = StepRequest::text("sys", "now");
         req.history = vec![
-            ChatTurn { role: Role::User, text: "q".into() },
-            ChatTurn { role: Role::Assistant, text: "a".into() },
+            ChatTurn {
+                role: Role::User,
+                text: "q".into(),
+            },
+            ChatTurn {
+                role: Role::Assistant,
+                text: "a".into(),
+            },
         ];
-        req.image = Some(ImagePart { jpeg: vec![1, 2, 3], width: 1, height: 1 });
+        req.image = Some(ImagePart {
+            jpeg: vec![1, 2, 3],
+            width: 1,
+            height: 1,
+        });
         let body = build_body("claude-x", &req);
         assert_eq!(body["system"], "sys");
         assert_eq!(body["messages"][1]["role"], "assistant");

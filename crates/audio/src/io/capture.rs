@@ -3,7 +3,7 @@
 use super::resample::{f32_to_i16, resample, to_mono};
 use cc_core::{CoreError, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample as _, SampleFormat, SizedSample};
+use cpal::{FromSample, SampleFormat, SizedSample};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
@@ -44,15 +44,21 @@ impl Microphone {
                 drop(stream);
             })
             .map_err(|e| CoreError::Audio(e.to_string()))?;
-        ready_rx.recv().map_err(|_| CoreError::Audio("microphone thread died".into()))??;
+        ready_rx
+            .recv()
+            .map_err(|_| CoreError::Audio("microphone thread died".into()))??;
         Ok((Self { stop }, rx))
     }
 }
 
 fn open(rate: u32, tx: mpsc::UnboundedSender<Vec<i16>>) -> Result<cpal::Stream> {
     let host = cpal::default_host();
-    let device = host.default_input_device().ok_or_else(|| CoreError::Audio("no microphone found".into()))?;
-    let config = device.default_input_config().map_err(|e| CoreError::Audio(e.to_string()))?;
+    let device = host
+        .default_input_device()
+        .ok_or_else(|| CoreError::Audio("no microphone found".into()))?;
+    let config = device
+        .default_input_config()
+        .map_err(|e| CoreError::Audio(e.to_string()))?;
     let channels = config.channels() as usize;
     let device_rate = config.sample_rate();
     let format = config.sample_format();
@@ -62,7 +68,9 @@ fn open(rate: u32, tx: mpsc::UnboundedSender<Vec<i16>>) -> Result<cpal::Stream> 
         SampleFormat::I16 => build::<i16>(&device, stream_config, channels, device_rate, rate, tx),
         SampleFormat::I32 => build::<i32>(&device, stream_config, channels, device_rate, rate, tx),
         SampleFormat::U16 => build::<u16>(&device, stream_config, channels, device_rate, rate, tx),
-        other => Err(CoreError::Audio(format!("unsupported microphone format {other:?}"))),
+        other => Err(CoreError::Audio(format!(
+            "unsupported microphone format {other:?}"
+        ))),
     }?;
     stream.play().map_err(|e| CoreError::Audio(e.to_string()))?;
     Ok(stream)

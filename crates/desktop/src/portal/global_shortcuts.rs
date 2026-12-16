@@ -13,10 +13,16 @@ pub const STOP: &str = "stop";
 /// Bind shortcuts and forward activations (by id) to the returned channel.
 /// GNOME shows a dialog where the user confirms or changes the keys.
 pub async fn listen(toggle_trigger: &str) -> Result<mpsc::UnboundedReceiver<String>> {
-    let portal = GlobalShortcuts::new().await.map_err(|e| err("GlobalShortcuts portal unavailable", e))?;
-    let session = portal.create_session(Default::default()).await.map_err(|e| err("shortcut session", e))?;
+    let portal = GlobalShortcuts::new()
+        .await
+        .map_err(|e| err("GlobalShortcuts portal unavailable", e))?;
+    let session = portal
+        .create_session(Default::default())
+        .await
+        .map_err(|e| err("shortcut session", e))?;
     let shortcuts = [
-        NewShortcut::new(TOGGLE, "Show or hide the assistant / push to talk").preferred_trigger(toggle_trigger),
+        NewShortcut::new(TOGGLE, "Show or hide the assistant / push to talk")
+            .preferred_trigger(toggle_trigger),
         NewShortcut::new(STOP, "Stop the assistant").preferred_trigger("<Super><Alt>Escape"),
     ];
     portal
@@ -25,7 +31,10 @@ pub async fn listen(toggle_trigger: &str) -> Result<mpsc::UnboundedReceiver<Stri
         .map_err(|e| err("bind shortcuts", e))?
         .response()
         .map_err(|e| err("shortcuts were not allowed", e))?;
-    let mut activated = portal.receive_activated().await.map_err(|e| err("shortcut signal", e))?;
+    let mut activated = portal
+        .receive_activated()
+        .await
+        .map_err(|e| err("shortcut signal", e))?;
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         // Keep the session alive for as long as we listen.

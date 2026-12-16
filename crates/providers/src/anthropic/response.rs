@@ -5,8 +5,14 @@ use serde_json::Value;
 
 /// Concatenate the `text` blocks of a Messages API reply.
 pub fn extract_text(reply: &Value) -> Result<String> {
-    let blocks = reply["content"].as_array().ok_or_else(|| CoreError::Model("reply has no content".into()))?;
-    let text: String = blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect();
+    let blocks = reply["content"]
+        .as_array()
+        .ok_or_else(|| CoreError::Model("reply has no content".into()))?;
+    let text: String = blocks
+        .iter()
+        .filter(|b| b["type"] == "text")
+        .filter_map(|b| b["text"].as_str())
+        .collect();
     if text.is_empty() && reply["stop_reason"] == "refusal" {
         return Err(CoreError::Model("the model declined this request".into()));
     }

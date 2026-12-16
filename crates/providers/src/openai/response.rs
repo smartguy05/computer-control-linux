@@ -23,8 +23,12 @@ mod tests {
 
     #[test]
     fn reads_string_and_parts() {
-        assert_eq!(extract_text(&json!({"choices":[{"message":{"content":"x"}}]})).unwrap(), "x");
-        let parts = json!({"choices":[{"message":{"content":[{"type":"text","text":"a"},{"text":"b"}]}}]});
+        assert_eq!(
+            extract_text(&json!({"choices":[{"message":{"content":"x"}}]})).unwrap(),
+            "x"
+        );
+        let parts =
+            json!({"choices":[{"message":{"content":[{"type":"text","text":"a"},{"text":"b"}]}}]});
         assert_eq!(extract_text(&parts).unwrap(), "ab");
         assert!(extract_text(&json!({"choices":[]})).is_err());
     }

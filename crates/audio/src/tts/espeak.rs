@@ -12,7 +12,9 @@ pub struct Espeak {
 
 impl Default for Espeak {
     fn default() -> Self {
-        Self { voice: "en-us".into() }
+        Self {
+            voice: "en-us".into(),
+        }
     }
 }
 

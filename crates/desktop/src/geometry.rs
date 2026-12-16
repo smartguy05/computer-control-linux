@@ -31,12 +31,21 @@ pub fn fit(width: u32, height: u32, max_side: u32) -> (u32, u32) {
         return (width, height);
     }
     let scale = max_side as f64 / longest as f64;
-    (((width as f64 * scale).round() as u32).max(1), ((height as f64 * scale).round() as u32).max(1))
+    (
+        ((width as f64 * scale).round() as u32).max(1),
+        ((height as f64 * scale).round() as u32).max(1),
+    )
 }
 
 /// Decode any supported image, optionally crop (physical pixels), downscale and JPEG-encode.
-pub fn prepare(bytes: &[u8], crop: Option<(u32, u32, u32, u32)>, max_side: u32, quality: u8) -> Result<Screenshot> {
-    let mut img = image::load_from_memory(bytes).map_err(|e| CoreError::Desktop(format!("bad screenshot: {e}")))?;
+pub fn prepare(
+    bytes: &[u8],
+    crop: Option<(u32, u32, u32, u32)>,
+    max_side: u32,
+    quality: u8,
+) -> Result<Screenshot> {
+    let mut img = image::load_from_memory(bytes)
+        .map_err(|e| CoreError::Desktop(format!("bad screenshot: {e}")))?;
     if let Some((x, y, w, h)) = crop {
         let w = w.min(img.width().saturating_sub(x));
         let h = h.min(img.height().saturating_sub(y));
@@ -53,7 +62,11 @@ pub fn prepare(bytes: &[u8], crop: Option<(u32, u32, u32, u32)>, max_side: u32, 
     JpegEncoder::new_with_quality(&mut jpeg, quality.clamp(30, 95))
         .encode_image(&rgb)
         .map_err(|e| CoreError::Desktop(format!("jpeg encode: {e}")))?;
-    Ok(Screenshot { jpeg, width: w, height: h })
+    Ok(Screenshot {
+        jpeg,
+        width: w,
+        height: h,
+    })
 }
 
 #[cfg(test)]
@@ -69,7 +82,12 @@ mod tests {
 
     #[test]
     fn maps_fractions_into_stream() {
-        let r = LogicalRect { x: 0.0, y: 0.0, width: 1920.0, height: 1080.0 };
+        let r = LogicalRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
         assert_eq!(r.to_stream(Point { x: 0.5, y: 0.5 }), (960.0, 540.0));
         assert_eq!(r.to_stream(Point { x: 1.0, y: 1.0 }), (1919.0, 1079.0));
         assert_eq!(r.to_stream(Point { x: -1.0, y: 0.0 }), (0.0, 0.0));

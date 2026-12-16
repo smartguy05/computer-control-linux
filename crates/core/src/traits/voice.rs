@@ -13,7 +13,11 @@ pub struct AudioClip {
 impl AudioClip {
     /// Duration in seconds.
     pub fn seconds(&self) -> f32 {
-        if self.sample_rate == 0 { 0.0 } else { self.samples.len() as f32 / self.sample_rate as f32 }
+        if self.sample_rate == 0 {
+            0.0
+        } else {
+            self.samples.len() as f32 / self.sample_rate as f32
+        }
     }
 }
 

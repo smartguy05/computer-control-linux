@@ -8,7 +8,11 @@ use serde_json::{Value, json};
 
 /// The mandatory first message.
 pub fn setup_message(model: &str, voice: &str, config: &RealtimeConfig) -> Value {
-    let model = if model.starts_with("models/") { model.to_string() } else { format!("models/{model}") };
+    let model = if model.starts_with("models/") {
+        model.to_string()
+    } else {
+        format!("models/{model}")
+    };
     let mut setup = json!({
         "model": model,
         "generationConfig": {
@@ -48,7 +52,11 @@ pub fn map_event(v: &Value) -> Vec<RealtimeEvent> {
         if let Some(t) = content["outputTranscription"]["text"].as_str() {
             out.push(RealtimeEvent::AssistantTranscript(t.to_string()));
         }
-        for part in content["modelTurn"]["parts"].as_array().into_iter().flatten() {
+        for part in content["modelTurn"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             if let Some(data) = part["inlineData"]["data"].as_str() {
                 out.push(RealtimeEvent::Audio(pcm_from_b64(data)));
             }
@@ -89,22 +97,39 @@ mod tests {
         let msg = json!({"serverContent":{
             "modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":pcm_to_b64(&[5])}}]},
             "outputTranscription":{"text":"hi"},"turnComplete":true}});
-        assert_eq!(map_event(&msg), vec![
-            RealtimeEvent::AssistantTranscript("hi".into()),
-            RealtimeEvent::Audio(vec![5]),
-            RealtimeEvent::TurnComplete,
-        ]);
-        let call = json!({"toolCall":{"functionCalls":[{"id":"f1","name":"click","args":{"x":0.5}}]}});
-        assert_eq!(map_event(&call), vec![RealtimeEvent::ToolCall {
-            call_id: "f1".into(), name: "click".into(), arguments: "{\"x\":0.5}".into() }]);
+        assert_eq!(
+            map_event(&msg),
+            vec![
+                RealtimeEvent::AssistantTranscript("hi".into()),
+                RealtimeEvent::Audio(vec![5]),
+                RealtimeEvent::TurnComplete,
+            ]
+        );
+        let call =
+            json!({"toolCall":{"functionCalls":[{"id":"f1","name":"click","args":{"x":0.5}}]}});
+        assert_eq!(
+            map_event(&call),
+            vec![RealtimeEvent::ToolCall {
+                call_id: "f1".into(),
+                name: "click".into(),
+                arguments: "{\"x\":0.5}".into()
+            }]
+        );
         assert!(map_event(&json!({"setupComplete":{}})).is_empty());
     }
 
     #[test]
     fn setup_shape() {
-        let cfg = RealtimeConfig { instructions: "i".into(), voice: None, tools: vec![json!({"name":"click"})] };
+        let cfg = RealtimeConfig {
+            instructions: "i".into(),
+            voice: None,
+            tools: vec![json!({"name":"click"})],
+        };
         let v = setup_message("gem", "Kore", &cfg);
         assert_eq!(v["setup"]["model"], "models/gem");
-        assert_eq!(v["setup"]["tools"][0]["functionDeclarations"][0]["name"], "click");
+        assert_eq!(
+            v["setup"]["tools"][0]["functionDeclarations"][0]["name"],
+            "click"
+        );
     }
 }

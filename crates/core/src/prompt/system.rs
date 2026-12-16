@@ -54,17 +54,30 @@ mod tests {
 
     #[test]
     fn sections_follow_options() {
-        let text = SystemPrompt { screen: false, control: true, tools: vec![] }.render();
+        let text = SystemPrompt {
+            screen: false,
+            control: true,
+            tools: vec![],
+        }
+        .render();
         assert!(text.contains("cannot see the screen"));
         assert!(!text.contains("\"click\""));
 
-        let guide = SystemPrompt { screen: true, control: false, tools: vec![] }.render();
+        let guide = SystemPrompt {
+            screen: true,
+            control: false,
+            tools: vec![],
+        }
+        .render();
         assert!(guide.contains("cannot send input"));
 
         let full = SystemPrompt {
             screen: true,
             control: true,
-            tools: vec![ToolDoc { name: "calc".into(), usage: "math".into() }],
+            tools: vec![ToolDoc {
+                name: "calc".into(),
+                usage: "math".into(),
+            }],
         }
         .render();
         assert!(full.contains("\"click\""));

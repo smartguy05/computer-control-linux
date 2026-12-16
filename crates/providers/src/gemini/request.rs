@@ -43,12 +43,22 @@ mod tests {
     #[test]
     fn builds_body() {
         let mut req = StepRequest::text("sys", "hi");
-        req.history = vec![ChatTurn { role: Role::Assistant, text: "a".into() }];
-        req.image = Some(ImagePart { jpeg: vec![1, 2, 3], width: 1, height: 1 });
+        req.history = vec![ChatTurn {
+            role: Role::Assistant,
+            text: "a".into(),
+        }];
+        req.image = Some(ImagePart {
+            jpeg: vec![1, 2, 3],
+            width: 1,
+            height: 1,
+        });
         let b = build_body(&req);
         assert_eq!(b["systemInstruction"]["parts"][0]["text"], "sys");
         assert_eq!(b["contents"][0]["role"], "model");
         assert_eq!(b["contents"][1]["parts"][0]["inlineData"]["data"], "AQID");
-        assert_eq!(b["generationConfig"]["responseMimeType"], "application/json");
+        assert_eq!(
+            b["generationConfig"]["responseMimeType"],
+            "application/json"
+        );
     }
 }

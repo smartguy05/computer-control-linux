@@ -18,7 +18,11 @@ pub enum RealtimeEvent {
     /// Partial transcript of the assistant reply.
     AssistantTranscript(String),
     /// The model wants a tool run. Reply with [`RealtimeSession::send_tool_result`].
-    ToolCall { call_id: String, name: String, arguments: String },
+    ToolCall {
+        call_id: String,
+        name: String,
+        arguments: String,
+    },
     /// User started speaking (barge-in): stop playback.
     SpeechStarted,
     /// The assistant finished its reply.

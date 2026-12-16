@@ -11,7 +11,11 @@ pub fn extract_text(reply: &Value) -> Result<String> {
     let parts = reply["candidates"][0]["content"]["parts"]
         .as_array()
         .ok_or_else(|| CoreError::Model("reply has no candidates".into()))?;
-    Ok(parts.iter().filter(|p| p["thought"] != true).filter_map(|p| p["text"].as_str()).collect())
+    Ok(parts
+        .iter()
+        .filter(|p| p["thought"] != true)
+        .filter_map(|p| p["text"].as_str())
+        .collect())
 }
 
 #[cfg(test)]

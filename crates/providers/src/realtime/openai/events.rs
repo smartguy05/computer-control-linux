@@ -39,11 +39,15 @@ pub fn session_update(model: &str, voice: &str, config: &RealtimeConfig) -> Valu
 pub fn map_event(v: &Value) -> Vec<RealtimeEvent> {
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     match v["type"].as_str().unwrap_or_default() {
-        "response.output_audio.delta" | "response.audio.delta" => vec![RealtimeEvent::Audio(pcm_from_b64(&s("delta")))],
+        "response.output_audio.delta" | "response.audio.delta" => {
+            vec![RealtimeEvent::Audio(pcm_from_b64(&s("delta")))]
+        }
         "response.output_audio_transcript.delta" | "response.audio_transcript.delta" => {
             vec![RealtimeEvent::AssistantTranscript(s("delta"))]
         }
-        "conversation.item.input_audio_transcription.completed" => vec![RealtimeEvent::UserTranscript(s("transcript"))],
+        "conversation.item.input_audio_transcription.completed" => {
+            vec![RealtimeEvent::UserTranscript(s("transcript"))]
+        }
         "input_audio_buffer.speech_started" => vec![RealtimeEvent::SpeechStarted],
         "response.function_call_arguments.done" => vec![RealtimeEvent::ToolCall {
             call_id: s("call_id"),
@@ -51,7 +55,12 @@ pub fn map_event(v: &Value) -> Vec<RealtimeEvent> {
             arguments: s("arguments"),
         }],
         "response.done" => vec![RealtimeEvent::TurnComplete],
-        "error" => vec![RealtimeEvent::Error(v["error"]["message"].as_str().unwrap_or("unknown error").to_string())],
+        "error" => vec![RealtimeEvent::Error(
+            v["error"]["message"]
+                .as_str()
+                .unwrap_or("unknown error")
+                .to_string(),
+        )],
         _ => vec![],
     }
 }
@@ -86,11 +95,22 @@ mod tests {
     #[test]
     fn maps_ga_and_beta_events() {
         let b64 = pcm_to_b64(&[1, 2]);
-        assert_eq!(map_event(&json!({"type":"response.output_audio.delta","delta":b64})), vec![RealtimeEvent::Audio(vec![1, 2])]);
-        assert_eq!(map_event(&json!({"type":"response.audio.delta","delta":b64})), vec![RealtimeEvent::Audio(vec![1, 2])]);
+        assert_eq!(
+            map_event(&json!({"type":"response.output_audio.delta","delta":b64})),
+            vec![RealtimeEvent::Audio(vec![1, 2])]
+        );
+        assert_eq!(
+            map_event(&json!({"type":"response.audio.delta","delta":b64})),
+            vec![RealtimeEvent::Audio(vec![1, 2])]
+        );
         let call = json!({"type":"response.function_call_arguments.done","call_id":"c1","name":"click","arguments":"{}"});
-        assert!(matches!(&map_event(&call)[0], RealtimeEvent::ToolCall { call_id, .. } if call_id == "c1"));
-        assert_eq!(map_event(&json!({"type":"error","error":{"message":"boom"}})), vec![RealtimeEvent::Error("boom".into())]);
+        assert!(
+            matches!(&map_event(&call)[0], RealtimeEvent::ToolCall { call_id, .. } if call_id == "c1")
+        );
+        assert_eq!(
+            map_event(&json!({"type":"error","error":{"message":"boom"}})),
+            vec![RealtimeEvent::Error("boom".into())]
+        );
         assert!(map_event(&json!({"type":"session.created"})).is_empty());
     }
 

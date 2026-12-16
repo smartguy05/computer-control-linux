@@ -5,10 +5,10 @@ use crate::geometry::{self, LogicalRect};
 use crate::portal::remote_desktop::InputSession;
 use crate::portal::screenshot;
 use async_trait::async_trait;
+use cc_core::Result;
 use cc_core::action::keys::Chord;
 use cc_core::action::{Button, Point};
 use cc_core::traits::{Desktop, Screenshot};
-use cc_core::Result;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
 /// Screenshot sizing.
@@ -20,7 +20,10 @@ pub struct WaylandOptions {
 
 impl Default for WaylandOptions {
     fn default() -> Self {
-        Self { max_side: 1568, jpeg_quality: 80 }
+        Self {
+            max_side: 1568,
+            jpeg_quality: 80,
+        }
     }
 }
 
@@ -33,7 +36,10 @@ pub struct WaylandDesktop {
 
 impl WaylandDesktop {
     pub fn new(options: WaylandOptions) -> Self {
-        Self { options, input: Mutex::new(None) }
+        Self {
+            options,
+            input: Mutex::new(None),
+        }
     }
 
     /// Connect input now (e.g. from `cclinux doctor` or a settings button).
@@ -42,7 +48,12 @@ impl WaylandDesktop {
         if guard.is_none() {
             *guard = Some(InputSession::connect().await?);
         }
-        Ok(guard.as_ref().map(|s| s.area).unwrap_or(LogicalRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
+        Ok(guard.as_ref().map(|s| s.area).unwrap_or(LogicalRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            height: 0.0,
+        }))
     }
 
     /// Lock the input session, connecting first if needed.
@@ -51,7 +62,9 @@ impl WaylandDesktop {
         if guard.is_none() {
             *guard = Some(InputSession::connect().await?);
         }
-        Ok(MutexGuard::map(guard, |g| g.as_mut().expect("connected above")))
+        Ok(MutexGuard::map(guard, |g| {
+            g.as_mut().expect("connected above")
+        }))
     }
 
     /// Drop the session after a failure (it may have been stopped from GNOME's indicator),
@@ -68,7 +81,11 @@ impl WaylandDesktop {
         if let Some(s) = self.input.lock().await.as_ref() {
             return Some(s.area);
         }
-        monitors.iter().find(|m| m.primary).or(monitors.first()).map(|m| m.rect)
+        monitors
+            .iter()
+            .find(|m| m.primary)
+            .or(monitors.first())
+            .map(|m| m.rect)
     }
 }
 
@@ -77,11 +94,16 @@ impl Desktop for WaylandDesktop {
     async fn screenshot(&self) -> Result<Screenshot> {
         let png = screenshot::capture().await?;
         let mut crop = None;
-        if let Some(monitors) = display::layout().await.filter(|m| m.len() > 1) {
-            if let (Some(area), Some(all)) = (self.target_area(&monitors).await, display::bounds(&monitors)) {
-                let width = image::load_from_memory(&png).map(|i| i.width()).unwrap_or(0);
-                crop = display::crop_for(area, all, width);
-            }
+        if let Some(monitors) = display::layout().await.filter(|m| m.len() > 1)
+            && let (Some(area), Some(all)) = (
+                self.target_area(&monitors).await,
+                display::bounds(&monitors),
+            )
+        {
+            let width = image::load_from_memory(&png)
+                .map(|i| i.width())
+                .unwrap_or(0);
+            crop = display::crop_for(area, all, width);
         }
         geometry::prepare(&png, crop, self.options.max_side, self.options.jpeg_quality)
     }

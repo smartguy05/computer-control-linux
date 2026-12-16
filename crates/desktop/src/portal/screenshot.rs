@@ -18,7 +18,8 @@ pub async fn capture() -> Result<Vec<u8>> {
         .response()
         .map_err(|e| err("screenshot was refused", e))?;
     let uri = response.uri().as_str().to_string();
-    let path = uri_to_path(&uri).ok_or_else(|| err("screenshot", format!("unexpected uri {uri}")))?;
+    let path =
+        uri_to_path(&uri).ok_or_else(|| err("screenshot", format!("unexpected uri {uri}")))?;
     let bytes = tokio::fs::read(&path).await?;
     if let Err(e) = tokio::fs::remove_file(&path).await {
         tracing::debug!("could not remove {}: {e}", path.display());

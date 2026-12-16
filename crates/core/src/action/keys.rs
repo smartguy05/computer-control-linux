@@ -73,11 +73,19 @@ fn key(name: &str) -> Option<Key> {
         "plus" => Key::Char('+'),
         f if f.len() >= 2 && f.starts_with('f') => {
             let n: u8 = f[1..].parse().ok()?;
-            if (1..=12).contains(&n) { Key::F(n) } else { return None }
+            if (1..=12).contains(&n) {
+                Key::F(n)
+            } else {
+                return None;
+            }
         }
         c if c.chars().count() == 1 => {
             let ch = c.chars().next()?;
-            if ch.is_ascii_graphic() { Key::Char(ch.to_ascii_lowercase()) } else { return None }
+            if ch.is_ascii_graphic() {
+                Key::Char(ch.to_ascii_lowercase())
+            } else {
+                return None;
+            }
         }
         _ => return None,
     })
@@ -89,8 +97,15 @@ pub fn parse_chord(text: &str) -> Result<Chord, String> {
     if lower.is_empty() {
         return Err("empty key".into());
     }
-    let parts: Vec<&str> = if lower == "+" { vec!["+"] } else { lower.split('+').map(str::trim).collect() };
-    let mut chord = Chord { modifiers: Vec::new(), key: None };
+    let parts: Vec<&str> = if lower == "+" {
+        vec!["+"]
+    } else {
+        lower.split('+').map(str::trim).collect()
+    };
+    let mut chord = Chord {
+        modifiers: Vec::new(),
+        key: None,
+    };
     for (i, part) in parts.iter().enumerate() {
         let last = i + 1 == parts.len();
         if let Some(m) = modifier(part) {
@@ -121,7 +136,10 @@ mod tests {
         assert_eq!(c.key, Some(Key::Char('t')));
         assert_eq!(parse_chord("enter").unwrap().key, Some(Key::Return));
         assert_eq!(parse_chord("f5").unwrap().key, Some(Key::F(5)));
-        assert_eq!(parse_chord("super").unwrap().modifiers, vec![Modifier::Super]);
+        assert_eq!(
+            parse_chord("super").unwrap().modifiers,
+            vec![Modifier::Super]
+        );
         assert_eq!(parse_chord("+").unwrap().key, Some(Key::Char('+')));
     }
 

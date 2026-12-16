@@ -1,1 +1,20 @@
-//! placeholder
+//! cc-tools: tools the model can call with `{"action":"tool","name":…,"args":{…}}`.
+//!
+//! | name          | does                                              |
+//! |---------------|---------------------------------------------------|
+//! | `calculator`  | evaluates arithmetic exactly (models are bad at it) |
+//! | `chart`       | bar / line / pie chart → SVG + PNG                |
+//! | `diagram`     | boxes-and-arrows flow diagram → SVG + PNG         |
+//! | `open_app`    | launches an installed app by name                 |
+//! | `open`        | opens a file, folder or URL with the default app  |
+//! | `draft_email` | writes an unsent `.eml` draft and opens it        |
+
+pub mod apps;
+pub mod calculator;
+pub mod chart;
+pub mod diagram;
+pub mod drafts;
+pub mod registry;
+pub mod svg;
+
+pub use registry::default_tools;

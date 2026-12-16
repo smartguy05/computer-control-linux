@@ -4,9 +4,9 @@
 //! top-left, y down. The desktop crate maps fractions to real pixels, so this crate
 //! never needs to know about monitors or scaling. See `docs/ACTIONS.md`.
 
+pub mod keys;
 mod kind;
 mod pace;
-pub mod keys;
 pub mod parse;
 
 pub use kind::ActionKind;
@@ -86,20 +86,37 @@ pub struct Action {
 impl Action {
     /// A `done` action with `message`.
     pub fn done(message: impl Into<String>) -> Self {
-        Self { action: ActionKind::Done, message: Some(message.into()), ..Self::default() }
+        Self {
+            action: ActionKind::Done,
+            message: Some(message.into()),
+            ..Self::default()
+        }
     }
 
     /// The point of a positional action, if any.
     pub fn point(&self) -> Option<Point> {
-        Some(Point { x: self.x?, y: self.y? })
+        Some(Point {
+            x: self.x?,
+            y: self.y?,
+        })
     }
 
     /// The rectangle of a `highlight`, or a small box around a `point`.
     pub fn rect(&self) -> Option<Rect> {
         let p = self.point()?;
         Some(match (self.width, self.height) {
-            (Some(width), Some(height)) => Rect { x: p.x, y: p.y, width, height },
-            _ => Rect { x: (p.x - 0.01).max(0.0), y: (p.y - 0.01).max(0.0), width: 0.02, height: 0.02 },
+            (Some(width), Some(height)) => Rect {
+                x: p.x,
+                y: p.y,
+                width,
+                height,
+            },
+            _ => Rect {
+                x: (p.x - 0.01).max(0.0),
+                y: (p.y - 0.01).max(0.0),
+                width: 0.02,
+                height: 0.02,
+            },
         })
     }
 
@@ -108,7 +125,11 @@ impl Action {
         let pct = |v: Option<f64>| (v.unwrap_or(0.0) * 100.0).round();
         match self.action {
             ActionKind::Click => {
-                let kind = if self.double == Some(true) { "Double-click" } else { "Click" };
+                let kind = if self.double == Some(true) {
+                    "Double-click"
+                } else {
+                    "Click"
+                };
                 format!("{kind} at {}%, {}%", pct(self.x), pct(self.y))
             }
             ActionKind::Scroll => format!("Scroll {} px", self.pixels.unwrap_or(0)),
@@ -122,7 +143,11 @@ impl Action {
     /// Check the action is well formed. Returns it unchanged on success.
     pub fn validated(self) -> Result<Self> {
         let bad = |why: &str| Err(CoreError::InvalidAction(why.to_string()));
-        if self.message.as_ref().is_some_and(|m| m.chars().count() > MAX_MESSAGE_CHARS) {
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|m| m.chars().count() > MAX_MESSAGE_CHARS)
+        {
             return bad("message too long");
         }
         let in_unit = |v: Option<f64>| v.is_some_and(|v| (0.0..=1.0).contains(&v));
@@ -134,7 +159,8 @@ impl Action {
                 if self.action == ActionKind::Highlight {
                     let (x, y) = (self.x.unwrap_or(0.0), self.y.unwrap_or(0.0));
                     match (self.width, self.height) {
-                        (Some(w), Some(h)) if w > 0.0 && h > 0.0 && x + w <= 1.0001 && y + h <= 1.0001 => {}
+                        (Some(w), Some(h))
+                            if w > 0.0 && h > 0.0 && x + w <= 1.0001 && y + h <= 1.0001 => {}
                         _ => return bad("highlight needs width and height inside the screen"),
                     }
                 }
@@ -146,11 +172,16 @@ impl Action {
                 }
             }
             ActionKind::Type => match self.text.as_deref() {
-                Some(t) if !t.is_empty() && t.chars().count() <= MAX_TYPE_CHARS && !t.chars().any(char::is_control) => {}
+                Some(t)
+                    if !t.is_empty()
+                        && t.chars().count() <= MAX_TYPE_CHARS
+                        && !t.chars().any(char::is_control) => {}
                 _ => return bad("type text must be one line of 1-240 characters"),
             },
             ActionKind::Key => {
-                let Some(chord) = self.text.as_deref() else { return bad("key needs text") };
+                let Some(chord) = self.text.as_deref() else {
+                    return bad("key needs text");
+                };
                 crate::action::keys::parse_chord(chord).map_err(CoreError::InvalidAction)?;
             }
             ActionKind::Tool => {
@@ -186,7 +217,9 @@ mod tests {
     #[test]
     fn invalid_actions() {
         assert!(act(r#"{"action":"click","x":0.5}"#).is_err());
-        assert!(act(r#"{"action":"highlight","x":0.9,"y":0.2,"width":0.2,"height":0.05}"#).is_err());
+        assert!(
+            act(r#"{"action":"highlight","x":0.9,"y":0.2,"width":0.2,"height":0.05}"#).is_err()
+        );
         assert!(act(r#"{"action":"scroll","x":0.5,"y":0.5,"pixels":0}"#).is_err());
         assert!(act(r#"{"action":"type","text":"a\nb"}"#).is_err());
         assert!(act(r#"{"action":"key","text":"ctrl+nope"}"#).is_err());

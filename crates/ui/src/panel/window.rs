@@ -1,0 +1,200 @@
+//! Application window and the event loop that feeds it.
+
+use super::input::InputBar;
+use super::preview::Preview;
+use super::step_confirm::ConfirmBar;
+use super::transcript::{Kind, Transcript};
+use crate::{UiCommand, UiEvent, VoiceState};
+use cc_core::AgentEvent;
+use gtk::prelude::*;
+use gtk4 as gtk;
+use std::rc::Rc;
+use tokio::sync::mpsc::UnboundedSender;
+
+/// Must match `packaging/cclinux.desktop` so portals can identify the app.
+pub const APP_ID: &str = "dev.cclinux.Assistant";
+
+struct Panel {
+    window: gtk::ApplicationWindow,
+    transcript: Transcript,
+    status: gtk::Label,
+    input: InputBar,
+    confirm: Rc<ConfirmBar>,
+    preview: Preview,
+}
+
+impl Panel {
+    fn handle(&self, event: UiEvent) {
+        match event {
+            UiEvent::Agent(e) => self.agent(e),
+            UiEvent::Confirm { id, worker, action } => {
+                self.confirm.ask(id, worker, &action);
+                self.window.present();
+            }
+            UiEvent::Voice(v) => {
+                self.input.set_voice(v);
+                if v == VoiceState::Listening {
+                    self.status.set_label("Listening…");
+                }
+            }
+            UiEvent::UserSaid(t) => self.transcript.add(Kind::User, &t),
+            UiEvent::AssistantPartial(t) => self.transcript.append_partial(&t),
+            UiEvent::Toggle => {
+                if self.window.is_visible() && self.window.is_active() {
+                    self.window.set_visible(false);
+                } else {
+                    self.window.present();
+                    self.input.entry.grab_focus();
+                }
+            }
+            UiEvent::Show => {
+                self.window.present();
+                self.input.entry.grab_focus();
+            }
+            UiEvent::Notice(t) => self.status.set_label(&t),
+        }
+    }
+
+    fn agent(&self, e: AgentEvent) {
+        let tag = |w: usize| {
+            if w == 0 {
+                String::new()
+            } else {
+                format!("[{w}] ")
+            }
+        };
+        match e {
+            AgentEvent::Started { worker, prompt } => {
+                if worker != 0 {
+                    self.transcript
+                        .add(Kind::Step, &format!("{}started: {prompt}", tag(worker)));
+                }
+            }
+            AgentEvent::Screen {
+                jpeg,
+                width,
+                height,
+                ..
+            } => self.preview.set_image(&jpeg, width, height),
+            AgentEvent::Status { worker, text } => {
+                self.status.set_label(&format!("{}{text}", tag(worker)))
+            }
+            AgentEvent::Planned { .. } => {}
+            AgentEvent::Executed { worker, action } => self
+                .transcript
+                .add(Kind::Step, &format!("{}✓ {}", tag(worker), action.label())),
+            AgentEvent::Skipped { worker, action } => self.transcript.add(
+                Kind::Step,
+                &format!("{}skipped {}", tag(worker), action.label()),
+            ),
+            AgentEvent::Highlight { rect, .. } => self.preview.highlight(rect),
+            AgentEvent::ToolOutput {
+                worker, message, ..
+            } => self
+                .transcript
+                .add(Kind::Step, &format!("{}{message}", tag(worker))),
+            AgentEvent::Reply { worker, text } => {
+                if !text.is_empty() {
+                    self.transcript
+                        .add(Kind::Assistant, &format!("{}{text}", tag(worker)));
+                }
+            }
+            AgentEvent::Error { worker, message } => self
+                .transcript
+                .add(Kind::Error, &format!("{}{message}", tag(worker))),
+            AgentEvent::Finished { .. } => {
+                self.transcript.finish_partial();
+                self.status.set_label("");
+            }
+        }
+    }
+}
+
+fn build(app: &gtk::Application, commands: UnboundedSender<UiCommand>) -> Rc<Panel> {
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(include_str!("../style.css"));
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+    let transcript = Transcript::new();
+    let status = gtk::Label::builder()
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    status.add_css_class("status");
+    let input = InputBar::new(commands.clone());
+    let confirm = ConfirmBar::new(commands.clone());
+    let preview = Preview::new();
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.append(&preview.root);
+    body.append(&transcript.root);
+    body.append(&status);
+    body.append(&confirm.root);
+    body.append(&input.root);
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("Computer Control")
+        .default_width(420)
+        .default_height(560)
+        .hide_on_close(true)
+        .child(&body)
+        .build();
+    window.add_css_class("cclinux");
+    // Enter = Run, Escape = Skip while a confirmation is showing.
+    let keys = gtk::EventControllerKey::new();
+    let (bar, cmds) = (confirm.clone(), commands);
+    keys.connect_key_pressed(move |_, key, _, _| {
+        use cc_core::session::Decision;
+        if !bar.pending() {
+            return gtk::glib::Propagation::Proceed;
+        }
+        match key {
+            gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter => bar.answer(&cmds, Decision::Run),
+            gtk::gdk::Key::Escape => bar.answer(&cmds, Decision::Skip),
+            _ => return gtk::glib::Propagation::Proceed,
+        }
+        gtk::glib::Propagation::Stop
+    });
+    window.add_controller(keys);
+    Rc::new(Panel {
+        window,
+        transcript,
+        status,
+        input,
+        confirm,
+        preview,
+    })
+}
+
+/// Run the GTK main loop on the current (main) thread until Quit.
+pub fn run(
+    events: async_channel::Receiver<UiEvent>,
+    commands: UnboundedSender<UiCommand>,
+    show: bool,
+) -> gtk::glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id(APP_ID)
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(move |app| {
+        // Keep running with the window hidden (tray / hotkey bring it back).
+        std::mem::forget(app.hold());
+        let panel = build(app, commands.clone());
+        if show {
+            panel.window.present();
+        }
+        let events = events.clone();
+        let app = app.clone();
+        gtk::glib::spawn_future_local(async move {
+            while let Ok(event) = events.recv().await {
+                panel.handle(event);
+            }
+            app.quit();
+        });
+    });
+    app.run_with_args::<&str>(&[])
+}

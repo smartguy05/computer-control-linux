@@ -32,8 +32,9 @@ pub fn load() -> Result<Config> {
 /// Load from a specific path; a missing file yields defaults.
 pub fn load_from(path: &Path) -> Result<Config> {
     match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text)
-            .map_err(|e| CoreError::Config(format!("{}: {e}", path.display()))),
+        Ok(text) => {
+            toml::from_str(&text).map_err(|e| CoreError::Config(format!("{}: {e}", path.display())))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(e.into()),
     }
@@ -67,7 +68,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cclinux-test-{}", std::process::id()));
         let path = dir.join("config.toml");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&path, "[model]\nprovider = \"anthropic\"\n[voice]\nmode = \"live\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "[model]\nprovider = \"anthropic\"\n[voice]\nmode = \"live\"\n",
+        )
+        .unwrap();
         let mut c = load_from(&path).unwrap();
         assert_eq!(c.model.provider, ProviderKind::Anthropic);
         assert_eq!(c.model.model_id(), "claude-sonnet-5-5");

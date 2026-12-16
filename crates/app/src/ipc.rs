@@ -1,0 +1,92 @@
+//! A Unix socket so `cclinux toggle|talk|stop` (e.g. from a GNOME custom shortcut)
+//! can reach the running assistant. Protocol: one command per line.
+
+use cc_ui::UiCommand;
+use std::path::PathBuf;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::mpsc::UnboundedSender;
+
+/// What a client asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    Toggle,
+    Command(UiCommand),
+}
+
+pub fn socket_path() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    dir.join("cclinux.sock")
+}
+
+/// Parse one line.
+pub fn parse(line: &str) -> Option<Request> {
+    let line = line.trim();
+    Some(match line {
+        "toggle" => Request::Toggle,
+        "talk" => Request::Command(UiCommand::ToggleVoice),
+        "stop" => Request::Command(UiCommand::StopAll),
+        "show" => Request::Command(UiCommand::ShowPanel),
+        "quit" => Request::Command(UiCommand::Quit),
+        _ => Request::Command(UiCommand::Submit(line.strip_prefix("ask ")?.to_string())),
+    })
+}
+
+/// Listen for clients; returns an error if another instance owns the socket.
+pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<()> {
+    let path = socket_path();
+    if UnixStream::connect(&path).await.is_ok() {
+        anyhow::bail!("cclinux is already running (use `cclinux toggle`)");
+    }
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path)?;
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let tx = requests.clone();
+            tokio::spawn(async move {
+                let (read, mut write) = stream.into_split();
+                let mut lines = BufReader::new(read).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let reply = match parse(&line) {
+                        Some(r) => {
+                            let _ = tx.send(r);
+                            "ok\n"
+                        }
+                        None => "unknown command\n",
+                    };
+                    let _ = write.write_all(reply.as_bytes()).await;
+                }
+            });
+        }
+    });
+    Ok(())
+}
+
+/// Client side.
+pub async fn send(command: &str) -> anyhow::Result<()> {
+    let mut stream = UnixStream::connect(socket_path())
+        .await
+        .map_err(|_| anyhow::anyhow!("cclinux is not running; start it with `cclinux`"))?;
+    stream.write_all(format!("{command}\n").as_bytes()).await?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).await?;
+    anyhow::ensure!(reply.trim() == "ok", "assistant replied: {}", reply.trim());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses() {
+        assert_eq!(parse("toggle"), Some(Request::Toggle));
+        assert_eq!(
+            parse("ask open files"),
+            Some(Request::Command(UiCommand::Submit("open files".into())))
+        );
+        assert_eq!(parse("bogus"), None);
+    }
+}

@@ -40,10 +40,17 @@ mod tests {
     #[test]
     fn builds_body() {
         let mut req = StepRequest::text("sys", "hi");
-        req.image = Some(ImagePart { jpeg: vec![1, 2, 3], width: 1, height: 1 });
+        req.image = Some(ImagePart {
+            jpeg: vec![1, 2, 3],
+            width: 1,
+            height: 1,
+        });
         let b = build_body("gpt-x", &req, true);
         assert_eq!(b["messages"][0]["role"], "system");
-        assert_eq!(b["messages"][1]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,AQID");
+        assert_eq!(
+            b["messages"][1]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,AQID"
+        );
         assert_eq!(b["max_completion_tokens"], 1024);
         assert_eq!(b["response_format"]["type"], "json_object");
         let local = build_body("llava", &req, false);

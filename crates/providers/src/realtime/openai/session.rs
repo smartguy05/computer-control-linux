@@ -18,7 +18,10 @@ pub struct OpenAiRealtime {
 
 impl OpenAiRealtime {
     pub fn new(key: String, model: Option<String>) -> Self {
-        Self { key, model: model.unwrap_or_else(|| DEFAULT_MODEL.into()) }
+        Self {
+            key,
+            model: model.unwrap_or_else(|| DEFAULT_MODEL.into()),
+        }
     }
 }
 
@@ -32,7 +35,8 @@ impl RealtimeModel for OpenAiRealtime {
         let headers = [("authorization", format!("Bearer {}", self.key))];
         let mut ws = WsSession::connect(&url, &headers, events::map_event).await?;
         let voice = config.voice.clone().unwrap_or_else(|| DEFAULT_VOICE.into());
-        ws.send(&events::session_update(&self.model, &voice, &config)).await?;
+        ws.send(&events::session_update(&self.model, &voice, &config))
+            .await?;
         Ok(Box::new(Session { ws }))
     }
 }
@@ -50,7 +54,9 @@ impl RealtimeSession for Session {
         RATE
     }
     async fn send_audio(&mut self, pcm: &[i16]) -> Result<()> {
-        self.ws.send(&json!({"type":"input_audio_buffer.append","audio":pcm_to_b64(pcm)})).await
+        self.ws
+            .send(&json!({"type":"input_audio_buffer.append","audio":pcm_to_b64(pcm)}))
+            .await
     }
     async fn send_text(&mut self, text: &str) -> Result<()> {
         for msg in events::user_text(text) {

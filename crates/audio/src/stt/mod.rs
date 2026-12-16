@@ -1,5 +1,5 @@
 //! Speech-to-text engines.
 
-mod whisper;
+pub mod whisper;
 
 pub use whisper::WhisperCli;

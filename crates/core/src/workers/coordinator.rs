@@ -68,7 +68,10 @@ impl Coordinator {
             }
             Route::Parallel(body) | Route::Primary(body) => {
                 let generation = self.generation.load(Ordering::SeqCst);
-                let _ = self.primary.send(Queued { generation, request: body });
+                let _ = self.primary.send(Queued {
+                    generation,
+                    request: body,
+                });
                 0
             }
         }
@@ -91,7 +94,13 @@ impl Coordinator {
     pub fn cancel(&self, worker: WorkerId) {
         if worker == 0 {
             self.primary_cancel.cancel();
-        } else if let Some((_, flag)) = self.extras.lock().unwrap().iter().find(|(w, _)| *w == worker) {
+        } else if let Some((_, flag)) = self
+            .extras
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(w, _)| *w == worker)
+        {
             flag.cancel();
         }
     }

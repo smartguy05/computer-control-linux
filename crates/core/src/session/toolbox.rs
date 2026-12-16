@@ -21,7 +21,13 @@ impl ToolBox {
 
     /// Docs for the system prompt.
     pub fn docs(&self) -> Vec<ToolDoc> {
-        self.tools.iter().map(|t| ToolDoc { name: t.name().into(), usage: t.usage().into() }).collect()
+        self.tools
+            .iter()
+            .map(|t| ToolDoc {
+                name: t.name().into(),
+                usage: t.usage().into(),
+            })
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {

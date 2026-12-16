@@ -17,7 +17,10 @@ pub struct GeminiLive {
 
 impl GeminiLive {
     pub fn new(key: String, model: Option<String>) -> Self {
-        Self { key, model: model.unwrap_or_else(|| DEFAULT_MODEL.into()) }
+        Self {
+            key,
+            model: model.unwrap_or_else(|| DEFAULT_MODEL.into()),
+        }
     }
 }
 
@@ -30,7 +33,8 @@ impl RealtimeModel for GeminiLive {
         let headers = [("x-goog-api-key", self.key.clone())];
         let mut ws = WsSession::connect(URL, &headers, events::map_event).await?;
         let voice = config.voice.clone().unwrap_or_else(|| DEFAULT_VOICE.into());
-        ws.send(&events::setup_message(&self.model, &voice, &config)).await?;
+        ws.send(&events::setup_message(&self.model, &voice, &config))
+            .await?;
         Ok(Box::new(Session { ws }))
     }
 }
@@ -58,7 +62,9 @@ impl RealtimeSession for Session {
         self.ws.send(&events::image_input(&b64)).await
     }
     async fn send_tool_result(&mut self, call_id: &str, name: &str, output: &str) -> Result<()> {
-        self.ws.send(&events::tool_response(call_id, name, output)).await
+        self.ws
+            .send(&events::tool_response(call_id, name, output))
+            .await
     }
     fn events(&mut self) -> mpsc::Receiver<RealtimeEvent> {
         self.ws.take_events()

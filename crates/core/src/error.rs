@@ -33,6 +33,9 @@ pub enum CoreError {
 impl CoreError {
     /// Convenience constructor for tool failures.
     pub fn tool(name: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::Tool { name: name.into(), message: message.into() }
+        Self::Tool {
+            name: name.into(),
+            message: message.into(),
+        }
     }
 }

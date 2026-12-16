@@ -19,7 +19,14 @@ pub struct VadConfig {
 
 impl Default for VadConfig {
     fn default() -> Self {
-        Self { sample_rate: 16_000, silence_ms: 900, min_speech_ms: 200, max_ms: 30_000, ratio: 3.0, min_rms: 0.012 }
+        Self {
+            sample_rate: 16_000,
+            silence_ms: 900,
+            min_speech_ms: 200,
+            max_ms: 30_000,
+            ratio: 3.0,
+            min_rms: 0.012,
+        }
     }
 }
 
@@ -45,7 +52,14 @@ pub struct Vad {
 
 impl Vad {
     pub fn new(cfg: VadConfig) -> Self {
-        Self { cfg, noise: cfg.min_rms / 2.0, speaking: false, speech_ms: 0, silence_ms: 0, total_ms: 0 }
+        Self {
+            cfg,
+            noise: cfg.min_rms / 2.0,
+            speaking: false,
+            speech_ms: 0,
+            silence_ms: 0,
+            total_ms: 0,
+        }
     }
 
     pub fn is_speaking(&self) -> bool {
@@ -57,7 +71,10 @@ impl Vad {
         if frame.is_empty() {
             return 0.0;
         }
-        let sum: f64 = frame.iter().map(|s| (f64::from(*s) / 32768.0).powi(2)).sum();
+        let sum: f64 = frame
+            .iter()
+            .map(|s| (f64::from(*s) / 32768.0).powi(2))
+            .sum();
         (sum / frame.len() as f64).sqrt() as f32
     }
 
@@ -86,7 +103,9 @@ impl Vad {
             (true, true) => self.silence_ms = 0,
             (true, false) => self.silence_ms += ms,
         }
-        if self.speaking && (self.silence_ms >= self.cfg.silence_ms || self.total_ms >= self.cfg.max_ms) {
+        if self.speaking
+            && (self.silence_ms >= self.cfg.silence_ms || self.total_ms >= self.cfg.max_ms)
+        {
             self.speaking = false;
             self.speech_ms = 0;
             return VadEvent::SpeechEnd;
@@ -100,12 +119,17 @@ mod tests {
     use super::*;
 
     fn tone(ms: u32, amp: f32) -> Vec<i16> {
-        (0..16 * ms).map(|i| ((i as f32 * 0.3).sin() * amp * 32767.0) as i16).collect()
+        (0..16 * ms)
+            .map(|i| ((i as f32 * 0.3).sin() * amp * 32767.0) as i16)
+            .collect()
     }
 
     #[test]
     fn detects_start_and_end() {
-        let mut vad = Vad::new(VadConfig { silence_ms: 300, ..Default::default() });
+        let mut vad = Vad::new(VadConfig {
+            silence_ms: 300,
+            ..Default::default()
+        });
         let mut events = Vec::new();
         for _ in 0..10 {
             events.push(vad.push(&tone(20, 0.001)));
@@ -116,10 +140,25 @@ mod tests {
         for _ in 0..20 {
             events.push(vad.push(&tone(20, 0.001)));
         }
-        assert_eq!(events.iter().filter(|e| **e == VadEvent::SpeechStart).count(), 1);
-        assert_eq!(events.iter().filter(|e| **e == VadEvent::SpeechEnd).count(), 1);
-        let start = events.iter().position(|e| *e == VadEvent::SpeechStart).unwrap();
-        let end = events.iter().position(|e| *e == VadEvent::SpeechEnd).unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| **e == VadEvent::SpeechStart)
+                .count(),
+            1
+        );
+        assert_eq!(
+            events.iter().filter(|e| **e == VadEvent::SpeechEnd).count(),
+            1
+        );
+        let start = events
+            .iter()
+            .position(|e| *e == VadEvent::SpeechStart)
+            .unwrap();
+        let end = events
+            .iter()
+            .position(|e| *e == VadEvent::SpeechEnd)
+            .unwrap();
         assert!(start < end && end >= 30 + 14);
     }
 

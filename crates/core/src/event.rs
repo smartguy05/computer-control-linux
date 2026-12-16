@@ -11,6 +11,13 @@ pub type WorkerId = usize;
 pub enum AgentEvent {
     /// A turn started for `prompt`.
     Started { worker: WorkerId, prompt: String },
+    /// A screenshot was captured and sent to the model (JPEG).
+    Screen {
+        worker: WorkerId,
+        jpeg: std::sync::Arc<[u8]>,
+        width: u32,
+        height: u32,
+    },
     /// Short human-readable status ("Looking at the screen…").
     Status { worker: WorkerId, text: String },
     /// The model proposed an action (before confirmation / execution).
@@ -20,9 +27,18 @@ pub enum AgentEvent {
     /// The user skipped a proposed action.
     Skipped { worker: WorkerId, action: Action },
     /// Show the user a location (fractions of the screen, see [`Rect`]).
-    Highlight { worker: WorkerId, rect: Rect, message: String },
+    Highlight {
+        worker: WorkerId,
+        rect: Rect,
+        message: String,
+    },
     /// A tool produced output (message plus any files written).
-    ToolOutput { worker: WorkerId, name: String, message: String, files: Vec<PathBuf> },
+    ToolOutput {
+        worker: WorkerId,
+        name: String,
+        message: String,
+        files: Vec<PathBuf>,
+    },
     /// Final answer of the turn; also spoken when voice output is on.
     Reply { worker: WorkerId, text: String },
     /// The turn failed.
@@ -36,6 +52,7 @@ impl AgentEvent {
     pub fn worker(&self) -> WorkerId {
         match self {
             Self::Started { worker, .. }
+            | Self::Screen { worker, .. }
             | Self::Status { worker, .. }
             | Self::Planned { worker, .. }
             | Self::Executed { worker, .. }

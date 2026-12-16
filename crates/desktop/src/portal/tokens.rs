@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 /// Where a named token is stored.
 pub fn token_path(name: &str) -> Option<PathBuf> {
-    cc_core::config::data_dir().ok().map(|d| d.join(format!("{name}.token")))
+    cc_core::config::data_dir()
+        .ok()
+        .map(|d| d.join(format!("{name}.token")))
 }
 
 pub fn load(name: &str) -> Option<String> {

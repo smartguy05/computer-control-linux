@@ -5,7 +5,9 @@ use crate::geometry::LogicalRect;
 use crate::input::keysym;
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::Session;
-use ashpd::desktop::remote_desktop::{Axis, DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions};
+use ashpd::desktop::remote_desktop::{
+    Axis, DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions,
+};
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use cc_core::Result;
 use cc_core::action::keys::Chord;
@@ -27,9 +29,16 @@ impl InputSession {
     /// Open a session. Shows GNOME's "Allow remote interaction" dialog the first time;
     /// afterwards the saved restore token reconnects without asking.
     pub async fn connect() -> Result<Self> {
-        let proxy = RemoteDesktop::new().await.map_err(|e| err("RemoteDesktop portal unavailable", e))?;
-        let screencast = Screencast::new().await.map_err(|e| err("ScreenCast portal unavailable", e))?;
-        let session = proxy.create_session(Default::default()).await.map_err(|e| err("create session", e))?;
+        let proxy = RemoteDesktop::new()
+            .await
+            .map_err(|e| err("RemoteDesktop portal unavailable", e))?;
+        let screencast = Screencast::new()
+            .await
+            .map_err(|e| err("ScreenCast portal unavailable", e))?;
+        let session = proxy
+            .create_session(Default::default())
+            .await
+            .map_err(|e| err("create session", e))?;
         let token = tokens::load(TOKEN);
         proxy
             .select_devices(
@@ -65,10 +74,22 @@ impl InputSession {
             .first()
             .ok_or_else(|| err("remote desktop", "no screen was shared"))?;
         let (x, y) = stream.position().unwrap_or((0, 0));
-        let (w, h) = stream.size().ok_or_else(|| err("remote desktop", "shared screen has no size"))?;
-        let area = LogicalRect { x: x.into(), y: y.into(), width: w.into(), height: h.into() };
+        let (w, h) = stream
+            .size()
+            .ok_or_else(|| err("remote desktop", "shared screen has no size"))?;
+        let area = LogicalRect {
+            x: x.into(),
+            y: y.into(),
+            width: w.into(),
+            height: h.into(),
+        };
         let node = stream.pipe_wire_node_id();
-        Ok(Self { proxy, session, stream: node, area })
+        Ok(Self {
+            proxy,
+            session,
+            stream: node,
+            area,
+        })
     }
 
     pub async fn move_to(&self, p: Point) -> Result<()> {
@@ -80,7 +101,11 @@ impl InputSession {
     }
 
     pub async fn button(&self, b: Button, pressed: bool) -> Result<()> {
-        let state = if pressed { KeyState::Pressed } else { KeyState::Released };
+        let state = if pressed {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
         self.proxy
             .notify_pointer_button(&self.session, keysym::button(b), state, Default::default())
             .await
@@ -97,7 +122,11 @@ impl InputSession {
     }
 
     pub async fn keysym(&self, sym: i32, pressed: bool) -> Result<()> {
-        let state = if pressed { KeyState::Pressed } else { KeyState::Released };
+        let state = if pressed {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
         self.proxy
             .notify_keyboard_keysym(&self.session, sym, state, Default::default())
             .await
@@ -106,7 +135,11 @@ impl InputSession {
 
     /// Press modifiers, tap the key, release in reverse order.
     pub async fn chord(&self, chord: &Chord) -> Result<()> {
-        let mods: Vec<i32> = chord.modifiers.iter().map(|m| keysym::modifier(*m)).collect();
+        let mods: Vec<i32> = chord
+            .modifiers
+            .iter()
+            .map(|m| keysym::modifier(*m))
+            .collect();
         for m in &mods {
             self.keysym(*m, true).await?;
         }

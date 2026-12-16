@@ -5,7 +5,9 @@ pub fn to_mono(data: &[f32], channels: usize) -> Vec<f32> {
     if channels <= 1 {
         return data.to_vec();
     }
-    data.chunks(channels).map(|f| f.iter().sum::<f32>() / f.len() as f32).collect()
+    data.chunks(channels)
+        .map(|f| f.iter().sum::<f32>() / f.len() as f32)
+        .collect()
 }
 
 /// Resample mono audio from `from` Hz to `to` Hz.
@@ -28,11 +30,15 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
 }
 
 pub fn f32_to_i16(data: &[f32]) -> Vec<i16> {
-    data.iter().map(|s| (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16).collect()
+    data.iter()
+        .map(|s| (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)
+        .collect()
 }
 
 pub fn i16_to_f32(data: &[i16]) -> Vec<f32> {
-    data.iter().map(|s| f32::from(*s) / f32::from(i16::MAX)).collect()
+    data.iter()
+        .map(|s| f32::from(*s) / f32::from(i16::MAX))
+        .collect()
 }
 
 #[cfg(test)]

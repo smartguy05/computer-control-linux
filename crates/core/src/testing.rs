@@ -46,7 +46,11 @@ impl ChatModel for MockModel {
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
         self.requests.lock().unwrap().push(request.clone());
-        self.replies.lock().unwrap().pop_front().ok_or_else(|| CoreError::Model("mock ran out of replies".into()))
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| CoreError::Model("mock ran out of replies".into()))
     }
 }
 
@@ -80,7 +84,11 @@ impl MockDesktop {
 impl Desktop for MockDesktop {
     async fn screenshot(&self) -> Result<Screenshot> {
         self.log(DesktopCall::Screenshot);
-        Ok(Screenshot { jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9], width: 1920, height: 1080 })
+        Ok(Screenshot {
+            jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            width: 1920,
+            height: 1080,
+        })
     }
     async fn move_pointer(&self, to: Point) -> Result<()> {
         self.log(DesktopCall::Move(to));
@@ -132,6 +140,9 @@ impl Tool for EchoTool {
         "echo back args. args: {\"text\":string}"
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        Ok(ToolOutput { message: format!("echo {}", args["text"].as_str().unwrap_or("")), ..ToolOutput::default() })
+        Ok(ToolOutput {
+            message: format!("echo {}", args["text"].as_str().unwrap_or("")),
+            ..ToolOutput::default()
+        })
     }
 }

@@ -3,8 +3,8 @@
 use base64::Engine;
 use cc_core::traits::RealtimeEvent;
 use cc_core::{CoreError, Result};
-use futures_util::stream::{SplitSink, StreamExt};
 use futures_util::SinkExt;
+use futures_util::stream::{SplitSink, StreamExt};
 use serde_json::Value;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -23,8 +23,13 @@ pub fn pcm_to_b64(pcm: &[i16]) -> String {
 
 /// Decode base64 little-endian PCM16.
 pub fn pcm_from_b64(data: &str) -> Vec<i16> {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap_or_default();
-    bytes.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .unwrap_or_default();
+    bytes
+        .chunks_exact(2)
+        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+        .collect()
 }
 
 /// An open socket: a JSON sender plus a background reader that maps frames to events.
@@ -40,10 +45,14 @@ impl WsSession {
         headers: &[(&str, String)],
         map: fn(&Value) -> Vec<RealtimeEvent>,
     ) -> Result<Self> {
-        let mut request = url.to_string().into_client_request().map_err(|e| CoreError::Model(e.to_string()))?;
+        let mut request = url
+            .to_string()
+            .into_client_request()
+            .map_err(|e| CoreError::Model(e.to_string()))?;
         for (k, v) in headers {
             let value = HeaderValue::from_str(v).map_err(|e| CoreError::Model(e.to_string()))?;
-            let name = HeaderName::from_bytes(k.as_bytes()).map_err(|e| CoreError::Model(e.to_string()))?;
+            let name = HeaderName::from_bytes(k.as_bytes())
+                .map_err(|e| CoreError::Model(e.to_string()))?;
             request.headers_mut().insert(name, value);
         }
         let (ws, _) = connect_async(request)
@@ -60,7 +69,9 @@ impl WsSession {
                     Ok(Message::Close(_)) | Err(_) => break,
                     Ok(_) => continue,
                 };
-                let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
+                let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                    continue;
+                };
                 for event in map(&value) {
                     if tx.send(event).await.is_err() {
                         return;
@@ -69,7 +80,10 @@ impl WsSession {
             }
             let _ = tx.send(RealtimeEvent::Closed).await;
         });
-        Ok(Self { sink, events: Some(rx) })
+        Ok(Self {
+            sink,
+            events: Some(rx),
+        })
     }
 
     /// Send one JSON message.

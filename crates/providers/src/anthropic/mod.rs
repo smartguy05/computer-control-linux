@@ -24,7 +24,10 @@ pub struct Anthropic {
 
 impl Anthropic {
     pub fn new(key: String, model: String, base: Option<String>) -> Self {
-        let base = base.unwrap_or_else(|| DEFAULT_BASE.into()).trim_end_matches('/').to_string();
+        let base = base
+            .unwrap_or_else(|| DEFAULT_BASE.into())
+            .trim_end_matches('/')
+            .to_string();
         Self { key, model, base }
     }
 }
@@ -39,7 +42,10 @@ impl ChatModel for Anthropic {
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
         let body = build_body(&self.model, request);
-        let headers = [("x-api-key", self.key.clone()), ("anthropic-version", API_VERSION.to_string())];
+        let headers = [
+            ("x-api-key", self.key.clone()),
+            ("anthropic-version", API_VERSION.to_string()),
+        ];
         let reply = http::post_json(&format!("{}/v1/messages", self.base), &headers, &body).await?;
         extract_text(&reply)
     }

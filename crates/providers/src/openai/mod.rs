@@ -29,8 +29,16 @@ impl OpenAi {
     pub fn new(key: String, model: String, base: Option<String>) -> Self {
         let official = base.is_none();
         let base = base.unwrap_or_else(|| DEFAULT_BASE.into());
-        let base = base.trim_end_matches('/').trim_end_matches("/chat/completions").to_string();
-        Self { key, model, base, official }
+        let base = base
+            .trim_end_matches('/')
+            .trim_end_matches("/chat/completions")
+            .to_string();
+        Self {
+            key,
+            model,
+            base,
+            official,
+        }
     }
 }
 
@@ -48,7 +56,8 @@ impl ChatModel for OpenAi {
         if !self.key.is_empty() {
             headers.push(("authorization", format!("Bearer {}", self.key)));
         }
-        let reply = http::post_json(&format!("{}/chat/completions", self.base), &headers, &body).await?;
+        let reply =
+            http::post_json(&format!("{}/chat/completions", self.base), &headers, &body).await?;
         extract_text(&reply)
     }
 }

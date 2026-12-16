@@ -43,7 +43,8 @@ pub async fn post_json(url: &str, headers: &[(&str, String)], body: &Value) -> R
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if status.is_success() {
-            return serde_json::from_str(&text).map_err(|e| CoreError::Model(format!("bad JSON from provider: {e}")));
+            return serde_json::from_str(&text)
+                .map_err(|e| CoreError::Model(format!("bad JSON from provider: {e}")));
         }
         last = format!("HTTP {status}: {}", error_message(&text));
         if !(status.as_u16() == 429 || status.is_server_error()) {
@@ -65,7 +66,9 @@ fn error_message(body: &str) -> String {
 fn redact(text: &str) -> String {
     match text.find("key=") {
         Some(i) => {
-            let end = text[i..].find(['&', ' ', ')']).map_or(text.len(), |j| i + j);
+            let end = text[i..]
+                .find(['&', ' ', ')'])
+                .map_or(text.len(), |j| i + j);
             format!("{}key=***{}", &text[..i], &text[end..])
         }
         None => text.to_string(),
@@ -78,12 +81,18 @@ mod tests {
 
     #[test]
     fn extracts_provider_error() {
-        assert_eq!(error_message(r#"{"error":{"message":"bad key"}}"#), "bad key");
+        assert_eq!(
+            error_message(r#"{"error":{"message":"bad key"}}"#),
+            "bad key"
+        );
         assert_eq!(error_message("oops"), "oops");
     }
 
     #[test]
     fn redacts_keys() {
-        assert_eq!(redact("GET /x?key=abc123&y=1 failed"), "GET /x?key=***&y=1 failed");
+        assert_eq!(
+            redact("GET /x?key=abc123&y=1 failed"),
+            "GET /x?key=***&y=1 failed"
+        );
     }
 }

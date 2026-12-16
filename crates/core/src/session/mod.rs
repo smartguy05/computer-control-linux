@@ -3,6 +3,7 @@
 mod cancel;
 mod confirm;
 mod history;
+pub mod live;
 mod toolbox;
 mod turn;
 
