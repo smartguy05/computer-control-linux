@@ -1,0 +1,137 @@
+//! Test doubles for the core traits. Public so other crates' tests can use them too.
+
+use crate::action::keys::Chord;
+use crate::action::{Action, Button, Point};
+use crate::error::{CoreError, Result};
+use crate::event::WorkerId;
+use crate::session::{Confirmer, Decision};
+use crate::traits::{ChatModel, Desktop, Screenshot, StepRequest, Tool, ToolOutput};
+use async_trait::async_trait;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+/// A model that returns scripted replies in order and records every request.
+pub struct MockModel {
+    replies: Mutex<VecDeque<String>>,
+    pub requests: Mutex<Vec<StepRequest>>,
+    pub vision: bool,
+}
+
+impl MockModel {
+    pub fn new<I, S>(replies: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            replies: Mutex::new(replies.into_iter().map(Into::into).collect()),
+            requests: Mutex::new(Vec::new()),
+            vision: true,
+        }
+    }
+
+    /// Number of requests made so far.
+    pub fn calls(&self) -> usize {
+        self.requests.lock().unwrap().len()
+    }
+}
+
+#[async_trait]
+impl ChatModel for MockModel {
+    fn name(&self) -> String {
+        "mock".into()
+    }
+    fn supports_vision(&self) -> bool {
+        self.vision
+    }
+    async fn complete(&self, request: &StepRequest) -> Result<String> {
+        self.requests.lock().unwrap().push(request.clone());
+        self.replies.lock().unwrap().pop_front().ok_or_else(|| CoreError::Model("mock ran out of replies".into()))
+    }
+}
+
+/// One call made on [`MockDesktop`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum DesktopCall {
+    Screenshot,
+    Move(Point),
+    Click(Point, Button, bool),
+    Scroll(Point, i32),
+    Type(String),
+    Key(Chord),
+}
+
+/// A desktop that records calls and returns a tiny fake screenshot.
+#[derive(Default)]
+pub struct MockDesktop {
+    pub calls: Mutex<Vec<DesktopCall>>,
+}
+
+impl MockDesktop {
+    pub fn calls(&self) -> Vec<DesktopCall> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn log(&self, call: DesktopCall) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl Desktop for MockDesktop {
+    async fn screenshot(&self) -> Result<Screenshot> {
+        self.log(DesktopCall::Screenshot);
+        Ok(Screenshot { jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9], width: 1920, height: 1080 })
+    }
+    async fn move_pointer(&self, to: Point) -> Result<()> {
+        self.log(DesktopCall::Move(to));
+        Ok(())
+    }
+    async fn click(&self, at: Point, button: Button, double: bool) -> Result<()> {
+        self.log(DesktopCall::Click(at, button, double));
+        Ok(())
+    }
+    async fn scroll(&self, at: Point, pixels: i32) -> Result<()> {
+        self.log(DesktopCall::Scroll(at, pixels));
+        Ok(())
+    }
+    async fn type_text(&self, text: &str) -> Result<()> {
+        self.log(DesktopCall::Type(text.into()));
+        Ok(())
+    }
+    async fn key(&self, chord: &Chord) -> Result<()> {
+        self.log(DesktopCall::Key(chord.clone()));
+        Ok(())
+    }
+}
+
+/// Answers confirmations from a script, then `Run`.
+pub struct ScriptedConfirm(pub Mutex<VecDeque<Decision>>);
+
+impl ScriptedConfirm {
+    pub fn new(decisions: impl IntoIterator<Item = Decision>) -> Self {
+        Self(Mutex::new(decisions.into_iter().collect()))
+    }
+}
+
+#[async_trait]
+impl Confirmer for ScriptedConfirm {
+    async fn confirm(&self, _: WorkerId, _: &Action) -> Decision {
+        self.0.lock().unwrap().pop_front().unwrap_or(Decision::Run)
+    }
+}
+
+/// A tool that echoes its args.
+pub struct EchoTool;
+
+#[async_trait]
+impl Tool for EchoTool {
+    fn name(&self) -> &'static str {
+        "echo"
+    }
+    fn usage(&self) -> &'static str {
+        "echo back args. args: {\"text\":string}"
+    }
+    async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        Ok(ToolOutput { message: format!("echo {}", args["text"].as_str().unwrap_or("")), ..ToolOutput::default() })
+    }
+}

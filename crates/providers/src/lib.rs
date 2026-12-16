@@ -1,0 +1,62 @@
+//! cc-providers: LLM clients implementing [`cc_core::traits::ChatModel`] and
+//! [`cc_core::traits::RealtimeModel`].
+//!
+//! | Provider   | Chat (planning steps)         | Live voice              |
+//! |------------|-------------------------------|-------------------------|
+//! | Anthropic  | Messages API                  | — (use pipeline voice)  |
+//! | OpenAI     | Chat Completions (+ compatible servers) | Realtime API (WebSocket) |
+//! | Gemini     | generateContent               | Live API (WebSocket)    |
+//! | Demo       | canned offline replies        | —                       |
+
+pub mod anthropic;
+pub mod catalog;
+pub mod demo;
+pub mod gemini;
+mod http;
+pub mod openai;
+pub mod realtime;
+
+use cc_core::config::{LiveProvider, ModelConfig, ProviderKind, VoiceConfig};
+use cc_core::traits::{ChatModel, RealtimeModel};
+use cc_core::{CoreError, Result};
+use std::sync::Arc;
+
+/// Build the chat model selected in config. `api_key` is required except for `demo`.
+pub fn chat_model(config: &ModelConfig, api_key: Option<String>) -> Result<Arc<dyn ChatModel>> {
+    let need_key = || {
+        api_key.clone().filter(|k| !k.is_empty()).ok_or_else(|| {
+            CoreError::Config(format!(
+                "no API key for {0}: run `cclinux key set {0}` or set {1}",
+                config.provider.key_name(),
+                config.provider.env_var()
+            ))
+        })
+    };
+    let model = config.model_id().to_string();
+    let endpoint = (!config.endpoint.is_empty()).then(|| config.endpoint.clone());
+    Ok(match config.provider {
+        ProviderKind::Demo => Arc::new(demo::DemoModel),
+        ProviderKind::Anthropic => Arc::new(anthropic::Anthropic::new(need_key()?, model, endpoint)),
+        // Local OpenAI-compatible servers often need no key.
+        ProviderKind::OpenAi => {
+            let key = if endpoint.is_some() { api_key.unwrap_or_default() } else { need_key()? };
+            Arc::new(openai::OpenAi::new(key, model, endpoint))
+        }
+        ProviderKind::Gemini => Arc::new(gemini::Gemini::new(need_key()?, model, endpoint)),
+    })
+}
+
+/// Build the live voice model selected in config.
+pub fn realtime_model(voice: &VoiceConfig, api_key: String) -> Arc<dyn RealtimeModel> {
+    let model = (!voice.live_model.is_empty()).then(|| voice.live_model.clone());
+    match voice.live_provider {
+        LiveProvider::OpenAi => Arc::new(realtime::openai::OpenAiRealtime::new(api_key, model)),
+        LiveProvider::Gemini => Arc::new(realtime::gemini::GeminiLive::new(api_key, model)),
+    }
+}
+
+/// Install the process-wide TLS crypto provider. Call once at startup, before any
+/// live (WebSocket) connection: two rustls backends are linked, so rustls cannot pick one.
+pub fn init_tls() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}

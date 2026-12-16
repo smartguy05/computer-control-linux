@@ -1,0 +1,45 @@
+//! Google Gemini `generateContent`.
+
+mod request;
+mod response;
+
+pub use request::build_body;
+pub use response::extract_text;
+
+use crate::{catalog, http};
+use async_trait::async_trait;
+use cc_core::Result;
+use cc_core::config::ProviderKind;
+use cc_core::traits::{ChatModel, StepRequest};
+
+pub const DEFAULT_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
+
+/// Gemini chat client. The key goes in the `x-goog-api-key` header, never the URL.
+pub struct Gemini {
+    key: String,
+    model: String,
+    base: String,
+}
+
+impl Gemini {
+    pub fn new(key: String, model: String, base: Option<String>) -> Self {
+        let base = base.unwrap_or_else(|| DEFAULT_BASE.into()).trim_end_matches('/').to_string();
+        Self { key, model, base }
+    }
+}
+
+#[async_trait]
+impl ChatModel for Gemini {
+    fn name(&self) -> String {
+        format!("gemini/{}", self.model)
+    }
+    fn supports_vision(&self) -> bool {
+        catalog::supports_vision(ProviderKind::Gemini, &self.model)
+    }
+    async fn complete(&self, request: &StepRequest) -> Result<String> {
+        let url = format!("{}/models/{}:generateContent", self.base, self.model);
+        let body = build_body(request);
+        let reply = http::post_json(&url, &[("x-goog-api-key", self.key.clone())], &body).await?;
+        extract_text(&reply)
+    }
+}

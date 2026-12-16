@@ -1,0 +1,29 @@
+//! Asking the user before an input action runs.
+
+use crate::action::Action;
+use crate::event::WorkerId;
+use async_trait::async_trait;
+
+/// The user's answer to a proposed input action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Run,
+    Skip,
+    Stop,
+}
+
+/// Something that can ask the user (the GTK panel, the CLI prompt, tests).
+#[async_trait]
+pub trait Confirmer: Send + Sync {
+    async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision;
+}
+
+/// Approves everything. Only used when `confirm_each_step` is off, and in tests.
+pub struct AutoConfirm;
+
+#[async_trait]
+impl Confirmer for AutoConfirm {
+    async fn confirm(&self, _: WorkerId, _: &Action) -> Decision {
+        Decision::Run
+    }
+}

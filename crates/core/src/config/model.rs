@@ -1,0 +1,203 @@
+//! Configuration data model. Every field has a default so partial files work.
+
+use crate::action::Pace;
+use serde::{Deserialize, Serialize};
+
+/// Which chat provider answers planning steps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderKind {
+    /// Offline canned replies, for trying the app without a key.
+    #[default]
+    Demo,
+    Anthropic,
+    /// OpenAI or any OpenAI-compatible Chat Completions endpoint.
+    OpenAi,
+    Gemini,
+}
+
+impl ProviderKind {
+    /// Keyring entry / env var stem for this provider's API key.
+    pub fn key_name(self) -> &'static str {
+        match self {
+            Self::Demo => "demo",
+            Self::Anthropic => "anthropic",
+            Self::OpenAi => "openai",
+            Self::Gemini => "gemini",
+        }
+    }
+
+    /// Environment variable checked before the keyring.
+    pub fn env_var(self) -> &'static str {
+        match self {
+            Self::Demo => "",
+            Self::Anthropic => "ANTHROPIC_API_KEY",
+            Self::OpenAi => "OPENAI_API_KEY",
+            Self::Gemini => "GEMINI_API_KEY",
+        }
+    }
+
+    /// A sensible default model id.
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Self::Demo => "demo",
+            Self::Anthropic => "claude-sonnet-5-5",
+            Self::OpenAi => "gpt-5.2",
+            Self::Gemini => "gemini-3-flash",
+        }
+    }
+}
+
+/// Chat model settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelConfig {
+    pub provider: ProviderKind,
+    /// Empty means [`ProviderKind::default_model`].
+    pub model: String,
+    /// Override the API base URL (e.g. a local OpenAI-compatible server).
+    pub endpoint: String,
+    pub max_tokens: u32,
+}
+
+impl Default for ModelConfig {
+    fn default() -> Self {
+        Self { provider: ProviderKind::Demo, model: String::new(), endpoint: String::new(), max_tokens: 1024 }
+    }
+}
+
+impl ModelConfig {
+    /// The model id to use.
+    pub fn model_id(&self) -> &str {
+        if self.model.is_empty() { self.provider.default_model() } else { &self.model }
+    }
+}
+
+/// How voice works.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceMode {
+    /// No microphone; text only.
+    Off,
+    /// Local STT → chat model → local TTS. Works with every provider.
+    #[default]
+    Pipeline,
+    /// Streaming speech-to-speech API (OpenAI Realtime or Gemini Live).
+    Live,
+}
+
+/// Which live API to use in [`VoiceMode::Live`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LiveProvider {
+    #[default]
+    OpenAi,
+    Gemini,
+}
+
+/// Speech settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub mode: VoiceMode,
+    /// Speak replies aloud.
+    pub speak_replies: bool,
+    /// whisper.cpp CLI binary (`whisper-cli`) and model file.
+    pub whisper_bin: String,
+    pub whisper_model: String,
+    /// piper binary and `.onnx` voice.
+    pub piper_bin: String,
+    pub piper_voice: String,
+    pub live_provider: LiveProvider,
+    /// Model id for the live API; empty = provider default.
+    pub live_model: String,
+    /// Voice name for the live API; empty = provider default.
+    pub live_voice: String,
+    /// Stop recording after this much trailing silence.
+    pub silence_ms: u32,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            mode: VoiceMode::Pipeline,
+            speak_replies: true,
+            whisper_bin: "whisper-cli".into(),
+            whisper_model: "~/.local/share/cclinux/models/ggml-base.en.bin".into(),
+            piper_bin: "piper".into(),
+            piper_voice: "~/.local/share/cclinux/voices/en_US-lessac-medium.onnx".into(),
+            live_provider: LiveProvider::OpenAi,
+            live_model: String::new(),
+            live_voice: String::new(),
+            silence_ms: 900,
+        }
+    }
+}
+
+/// Desktop control and safety.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControlConfig {
+    /// Attach a screenshot to requests.
+    pub screen_context: bool,
+    /// Allow click/scroll/type/key. Off by default.
+    pub allow_actions: bool,
+    /// Ask before every input action (strongly recommended).
+    pub confirm_each_step: bool,
+    pub pace: Pace,
+    /// Maximum model steps per turn.
+    pub max_steps: usize,
+    /// Longest side of the screenshot sent to the model, in pixels.
+    pub screenshot_max_side: u32,
+    pub jpeg_quality: u8,
+}
+
+impl Default for ControlConfig {
+    fn default() -> Self {
+        Self {
+            screen_context: false,
+            allow_actions: false,
+            confirm_each_step: true,
+            pace: Pace::Standard,
+            max_steps: 20,
+            screenshot_max_side: 1568,
+            jpeg_quality: 80,
+        }
+    }
+}
+
+/// Interface settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiConfig {
+    /// Show the tray icon.
+    pub tray: bool,
+    /// Preferred global shortcut, in GTK accelerator syntax (the portal may let the user change it).
+    pub hotkey: String,
+    /// Where tools save files; empty = `~/Pictures/cclinux`.
+    pub output_dir: String,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self { tray: true, hotkey: "<Super><Alt>space".into(), output_dir: String::new() }
+    }
+}
+
+/// Root configuration.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub model: ModelConfig,
+    pub voice: VoiceConfig,
+    pub control: ControlConfig,
+    pub ui: UiConfig,
+}
+
+/// Expand a leading `~/` using `$HOME`.
+pub fn expand_home(path: &str) -> std::path::PathBuf {
+    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+        _ => std::path::PathBuf::from(path),
+    }
+}

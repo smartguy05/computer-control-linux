@@ -1,0 +1,21 @@
+//! cc-core: platform-free logic for computer-control-linux.
+//!
+//! This crate owns the action model the LLM emits, the agent turn loop, parallel
+//! worker coordination, prompt construction, configuration, and the *traits* that
+//! platform crates (providers, desktop, audio, tools) implement. It performs no
+//! network, audio, or desktop I/O itself, so everything here is unit-testable
+//! with the mocks in [`testing`].
+
+pub mod action;
+pub mod config;
+pub mod error;
+pub mod event;
+pub mod prompt;
+pub mod session;
+pub mod testing;
+pub mod traits;
+pub mod workers;
+
+pub use action::{Action, ActionKind, Pace};
+pub use error::{CoreError, Result};
+pub use event::AgentEvent;

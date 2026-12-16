@@ -1,0 +1,293 @@
+//! The agent turn loop.
+//!
+//! ```text
+//! request ─► [screenshot] ─► model step ─► parse action ─┬─ done/point/highlight ─► reply
+//!                 ▲                                       ├─ tool ─► run tool ─┐
+//!                 └──────────── record outcome ◄──────────┴─ input ─► confirm ─► execute
+//! ```
+
+use super::{CancelFlag, Confirmer, Decision, History, ToolBox};
+use crate::action::{Action, ActionKind, Pace, keys, parse_action};
+use crate::config::Config;
+use crate::error::{CoreError, Result};
+use crate::event::{AgentEvent, WorkerId};
+use crate::prompt::{StepContext, StepRecord, SystemPrompt};
+use crate::traits::{ChatModel, Desktop, ImagePart, StepRequest};
+use std::sync::Arc;
+use tokio::sync::mpsc::UnboundedSender;
+
+/// Invalid replies tolerated in a row before the turn fails.
+const MAX_PARSE_RETRIES: usize = 2;
+
+/// Behaviour switches for an [`Agent`], usually derived from [`Config`].
+#[derive(Debug, Clone)]
+pub struct AgentSettings {
+    pub screen_context: bool,
+    pub allow_actions: bool,
+    pub confirm_each_step: bool,
+    pub pace: Pace,
+    pub max_steps: usize,
+    pub max_tokens: u32,
+}
+
+impl Default for AgentSettings {
+    fn default() -> Self {
+        Self::from(&Config::default())
+    }
+}
+
+impl From<&Config> for AgentSettings {
+    fn from(c: &Config) -> Self {
+        Self {
+            screen_context: c.control.screen_context,
+            allow_actions: c.control.allow_actions,
+            confirm_each_step: c.control.confirm_each_step,
+            pace: c.control.pace,
+            max_steps: c.control.max_steps.max(1),
+            max_tokens: c.model.max_tokens,
+        }
+    }
+}
+
+/// One assistant: a model, optional desktop access, tools and conversation memory.
+pub struct Agent {
+    pub model: Arc<dyn ChatModel>,
+    pub desktop: Option<Arc<dyn Desktop>>,
+    pub tools: ToolBox,
+    pub confirmer: Arc<dyn Confirmer>,
+    pub settings: AgentSettings,
+    pub history: History,
+}
+
+/// Per-turn state passed around the loop.
+struct Turn<'a> {
+    worker: WorkerId,
+    request: &'a str,
+    events: &'a UnboundedSender<AgentEvent>,
+    cancel: &'a CancelFlag,
+    steps: Vec<StepRecord>,
+}
+
+impl Turn<'_> {
+    fn emit(&self, event: AgentEvent) {
+        // A closed receiver just means nobody is listening; the turn still completes.
+        let _ = self.events.send(event);
+    }
+    fn status(&self, text: &str) {
+        self.emit(AgentEvent::Status { worker: self.worker, text: text.into() });
+    }
+    fn record(&mut self, action: Action, outcome: impl Into<String>) {
+        self.steps.push(StepRecord { action, outcome: outcome.into() });
+    }
+}
+
+impl Agent {
+    /// Whether this agent will attach screenshots.
+    fn uses_screen(&self) -> bool {
+        self.settings.screen_context && self.desktop.is_some() && self.model.supports_vision()
+    }
+
+    fn system_prompt(&self) -> String {
+        SystemPrompt {
+            screen: self.uses_screen(),
+            control: self.uses_screen() && self.settings.allow_actions,
+            tools: self.tools.docs(),
+        }
+        .render()
+    }
+
+    /// Run one user request to completion and return the final answer.
+    ///
+    /// Emits `Started`, progress events, then `Reply` or `Error`, then `Finished`.
+    pub async fn run_turn(
+        &mut self,
+        worker: WorkerId,
+        request: &str,
+        events: &UnboundedSender<AgentEvent>,
+        cancel: &CancelFlag,
+    ) -> Result<String> {
+        let mut turn = Turn { worker, request, events, cancel, steps: Vec::new() };
+        turn.emit(AgentEvent::Started { worker, prompt: request.into() });
+        let result = self.drive(&mut turn).await;
+        match &result {
+            Ok(answer) => {
+                self.history.push(request, answer);
+                turn.emit(AgentEvent::Reply { worker, text: answer.clone() });
+            }
+            Err(e) => turn.emit(AgentEvent::Error { worker, message: e.to_string() }),
+        }
+        turn.emit(AgentEvent::Finished { worker });
+        result
+    }
+
+    async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
+        let system = self.system_prompt();
+        let mut parse_failures = 0;
+        for _ in 0..self.settings.max_steps {
+            if turn.cancel.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+            let image = self.capture(turn).await?;
+            let request = StepRequest {
+                system: system.clone(),
+                history: self.history.turns().to_vec(),
+                user: StepContext { request: turn.request, steps: &turn.steps, focused: self.focused().await }
+                    .render(),
+                image,
+                json: true,
+                max_tokens: self.settings.max_tokens,
+            };
+            turn.status("Thinking…");
+            let raw = self.model.complete(&request).await?;
+            if turn.cancel.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+            let action = match parse_action(&raw) {
+                Ok(a) => {
+                    parse_failures = 0;
+                    a
+                }
+                Err(e) if parse_failures < MAX_PARSE_RETRIES => {
+                    parse_failures += 1;
+                    tracing::warn!("model reply rejected: {e}");
+                    turn.record(Action::done("(invalid reply)"), format!("rejected: {e}. Reply with one valid JSON action."));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            turn.emit(AgentEvent::Planned { worker: turn.worker, action: action.clone() });
+            if let Some(answer) = self.apply(turn, action).await? {
+                return Ok(answer);
+            }
+        }
+        Err(CoreError::StepLimit(self.settings.max_steps))
+    }
+
+    async fn capture(&self, turn: &Turn<'_>) -> Result<Option<ImagePart>> {
+        if !self.uses_screen() {
+            return Ok(None);
+        }
+        let Some(desktop) = &self.desktop else { return Ok(None) };
+        turn.status("Looking at the screen…");
+        let shot = desktop.screenshot().await?;
+        Ok(Some(ImagePart { jpeg: shot.jpeg, width: shot.width, height: shot.height }))
+    }
+
+    async fn focused(&self) -> Option<String> {
+        if !self.uses_screen() {
+            return None;
+        }
+        let app = self.desktop.as_ref()?.focused_app().await?;
+        Some(match app.window_title {
+            Some(title) => format!("{} — {title}", app.name),
+            None => app.name,
+        })
+    }
+
+    /// Apply one action. Returns `Some(answer)` when the turn is over.
+    async fn apply(&self, turn: &mut Turn<'_>, action: Action) -> Result<Option<String>> {
+        let worker = turn.worker;
+        match action.action {
+            ActionKind::Done => Ok(Some(action.message.unwrap_or_default())),
+            ActionKind::Point | ActionKind::Highlight => {
+                let message = action.message.clone().unwrap_or_default();
+                if let Some(rect) = action.rect() {
+                    turn.emit(AgentEvent::Highlight { worker, rect, message: message.clone() });
+                }
+                // Moving the real pointer is visible feedback that works even without an overlay.
+                if let (Some(desktop), Some(p), true) = (&self.desktop, action.point(), self.settings.allow_actions) {
+                    if let Err(e) = desktop.move_pointer(p).await {
+                        tracing::debug!("could not move pointer for guidance: {e}");
+                    }
+                }
+                Ok(Some(message))
+            }
+            ActionKind::Tool => self.run_tool(turn, action).await,
+            _ => {
+                self.run_input(turn, action).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    async fn run_tool(&self, turn: &mut Turn<'_>, action: Action) -> Result<Option<String>> {
+        let name = action.name.clone().unwrap_or_default();
+        let Some(tool) = self.tools.get(&name) else {
+            let known = self.tools.names().join(", ");
+            turn.record(action, format!("unknown tool; available: {known}"));
+            return Ok(None);
+        };
+        turn.status(&format!("Using {name}…"));
+        let args = action.args.clone().unwrap_or(serde_json::Value::Null);
+        match tool.run(args).await {
+            Ok(out) => {
+                turn.emit(AgentEvent::ToolOutput {
+                    worker: turn.worker,
+                    name: name.clone(),
+                    message: out.message.clone(),
+                    files: out.files.clone(),
+                });
+                let finish = out.finish;
+                let message = out.message.clone();
+                turn.record(action, format!("ok: {message}"));
+                Ok(finish.then_some(message))
+            }
+            Err(e) => {
+                turn.record(action, format!("failed: {e}"));
+                Ok(None)
+            }
+        }
+    }
+
+    async fn run_input(&self, turn: &mut Turn<'_>, action: Action) -> Result<()> {
+        let worker = turn.worker;
+        let Some(desktop) = self.desktop.clone().filter(|_| self.settings.allow_actions) else {
+            turn.record(action, "not allowed: desktop input is disabled; guide with point or highlight instead");
+            return Ok(());
+        };
+        if self.settings.confirm_each_step {
+            turn.status(&format!("Waiting for approval: {}", action.label()));
+            match self.confirmer.confirm(worker, &action).await {
+                Decision::Run => {}
+                Decision::Skip => {
+                    turn.emit(AgentEvent::Skipped { worker, action: action.clone() });
+                    turn.record(action, "skipped by the user; choose another step or finish");
+                    return Ok(());
+                }
+                Decision::Stop => return Err(CoreError::Cancelled),
+            }
+        }
+        if turn.cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        tokio::time::sleep(self.settings.pace.before_input()).await;
+        let outcome = execute(desktop.as_ref(), &action).await;
+        match outcome {
+            Ok(()) => {
+                turn.emit(AgentEvent::Executed { worker, action: action.clone() });
+                tokio::time::sleep(self.settings.pace.settle(&action)).await;
+                turn.record(action, "ok");
+            }
+            Err(e) => turn.record(action, format!("failed: {e}")),
+        }
+        Ok(())
+    }
+}
+
+/// Send one validated input action to the desktop.
+pub async fn execute(desktop: &dyn Desktop, action: &Action) -> Result<()> {
+    let at = || action.point().ok_or_else(|| CoreError::InvalidAction("missing x/y".into()));
+    match action.action {
+        ActionKind::Click => {
+            desktop.click(at()?, action.button.unwrap_or_default(), action.double == Some(true)).await
+        }
+        ActionKind::Scroll => desktop.scroll(at()?, action.pixels.unwrap_or(0)).await,
+        ActionKind::Type => desktop.type_text(action.text.as_deref().unwrap_or("")).await,
+        ActionKind::Key => {
+            let chord = keys::parse_chord(action.text.as_deref().unwrap_or(""))
+                .map_err(CoreError::InvalidAction)?;
+            desktop.key(&chord).await
+        }
+        _ => Ok(()),
+    }
+}
