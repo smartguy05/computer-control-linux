@@ -27,6 +27,7 @@ pub fn supports_vision(provider: ProviderKind, model: &str) -> bool {
             m.starts_with("gpt-4o")
                 || m.starts_with("gpt-4.1")
                 || m.starts_with("gpt-5")
+                || m.starts_with("gpt-6")
                 || m.starts_with("o3")
                 || m.starts_with("o4")
                 || [
@@ -55,7 +56,7 @@ mod tests {
             ProviderKind::Anthropic,
             "claude-sonnet-5-5"
         ));
-        assert!(supports_vision(ProviderKind::OpenAi, "gpt-5.2"));
+        assert!(supports_vision(ProviderKind::OpenAi, "gpt-6.3-astra"));
         assert!(supports_vision(ProviderKind::OpenAi, "qwen2.5vl:7b"));
         assert!(!supports_vision(ProviderKind::OpenAi, "llama3.1:8b"));
         assert!(!supports_vision(ProviderKind::OpenAi, "gpt-3.5-turbo"));

@@ -1,0 +1,34 @@
+# ~/.config/cclinux/config.toml — every key is optional.
+# API keys are NOT stored here: run `cclinux key set anthropic|openai|gemini`.
+
+[model]
+provider = "anthropic"          # demo | anthropic | openai | gemini
+model = ""                      # empty = provider default (see docs/PROVIDERS.md)
+endpoint = ""                   # e.g. "http://localhost:11434/v1" for Ollama (provider = "openai")
+max_tokens = 1024
+
+[voice]
+mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | live (speech-to-speech API)
+speak_replies = true
+whisper_bin = "whisper-cli"
+whisper_model = "~/.local/share/cclinux/models/ggml-base.en.bin"
+piper_bin = "piper"
+piper_voice = "~/.local/share/cclinux/voices/en_US-lessac-medium.onnx"
+live_provider = "openai"        # openai (Realtime) | gemini (Live)
+live_model = ""                 # empty = provider default
+live_voice = ""
+silence_ms = 900
+
+[control]
+screen_context = true           # send a screenshot with each request
+allow_actions = false           # let the model click/type/scroll/press keys
+confirm_each_step = true        # ask before every input action (keep this on)
+pace = "standard"               # responsive | standard | guided
+max_steps = 20
+screenshot_max_side = 1568
+jpeg_quality = 80
+
+[ui]
+tray = true
+hotkey = "<Super><Alt>space"    # suggested to GNOME; you can change it in the dialog
+output_dir = ""                 # charts, diagrams, drafts; empty = ~/Pictures/cclinux

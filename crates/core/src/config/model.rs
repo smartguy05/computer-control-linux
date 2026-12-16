@@ -42,8 +42,8 @@ impl ProviderKind {
         match self {
             Self::Demo => "demo",
             Self::Anthropic => "claude-sonnet-5-5",
-            Self::OpenAi => "gpt-5.2",
-            Self::Gemini => "gemini-3-flash",
+            Self::OpenAi => "gpt-6.3-astra",
+            Self::Gemini => "gemini-flash-latest",
         }
     }
 }

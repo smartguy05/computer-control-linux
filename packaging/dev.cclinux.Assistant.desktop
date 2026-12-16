@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Computer Control
+GenericName=AI Desktop Assistant
+Comment=Talk to an AI that can see your screen and work in your apps
+Exec=cclinux run
+Icon=audio-input-microphone
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=assistant;ai;voice;claude;gpt;gemini;
+StartupNotify=false
+X-GNOME-UsesNotifications=true
