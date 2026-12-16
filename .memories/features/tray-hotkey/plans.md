@@ -1,4 +1,5 @@
-# tray-hotkey — Plans
+# tray-hotkey: Plans
 
-_Scope: Tray icon (StatusNotifierItem via ksni) and global hotkey (portal / GNOME custom shortcut + IPC) (crates/ui/src/tray.rs, crates/app/src/ipc.rs)._
+> Tray (crates/ui/src/tray.rs, ksni) and global shortcuts (desktop/src/portal/global_shortcuts.rs), IPC (app/src/ipc.rs).
 
+- (none yet)

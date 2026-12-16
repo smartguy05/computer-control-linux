@@ -1,4 +1,5 @@
-# tools-charts — Completed
+# tools-charts: Completed
 
-_Scope: Chart tool: bar/line/pie to PNG+SVG (crates/tools/src/chart)._
+> crates/tools/src/chart/*, svg.rs.
 
+- 2026-12-16: Chart tool with validation and tests, rendering visually checked (pie and bar PNGs)

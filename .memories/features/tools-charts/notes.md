@@ -1,4 +1,6 @@
-# tools-charts — Notes
+# tools-charts: Notes
 
-_Scope: Chart tool: bar/line/pie to PNG+SVG (crates/tools/src/chart)._
+> crates/tools/src/chart/*, svg.rs.
 
+- Bar, line and pie with one or more series. nice_scale picks the axis ticks. Okabe–Ito palette (colour-blind safe).
+- Writes both SVG and PNG (resvg with the system fonts) to ~/Pictures/cclinux.

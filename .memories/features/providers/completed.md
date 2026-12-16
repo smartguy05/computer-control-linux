@@ -1,4 +1,9 @@
-# providers — Completed
+# providers: Completed
 
-_Scope: Chat model clients: Anthropic, OpenAI-compatible, Gemini, demo (crates/providers)._
+> Chat model clients: crates/providers/src/{anthropic,openai,gemini,demo}, http.rs, catalog.rs; ProviderKind in crates/core/src/config/model.rs.
 
+- 2026-12-16: Anthropic, OpenAI-compatible, Gemini and demo clients with request/response modules
+- 2026-12-16: Shared HTTP client: 90 s timeout, one retry on 429/5xx/connect errors, error redaction
+- 2026-12-16: Vision guess from the model name (catalog.rs), including the gpt-6 prefix
+- 2026-12-16: wiremock tests for all three HTTP providers
+- 2026-12-16: Default IDs updated to gpt-6.3-astra and gemini-flash-latest

@@ -1,4 +1,5 @@
-# app-control — Gotchas
+# app-control: Gotchas
 
-_Scope: Launch/switch apps via .desktop entries, focused app via AT-SPI (crates/desktop/src/apps, crates/desktop/src/a11y, crates/tools/src/apps.rs)._
+> Launching and opening: crates/desktop/src/apps/*, crates/tools/src/{apps.rs,drafts/}, calculator.rs.
 
+- Snap apps live in /var/lib/snapd/desktop/applications. That path is added explicitly besides XDG_DATA_DIRS (desktop_entry.rs). Flatpak exports come through XDG_DATA_DIRS.

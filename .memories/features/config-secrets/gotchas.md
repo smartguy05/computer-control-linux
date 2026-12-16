@@ -1,4 +1,6 @@
-# config-secrets — Gotchas
+# config-secrets: Gotchas
 
-_Scope: config.toml under XDG dirs; API keys in Secret Service keyring or env vars (crates/core/src/config, crates/app/src/secrets.rs)._
+> crates/core/src/config/*, crates/app/src/secrets.rs.
 
+- The keyring crate needs a Secret Service (gnome-keyring). Headless sessions have none, so use env vars there.
+- Never log a key. http.rs redacts `key=` in error text.

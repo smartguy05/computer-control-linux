@@ -1,0 +1,51 @@
+# Action protocol
+
+For each step the model replies with **exactly one JSON object**. Surrounding prose is ignored, and the
+first balanced `{…}` is used (`core/src/action/parse.rs`). A reply with no JSON is treated as
+`{"action":"done","message":<the text>}`.
+
+Coordinates are **fractions of the screenshot** from 0 to 1, with the origin at the top left. They
+map to the monitor that receives input.
+
+| action | fields | effect | needs `allow_actions` |
+|---|---|---|---|
+| `done` | `message` | final answer to the user (spoken in voice mode) | no |
+| `point` | `x`,`y`,`message` | show a spot on the preview and end the turn | no |
+| `highlight` | `x`,`y`,`width`,`height`,`message` | show a rectangle and end the turn | no |
+| `click` | `x`,`y`, optional `button`: left/right/middle, `double` | move and click | yes |
+| `scroll` | `x`,`y`,`pixels` (positive = up, \|p\| ≤ 1200) | move and scroll (~100 px per wheel step) | yes |
+| `type` | `text` (≤ 240 chars, single line) | type Unicode text | yes |
+| `key` | `text`: chord like `ctrl+l`, `super`, `alt+f4`, `shift+tab` | press a key chord | yes |
+| `tool` | `name`, `args` (object) | run a tool; its output goes back to the model | no |
+
+Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=240`, `MAX_SCROLL=1200`,
+`MAX_MESSAGE_CHARS=4096`.
+
+Key names: `return/enter tab escape backspace delete space up down left right home end pageup
+pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift super`
+(`core/src/action/keys.rs`, mapped to X keysyms in `desktop/src/input/keysym.rs`).
+
+## Tools (`crates/tools`)
+| name | args | output |
+|---|---|---|
+| `calculator` | `{"expression":"(3+4)*2^3"}` | number |
+| `chart` | `{"kind":"bar"\|"line"\|"pie","title","labels":[…],"values":[…]}` or `"series":[{"name","values":[…]}]` | PNG+SVG in `~/Pictures/cclinux` |
+| `diagram` | `{"title","direction":"right"\|"down","nodes":["A","B"],"edges":[[0,1],[1,2,"label"]]}` | PNG+SVG |
+| `open_app` | `{"name":"firefox"}` | launches the best-matching .desktop entry |
+| `open` | `{"target":"https://…" \| "/path" \| "~/path"}` | opens with the default app |
+| `draft_email` | `{"to","subject","body","attachments":[paths]}` | `.eml` draft (X-Unsent), opened in the mail client |
+
+Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
+
+## Feedback the model receives
+Each step lists what has already happened this turn, for example `clicked (0.52, 0.31)`,
+`rejected: <parse error>`, `skipped by the user`, `not allowed: desktop input is disabled`, or
+`unknown tool; available: …`. The focused window title is labelled *untrusted data*.
+
+## Pacing (`control.pace`)
+`responsive`, `standard` or `guided` set the delay before input and the settle time after it
+(`core/src/action/pace.rs`). Use `guided` when you want to watch each step.
+
+## Changing the protocol
+Update `core/src/prompt/templates/*.md`, this file, `core/src/action/*` tests and
+`core/src/session/live.rs` (the live tool schema) together.

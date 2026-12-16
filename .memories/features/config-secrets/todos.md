@@ -1,4 +1,5 @@
-# config-secrets — TODOs
+# config-secrets: Todos
 
-_Scope: config.toml under XDG dirs; API keys in Secret Service keyring or env vars (crates/core/src/config, crates/app/src/secrets.rs)._
+> crates/core/src/config/*, crates/app/src/secrets.rs.
 
+- [ ] Hot-reload config on change

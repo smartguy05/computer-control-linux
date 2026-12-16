@@ -1,0 +1,40 @@
+# Troubleshooting
+
+Start with:
+```bash
+cclinux doctor --screenshot --input
+```
+For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
+
+| symptom | fix |
+|---|---|
+| `doctor`: portal not found | `sudo apt install xdg-desktop-portal xdg-desktop-portal-gnome`, then log out and back in |
+| screenshot denied | Settings → Apps → cclinux → allow screenshots, or `flatpak permission-reset dev.cclinux.Assistant` |
+| consent dialog every time | the token file isn't writable, or you chose "don't remember"; check `~/.local/share/cclinux/` |
+| clicks land in the wrong place | scaling or multi-monitor; check the monitor `doctor --input` reports and file a bug in `.memories/bugs/` |
+| typed characters wrong or missing | non-keymap Unicode keysyms may be ignored by Mutter; use plain ASCII or paste |
+| no tray icon | `sudo apt install gnome-shell-extension-appindicator` and enable it in Extensions |
+| hotkey does nothing | accept the GNOME shortcut dialog, or bind `cclinux toggle` as a custom shortcut |
+| `toggle`: "is cclinux running?" | start `cclinux run` (or install with `--autostart`) |
+| no mic or speaker | `pactl list short sources` / `sinks`; check the default device in Settings → Sound |
+| STT empty | check `whisper_bin` and `whisper_model` paths (`scripts/download-models.sh`) |
+| no speech | check `piper_bin` and `piper_voice`; espeak-ng is used as a fallback |
+| echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
+| 401/403 | `cclinux key status`; re-run `cclinux key set <provider>` |
+| 404 model not found | model IDs change; set `[model] model` to a current one (docs/PROVIDERS.md) |
+
+## Manual test checklist (real Ubuntu 26.04 desktop)
+These can't run in CI. Record the results in the matching `.memories/features/*/notes.md`.
+1. `cclinux doctor` shows all OK. With `--screenshot` you get one dialog, and later runs need none.
+2. `cclinux doctor --input` shows the RemoteDesktop dialog once. Run it again and no dialog appears.
+3. `cclinux ask --screen "what app is focused?"` gives a sensible answer.
+4. `cclinux ask --screen --act "open the Activities overview"` proposes `key super`; confirm it and the
+   overview opens.
+5. Click accuracy: ask it to click a named button on 100 % and 200 % scaling, and on a second monitor.
+6. Typing: `type` with `héllo – 你好` in gedit.
+7. Scroll ±400 in Firefox.
+8. Panel: hotkey toggles; Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
+9. Pipeline voice: mic button → speak → transcript appears → reply is spoken → talking interrupts it.
+10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.
+11. Tools: chart, diagram, open_app firefox, draft_email.
+12. "meanwhile …" runs a second assistant while the first is busy.

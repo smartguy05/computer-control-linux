@@ -1,4 +1,6 @@
-# parallel-assistants — TODOs
+# parallel-assistants: Todos
 
-_Scope: Up to 3 assistants; 'meanwhile…' routes to an extra one (crates/core/src/workers)._
+> crates/core/src/workers/{coordinator,routing}.rs.
 
+- [ ] Show which worker owns each bubble more clearly in the panel
+- [ ] Per-worker cancel from the UI

@@ -1,4 +1,5 @@
-# tools-diagrams — Plans
+# tools-diagrams: Plans
 
-_Scope: Diagram tool: boxes and arrows to SVG/PNG (crates/tools/src/diagram)._
+> crates/tools/src/diagram/{mod,layout,render}.rs.
 
+- (none yet)

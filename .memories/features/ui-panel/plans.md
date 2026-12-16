@@ -1,4 +1,5 @@
-# ui-panel — Plans
+# ui-panel: Plans
 
-_Scope: GTK4 floating panel: transcript, input, step confirmation, screenshot preview (crates/ui/src/panel)._
+> GTK4 panel: crates/ui/src/panel/*, style.css, messages.rs.
 
+- Consider libadwaita for a native GNOME look if the extra dependency is acceptable.

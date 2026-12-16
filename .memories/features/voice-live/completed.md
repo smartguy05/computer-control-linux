@@ -1,4 +1,8 @@
-# voice-live — Completed
+# voice-live: Completed
 
-_Scope: Live speech-to-speech: OpenAI Realtime and Gemini Live over WebSocket (crates/providers/src/realtime, crates/app live loop)._
+> Speech-to-speech APIs: crates/providers/src/realtime/{openai,gemini}, crates/core/src/session/live.rs, crates/app/src/voice.rs (run_live).
 
+- 2026-12-16: WsSession generic WebSocket wrapper
+- 2026-12-16: OpenAI Realtime and Gemini Live event encode/decode with tests
+- 2026-12-16: Live tool bridge in cc-core
+- 2026-12-16: Daemon live loop

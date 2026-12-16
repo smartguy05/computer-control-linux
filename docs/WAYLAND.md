@@ -1,0 +1,42 @@
+# Wayland and GNOME
+
+Wayland gives apps no global screen or input access. Everything goes through **XDG desktop
+portals** (`xdg-desktop-portal-gnome`), called with [ashpd](https://crates.io/crates/ashpd).
+
+| need | portal | code | consent |
+|---|---|---|---|
+| screenshot | `org.freedesktop.portal.Screenshot` (non-interactive) | `desktop/src/portal/screenshot.rs` | GNOME asks once ("Allow cclinux to take screenshots?"), then remembers it in the permission store |
+| mouse and keyboard | `RemoteDesktop` + `ScreenCast` (for absolute pointer coordinates) | `desktop/src/portal/remote_desktop.rs` | dialog once; a restore token in `~/.local/share/cclinux/remote-desktop.token` (PersistMode `ExplicitlyRevoked`) skips it later |
+| global hotkeys | `GlobalShortcuts` (GNOME 48+) | `desktop/src/portal/global_shortcuts.rs` | GNOME shows a dialog to confirm or rebind the shortcuts |
+| monitor layout | `org.gnome.Mutter.DisplayConfig.GetCurrentState` (D-Bus) | `desktop/src/display.rs` | none |
+| open apps and files | `gio launch` / `gio open` | `desktop/src/apps/` | none |
+
+## Input details
+- Pointer: `NotifyPointerMotionAbsolute` on the ScreenCast stream of the target monitor. Fractions are
+  mapped to stream coordinates (`geometry.rs`).
+- Buttons: evdev codes `BTN_LEFT 0x110`, `BTN_RIGHT 0x111`, `BTN_MIDDLE 0x112`.
+- Scroll: discrete axis steps of about 100 px each.
+- Keys and text: `NotifyKeyboardKeysym` with X keysyms. Unicode characters use `0x01000000 + codepoint`.
+- If a call fails, the session is dropped and reconnects on the next action, using the restore token.
+
+## Multi-monitor
+Screenshots cover the whole desktop. They are cropped to the monitor that the input stream targets, or
+to the primary monitor, so fractions always refer to one monitor.
+
+## GNOME limits (by design, not bugs)
+- **No always-on-top or overlay windows** for normal clients, so there is no on-screen pointer or
+  highlight. The panel shows them on its screenshot preview, and the real pointer moves.
+- **Focus-stealing prevention** may stop `toggle` from raising the panel. GNOME then shows an
+  "is ready" notification.
+- The panel itself appears in screenshots. Hide it or move it to another monitor for clean captures.
+- Revoke permissions with `flatpak permission-reset dev.cclinux.Assistant` (it also works for host apps
+  with that app ID) or by deleting the token file.
+
+## App identity
+The portal identifies host apps by their systemd scope or `.desktop` file. That is why
+`dev.cclinux.Assistant.desktop` is installed and autostart uses an XDG autostart entry instead of a
+systemd unit.
+
+## Fallback hotkey
+If GlobalShortcuts is not available, add a GNOME custom shortcut (Settings → Keyboard → Custom
+Shortcuts) that runs `cclinux toggle`.

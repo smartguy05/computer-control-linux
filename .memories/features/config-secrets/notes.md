@@ -1,4 +1,6 @@
-# config-secrets — Notes
+# config-secrets: Notes
 
-_Scope: config.toml under XDG dirs; API keys in Secret Service keyring or env vars (crates/core/src/config, crates/app/src/secrets.rs)._
+> crates/core/src/config/*, crates/app/src/secrets.rs.
 
+- Config is TOML at ~/.config/cclinux/config.toml, and every key is optional (serde defaults). The example is in packaging/config.example.toml and is tested to parse.
+- Keys: env var first (ANTHROPIC_API_KEY/OPENAI_API_KEY/GEMINI_API_KEY), then the keyring service `cclinux`. `key set` reads stdin.

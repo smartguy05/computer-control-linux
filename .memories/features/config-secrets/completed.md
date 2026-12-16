@@ -1,4 +1,7 @@
-# config-secrets — Completed
+# config-secrets: Completed
 
-_Scope: config.toml under XDG dirs; API keys in Secret Service keyring or env vars (crates/core/src/config, crates/app/src/secrets.rs)._
+> crates/core/src/config/*, crates/app/src/secrets.rs.
 
+- 2026-12-16: Config load/save with tests
+- 2026-12-16: keyring set/clear/status
+- 2026-12-16: `cclinux config --init`

@@ -1,4 +1,5 @@
-# parallel-assistants — Plans
+# parallel-assistants: Plans
 
-_Scope: Up to 3 assistants; 'meanwhile…' routes to an extra one (crates/core/src/workers)._
+> crates/core/src/workers/{coordinator,routing}.rs.
 
+- Desktop input lock so only one worker injects input at a time.

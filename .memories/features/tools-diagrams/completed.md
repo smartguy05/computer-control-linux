@@ -1,4 +1,5 @@
-# tools-diagrams — Completed
+# tools-diagrams: Completed
 
-_Scope: Diagram tool: boxes and arrows to SVG/PNG (crates/tools/src/diagram)._
+> crates/tools/src/diagram/{mod,layout,render}.rs.
 
+- 2026-12-16: Diagram tool with layout tests and a visually checked PNG

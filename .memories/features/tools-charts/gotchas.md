@@ -1,4 +1,5 @@
-# tools-charts — Gotchas
+# tools-charts: Gotchas
 
-_Scope: Chart tool: bar/line/pie to PNG+SVG (crates/tools/src/chart)._
+> crates/tools/src/chart/*, svg.rs.
 
+- The tool description tells the model never to invent data and to read numbers from the screen or the user's message.

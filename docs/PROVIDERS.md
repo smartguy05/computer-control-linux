@@ -1,0 +1,53 @@
+# Providers
+
+Choose one with `[model] provider = …` in the config or `--demo`. Keys come from the env var or the
+keyring:
+
+```bash
+cclinux key set anthropic
+```
+```bash
+cclinux key status
+```
+
+| provider | key env var | default model (`config/model.rs`) | endpoint |
+|---|---|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | api.anthropic.com/v1/messages |
+| `openai` | `OPENAI_API_KEY` | `gpt-6.3-astra` | api.openai.com/v1/chat/completions, or `endpoint` |
+| `gemini` | `GEMINI_API_KEY` | `gemini-flash-latest` | generativelanguage.googleapis.com |
+| `demo` | none | offline keyword replies | none |
+
+> **Model IDs change often.** These defaults were checked in December 2026. If you get a 404 or
+> "model not found", set `model = "…"` to a current ID from the provider's model list.
+
+## OpenAI-compatible local servers
+```toml
+[model]
+provider = "openai"
+endpoint = "http://localhost:11434/v1"   # Ollama; LM Studio: http://localhost:1234/v1
+model = "qwen3-vl:8b"
+```
+A custom endpoint may run without a key. Vision is guessed from the model name (`providers/src/catalog.rs`:
+`-vl`, `llava`, `gemma3`, `pixtral`…). For a text-only model, keep `screen_context = false`.
+Official endpoints get `max_completion_tokens`, and other endpoints get `max_tokens`.
+
+## Live voice (`[voice] mode = "live"`)
+| live_provider | default model | voice | audio |
+|---|---|---|---|
+| `openai` (Realtime, GA protocol) | `gpt-realtime-2` | `marin` | PCM16 24 kHz both ways |
+| `gemini` (Live, BidiGenerateContent) | `gemini-3.8-live` | `Kore` | 16 kHz in, 24 kHz out |
+
+Override with `live_model` and `live_voice`. Claude has no speech-to-speech API, so with
+`provider = "anthropic"` use `mode = "pipeline"`.
+
+## Requests
+- One retry on 429, 5xx or connection errors (`providers/src/http.rs`), with a 90 s timeout.
+- The screenshot is sent as JPEG: image first, then text for Anthropic; `image_url` data URL for
+  OpenAI; `inlineData` for Gemini.
+- JSON mode is requested where supported (`response_format`, `responseMimeType`).
+- Error bodies are shortened and `key=` query values are redacted before logging.
+
+## Adding a provider
+1. Create `crates/providers/src/<name>/{mod,request,response}.rs` implementing `cc_core::traits::ChatModel`.
+2. Add a `ProviderKind` variant (key name, env var, default model) and the match arm in `providers/src/lib.rs`.
+3. Add wiremock tests in `crates/providers/tests/`.

@@ -1,4 +1,5 @@
-# app-control — Plans
+# app-control: Plans
 
-_Scope: Launch/switch apps via .desktop entries, focused app via AT-SPI (crates/desktop/src/apps, crates/desktop/src/a11y, crates/tools/src/apps.rs)._
+> Launching and opening: crates/desktop/src/apps/*, crates/tools/src/{apps.rs,drafts/}, calculator.rs.
 
+- (none yet)

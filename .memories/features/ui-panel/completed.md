@@ -1,4 +1,6 @@
-# ui-panel — Completed
+# ui-panel: Completed
 
-_Scope: GTK4 floating panel: transcript, input, step confirmation, screenshot preview (crates/ui/src/panel)._
+> GTK4 panel: crates/ui/src/panel/*, style.css, messages.rs.
 
+- 2026-12-16: Transcript, input, step confirm and screenshot preview with highlight
+- 2026-12-16: CSS with theme colours

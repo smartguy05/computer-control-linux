@@ -1,4 +1,5 @@
-# parallel-assistants — Gotchas
+# parallel-assistants: Gotchas
 
-_Scope: Up to 3 assistants; 'meanwhile…' routes to an extra one (crates/core/src/workers)._
+> crates/core/src/workers/{coordinator,routing}.rs.
 
+- All workers share one Desktop, so two workers acting at once can fight over input. The confirmation step is the guard today.

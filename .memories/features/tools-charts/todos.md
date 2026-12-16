@@ -1,4 +1,6 @@
-# tools-charts — TODOs
+# tools-charts: Todos
 
-_Scope: Chart tool: bar/line/pie to PNG+SVG (crates/tools/src/chart)._
+> crates/tools/src/chart/*, svg.rs.
 
+- [ ] Axis label rotation for long category names
+- [ ] Stacked bars

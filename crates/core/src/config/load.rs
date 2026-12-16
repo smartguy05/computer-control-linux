@@ -89,7 +89,8 @@ mod example_tests {
     #[test]
     fn example_config_parses() {
         let text = include_str!("../../../../packaging/config.example.toml");
-        let c: crate::config::Config = toml::from_str(text).expect("packaging/config.example.toml must parse");
+        let c: crate::config::Config =
+            toml::from_str(text).expect("packaging/config.example.toml must parse");
         assert!(!c.control.allow_actions);
         assert!(c.control.screen_context);
     }

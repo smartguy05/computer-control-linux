@@ -1,4 +1,7 @@
-# screen-understanding — TODOs
+# screen-understanding: Todos
 
-_Scope: Screenshot capture, downscale + JPEG, sent to vision models (crates/desktop/src/portal/screenshot.rs)._
+> Screenshots for the model: crates/desktop/src/portal/screenshot.rs, geometry.rs, display.rs; AgentEvent::Screen.
 
+- [ ] Implement AT-SPI focused app/window lookup (Desktop::focused_app currently returns None)
+- [ ] Optional PipeWire ScreenCast frame capture (faster than the Screenshot portal, no file)
+- [ ] Hide the panel automatically during capture (option)

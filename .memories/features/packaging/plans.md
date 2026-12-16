@@ -1,4 +1,5 @@
-# packaging — Plans
+# packaging: Plans
 
-_Scope: install.sh, model downloads, .desktop file, systemd user service (scripts/, packaging/)._
+> packaging/*, scripts/*, .github/workflows/ci.yml.
 
+- (none yet)

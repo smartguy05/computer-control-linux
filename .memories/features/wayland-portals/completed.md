@@ -1,4 +1,6 @@
-# wayland-portals — Completed
+# wayland-portals: Completed
 
-_Scope: XDG desktop portals on GNOME Wayland: Screenshot, ScreenCast, RemoteDesktop, GlobalShortcuts (crates/desktop/src/portal)._
+> XDG portal plumbing: crates/desktop/src/portal/*, ashpd 0.14.
 
+- 2026-12-16: Screenshot, RemoteDesktop, GlobalShortcuts and token modules
+- 2026-12-16: `cclinux doctor --screenshot --input`

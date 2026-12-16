@@ -1,4 +1,5 @@
-# parallel-assistants — Completed
+# parallel-assistants: Completed
 
-_Scope: Up to 3 assistants; 'meanwhile…' routes to an extra one (crates/core/src/workers)._
+> crates/core/src/workers/{coordinator,routing}.rs.
 
+- 2026-12-16: Coordinator with tests

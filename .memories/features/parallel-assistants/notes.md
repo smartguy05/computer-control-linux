@@ -1,4 +1,7 @@
-# parallel-assistants — Notes
+# parallel-assistants: Notes
 
-_Scope: Up to 3 assistants; 'meanwhile…' routes to an extra one (crates/core/src/workers)._
+> crates/core/src/workers/{coordinator,routing}.rs.
 
+- At most 3 workers (MAX_WORKERS). The primary keeps the conversation history, and extras are short-lived.
+- Routing prefixes: meanwhile, in parallel, at the same time, simultaneously (case-insensitive).
+- A generation counter drops queued requests after cancel_all.

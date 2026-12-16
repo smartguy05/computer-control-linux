@@ -1,4 +1,7 @@
-# computer-control — Completed
+# computer-control: Completed
 
-_Scope: Agent loop and input actions: point/highlight/click/scroll/type/key/tool/done (crates/core/src/session, crates/desktop/src/input)._
+> The action loop and input: crates/core/src/action, session/turn.rs, desktop/src/portal/remote_desktop.rs, input/keysym.rs.
 
+- 2026-12-16: Action schema, parser and chord parsing with tests
+- 2026-12-16: Agent loop with confirm, skip, stop, tool feedback and step limit (8 integration tests)
+- 2026-12-16: RemoteDesktop input session with restore token

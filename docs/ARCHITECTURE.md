@@ -1,0 +1,74 @@
+# Architecture
+
+## Layers
+```
+                 ┌────────────────────── crates/app (cclinux) ──────────────────────┐
+                 │ cli · daemon · wiring · voice · ipc · confirm · secrets · doctor │
+                 └───────┬──────────────┬──────────────┬──────────────┬─────────────┘
+                         │              │              │              │
+   crates/ui (GTK4) ◄────┘   crates/providers   crates/desktop   crates/audio   crates/tools
+   UiEvent/UiCommand         ChatModel,         Desktop          STT/TTS,       Tool
+                             RealtimeModel      (portals)        mic/speaker
+                         └──────────────── all implement traits from ────────────────┘
+                                         crates/core (cc-core)
+```
+`cc-core` has no platform code. Everything outside it is an adapter. That keeps the agent loop fully
+testable with `cc_core::testing` mocks.
+
+## Threads and runtimes (`crates/app/src/daemon.rs`)
+- **Main thread**: the GTK4 main loop (`cc_ui::panel::run`).
+- **Background Tokio runtime**: providers, desktop portals, IPC socket, global shortcuts, voice.
+- **Audio threads**: cpal input and output streams run on their own threads and talk through channels.
+- UI ⇄ runtime: `async_channel` with `UiEvent` (to the UI) and `UiCommand` (from the UI).
+- The tray (ksni) runs on its own D-Bus connection. If no StatusNotifier host exists, the app keeps
+  running without it.
+
+## A turn (text or pipeline voice)
+`Coordinator::submit(text)` → `route()` picks the primary assistant, or an extra one (at most 3 in
+total) when the request starts with "meanwhile", "in parallel", "at the same time" or "simultaneously".
+
+`Agent::run_turn` (`core/src/session/turn.rs`):
+1. **Observe**: if `screen_context`, `Desktop::screenshot()` (portal), cropped to the input monitor and
+   resized to `screenshot_max_side` as JPEG. This emits `AgentEvent::Screen`.
+2. **Plan**: `ChatModel::complete(StepRequest{system, history, user, image})`. The system prompt comes
+   from `prompt/templates`, and the user part includes the steps already done this turn.
+3. **Parse**: `action::parse_action` pulls the first JSON object out of the reply and validates it.
+   An invalid reply gets 2 retries, with "rejected: why" fed back to the model.
+4. **Confirm**: for input actions (click, scroll, type, key), `Confirmer::confirm` returns Run, Skip or
+   Stop. The panel shows the action and highlights the target on the screenshot preview.
+5. **Act**: `execute(desktop, action)` maps the 0..1 fractions to the monitor and injects input through
+   the RemoteDesktop portal, then waits `Pace::settle`.
+6. Repeat until a terminal action (`done`, `point` or `highlight`), `max_steps` (→ `StepLimit`), or
+   cancel.
+
+`tool` actions run a `Tool` from `ToolBox`. The output (and any files) goes back to the model, and a tool
+can end the turn.
+
+## Live voice (`voice.mode = "live"`)
+`RealtimeModel::connect` → `RealtimeSession` (WebSocket). Microphone PCM streams up, and the model's
+audio streams down to the speaker. The model gets three function tools (`core/src/session/live.rs`):
+- `look_at_screen`: we capture a screenshot and send it back as an image or text item.
+- `desktop_action`: one Action, which goes through the same confirm and execute path as text turns.
+- `use_tool`: calls a `Tool` by name with args.
+
+OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 kHz out.
+
+## Pipeline voice (`voice.mode = "pipeline"`)
+Mic → energy VAD (`audio/vad.rs`, 900 ms of silence ends the utterance) → WAV → `whisper-cli` →
+text → normal turn → the reply goes to piper (fallback espeak-ng) → speaker. Speaking is interrupted
+when the user starts talking or presses stop.
+
+## Process entry points
+- `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`).
+- `cclinux toggle|talk|stop`: send one line over IPC to the running daemon.
+- `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon.
+- `cclinux doctor`: environment checks.
+
+## Files on disk
+| Path | What |
+|---|---|
+| `~/.config/cclinux/config.toml` | settings (no secrets) |
+| GNOME keyring, service `cclinux` | API keys |
+| `~/.local/share/cclinux/remote-desktop.token` | portal restore token (skips the consent dialog) |
+| `~/.local/share/cclinux/models/`, `voices/` | whisper and piper models |
+| `~/Pictures/cclinux/` | charts, diagrams, drafts |

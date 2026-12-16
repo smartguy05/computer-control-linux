@@ -1,4 +1,7 @@
-# tray-hotkey — Completed
+# tray-hotkey: Completed
 
-_Scope: Tray icon (StatusNotifierItem via ksni) and global hotkey (portal / GNOME custom shortcut + IPC) (crates/ui/src/tray.rs, crates/app/src/ipc.rs)._
+> Tray (crates/ui/src/tray.rs, ksni) and global shortcuts (desktop/src/portal/global_shortcuts.rs), IPC (app/src/ipc.rs).
 
+- 2026-12-16: ksni tray with non-fatal spawn
+- 2026-12-16: GlobalShortcuts listener
+- 2026-12-16: IPC socket and CLI subcommands toggle/talk/stop

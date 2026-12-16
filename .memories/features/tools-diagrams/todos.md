@@ -1,4 +1,6 @@
-# tools-diagrams — TODOs
+# tools-diagrams: Todos
 
-_Scope: Diagram tool: boxes and arrows to SVG/PNG (crates/tools/src/diagram)._
+> crates/tools/src/diagram/{mod,layout,render}.rs.
 
+- [ ] Better edge routing (avoid crossing boxes) for dense graphs
+- [ ] Mermaid text output as well as PNG

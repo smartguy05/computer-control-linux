@@ -1,4 +1,7 @@
-# ui-panel — TODOs
+# ui-panel: Todos
 
-_Scope: GTK4 floating panel: transcript, input, step confirmation, screenshot preview (crates/ui/src/panel)._
+> GTK4 panel: crates/ui/src/panel/*, style.css, messages.rs.
 
+- [ ] Test the confirm bar on a real desktop (keyboard focus, Enter/Escape)
+- [ ] Settings page (provider, voice mode, allow_actions) instead of editing TOML
+- [ ] Show tool output images inline in the transcript

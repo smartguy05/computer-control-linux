@@ -1,4 +1,5 @@
-# tools-charts — Plans
+# tools-charts: Plans
 
-_Scope: Chart tool: bar/line/pie to PNG+SVG (crates/tools/src/chart)._
+> crates/tools/src/chart/*, svg.rs.
 
+- (none yet)

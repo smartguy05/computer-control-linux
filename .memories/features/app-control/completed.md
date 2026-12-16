@@ -1,4 +1,5 @@
-# app-control — Completed
+# app-control: Completed
 
-_Scope: Launch/switch apps via .desktop entries, focused app via AT-SPI (crates/desktop/src/apps, crates/desktop/src/a11y, crates/tools/src/apps.rs)._
+> Launching and opening: crates/desktop/src/apps/*, crates/tools/src/{apps.rs,drafts/}, calculator.rs.
 
+- 2026-12-16: open_app, open, draft_email and calculator tools with tests

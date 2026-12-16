@@ -1,4 +1,5 @@
-# tools-diagrams — Gotchas
+# tools-diagrams: Gotchas
 
-_Scope: Diagram tool: boxes and arrows to SVG/PNG (crates/tools/src/diagram)._
+> crates/tools/src/diagram/{mod,layout,render}.rs.
 
+- The wrap test expectation was wrong at first. The test was fixed, not the code.
