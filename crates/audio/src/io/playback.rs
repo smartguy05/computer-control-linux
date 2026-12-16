@@ -4,7 +4,7 @@
 use super::resample::{i16_to_f32, resample};
 use cc_core::traits::AudioClip;
 use cc_core::{CoreError, Result};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,13 +21,19 @@ pub struct Speaker {
 impl Speaker {
     /// Open the default output device.
     pub fn open() -> Result<Self> {
+        Self::open_on("")
+    }
+
+    /// Open the output device whose name contains `device` (empty = default).
+    pub fn open_on(device: &str) -> Result<Self> {
+        let device = device.to_string();
         let queue = Arc::new(Mutex::new(VecDeque::<f32>::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32>>();
         let (q, flag) = (queue.clone(), stop.clone());
         std::thread::Builder::new()
             .name("cclinux-speaker".into())
-            .spawn(move || match open(q) {
+            .spawn(move || match open(&device, q) {
                 Ok((stream, rate)) => {
                     let _ = ready_tx.send(Ok(rate));
                     while !flag.load(Ordering::SeqCst) {
@@ -79,10 +85,8 @@ impl Speaker {
     }
 }
 
-fn open(queue: Arc<Mutex<VecDeque<f32>>>) -> Result<(cpal::Stream, u32)> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .ok_or_else(|| CoreError::Audio("no speaker found".into()))?;
+fn open(wanted: &str, queue: Arc<Mutex<VecDeque<f32>>>) -> Result<(cpal::Stream, u32)> {
+    let device = super::device::find(false, wanted)?;
     let config = device
         .default_output_config()
         .map_err(|e| CoreError::Audio(e.to_string()))?;

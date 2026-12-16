@@ -4,6 +4,27 @@ use cc_core::traits::AudioClip;
 use cc_core::{CoreError, Result};
 use std::path::Path;
 
+/// Encode a clip as WAV bytes (mono PCM16).
+pub fn to_bytes(clip: &AudioClip) -> Result<Vec<u8>> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: clip.sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w =
+            hound::WavWriter::new(&mut buf, spec).map_err(|e| CoreError::Audio(e.to_string()))?;
+        for s in &clip.samples {
+            w.write_sample(*s)
+                .map_err(|e| CoreError::Audio(e.to_string()))?;
+        }
+        w.finalize().map_err(|e| CoreError::Audio(e.to_string()))?;
+    }
+    Ok(buf.into_inner())
+}
+
 pub fn write(path: &Path, clip: &AudioClip) -> Result<()> {
     let spec = hound::WavSpec {
         channels: 1,

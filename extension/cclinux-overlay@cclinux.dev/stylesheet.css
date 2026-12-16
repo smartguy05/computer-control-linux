@@ -1,0 +1,73 @@
+/* cclinux overlay. Dark glass pill, coloured state dot, accent highlights. */
+
+.cclinux-pill {
+  background-color: rgba(24, 24, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 22px;
+  padding: 6px 8px 6px 14px;
+  color: #f2f2f2;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  min-width: 40px;
+  max-width: 640px;
+}
+.cclinux-pill.cclinux-compact { padding: 6px 8px; border-radius: 16px; }
+.cclinux-pill-row { spacing: 10px; }
+
+.cclinux-dot { width: 12px; height: 12px; border-radius: 6px; background-color: #8a8a8a; }
+.cclinux-dot.cclinux-armed     { background-color: #6b7380; }
+.cclinux-dot.cclinux-listening { background-color: #3d8bfd; }
+.cclinux-dot.cclinux-thinking  { background-color: #a970ff; }
+.cclinux-dot.cclinux-speaking  { background-color: #2fbf71; }
+.cclinux-dot.cclinux-acting    { background-color: #ff9f1a; }
+.cclinux-dot.cclinux-live      { background-color: #ff4d5e; }
+
+.cclinux-caption { font-size: 10.5pt; max-width: 520px; }
+.cclinux-caption-user      { color: #cfe2ff; font-style: italic; }
+.cclinux-caption-status    { color: #c8c8cc; }
+.cclinux-caption-notice    { color: #ffd479; }
+.cclinux-caption-state     { color: #a8a8ad; }
+
+.cclinux-button {
+  border-radius: 14px; padding: 5px; color: #e6e6e6;
+}
+.cclinux-button:hover { background-color: rgba(255, 255, 255, 0.12); }
+.cclinux-stop:hover { background-color: rgba(255, 77, 94, 0.35); }
+
+.cclinux-entry {
+  margin-top: 6px; min-width: 420px; border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.08); color: #fff; padding: 6px 10px;
+}
+
+.cclinux-cards { spacing: 6px; }
+.cclinux-card {
+  margin-top: 8px; padding: 10px 12px; spacing: 6px;
+  border-radius: 14px; background-color: rgba(255, 159, 26, 0.14);
+  border: 1px solid rgba(255, 159, 26, 0.45);
+}
+.cclinux-card-title { font-weight: bold; }
+.cclinux-card-detail { color: #c8c8cc; font-size: 9.5pt; }
+.cclinux-progress { height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.12); }
+.cclinux-progress-fill { height: 4px; border-radius: 2px; background-color: #ff9f1a; }
+.cclinux-card-buttons { spacing: 8px; }
+.cclinux-card-button {
+  padding: 4px 12px; border-radius: 10px; color: #f2f2f2;
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.cclinux-card-button:hover { background-color: rgba(255, 255, 255, 0.18); }
+.cclinux-card-button.cclinux-primary { background-color: #3d8bfd; }
+.cclinux-card-button.cclinux-danger:hover { background-color: rgba(255, 77, 94, 0.45); }
+
+.cclinux-highlight {
+  border: 3px solid #a970ff; border-radius: 10px;
+  background-color: rgba(169, 112, 255, 0.10);
+  box-shadow: 0 0 18px rgba(169, 112, 255, 0.55);
+}
+.cclinux-tag {
+  background-color: rgba(24, 24, 28, 0.92); color: #fff; padding: 4px 9px;
+  border-radius: 8px; font-size: 10pt;
+}
+.cclinux-ring { border: 3px solid #ff9f1a; border-radius: 22px; }
+.cclinux-agent-dot {
+  border-radius: 7px; background-color: #ff9f1a;
+  border: 2px solid #fff; box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+}

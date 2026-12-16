@@ -8,7 +8,7 @@
 
 use super::{CancelFlag, Confirmer, Decision, History, ToolBox};
 use crate::action::{Action, ActionKind, Pace, keys, parse_action};
-use crate::config::Config;
+use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
 use crate::event::{AgentEvent, WorkerId};
 use crate::prompt::{StepContext, StepRecord, SystemPrompt};
@@ -24,7 +24,7 @@ const MAX_PARSE_RETRIES: usize = 2;
 pub struct AgentSettings {
     pub screen_context: bool,
     pub allow_actions: bool,
-    pub confirm_each_step: bool,
+    pub confirm: ConfirmPolicy,
     pub pace: Pace,
     pub max_steps: usize,
     pub max_tokens: u32,
@@ -41,7 +41,7 @@ impl From<&Config> for AgentSettings {
         Self {
             screen_context: c.control.screen_context,
             allow_actions: c.control.allow_actions,
-            confirm_each_step: c.control.confirm_each_step,
+            confirm: c.control.confirm_policy(),
             pace: c.control.pace,
             max_steps: c.control.max_steps.max(1),
             max_tokens: c.model.max_tokens,
@@ -332,9 +332,23 @@ impl Agent {
             );
             return Ok(());
         };
-        if self.settings.confirm_each_step {
-            turn.status(&format!("Waiting for approval: {}", action.label()));
-            match self.confirmer.confirm(worker, &action).await {
+        let previous = turn.steps.last().map(|s| &s.action);
+        let decision = match self.settings.confirm {
+            ConfirmPolicy::Never => None,
+            ConfirmPolicy::Every => {
+                turn.status(&format!("Waiting for approval: {}", action.label()));
+                Some(self.confirmer.confirm(worker, &action).await)
+            }
+            ConfirmPolicy::Risky => match crate::action::risk::review_reason(&action, previous) {
+                Some(reason) => {
+                    turn.status(&format!("Review: {}", action.label()));
+                    Some(self.confirmer.review(worker, &action, &reason).await)
+                }
+                None => None,
+            },
+        };
+        if let Some(decision) = decision {
+            match decision {
                 Decision::Run => {}
                 Decision::Skip => {
                     turn.emit(AgentEvent::Skipped {

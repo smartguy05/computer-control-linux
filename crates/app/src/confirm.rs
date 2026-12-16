@@ -13,14 +13,16 @@ use tokio::sync::oneshot;
 /// Sends a request to the panel and waits for the button press.
 pub struct UiConfirmer {
     ui: async_channel::Sender<UiEvent>,
+    review_seconds: u32,
     next: AtomicU64,
     pending: Mutex<HashMap<ConfirmId, oneshot::Sender<Decision>>>,
 }
 
 impl UiConfirmer {
-    pub fn new(ui: async_channel::Sender<UiEvent>) -> Self {
+    pub fn new(ui: async_channel::Sender<UiEvent>, review_seconds: u32) -> Self {
         Self {
             ui,
+            review_seconds: review_seconds.max(1),
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
         }
@@ -41,25 +43,39 @@ impl UiConfirmer {
     }
 }
 
-#[async_trait]
-impl Confirmer for UiConfirmer {
-    async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
+impl UiConfirmer {
+    async fn ask(&self, event: impl FnOnce(ConfirmId) -> UiEvent) -> Decision {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
-        if self
-            .ui
-            .send(UiEvent::Confirm {
-                id,
-                worker,
-                action: action.clone(),
-            })
-            .await
-            .is_err()
-        {
+        if self.ui.send(event(id)).await.is_err() {
             return Decision::Stop;
         }
         rx.await.unwrap_or(Decision::Stop)
+    }
+}
+
+#[async_trait]
+impl Confirmer for UiConfirmer {
+    async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
+        self.ask(|id| UiEvent::Confirm {
+            id,
+            worker,
+            action: action.clone(),
+        })
+        .await
+    }
+
+    async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
+        let seconds = self.review_seconds;
+        self.ask(|id| UiEvent::Review {
+            id,
+            worker,
+            action: action.clone(),
+            reason: reason.to_string(),
+            seconds,
+        })
+        .await
     }
 }
 

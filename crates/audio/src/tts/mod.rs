@@ -38,6 +38,36 @@ impl TextToSpeech for Fallback {
         }
         Err(last.unwrap_or_else(|| cc_core::CoreError::Audio("no TTS engine configured".into())))
     }
+
+    /// Stream from the first engine that works. An engine that fails before sending
+    /// any audio falls through to the next; one that fails midway stops there.
+    async fn stream(
+        &self,
+        text: &str,
+        out: tokio::sync::mpsc::UnboundedSender<AudioClip>,
+    ) -> Result<()> {
+        let mut last = None;
+        for engine in &self.0 {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let sent = std::sync::atomic::AtomicBool::new(false);
+            let forward = async {
+                while let Some(clip) = rx.recv().await {
+                    sent.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let _ = out.send(clip);
+                }
+            };
+            let (result, ()) = tokio::join!(engine.stream(text, tx), forward);
+            match result {
+                Ok(()) => return Ok(()),
+                Err(e) if !sent.load(std::sync::atomic::Ordering::SeqCst) => {
+                    tracing::debug!("tts engine failed: {e}");
+                    last = Some(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| cc_core::CoreError::Audio("no TTS engine configured".into())))
+    }
 }
 
 /// Run a command, feed `stdin`, return stdout (shared by the engines).
@@ -65,6 +95,42 @@ pub(crate) async fn run(cmd: &mut tokio::process::Command, stdin: &str) -> Resul
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    struct Failing;
+    #[async_trait]
+    impl TextToSpeech for Failing {
+        async fn synthesize(&self, _: &str) -> Result<AudioClip> {
+            Err(cc_core::CoreError::Audio("offline".into()))
+        }
+    }
+
+    struct Tone;
+    #[async_trait]
+    impl TextToSpeech for Tone {
+        async fn synthesize(&self, _: &str) -> Result<AudioClip> {
+            Ok(AudioClip {
+                samples: vec![7; 4],
+                sample_rate: 16_000,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn stream_falls_back_to_next_engine() {
+        let tts = Fallback(vec![Box::new(Failing), Box::new(Tone)]);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tts.stream("hi", tx).await.unwrap();
+        assert_eq!(rx.recv().await.unwrap().samples, vec![7; 4]);
+    }
+
+    #[tokio::test]
+    async fn stream_errors_when_all_fail() {
+        let tts = Fallback(vec![Box::new(Failing)]);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(tts.stream("hi", tx).await.is_err());
+    }
+
     #[test]
     fn speakable_text() {
         assert_eq!(

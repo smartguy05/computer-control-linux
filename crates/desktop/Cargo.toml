@@ -14,8 +14,10 @@ async-trait = "0.1.92"
 cc-core.workspace = true
 futures-util = "0.3.34"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+pipewire = "0.10"
 tokio = { version = "1.54.2", features = ["process", "fs", "time", "sync", "rt"] }
 tracing = "0.1.45"
+zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["full"] }

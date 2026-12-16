@@ -8,6 +8,7 @@ pub mod keys;
 mod kind;
 mod pace;
 pub mod parse;
+pub mod risk;
 
 pub use kind::ActionKind;
 pub use pace::Pace;
@@ -81,6 +82,10 @@ pub struct Action {
     /// Short explanation, or the final answer for `done`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The model marks steps that are hard to undo (send, delete, buy, …) so the
+    /// user gets a review pause under `confirm = "risky"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<bool>,
 }
 
 impl Action {

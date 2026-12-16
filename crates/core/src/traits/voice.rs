@@ -31,4 +31,16 @@ pub trait SpeechToText: Send + Sync {
 #[async_trait]
 pub trait TextToSpeech: Send + Sync {
     async fn synthesize(&self, text: &str) -> Result<AudioClip>;
+
+    /// Send audio to `out` as it is produced, so playback can start early. The
+    /// default synthesizes the whole clip and sends it once.
+    async fn stream(
+        &self,
+        text: &str,
+        out: tokio::sync::mpsc::UnboundedSender<AudioClip>,
+    ) -> Result<()> {
+        let clip = self.synthesize(text).await?;
+        let _ = out.send(clip);
+        Ok(())
+    }
 }

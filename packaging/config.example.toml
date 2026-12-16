@@ -18,11 +18,20 @@ live_provider = "openai"        # openai (Realtime) | gemini (Live)
 live_model = ""                 # empty = provider default
 live_voice = ""
 silence_ms = 900
+input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
+output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
+tts = "piper"                  # piper (local, free) | openai (natural voice, tiny cost per reply)
+tts_voice = ""                  # openai voices: marin, cedar, coral, sage, … (empty = marin)
+tts_style = ""
+wake = false                     # hands-free: say your wake word instead of clicking Talk
+wake_threshold = 0.5            # raise if it triggers by itself, lower if it misses you
+follow_up_ms = 6000             # after a reply, listen this long for a follow-up without the wake word
 
 [control]
 screen_context = true           # send a screenshot with each request
 allow_actions = false           # let the model click/type/scroll/press keys
-confirm_each_step = true        # ask before every input action (keep this on)
+confirm = "every"               # every | risky (pause only before send/delete/buy…) | never
+review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
 pace = "standard"               # responsive | standard | guided
 max_steps = 20
 screenshot_max_side = 1568

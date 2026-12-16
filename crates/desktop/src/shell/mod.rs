@@ -1,0 +1,4 @@
+//! GNOME Shell integration: the on-screen overlay drawn by the
+//! `cclinux-overlay@cclinux.dev` extension (see `extension/`).
+
+pub mod overlay;

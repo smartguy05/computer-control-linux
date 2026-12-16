@@ -4,3 +4,4 @@
 
 - 2026-12-16: Screenshot, RemoteDesktop, GlobalShortcuts and token modules
 - 2026-12-16: `cclinux doctor --screenshot --input`
+- 2026-12-16: Multi-monitor input. RemoteDesktop asks for several monitors (`set_multiple(true)`), one stream each; screenshots are cropped to the shared monitors' bounding box and each point goes to the stream under it (`desktop/src/layout.rs`, tested).

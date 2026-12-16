@@ -1,0 +1,157 @@
+//! Which input actions get a review pause under `confirm = "risky"`.
+//!
+//! The model flags consequential steps with `"review": true` (see the control
+//! prompt). These local checks are a backstop for when it forgets.
+
+use super::{Action, ActionKind};
+
+/// Words in a step's explanation that suggest a hard-to-undo effect.
+const RISKY_WORDS: &[&str] = &[
+    "send",
+    "submit",
+    "post",
+    "publish",
+    "delete",
+    "remove",
+    "erase",
+    "trash",
+    "purchase",
+    "buy",
+    "order",
+    "pay",
+    "checkout",
+    "transfer",
+    "uninstall",
+    "format",
+    "overwrite",
+    "reply all",
+    "sign out",
+    "log out",
+    "unsubscribe",
+    "cancel subscription",
+    "share",
+];
+
+fn mentions_risk(message: &str) -> bool {
+    let m = message.to_lowercase();
+    RISKY_WORDS.iter().any(|w| {
+        m.match_indices(w).any(|(i, _)| {
+            // Whole word: not part of "sender", "posted"-like text inside other words.
+            let before = m[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+            let after = m[i + w.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphabetic());
+            before && after
+        })
+    })
+}
+
+fn chord_parts(action: &Action) -> Vec<String> {
+    action
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .to_lowercase()
+        .split('+')
+        .map(|s| s.trim().to_string())
+        .collect()
+}
+
+/// Why this step deserves a pause, or `None`. `previous` is the step before it.
+pub fn review_reason(action: &Action, previous: Option<&Action>) -> Option<String> {
+    if !action.action.needs_input() {
+        return None;
+    }
+    if action.review == Some(true) {
+        return Some(
+            action
+                .message
+                .clone()
+                .unwrap_or_else(|| "This step may be hard to undo.".into()),
+        );
+    }
+    if action.action == ActionKind::Key {
+        let parts = chord_parts(action);
+        let has = |k: &str| parts.iter().any(|p| p == k);
+        if has("shift") && (has("delete") || has("del")) {
+            return Some("Permanently delete (skips the trash).".into());
+        }
+        let enter = has("return") || has("enter") || has("kp_enter");
+        let after_typing = previous.is_some_and(|p| p.action == ActionKind::Type);
+        if enter && (has("ctrl") || has("control")) {
+            return Some("Ctrl+Enter usually sends.".into());
+        }
+        if enter && after_typing {
+            return Some("Pressing Enter will submit what was just typed.".into());
+        }
+    }
+    if matches!(action.action, ActionKind::Click | ActionKind::Key)
+        && action.message.as_deref().is_some_and(mentions_risk)
+    {
+        return action.message.clone();
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a(json: &str) -> Action {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn model_flag_wins() {
+        let click =
+            a(r#"{"action":"click","x":0.5,"y":0.5,"review":true,"message":"Send the email"}"#);
+        assert_eq!(
+            review_reason(&click, None).as_deref(),
+            Some("Send the email")
+        );
+    }
+
+    #[test]
+    fn guidance_is_never_reviewed() {
+        let p = a(r#"{"action":"point","x":0.5,"y":0.5,"review":true}"#);
+        assert_eq!(review_reason(&p, None), None);
+    }
+
+    #[test]
+    fn enter_after_typing_is_reviewed() {
+        let typed = a(r#"{"action":"type","text":"hello"}"#);
+        let enter = a(r#"{"action":"key","text":"return"}"#);
+        assert!(review_reason(&enter, Some(&typed)).is_some());
+        assert!(review_reason(&enter, None).is_none());
+        let send = a(r#"{"action":"key","text":"ctrl+Return"}"#);
+        assert!(review_reason(&send, None).is_some());
+    }
+
+    #[test]
+    fn permanent_delete_is_reviewed() {
+        assert!(review_reason(&a(r#"{"action":"key","text":"shift+Delete"}"#), None).is_some());
+        assert!(review_reason(&a(r#"{"action":"key","text":"Delete"}"#), None).is_none());
+    }
+
+    #[test]
+    fn risky_words_in_the_explanation() {
+        let c = a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Click Send"}"#);
+        assert!(review_reason(&c, None).is_some());
+        let buy = a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Place order"}"#);
+        assert!(review_reason(&buy, None).is_some());
+        let safe = a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Open the Sent folder"}"#);
+        assert!(review_reason(&safe, None).is_none());
+        let safe2 = a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the search box"}"#);
+        assert!(review_reason(&safe2, None).is_none());
+    }
+
+    #[test]
+    fn typing_is_not_reviewed() {
+        let t = a(r#"{"action":"type","text":"delete everything","message":"Type the note"}"#);
+        assert!(review_reason(&t, None).is_none());
+    }
+}

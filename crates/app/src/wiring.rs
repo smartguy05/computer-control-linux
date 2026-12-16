@@ -45,11 +45,12 @@ impl Parts {
 
     /// A fresh assistant using `confirmer` for input approval.
     pub fn agent(&self, confirmer: Arc<dyn Confirmer>) -> Agent {
-        let confirmer: Arc<dyn Confirmer> = if self.settings.confirm_each_step {
-            confirmer
-        } else {
-            Arc::new(AutoConfirm)
-        };
+        let confirmer: Arc<dyn Confirmer> =
+            if self.settings.confirm == cc_core::config::ConfirmPolicy::Never {
+                Arc::new(AutoConfirm)
+            } else {
+                confirmer
+            };
         Agent {
             model: self.model.clone(),
             desktop: self.desktop.clone(),

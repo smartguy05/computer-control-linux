@@ -35,6 +35,36 @@ pub fn session_update(model: &str, voice: &str, config: &RealtimeConfig) -> Valu
     })
 }
 
+/// Session for read-aloud only: no microphone, no VAD, no tools.
+pub fn tts_session_update(model: &str, voice: &str, instructions: &str) -> Value {
+    json!({
+        "type": "session.update",
+        "session": {
+            "type": "realtime",
+            "model": model,
+            "instructions": instructions,
+            "output_modalities": ["audio"],
+            "audio": {
+                "input": {"format": {"type": "audio/pcm", "rate": RATE}, "turn_detection": null},
+                "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": voice}
+            }
+        }
+    })
+}
+
+/// An out-of-band response that reads `text` aloud. `conversation: none` keeps it out
+/// of the session history, so one socket can be reused without growing the context.
+pub fn tts_request(text: &str) -> Value {
+    json!({
+        "type": "response.create",
+        "response": {
+            "conversation": "none",
+            "output_modalities": ["audio"],
+            "input": [{"type":"message","role":"user","content":[{"type":"input_text","text":text}]}]
+        }
+    })
+}
+
 /// Map one server event to zero or more [`RealtimeEvent`]s.
 pub fn map_event(v: &Value) -> Vec<RealtimeEvent> {
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
@@ -112,6 +142,20 @@ mod tests {
             vec![RealtimeEvent::Error("boom".into())]
         );
         assert!(map_event(&json!({"type":"session.created"})).is_empty());
+    }
+
+    #[test]
+    fn tts_messages_shape() {
+        let v = tts_session_update("m", "marin", "read it");
+        assert_eq!(v["session"]["audio"]["output"]["voice"], "marin");
+        assert!(v["session"]["audio"]["input"]["turn_detection"].is_null());
+        assert!(v["session"].get("tools").is_none());
+        let r = tts_request("Hello there");
+        assert_eq!(r["response"]["conversation"], "none");
+        assert_eq!(
+            r["response"]["input"][0]["content"][0]["text"],
+            "Hello there"
+        );
     }
 
     #[test]

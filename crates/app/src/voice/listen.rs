@@ -1,0 +1,222 @@
+//! Taking spoken commands: on the Talk button, or hands-free after the wake word.
+
+use super::gate::{self, Decision};
+use super::{Task, Voice};
+use cc_audio::wake::{WakeDetector, enroll};
+use cc_audio::{MicHub, Vad, VadConfig, VadEvent, record_utterance, tones};
+use cc_core::config::VoiceMode;
+use cc_core::traits::AudioClip;
+use cc_core::workers::Coordinator;
+use cc_ui::{UiEvent, VoiceState};
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Audio kept from just before the wake word fired or follow-up speech started. The
+/// detector fires a moment after the phrase ends, so this holds the first words of
+/// a command said in the same breath. Leftovers of the phrase are stripped later.
+const PRE_ROLL_MS: usize = 800;
+
+impl Voice {
+    fn vad_config(&self) -> VadConfig {
+        VadConfig {
+            silence_ms: self.cfg.voice.silence_ms,
+            ..VadConfig::default()
+        }
+    }
+
+    /// Talk button: record one command and submit it.
+    pub(super) async fn listen_once(&self, coordinator: Arc<Coordinator>) {
+        let mut rx = match self.hub() {
+            Ok(hub) => hub.subscribe(),
+            Err(e) => {
+                self.notice(e.to_string());
+                return;
+            }
+        };
+        self.command(
+            &mut rx,
+            Vec::new(),
+            Duration::from_secs(8),
+            None,
+            &coordinator,
+        )
+        .await;
+    }
+
+    /// Record until the user stops talking, transcribe locally, submit.
+    /// With `wake`, the wake phrase is removed from the start of the transcript, and
+    /// if nothing is left (the user said only the name and paused) it listens again.
+    /// Returns whether a command was submitted.
+    async fn command(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        wait: Duration,
+        wake: Option<&str>,
+        coordinator: &Coordinator,
+    ) -> bool {
+        let mut prefix = Some(prefix);
+        let attempts = if wake.is_some() { 2 } else { 1 };
+        for _ in 0..attempts {
+            self.state(VoiceState::Listening);
+            let result = async {
+                let mut clip = record_utterance(rx, self.vad_config(), wait).await?;
+                if let Some(mut samples) = prefix.take().filter(|p| !p.is_empty()) {
+                    samples.extend(clip.samples);
+                    clip = AudioClip {
+                        samples,
+                        sample_rate: clip.sample_rate,
+                    };
+                }
+                self.state(VoiceState::Thinking);
+                self.stt.transcribe(&clip).await
+            }
+            .await;
+            self.state(self.rest_state());
+            let text = match result {
+                Ok(t) => match wake {
+                    Some(phrase) => gate::strip_wake(&t, phrase),
+                    None => t,
+                },
+                Err(e) => {
+                    self.notice(e.to_string());
+                    return false;
+                }
+            };
+            if !gate::is_noise(&text) {
+                let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
+                coordinator.submit(&text);
+                return true;
+            }
+        }
+        self.notice("I didn't catch that.");
+        false
+    }
+
+    /// Start listening for the wake word, if it is turned on and set up.
+    pub fn start_hands_free(self: &Arc<Self>, coordinator: Arc<Coordinator>) {
+        if !self.cfg.voice.wake || self.cfg.voice.mode != VoiceMode::Pipeline {
+            return;
+        }
+        let Some(path) = enroll::default_path().filter(|p| p.exists()) else {
+            self.notice(
+                "Hands-free is on, but no wake word is set up yet: run `cclinux wakeword setup`.",
+            );
+            return;
+        };
+        let detector = match WakeDetector::load(&path, self.cfg.voice.wake_threshold) {
+            Ok(d) => d,
+            Err(e) => {
+                self.notice(e.to_string());
+                return;
+            }
+        };
+        let hub = match self.hub() {
+            Ok(h) => h,
+            Err(e) => {
+                self.notice(format!("Hands-free needs a microphone: {e}"));
+                return;
+            }
+        };
+        let me = self.clone();
+        let handle = tokio::spawn(async move { me.hands_free(detector, hub, coordinator).await });
+        *self.hands_free.lock().unwrap() = Some(handle);
+        self.state(VoiceState::Armed);
+    }
+
+    fn button_listening(&self) -> bool {
+        matches!(&*self.task.lock().unwrap(),
+            Task::Listening(h) | Task::Live(h) if !h.is_finished())
+    }
+
+    fn in_follow_up(&self) -> bool {
+        let mut until = self.follow_up_until.lock().unwrap();
+        match *until {
+            Some(t) if t > Instant::now() => true,
+            Some(_) => {
+                *until = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    async fn hands_free(
+        &self,
+        mut detector: WakeDetector,
+        hub: MicHub,
+        coordinator: Arc<Coordinator>,
+    ) {
+        let mut rx = hub.subscribe();
+        let vad_cfg = self.vad_config();
+        let frame = vad_cfg.sample_rate as usize / 50;
+        let pre_roll = vad_cfg.sample_rate as usize * PRE_ROLL_MS / 1000;
+        let mut vad = Vad::new(vad_cfg);
+        let mut pending: Vec<i16> = Vec::new();
+        let mut recent: VecDeque<i16> = VecDeque::with_capacity(pre_roll * 2);
+        tracing::info!("hands-free: listening for the wake word");
+        while let Some(chunk) = rx.recv().await {
+            if self.button_listening() {
+                detector.reset();
+                continue;
+            }
+            let wake_hit = detector.push(&chunk).is_some();
+            let speaking = self.is_speaking();
+            let in_follow_up = self.in_follow_up();
+            let mut speech_started = false;
+            if in_follow_up && !speaking {
+                pending.extend_from_slice(&chunk);
+                while pending.len() >= frame {
+                    let f: Vec<i16> = pending.drain(..frame).collect();
+                    speech_started |= vad.push(&f) == VadEvent::SpeechStart;
+                }
+            } else {
+                pending.clear();
+                vad = Vad::new(vad_cfg);
+            }
+            recent.extend(chunk.iter().copied());
+            while recent.len() > pre_roll {
+                recent.pop_front();
+            }
+            match gate::decide(wake_hit, speech_started, speaking, in_follow_up) {
+                Decision::Nothing => continue,
+                Decision::Wake => {
+                    tracing::info!("hands-free: wake word");
+                    self.interrupt_speech();
+                    *self.follow_up_until.lock().unwrap() = None;
+                    // Keep every sample from here on, so "Juniper, open my email" works in
+                    // one breath. The chime plays over the recording (headphones keep it
+                    // out of the mic; on speakers whisper hears a tone, not words).
+                    self.chime(tones::listening());
+                    let phrase = detector.phrase().to_string();
+                    let prefix: Vec<i16> = recent.iter().copied().collect();
+                    if !self
+                        .command(
+                            &mut rx,
+                            prefix,
+                            Duration::from_secs(6),
+                            Some(&phrase),
+                            &coordinator,
+                        )
+                        .await
+                    {
+                        self.chime(tones::done());
+                    }
+                }
+                Decision::FollowUp => {
+                    tracing::info!("hands-free: follow-up");
+                    *self.follow_up_until.lock().unwrap() = None;
+                    let prefix: Vec<i16> = recent.iter().copied().collect();
+                    self.command(&mut rx, prefix, Duration::from_secs(2), None, &coordinator)
+                        .await;
+                }
+            }
+            detector.reset();
+            recent.clear();
+            pending.clear();
+            vad = Vad::new(vad_cfg);
+        }
+    }
+}

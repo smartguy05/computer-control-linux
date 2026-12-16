@@ -1,0 +1,149 @@
+// cclinux overlay: draws the assistant's UI over the desktop (a normal Wayland app
+// cannot). Talks to the cclinux app over D-Bus; does nothing when it is not running.
+
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {Annotations} from './annotations.js';
+import {Card} from './card.js';
+import {OverlayService} from './dbus.js';
+import {Pill} from './pill.js';
+
+/** Two Escape presses within this window stop the agent. */
+const DOUBLE_ESC_MS = 600;
+/** Agent states during which Escape is captured for the double-press stop. */
+const BUSY = new Set(['thinking', 'acting']);
+
+export default class CclinuxOverlay extends Extension {
+    enable() {
+        this._cards = new Map();
+        this._annotations = new Annotations();
+        this._pill = new Pill({
+            onStop: () => this._service.emit('Stop'),
+            onTalk: () => this._service.emit('Talk'),
+            onSubmit: text => this._service.emit('TextSubmitted', '(s)', [text]),
+            onHistory: () => this._service.emit('OpenHistory'),
+        });
+        this._service = new OverlayService(this);
+        this._escAction = 0;
+        this._lastEsc = 0;
+        this._accelId = global.display.connect('accelerator-activated', (_d, action) => {
+            if (action === this._escAction)
+                this._onEscape();
+        });
+    }
+
+    disable() {
+        this._releaseEscape();
+        global.display.disconnect(this._accelId);
+        for (const card of this._cards.values())
+            card.destroy();
+        this._cards.clear();
+        this._service.destroy();
+        this._pill.destroy();
+        this._annotations.destroy();
+        this._service = this._pill = this._annotations = null;
+    }
+
+    // ---- Esc Esc to stop (only while the agent is working) ----
+
+    _grabEscape() {
+        if (this._escAction)
+            return;
+        const action = global.display.grab_accelerator('Escape', Meta.KeyBindingFlags.NONE);
+        if (action === Meta.KeyBindingAction.NONE)
+            return;
+        this._escAction = action;
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
+    }
+
+    _releaseEscape() {
+        if (!this._escAction)
+            return;
+        global.display.ungrab_accelerator(this._escAction);
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(this._escAction), Shell.ActionMode.NONE);
+        this._escAction = 0;
+    }
+
+    _onEscape() {
+        const now = GLib.get_monotonic_time() / 1000;
+        if (now - this._lastEsc < DOUBLE_ESC_MS) {
+            this._lastEsc = 0;
+            this._service.emit('Stop');
+        } else {
+            this._lastEsc = now;
+            this._pill.caption('status', 'Press Esc again to stop');
+        }
+    }
+
+    // ---- D-Bus methods (called by dbus.js) ----
+
+    setState(state) {
+        this._pill.setState(state);
+        if (BUSY.has(state))
+            this._grabEscape();
+        else
+            this._releaseEscape();
+    }
+
+    caption(role, text) {
+        this._pill.caption(role, text);
+    }
+
+    highlight(x, y, w, h, label) {
+        this._annotations.highlight(x, y, w, h, label);
+    }
+
+    pointer(x, y) {
+        this._annotations.pointer(x, y);
+    }
+
+    clearAnnotations() {
+        this._annotations.clear();
+    }
+
+    review(id, title, detail, seconds) {
+        this._addCard(id, title, detail, Math.max(1, seconds));
+    }
+
+    ask(id, title, detail) {
+        this._addCard(id, title, detail, 0);
+    }
+
+    /** Remove a card; id 0 removes them all (work stopped or finished). */
+    dismiss(id) {
+        const ids = id === 0 ? [...this._cards.keys()] : [id];
+        for (const i of ids) {
+            this._cards.get(i)?.destroy();
+            this._cards.delete(i);
+        }
+        this._pill.refresh();
+    }
+
+    showEntry() {
+        this._pill.showEntry();
+    }
+
+    /** Redraw all monitors so screen-cast streams deliver a frame (the app's
+     * silent screenshots need one from every monitor). */
+    repaint() {
+        global.stage.queue_redraw();
+    }
+
+    _addCard(id, title, detail, seconds) {
+        this.dismiss(id);
+        const card = new Card({
+            id, title, detail, seconds,
+            onDecide: decision => {
+                this._service.emit('Decided', '(ts)', [id, decision]);
+                this.dismiss(id);
+            },
+        });
+        this._cards.set(id, card);
+        this._pill.cards.add_child(card.actor);
+        this._pill.refresh();
+    }
+}

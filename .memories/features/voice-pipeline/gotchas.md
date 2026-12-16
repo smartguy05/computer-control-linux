@@ -6,3 +6,10 @@
 - whisper.cpp renamed `main` to `whisper-cli`. Older builds have a different binary name (config: whisper_bin).
 - Piper from pipx (`piper-tts`) provides the `piper` binary. The voice needs both the .onnx and the .onnx.json next to it.
 - Not verified in the container (no audio devices).
+- 2026-12-16: OpenAI's /v1/audio/speech models (tts-1, tts-1-hd, gpt-4o-mini-tts) shut down 2027-01-06. Natural voice therefore uses a Realtime socket in read-aloud mode (`providers/src/realtime/openai/tts.rs`, out-of-band `response.create` with `conversation: "none"` so history never grows). Model id: `TTS_MODEL` in `realtime/openai/mod.rs`.
+- The mic now stays open for the whole session (`audio/src/io/hub.rs` MicHub). Opening/closing per utterance flipped Bluetooth headsets into HFP "call" mode and back.
+- WirePlumber's `bluetooth.autoswitch-to-headset-profile` (default true) exposes a virtual `bluez_input` mic. Any capture on it forces call mode. Prefer `voice.input_device` = a webcam/USB mic.
+- cpal's ALSA host lists raw hw devices only (no Bluetooth, odd names). Name matching for `input_device` is much better with cpal's `pipewire` feature (needs libpipewire-0.3-dev + libclang-dev). **Not enabled yet.**
+- rustpotter 3.0.2 pulls candle-core 0.2.2, which breaks with `half` >= 2.5. Cargo.lock pins half 2.4.1 (`cargo update -p half --precise 2.4.1`).
+- Wake word fixtures in `audio/tests/fixtures/wake/` are synthetic (piper/espeak "hey computer" + negatives). Real-voice accuracy is **unverified**.
+- whisper base.en heard "Juniper" as "tuniper". With `--prompt "Juniper"` it drops the name and returns just the command. The user's chosen wake word is "juniper".

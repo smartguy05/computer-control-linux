@@ -10,10 +10,13 @@
 //! See `docs/WAYLAND.md` for the details and gotchas.
 
 pub mod apps;
+pub mod capture;
 pub mod display;
 pub mod geometry;
 pub mod input;
+pub mod layout;
 pub mod portal;
+pub mod shell;
 mod wayland;
 
 pub use wayland::{WaylandDesktop, WaylandOptions};

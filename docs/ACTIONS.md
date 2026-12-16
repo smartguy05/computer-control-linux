@@ -4,8 +4,9 @@ For each step the model replies with **exactly one JSON object**. Surrounding pr
 first balanced `{…}` is used (`core/src/action/parse.rs`). A reply with no JSON is treated as
 `{"action":"done","message":<the text>}`.
 
-Coordinates are **fractions of the screenshot** from 0 to 1, with the origin at the top left. They
-map to the monitor that receives input.
+Coordinates are **fractions of the screenshot** from 0 to 1, with the origin at the top left. The
+screenshot spans every monitor shared for input, laid out as in Settings › Displays, and each point
+goes to the monitor under it.
 
 | action | fields | effect | needs `allow_actions` |
 |---|---|---|---|
@@ -17,6 +18,13 @@ map to the monitor that receives input.
 | `type` | `text` (≤ 240 chars, single line) | type Unicode text | yes |
 | `key` | `text`: chord like `ctrl+l`, `super`, `alt+f4`, `shift+tab` | press a key chord | yes |
 | `tool` | `name`, `args` (object) | run a tool; its output goes back to the model | no |
+
+Any input action may carry `"review": true`. The model sets it on steps that send, submit, post,
+delete, buy or are otherwise hard to undo. Under `control.confirm = "risky"` those steps pause with a
+cancellable countdown (`control.review_seconds`, default 3) and everything else runs straight away.
+As a backstop, `core/src/action/risk.rs` also reviews Enter right after typing, Ctrl+Enter,
+Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buying and so on.
+`confirm = "every"` (the default) asks before every input step, and `"never"` never asks.
 
 Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=240`, `MAX_SCROLL=1200`,
 `MAX_MESSAGE_CHARS=4096`.

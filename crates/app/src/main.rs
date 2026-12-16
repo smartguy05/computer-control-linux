@@ -6,8 +6,10 @@ mod confirm;
 mod daemon;
 mod doctor;
 mod ipc;
+mod overlay;
 mod secrets;
 mod voice;
+mod wakeword;
 mod wiring;
 
 use clap::Parser;

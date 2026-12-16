@@ -3,6 +3,7 @@
 use super::{err, tokens};
 use crate::geometry::LogicalRect;
 use crate::input::keysym;
+use crate::layout::{self, SharedStream};
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::Session;
 use ashpd::desktop::remote_desktop::{
@@ -10,8 +11,8 @@ use ashpd::desktop::remote_desktop::{
 };
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use cc_core::Result;
+use cc_core::action::Button;
 use cc_core::action::keys::Chord;
-use cc_core::action::{Button, Point};
 
 const TOKEN: &str = "remote-desktop";
 
@@ -19,10 +20,10 @@ const TOKEN: &str = "remote-desktop";
 pub struct InputSession {
     proxy: RemoteDesktop,
     session: Session<RemoteDesktop>,
-    /// PipeWire node of the shared monitor (absolute motion is relative to it).
-    stream: u32,
-    /// The shared monitor in logical coordinates.
-    pub area: LogicalRect,
+    /// The shared monitors (one ScreenCast stream each), never empty.
+    pub streams: Vec<SharedStream>,
+    /// Frames from those streams (silent screenshots). `None` if PipeWire failed.
+    pub capture: Option<crate::capture::ScreenCapture>,
 }
 
 impl InputSession {
@@ -54,9 +55,11 @@ impl InputSession {
             .select_sources(
                 &session,
                 SelectSourcesOptions::default()
-                    .set_cursor_mode(CursorMode::HIDDEN)
+                    // Drawn into the frames: the model sees the pointer, and moving
+                    // it makes GNOME send fresh frames.
+                    .set_cursor_mode(CursorMode::EMBEDDED)
                     .set_sources(SourceType::MONITOR)
-                    .set_multiple(false),
+                    .set_multiple(true),
             )
             .await
             .map_err(|e| err("select screen", e))?;
@@ -69,33 +72,64 @@ impl InputSession {
         if let Some(t) = started.restore_token() {
             tokens::save(TOKEN, t);
         }
-        let stream = started
+        let streams: Vec<SharedStream> = started
             .streams()
-            .first()
-            .ok_or_else(|| err("remote desktop", "no screen was shared"))?;
-        let (x, y) = stream.position().unwrap_or((0, 0));
-        let (w, h) = stream
-            .size()
-            .ok_or_else(|| err("remote desktop", "shared screen has no size"))?;
-        let area = LogicalRect {
-            x: x.into(),
-            y: y.into(),
-            width: w.into(),
-            height: h.into(),
+            .iter()
+            .filter_map(|st| {
+                let (x, y) = st.position().unwrap_or((0, 0));
+                let (w, h) = st.size()?;
+                Some(SharedStream {
+                    node: st.pipe_wire_node_id(),
+                    rect: LogicalRect {
+                        x: x.into(),
+                        y: y.into(),
+                        width: w.into(),
+                        height: h.into(),
+                    },
+                })
+            })
+            .collect();
+        if streams.is_empty() {
+            return Err(err("remote desktop", "no screen with a size was shared"));
+        }
+        let capture = match screencast
+            .open_pipe_wire_remote(&session, Default::default())
+            .await
+        {
+            Ok(fd) => {
+                let nodes = streams.iter().map(|s| s.node).collect();
+                crate::capture::ScreenCapture::start(fd, nodes)
+                    .map_err(|e| tracing::warn!("silent capture unavailable: {e}"))
+                    .ok()
+            }
+            Err(e) => {
+                tracing::warn!("silent capture unavailable: {e}");
+                None
+            }
         };
-        let node = stream.pipe_wire_node_id();
         Ok(Self {
             proxy,
             session,
-            stream: node,
-            area,
+            streams,
+            capture,
         })
     }
 
-    pub async fn move_to(&self, p: Point) -> Result<()> {
-        let (x, y) = self.area.to_stream(p);
+    /// Bounding box of the shared monitors.
+    pub fn bounds(&self) -> LogicalRect {
+        layout::bounds(&self.streams).expect("streams is never empty")
+    }
+
+    /// Move the pointer to a global logical point on one of the shared monitors.
+    pub async fn move_to(&self, gx: f64, gy: f64) -> Result<()> {
+        let (node, x, y) = layout::locate(&self.streams, gx, gy).ok_or_else(|| {
+            err(
+                "move pointer",
+                "that spot is not on a monitor shared for remote control",
+            )
+        })?;
         self.proxy
-            .notify_pointer_motion_absolute(&self.session, self.stream, x, y, Default::default())
+            .notify_pointer_motion_absolute(&self.session, node, x, y, Default::default())
             .await
             .map_err(|e| err("move pointer", e))
     }

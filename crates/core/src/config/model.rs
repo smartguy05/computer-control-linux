@@ -104,6 +104,18 @@ pub enum LiveProvider {
     Gemini,
 }
 
+/// Which engine reads replies aloud in pipeline mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TtsEngine {
+    /// Local piper (falls back to espeak-ng). Free and offline.
+    #[default]
+    Piper,
+    /// OpenAI realtime voice: natural, small per-reply cost, needs the openai key.
+    /// Falls back to piper when offline or without a key.
+    OpenAi,
+}
+
 /// Speech settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -124,6 +136,25 @@ pub struct VoiceConfig {
     pub live_voice: String,
     /// Stop recording after this much trailing silence.
     pub silence_ms: u32,
+    /// Microphone: part of the device name (empty = system default). Pick a
+    /// webcam/USB/built-in mic so a Bluetooth headset is not forced into call mode.
+    pub input_device: String,
+    /// Speaker: part of the device name (empty = system default).
+    pub output_device: String,
+    /// Engine for spoken replies.
+    pub tts: TtsEngine,
+    /// Voice for `tts = "openai"`; empty = provider default.
+    pub tts_voice: String,
+    /// Delivery guidance for `tts = "openai"`, e.g. "warm, relaxed, a little brisk".
+    pub tts_style: String,
+    /// Hands-free: listen (locally) for your wake word instead of clicking Talk.
+    /// Set it up with `cclinux wakeword setup`.
+    pub wake: bool,
+    /// Wake word sensitivity, 0–1. Raise it if it triggers by itself, lower it if it
+    /// misses you.
+    pub wake_threshold: f32,
+    /// After a reply, keep listening this long for a follow-up without the wake word.
+    pub follow_up_ms: u32,
 }
 
 impl Default for VoiceConfig {
@@ -139,8 +170,30 @@ impl Default for VoiceConfig {
             live_model: String::new(),
             live_voice: String::new(),
             silence_ms: 900,
+            input_device: String::new(),
+            output_device: String::new(),
+            tts: TtsEngine::Piper,
+            tts_voice: String::new(),
+            tts_style: String::new(),
+            wake: false,
+            wake_threshold: 0.5,
+            follow_up_ms: 6000,
         }
     }
+}
+
+/// When to ask before an input action.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConfirmPolicy {
+    /// Ask before every click, key and keystroke.
+    #[default]
+    Every,
+    /// Act freely, but pause with a cancellable countdown before steps that are hard
+    /// to undo (send, delete, buy, submit, …).
+    Risky,
+    /// Never ask. Stop with the Stop button or by pressing Esc twice.
+    Never,
 }
 
 /// Desktop control and safety.
@@ -151,8 +204,14 @@ pub struct ControlConfig {
     pub screen_context: bool,
     /// Allow click/scroll/type/key. Off by default.
     pub allow_actions: bool,
-    /// Ask before every input action (strongly recommended).
+    /// Legacy switch: `true` = `confirm = "every"`, `false` = `"never"`. Used only
+    /// when `confirm` is not set.
     pub confirm_each_step: bool,
+    /// When to ask before input actions. Overrides `confirm_each_step`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ConfirmPolicy>,
+    /// Seconds a risky step waits for you to cancel before it runs.
+    pub review_seconds: u32,
     pub pace: Pace,
     /// Maximum model steps per turn.
     pub max_steps: usize,
@@ -167,11 +226,24 @@ impl Default for ControlConfig {
             screen_context: false,
             allow_actions: false,
             confirm_each_step: true,
+            confirm: None,
+            review_seconds: 3,
             pace: Pace::Standard,
             max_steps: 20,
             screenshot_max_side: 1568,
             jpeg_quality: 80,
         }
+    }
+}
+
+impl ControlConfig {
+    /// The effective confirmation policy.
+    pub fn confirm_policy(&self) -> ConfirmPolicy {
+        self.confirm.unwrap_or(if self.confirm_each_step {
+            ConfirmPolicy::Every
+        } else {
+            ConfirmPolicy::Never
+        })
     }
 }
 

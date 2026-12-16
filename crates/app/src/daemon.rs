@@ -7,12 +7,14 @@
 
 use crate::confirm::UiConfirmer;
 use crate::ipc::{self, Request};
+use crate::overlay;
 use crate::voice::Voice;
 use crate::wiring::Parts;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::session::Confirmer;
 use cc_core::workers::{AgentFactory, Coordinator};
+use cc_desktop::shell::overlay::Overlay;
 use cc_ui::{UiCommand, UiEvent};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -21,16 +23,36 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let (ui_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
+    // Everything sends UI events to `ui_tx`; the overlay bridge forwards them to the
+    // GNOME Shell overlay (if installed) and the GTK panel.
+    let (ui_tx, bridge_rx) = async_channel::unbounded::<UiEvent>();
+    let (panel_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
     rt.block_on(ipc::serve(req_tx))?;
+    let overlay = rt.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_millis(1500), Overlay::connect())
+            .await
+            .ok()
+            .flatten()
+    });
+    let active: overlay::Active = Arc::default();
+    rt.spawn(overlay::run(
+        overlay.clone(),
+        active.clone(),
+        bridge_rx,
+        panel_tx,
+        cmd_tx.clone(),
+    ));
+    // With the overlay, the panel is an optional history window (tray › Show).
+    let show = show && overlay.is_none();
     let parts = Parts::new(&cfg)?;
     tracing::info!("model: {}", parts.model.name());
     {
         let (ui, cmds) = (ui_tx.clone(), cmd_tx.clone());
         rt.spawn(async move {
-            if let Err(e) = background(cfg, parts, ui.clone(), cmds, cmd_rx, req_rx).await {
+            if let Err(e) = background(cfg, parts, overlay, ui.clone(), cmds, cmd_rx, req_rx).await
+            {
                 tracing::error!("{e:#}");
                 let _ = ui.send(UiEvent::Notice(format!("{e:#}"))).await;
             }
@@ -45,6 +67,7 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
 async fn background(
     cfg: Config,
     parts: Parts,
+    overlay: Option<Overlay>,
     ui: async_channel::Sender<UiEvent>,
     cmd_tx: mpsc::UnboundedSender<UiCommand>,
     mut cmd_rx: mpsc::UnboundedReceiver<UiCommand>,
@@ -53,7 +76,7 @@ async fn background(
     if cfg.ui.tray {
         cc_ui::tray::spawn(cmd_tx.clone()).await;
     }
-    let confirmer = Arc::new(UiConfirmer::new(ui.clone()));
+    let confirmer = Arc::new(UiConfirmer::new(ui.clone(), cfg.control.review_seconds));
     let (events_tx, mut events_rx) = mpsc::unbounded_channel::<AgentEvent>();
     let factory: AgentFactory = {
         let (parts, confirmer) = (parts.clone(), confirmer.clone());
@@ -61,6 +84,18 @@ async fn background(
     };
     let coordinator = Arc::new(Coordinator::new(factory, events_tx.clone()));
     let voice = Voice::new(&cfg, ui.clone());
+    voice.start_hands_free(coordinator.clone());
+    // Start the screen stream now (silent once approved), so frames are ready by the
+    // first request and screenshots never need the flashing portal.
+    if cfg.control.screen_context
+        && let Some(desktop) = parts.desktop.clone()
+    {
+        tokio::spawn(async move {
+            if let Err(e) = desktop.warm_up().await {
+                tracing::info!("screen stream not started yet: {e}");
+            }
+        });
+    }
 
     // Fan agent events out to the panel and the speaker.
     {
@@ -80,11 +115,12 @@ async fn background(
 
     // Global shortcut (GNOME 48+); falls back to `cclinux toggle` bound in GNOME settings.
     {
-        let (cmds, ui, hotkey, voice_on) = (
+        let (cmds, ui, hotkey, voice_on, overlay) = (
             cmd_tx.clone(),
             ui.clone(),
             cfg.ui.hotkey.clone(),
             cfg.voice.mode != VoiceMode::Off,
+            overlay.clone(),
         );
         tokio::spawn(async move {
             match cc_desktop::portal::global_shortcuts::listen(&hotkey).await {
@@ -93,8 +129,12 @@ async fn background(
                         if id == cc_desktop::portal::global_shortcuts::STOP {
                             let _ = cmds.send(UiCommand::StopAll);
                         } else if voice_on {
-                            let _ = ui.send(UiEvent::Show).await;
+                            if overlay.is_none() {
+                                let _ = ui.send(UiEvent::Show).await;
+                            }
                             let _ = cmds.send(UiCommand::ToggleVoice);
+                        } else if let Some(o) = &overlay {
+                            crate::overlay::show_entry(o).await;
                         } else {
                             let _ = ui.send(UiEvent::Toggle).await;
                         }
@@ -139,7 +179,7 @@ async fn background(
             }
             UiCommand::Quit => {
                 coordinator.cancel_all();
-                voice.stop();
+                voice.shutdown();
                 ui.close();
                 break;
             }

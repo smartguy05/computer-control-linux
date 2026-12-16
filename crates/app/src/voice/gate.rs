@@ -1,0 +1,172 @@
+//! Pure decisions for the hands-free loop, kept apart so they can be tested.
+
+/// What to do with the latest microphone chunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Keep waiting.
+    Nothing,
+    /// The wake word was heard: chime and take a command.
+    Wake,
+    /// The user started talking inside the follow-up window: take it as a command.
+    FollowUp,
+}
+
+/// `wake_hit`: the detector fired. `speech_started`: the VAD saw speech begin.
+/// `speaking`: our own reply is playing. `in_follow_up`: a reply just finished.
+pub fn decide(
+    wake_hit: bool,
+    speech_started: bool,
+    speaking: bool,
+    in_follow_up: bool,
+) -> Decision {
+    if wake_hit {
+        // Barge-in: the wake word interrupts a reply.
+        return Decision::Wake;
+    }
+    if speaking {
+        // Never treat our own voice (echo from speakers) as a follow-up.
+        return Decision::Nothing;
+    }
+    if in_follow_up && speech_started {
+        return Decision::FollowUp;
+    }
+    Decision::Nothing
+}
+
+/// Whisper emits these for silence or noise; they are not commands.
+pub fn is_noise(transcript: &str) -> bool {
+    let t = transcript.trim();
+    if t.is_empty() {
+        return true;
+    }
+    let stripped: String = t
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect();
+    let bracketed = (t.starts_with('[') && t.ends_with(']'))
+        || (t.starts_with('(') && t.ends_with(')'))
+        || (t.starts_with('*') && t.ends_with('*'));
+    bracketed || stripped.trim().is_empty()
+}
+
+/// Levenshtein edit distance (short words only).
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != *cb);
+            cur.push((prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+fn bare(word: &str) -> String {
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// Remove the wake phrase (or the tail of it, e.g. "…per" from "Juniper") from the
+/// start of a transcript, so "Juniper, open my email" becomes "open my email".
+pub fn strip_wake(transcript: &str, phrase: &str) -> String {
+    let phrase: Vec<String> = phrase.split_whitespace().map(bare).collect();
+    let Some(last) = phrase.last().filter(|w| !w.is_empty()) else {
+        return transcript.trim().to_string();
+    };
+    let words: Vec<&str> = transcript.split_whitespace().collect();
+    let mut skip = 0;
+    // The whole phrase, said again or caught in full.
+    if words.len() >= phrase.len()
+        && words[..phrase.len()]
+            .iter()
+            .zip(&phrase)
+            .all(|(w, p)| bare(w) == *p)
+    {
+        skip = phrase.len();
+    } else if let Some(first) = words.first() {
+        // A clipped tail of the last word ("per", "niper"), or the name misheard by a
+        // letter or two ("tuniper").
+        let w = bare(first);
+        if (w.len() >= 2 && last.ends_with(&w)) || (last.len() >= 5 && distance(&w, last) <= 2) {
+            skip = 1;
+        }
+    }
+    let rest = words[skip..].join(" ");
+    rest.trim_start_matches(|c: char| !c.is_alphanumeric())
+        .trim()
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_wake_phrase_and_clipped_tails() {
+        assert_eq!(
+            strip_wake("Juniper, open my email.", "juniper"),
+            "open my email."
+        );
+        assert_eq!(strip_wake("per open my email", "juniper"), "open my email");
+        assert_eq!(
+            strip_wake("tuniper, open my email.", "juniper"),
+            "open my email."
+        );
+        assert_eq!(strip_wake("Junipers open files", "juniper"), "open files");
+        assert_eq!(strip_wake("niper... open files", "juniper"), "open files");
+        assert_eq!(strip_wake("Juniper.", "juniper"), "");
+        assert_eq!(
+            strip_wake("Hey computer, what time is it?", "hey computer"),
+            "what time is it?"
+        );
+        assert_eq!(strip_wake("open my email", "juniper"), "open my email");
+        // A real word that merely ends the same way is kept if it is one letter.
+        assert_eq!(strip_wake("r is a letter", "juniper"), "r is a letter");
+        // Unrelated first words are never removed.
+        assert_eq!(
+            strip_wake("paper towels please", "juniper"),
+            "paper towels please"
+        );
+    }
+
+    #[test]
+    fn wake_word_always_wins() {
+        assert_eq!(decide(true, false, true, false), Decision::Wake);
+        assert_eq!(decide(true, true, false, true), Decision::Wake);
+    }
+
+    #[test]
+    fn follow_up_only_in_window_and_not_while_speaking() {
+        assert_eq!(decide(false, true, false, true), Decision::FollowUp);
+        assert_eq!(decide(false, true, false, false), Decision::Nothing);
+        assert_eq!(decide(false, true, true, true), Decision::Nothing);
+    }
+
+    #[test]
+    fn silence_does_nothing() {
+        assert_eq!(decide(false, false, false, true), Decision::Nothing);
+        assert_eq!(decide(false, false, false, false), Decision::Nothing);
+    }
+
+    #[test]
+    fn whisper_noise_markers() {
+        for t in [
+            "",
+            "  ",
+            "[BLANK_AUDIO]",
+            "(music)",
+            "*coughs*",
+            "...",
+            "[ Silence ]",
+        ] {
+            assert!(is_noise(t), "{t:?}");
+        }
+        assert!(!is_noise("open firefox"));
+        assert!(!is_noise("What's the time?"));
+    }
+}

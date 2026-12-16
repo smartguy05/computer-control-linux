@@ -31,6 +31,16 @@ impl Panel {
                 self.confirm.ask(id, worker, &action);
                 self.window.present();
             }
+            UiEvent::Review {
+                id,
+                worker,
+                action,
+                reason,
+                seconds,
+            } => {
+                self.confirm.review(id, worker, &action, &reason, seconds);
+                self.window.present();
+            }
             UiEvent::Voice(v) => {
                 self.input.set_voice(v);
                 if v == VoiceState::Listening {

@@ -22,6 +22,24 @@ impl LogicalRect {
         let clamp = |v: f64, max: f64| (v.clamp(0.0, 1.0) * max).min((max - 1.0).max(0.0));
         (clamp(p.x, self.width), clamp(p.y, self.height))
     }
+
+    /// Whether a global point lies inside (right and bottom edges excluded).
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    /// Bounding box of several rects. `None` when there are none.
+    pub fn union(rects: impl IntoIterator<Item = LogicalRect>) -> Option<LogicalRect> {
+        rects.into_iter().reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            LogicalRect {
+                x,
+                y,
+                width: (a.x + a.width).max(b.x + b.width) - x,
+                height: (a.y + a.height).max(b.y + b.height) - y,
+            }
+        })
+    }
 }
 
 /// Size after fitting the longest side into `max_side` (never upscales).
@@ -44,8 +62,18 @@ pub fn prepare(
     max_side: u32,
     quality: u8,
 ) -> Result<Screenshot> {
-    let mut img = image::load_from_memory(bytes)
+    let img = image::load_from_memory(bytes)
         .map_err(|e| CoreError::Desktop(format!("bad screenshot: {e}")))?;
+    prepare_image(img, crop, max_side, quality)
+}
+
+/// Like [`prepare`], for an image already in memory (screen-cast frames).
+pub fn prepare_image(
+    mut img: image::DynamicImage,
+    crop: Option<(u32, u32, u32, u32)>,
+    max_side: u32,
+    quality: u8,
+) -> Result<Screenshot> {
     if let Some((x, y, w, h)) = crop {
         let w = w.min(img.width().saturating_sub(x));
         let h = h.min(img.height().saturating_sub(y));

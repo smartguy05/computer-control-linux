@@ -1,0 +1,219 @@
+//! Natural-sounding replies: an OpenAI Realtime socket used only to read text aloud.
+//!
+//! One socket is kept open between replies (idle sockets cost nothing) and reopened
+//! if it drops. Each reply is an out-of-band response, so history never grows.
+
+use super::{DEFAULT_VOICE, RATE, TTS_MODEL, URL, events};
+use crate::realtime::WsSession;
+use async_trait::async_trait;
+use cc_core::traits::{AudioClip, RealtimeEvent, TextToSpeech};
+use cc_core::{CoreError, Result};
+use std::time::Duration;
+use tokio::sync::{Mutex, mpsc};
+
+const BASE_INSTRUCTIONS: &str = "You are a text-to-speech voice, not an assistant. \
+Read the user's message aloud exactly as written, word for word. Never answer it, \
+add to it, or comment on it.";
+
+/// Give up on a reply that produces no audio for this long.
+const STALL: Duration = Duration::from_secs(15);
+
+type Conn = (WsSession, mpsc::Receiver<RealtimeEvent>);
+
+pub struct RealtimeTts {
+    key: String,
+    model: String,
+    voice: String,
+    instructions: String,
+    url: String,
+    conn: Mutex<Option<Conn>>,
+}
+
+impl RealtimeTts {
+    /// `style` is extra delivery guidance, e.g. "warm and upbeat, a little brisk".
+    pub fn new(key: String, model: Option<String>, voice: Option<String>, style: &str) -> Self {
+        let mut instructions = BASE_INSTRUCTIONS.to_string();
+        let style = style.trim();
+        instructions.push_str(" Speak naturally, like a friendly person talking.");
+        if !style.is_empty() {
+            instructions.push_str(&format!(" Delivery: {style}"));
+        }
+        let model = model.unwrap_or_else(|| TTS_MODEL.into());
+        Self {
+            url: format!("{URL}?model={model}"),
+            key,
+            model,
+            voice: voice.unwrap_or_else(|| DEFAULT_VOICE.into()),
+            instructions,
+            conn: Mutex::new(None),
+        }
+    }
+
+    /// Point at another server (tests).
+    pub fn with_url(mut self, url: &str) -> Self {
+        self.url = url.to_string();
+        self
+    }
+
+    async fn connect(&self) -> Result<Conn> {
+        let headers = [("authorization", format!("Bearer {}", self.key))];
+        let mut ws = WsSession::connect(&self.url, &headers, events::map_event).await?;
+        ws.send(&events::tts_session_update(
+            &self.model,
+            &self.voice,
+            &self.instructions,
+        ))
+        .await?;
+        let rx = ws.take_events();
+        Ok((ws, rx))
+    }
+
+    /// One reply on an open connection. `Ok(false)` means the socket was closed
+    /// before any audio arrived (stale connection: retry on a fresh one).
+    async fn speak_on(
+        conn: &mut Conn,
+        text: &str,
+        out: &mpsc::UnboundedSender<AudioClip>,
+    ) -> Result<bool> {
+        let (ws, rx) = conn;
+        if ws.send(&events::tts_request(text)).await.is_err() {
+            return Ok(false);
+        }
+        let mut got_audio = false;
+        loop {
+            let event = tokio::time::timeout(STALL, rx.recv())
+                .await
+                .map_err(|_| CoreError::Audio("voice reply timed out".into()))?;
+            match event {
+                Some(RealtimeEvent::Audio(pcm)) if !pcm.is_empty() => {
+                    got_audio = true;
+                    let _ = out.send(AudioClip {
+                        samples: pcm,
+                        sample_rate: RATE,
+                    });
+                }
+                Some(RealtimeEvent::TurnComplete) => return Ok(true),
+                Some(RealtimeEvent::Error(e)) => {
+                    return Err(CoreError::Audio(format!("voice: {e}")));
+                }
+                Some(RealtimeEvent::Closed) | None => {
+                    return if got_audio { Ok(true) } else { Ok(false) };
+                }
+                Some(_) => {}
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl TextToSpeech for RealtimeTts {
+    async fn synthesize(&self, text: &str) -> Result<AudioClip> {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        self.stream(text, tx).await?;
+        let mut clip = AudioClip {
+            samples: Vec::new(),
+            sample_rate: RATE,
+        };
+        while let Ok(part) = rx.try_recv() {
+            clip.samples.extend(part.samples);
+        }
+        Ok(clip)
+    }
+
+    async fn stream(&self, text: &str, out: mpsc::UnboundedSender<AudioClip>) -> Result<()> {
+        let mut guard = self.conn.lock().await;
+        for attempt in 0..2 {
+            if guard.is_none() {
+                *guard = Some(self.connect().await?);
+            }
+            let conn = guard.as_mut().expect("just connected");
+            match Self::speak_on(conn, text, &out).await {
+                Ok(true) => return Ok(()),
+                Ok(false) if attempt == 0 => *guard = None,
+                Ok(false) => break,
+                Err(e) => {
+                    *guard = None;
+                    return Err(e);
+                }
+            }
+        }
+        Err(CoreError::Audio("voice connection closed".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::realtime::pcm_to_b64;
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::{Value, json};
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite::Message;
+
+    /// A fake Realtime server: answers every `response.create` with two audio
+    /// deltas and `response.done`. Returns its URL and the messages it received.
+    async fn fake_server() -> (String, mpsc::UnboundedReceiver<Value>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (seen_tx, seen_rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let seen = seen_tx.clone();
+                tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                    while let Some(Ok(Message::Text(t))) = ws.next().await {
+                        let v: Value = serde_json::from_str(&t).unwrap();
+                        let is_request = v["type"] == "response.create";
+                        let _ = seen.send(v);
+                        if is_request {
+                            for pcm in [[1i16, 2], [3, 4]] {
+                                let delta = json!({"type":"response.output_audio.delta","delta":pcm_to_b64(&pcm)});
+                                ws.send(Message::Text(delta.to_string().into()))
+                                    .await
+                                    .unwrap();
+                            }
+                            let done = json!({"type":"response.done"}).to_string();
+                            ws.send(Message::Text(done.into())).await.unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        (url, seen_rx)
+    }
+
+    #[tokio::test]
+    async fn streams_audio_and_reuses_the_socket() {
+        let (url, mut seen) = fake_server().await;
+        let tts = RealtimeTts::new("k".into(), None, None, "warm").with_url(&url);
+
+        let clip = tts.synthesize("Hello").await.unwrap();
+        assert_eq!(clip.samples, vec![1, 2, 3, 4]);
+        assert_eq!(clip.sample_rate, 24_000);
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tts.stream("Again", tx).await.unwrap();
+        assert_eq!(rx.recv().await.unwrap().samples, vec![1, 2]);
+
+        let first = seen.recv().await.unwrap();
+        assert_eq!(first["type"], "session.update");
+        assert!(
+            first["session"]["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("warm")
+        );
+        assert_eq!(
+            seen.recv().await.unwrap()["response"]["input"][0]["content"][0]["text"],
+            "Hello"
+        );
+        // Same socket: the next message is the second request, not a new session.
+        assert_eq!(seen.recv().await.unwrap()["type"], "response.create");
+    }
+
+    #[tokio::test]
+    async fn connection_failure_is_an_error() {
+        let tts = RealtimeTts::new("k".into(), None, None, "").with_url("ws://127.0.0.1:1");
+        assert!(tts.synthesize("Hi").await.is_err());
+    }
+}

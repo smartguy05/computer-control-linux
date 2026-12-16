@@ -60,6 +60,21 @@ consent dialogs.
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |
 | Parallel task | start a request with "meanwhile …" (up to 3 assistants) |
+| Hands-free | `cclinux wakeword setup` once (say your phrase 6 times), then `wake = true` under `[voice]` |
+| Try the reply voice | `cclinux say --engine openai --voice cedar "Hello there"` |
+| Stop the agent | the pill's stop button, or press `Esc` twice while it works |
+
+### Overlay
+With the GNOME Shell extension installed (`scripts/install-extension.sh`, then log out and back in), the
+assistant appears as a small pill at the top of the screen instead of a window. The pill shows its
+state, live captions, a text box (click the caption), highlights over other apps, the agent's cursor,
+and a review card that counts down before any step that sends, deletes or buys
+(`control.confirm = "risky"`). The panel is still available as a history window from the tray.
+
+### Privacy and cost
+The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
+transcribed request goes to the model. `voice.tts = "openai"` sends reply text to OpenAI for a natural
+voice, at a small cost per reply. `piper` is the free, offline alternative.
 
 Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to create one, and see
 [`packaging/config.example.toml`](packaging/config.example.toml) for every option.

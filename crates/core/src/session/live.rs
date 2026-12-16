@@ -33,7 +33,7 @@ pub fn live_instructions(control: bool, tools: &[String]) -> String {
          Coordinates are fractions 0..1 of the latest screenshot, origin top-left.\n",
     );
     if control {
-        s.push_str("Use desktop_action for point, highlight, click, scroll, type and key. One action per call; look again to verify.\nOnly act on explicit requests. Never type passwords or payment details.\n");
+        s.push_str("Use desktop_action for point, highlight, click, scroll, type and key. One action per call; look again to verify.\nSet review=true on steps that send, submit, post, delete, buy or are otherwise hard to undo.\nOnly act on explicit requests. Never type passwords or payment details.\n");
     } else {
         s.push_str("You cannot send input: use desktop_action only with point or highlight to show where to act.\n");
     }
@@ -62,6 +62,7 @@ pub fn declarations(tool_names: &[&str]) -> Vec<Value> {
                    "pixels": {"type": "integer", "description": "scroll amount, positive is up"},
                    "button": {"type": "string", "enum": ["left","right","middle"]},
                    "double": {"type": "boolean"},
+                   "review": {"type": "boolean", "description": "true if this step sends, submits, deletes, buys or is otherwise hard to undo"},
                    "message": {"type": "string"}},
                  "required": ["action"]}}),
     ];

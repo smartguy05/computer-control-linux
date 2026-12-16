@@ -10,6 +10,8 @@ pub type ConfirmId = u64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceState {
     Idle,
+    /// Hands-free: waiting (locally) for the wake word.
+    Armed,
     Listening,
     Thinking,
     Speaking,
@@ -26,6 +28,14 @@ pub enum UiEvent {
         id: ConfirmId,
         worker: usize,
         action: Action,
+    },
+    /// A step that is hard to undo: runs after `seconds` unless the user cancels.
+    Review {
+        id: ConfirmId,
+        worker: usize,
+        action: Action,
+        reason: String,
+        seconds: u32,
     },
     Voice(VoiceState),
     /// What the user said (from STT or the live API).

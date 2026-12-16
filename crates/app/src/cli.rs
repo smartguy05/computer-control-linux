@@ -41,6 +41,16 @@ pub enum Command {
         #[arg(long)]
         act: bool,
     },
+    /// Speak text aloud with the configured reply voice (to try voices).
+    Say {
+        text: Vec<String>,
+        /// Override the engine: openai or piper.
+        #[arg(long)]
+        engine: Option<String>,
+        /// Override the OpenAI voice (e.g. marin, cedar, coral).
+        #[arg(long)]
+        voice: Option<String>,
+    },
     /// Show/hide the panel of the running assistant (bind this to a GNOME shortcut).
     Toggle,
     /// Start talking to the running assistant.
@@ -56,6 +66,11 @@ pub enum Command {
         #[arg(long)]
         input: bool,
     },
+    /// Set up or try the hands-free wake word (recorded and detected locally).
+    Wakeword {
+        #[command(subcommand)]
+        action: WakeAction,
+    },
     /// Manage API keys in the GNOME keyring.
     Key {
         #[command(subcommand)]
@@ -66,6 +81,21 @@ pub enum Command {
         /// Write a config file with all defaults if none exists.
         #[arg(long)]
         init: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WakeAction {
+    /// Record your wake phrase a few times.
+    Setup {
+        /// The phrase to say (2–4 syllables work best).
+        #[arg(long, default_value = "hey computer")]
+        phrase: String,
+    },
+    /// Listen and report detections, to tune voice.wake_threshold.
+    Test {
+        #[arg(long, default_value_t = 30)]
+        seconds: u64,
     },
 }
 
@@ -104,12 +134,43 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             cfg.control.allow_actions |= act;
             runtime()?.block_on(wiring::ask_once(cfg, &text))
         }
+        Command::Say {
+            text,
+            engine,
+            voice,
+        } => {
+            match engine.as_deref() {
+                Some("openai") => cfg.voice.tts = config::TtsEngine::OpenAi,
+                Some("piper") => cfg.voice.tts = config::TtsEngine::Piper,
+                Some(other) => bail!("unknown engine `{other}` (openai, piper)"),
+                None => {}
+            }
+            if let Some(v) = voice {
+                cfg.voice.tts_voice = v;
+            }
+            cfg.voice.speak_replies = true;
+            if cfg.voice.mode == cc_core::config::VoiceMode::Off {
+                cfg.voice.mode = cc_core::config::VoiceMode::Pipeline;
+            }
+            let text = text.join(" ");
+            runtime()?.block_on(async move {
+                let (ui, _rx) = async_channel::unbounded();
+                crate::voice::Voice::new(&cfg, ui).speak(&text).await;
+                Ok(())
+            })
+        }
         Command::Toggle => runtime()?.block_on(ipc::send("toggle")),
         Command::Talk => runtime()?.block_on(ipc::send("talk")),
         Command::Stop => runtime()?.block_on(ipc::send("stop")),
         Command::Doctor { screenshot, input } => {
             runtime()?.block_on(doctor::run(&cfg, screenshot, input))
         }
+        Command::Wakeword { action } => runtime()?.block_on(async {
+            match action {
+                WakeAction::Setup { phrase } => crate::wakeword::setup(&cfg, &phrase).await,
+                WakeAction::Test { seconds } => crate::wakeword::test(&cfg, seconds).await,
+            }
+        }),
         Command::Key { action } => match action {
             KeyAction::Set { provider: p } => secrets::set_interactive(provider(&p)?),
             KeyAction::Clear { provider: p } => secrets::clear(provider(&p)?),
