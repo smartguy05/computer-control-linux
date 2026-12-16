@@ -153,6 +153,9 @@ pub struct VoiceConfig {
     /// Wake word sensitivity, 0–1. Raise it if it triggers by itself, lower it if it
     /// misses you.
     pub wake_threshold: f32,
+    /// Double-check each detection with local whisper (rejects look-alikes such as
+    /// "paper" for "juniper"; adds about a second before the chime).
+    pub wake_verify: bool,
     /// After a reply, keep listening this long for a follow-up without the wake word.
     pub follow_up_ms: u32,
 }
@@ -176,7 +179,8 @@ impl Default for VoiceConfig {
             tts_voice: String::new(),
             tts_style: String::new(),
             wake: false,
-            wake_threshold: 0.5,
+            wake_threshold: 0.45,
+            wake_verify: true,
             follow_up_ms: 6000,
         }
     }

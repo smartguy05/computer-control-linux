@@ -3,7 +3,7 @@
 //! The microphone is opened once ([`MicHub`]) and kept open, so a Bluetooth headset
 //! is not flipped into call mode and back on every utterance.
 
-mod gate;
+pub(crate) mod gate;
 mod listen;
 mod live;
 mod speak;
@@ -20,6 +20,7 @@ use cc_core::traits::{SpeechToText, TextToSpeech};
 use cc_core::workers::Coordinator;
 use cc_providers::realtime::openai::RealtimeTts;
 use cc_ui::{UiEvent, VoiceState};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
@@ -37,6 +38,8 @@ pub struct Voice {
     ui: async_channel::Sender<UiEvent>,
     speaker: Option<Speaker>,
     stt: Arc<dyn SpeechToText>,
+    /// Unprompted whisper used to double-check wake word detections.
+    verifier: Option<Arc<dyn SpeechToText>>,
     tts: Arc<dyn TextToSpeech>,
     task: Mutex<Task>,
     hub: Mutex<Option<MicHub>>,
@@ -44,6 +47,10 @@ pub struct Voice {
     hands_free: Mutex<Option<JoinHandle<()>>>,
     /// Listen for a follow-up (no wake word) until this time.
     follow_up_until: Mutex<Option<Instant>>,
+    /// Bumped to cancel the reply being spoken (see `speak.rs`).
+    speech: AtomicU64,
+    /// A reply is being generated or played.
+    talking: AtomicBool,
 }
 
 /// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
@@ -97,11 +104,19 @@ impl Voice {
             ui,
             speaker,
             stt,
+            verifier: (cfg.voice.wake && cfg.voice.wake_verify).then(|| {
+                Arc::new(WhisperCli::new(
+                    cfg.voice.whisper_bin.clone(),
+                    expand_home(&cfg.voice.whisper_model),
+                )) as Arc<dyn SpeechToText>
+            }),
             tts: Arc::new(Fallback(tts_engines(cfg))),
             task: Mutex::new(Task::Idle),
             hub: Mutex::new(None),
             hands_free: Mutex::new(None),
             follow_up_until: Mutex::new(None),
+            speech: AtomicU64::new(0),
+            talking: AtomicBool::new(false),
         })
     }
 
@@ -151,10 +166,8 @@ impl Voice {
         confirmer: Arc<dyn Confirmer>,
         events: UnboundedSender<AgentEvent>,
     ) {
-        if let Some(s) = &self.speaker
-            && s.is_playing()
-        {
-            s.interrupt();
+        if self.is_speaking() {
+            self.interrupt_speech();
             self.state(self.rest_state());
             return;
         }
@@ -190,9 +203,7 @@ impl Voice {
 
     /// Stop listening, speaking and any live session. Hands-free stays armed.
     pub fn stop(&self) {
-        if let Some(s) = &self.speaker {
-            s.interrupt();
-        }
+        self.interrupt_speech();
         let mut task = self.task.lock().unwrap();
         if let Task::Listening(h) | Task::Live(h) = &*task {
             h.abort();

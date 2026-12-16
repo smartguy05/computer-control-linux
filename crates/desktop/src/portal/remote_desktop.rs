@@ -24,12 +24,50 @@ pub struct InputSession {
     pub streams: Vec<SharedStream>,
     /// Frames from those streams (silent screenshots). `None` if PipeWire failed.
     pub capture: Option<crate::capture::ScreenCapture>,
+    /// What GNOME actually granted (a restored session can come back with none).
+    devices: DeviceType,
 }
 
 impl InputSession {
     /// Open a session. Shows GNOME's "Allow remote interaction" dialog the first time;
     /// afterwards the saved restore token reconnects without asking.
+    ///
+    /// GNOME can restore a saved session with no keyboard or pointer access (seen after
+    /// logging out and back in): it starts fine, then refuses every event. In that
+    /// case the token is forgotten and the dialog shown again.
     pub async fn connect() -> Result<Self> {
+        let token = tokens::load(TOKEN);
+        let restored = token.is_some();
+        let session = Self::open(token).await?;
+        if session.can_input() {
+            return Ok(session);
+        }
+        session.close().await;
+        if restored {
+            tracing::warn!("restored remote desktop session has no input access; asking again");
+            tokens::clear(TOKEN);
+            let session = Self::open(None).await?;
+            if session.can_input() {
+                return Ok(session);
+            }
+            session.close().await;
+        }
+        Err(err(
+            "remote control was not allowed",
+            "GNOME gave no keyboard or mouse access; in the dialog keep \"Allow remote interaction\" switched on",
+        ))
+    }
+
+    fn can_input(&self) -> bool {
+        self.devices
+            .contains(DeviceType::KEYBOARD | DeviceType::POINTER)
+    }
+
+    async fn close(self) {
+        let _ = self.session.close().await;
+    }
+
+    async fn open(token: Option<String>) -> Result<Self> {
         let proxy = RemoteDesktop::new()
             .await
             .map_err(|e| err("RemoteDesktop portal unavailable", e))?;
@@ -40,7 +78,6 @@ impl InputSession {
             .create_session(Default::default())
             .await
             .map_err(|e| err("create session", e))?;
-        let token = tokens::load(TOKEN);
         proxy
             .select_devices(
                 &session,
@@ -69,7 +106,16 @@ impl InputSession {
             .map_err(|e| err("start remote desktop", e))?
             .response()
             .map_err(|e| err("remote control was not allowed", e))?;
-        if let Some(t) = started.restore_token() {
+        tracing::debug!(
+            "remote desktop started: devices {:?}, restored with token: {}",
+            started.devices(),
+            token.is_some()
+        );
+        let devices = started.devices();
+        // Only keep a token that restores real input access.
+        if let Some(t) = started.restore_token()
+            && devices.contains(DeviceType::KEYBOARD | DeviceType::POINTER)
+        {
             tokens::save(TOKEN, t);
         }
         let streams: Vec<SharedStream> = started
@@ -112,6 +158,7 @@ impl InputSession {
             session,
             streams,
             capture,
+            devices,
         })
     }
 

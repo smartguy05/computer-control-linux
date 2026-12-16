@@ -15,8 +15,9 @@ use std::path::Path;
 /// Sample rate the detector is fed (mono PCM16).
 pub const RATE: u32 = 16_000;
 
-/// Default detection threshold (0–1). Higher = fewer false triggers.
-pub const DEFAULT_THRESHOLD: f32 = 0.5;
+/// Default detection threshold (0–1). Higher = fewer false triggers. Kept a little
+/// lenient because the app double-checks detections with whisper.
+pub const DEFAULT_THRESHOLD: f32 = 0.45;
 
 /// Spots one enrolled phrase in a stream of microphone chunks.
 pub struct WakeDetector {

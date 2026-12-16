@@ -24,7 +24,8 @@ tts = "piper"                  # piper (local, free) | openai (natural voice, ti
 tts_voice = ""                  # openai voices: marin, cedar, coral, sage, … (empty = marin)
 tts_style = ""
 wake = false                     # hands-free: say your wake word instead of clicking Talk
-wake_threshold = 0.5            # raise if it triggers by itself, lower if it misses you
+wake_threshold = 0.45           # raise if it triggers by itself, lower if it misses you
+wake_verify = true              # double-check detections with whisper (fewer false wakes, ~1 s later chime)
 follow_up_ms = 6000             # after a reply, listen this long for a follow-up without the wake word
 
 [control]

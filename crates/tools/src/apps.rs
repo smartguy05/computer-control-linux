@@ -56,7 +56,7 @@ impl Tool for Open {
         "open"
     }
     fn usage(&self) -> &'static str {
-        r#"open a file, folder or web URL with the default app. args: {"target":"https://example.com" | "~/Documents"}"#
+        r#"open a file, folder or web URL with the default app, only when the user asks to open or see it (not to look something up). args: {"target":"https://example.com" | "~/Documents"}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let target = args["target"]

@@ -17,6 +17,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 /// detector fires a moment after the phrase ends, so this holds the first words of
 /// a command said in the same breath. Leftovers of the phrase are stripped later.
 const PRE_ROLL_MS: usize = 800;
+/// Audio checked by whisper when the detector fires: long enough to hold the whole
+/// phrase plus the detector's delay.
+const VERIFY_MS: usize = 1600;
 
 impl Voice {
     fn vad_config(&self) -> VadConfig {
@@ -95,6 +98,26 @@ impl Voice {
         false
     }
 
+    /// Second check on a detection: does whisper hear the phrase in that moment? The
+    /// acoustic detector alone also fires on look-alikes ("paper", "June"). Fails
+    /// open if whisper itself fails, so hands-free never silently stops working.
+    async fn wake_confirmed(&self, heard: &AudioClip, phrase: &str) -> bool {
+        let Some(verifier) = &self.verifier else {
+            return true;
+        };
+        match verifier.transcribe(heard).await {
+            Ok(t) if gate::heard_phrase(&t, phrase) => true,
+            Ok(t) => {
+                tracing::info!("hands-free: ignored a look-alike ({:?})", t.trim());
+                false
+            }
+            Err(e) => {
+                tracing::warn!("wake word check failed ({e}); accepting the detection");
+                true
+            }
+        }
+    }
+
     /// Start listening for the wake word, if it is turned on and set up.
     pub fn start_hands_free(self: &Arc<Self>, coordinator: Arc<Coordinator>) {
         if !self.cfg.voice.wake || self.cfg.voice.mode != VoiceMode::Pipeline {
@@ -156,6 +179,8 @@ impl Voice {
         let mut vad = Vad::new(vad_cfg);
         let mut pending: Vec<i16> = Vec::new();
         let mut recent: VecDeque<i16> = VecDeque::with_capacity(pre_roll * 2);
+        let verify_len = vad_cfg.sample_rate as usize * VERIFY_MS / 1000;
+        let mut window: VecDeque<i16> = VecDeque::with_capacity(verify_len * 2);
         tracing::info!("hands-free: listening for the wake word");
         while let Some(chunk) = rx.recv().await {
             if self.button_listening() {
@@ -180,9 +205,26 @@ impl Voice {
             while recent.len() > pre_roll {
                 recent.pop_front();
             }
+            window.extend(chunk.iter().copied());
+            while window.len() > verify_len {
+                window.pop_front();
+            }
             match gate::decide(wake_hit, speech_started, speaking, in_follow_up) {
                 Decision::Nothing => continue,
                 Decision::Wake => {
+                    let phrase = detector.phrase().to_string();
+                    let prefix: Vec<i16> = recent.iter().copied().collect();
+                    let heard = AudioClip {
+                        samples: window.iter().copied().collect(),
+                        sample_rate: vad_cfg.sample_rate,
+                    };
+                    // Audio keeps queueing in `rx` meanwhile, so nothing said is lost.
+                    if !self.wake_confirmed(&heard, &phrase).await {
+                        detector.reset();
+                        recent.clear();
+                        window.clear();
+                        continue;
+                    }
                     tracing::info!("hands-free: wake word");
                     self.interrupt_speech();
                     *self.follow_up_until.lock().unwrap() = None;
@@ -190,8 +232,6 @@ impl Voice {
                     // one breath. The chime plays over the recording (headphones keep it
                     // out of the mic; on speakers whisper hears a tone, not words).
                     self.chime(tones::listening());
-                    let phrase = detector.phrase().to_string();
-                    let prefix: Vec<i16> = recent.iter().copied().collect();
                     if !self
                         .command(
                             &mut rx,
@@ -215,6 +255,7 @@ impl Voice {
             }
             detector.reset();
             recent.clear();
+            window.clear();
             pending.clear();
             vad = Vad::new(vad_cfg);
         }

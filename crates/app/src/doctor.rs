@@ -236,7 +236,12 @@ pub async fn run(cfg: &Config, screenshot: bool, input: bool) -> anyhow::Result<
             Ok(areas) => {
                 let list: Vec<String> = areas.iter().map(|a| format!("{}×{} at {},{}", a.width, a.height, a.x, a.y)).collect();
                 let label = if areas.len() == 1 { "monitor" } else { "monitors" };
-                r.ok("remote input portal", &format!("{} {label}: {}", areas.len(), list.join("; ")))
+                r.ok("remote input portal", &format!("{} {label}: {}", areas.len(), list.join("; ")));
+                // A harmless real event: move the pointer to the middle of the screen.
+                match desktop.move_pointer(cc_core::action::Point { x: 0.5, y: 0.5 }).await {
+                    Ok(()) => r.ok("pointer control", "moved the pointer to the middle of the screen"),
+                    Err(e) => r.warn(&format!("pointer control: {e}"), "the session was refused input; run again, or delete ~/.local/share/cclinux/remote-desktop.token and allow the dialog"),
+                }
             }
             Err(e) => r.warn(&format!("remote input: {e}"), "accept the \"Remote Desktop\" dialog (pick every monitor it should control); to reset, delete ~/.local/share/cclinux/remote-desktop.token"),
         }

@@ -102,9 +102,48 @@ pub fn strip_wake(transcript: &str, phrase: &str) -> String {
         .to_string()
 }
 
+/// Whether a transcript of the moment the detector fired contains the wake phrase
+/// (allowing a letter or two of mishearing, e.g. "Tuniper"). Rejects look-alikes
+/// such as "paper" or "June" that fool the acoustic detector.
+pub fn heard_phrase(transcript: &str, phrase: &str) -> bool {
+    let phrase: Vec<String> = phrase.split_whitespace().map(bare).collect();
+    let Some(last) = phrase.last().filter(|w| !w.is_empty()) else {
+        return false;
+    };
+    let tolerance = if last.len() >= 6 { 2 } else { 1 };
+    transcript
+        .split_whitespace()
+        .map(bare)
+        .any(|w| !w.is_empty() && distance(&w, last) <= tolerance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verifies_the_wake_phrase_and_rejects_look_alikes() {
+        for heard in [
+            "Juniper.",
+            "Tuniper",
+            "juniper open my email",
+            "Hey, Juniper!",
+        ] {
+            assert!(heard_phrase(heard, "juniper"), "{heard}");
+        }
+        for heard in [
+            "Paper",
+            "Tune.",
+            "June",
+            "Jennifer",
+            "",
+            "[BLANK_AUDIO]",
+            "the paper",
+        ] {
+            assert!(!heard_phrase(heard, "juniper"), "{heard}");
+        }
+        assert!(heard_phrase("hey computer", "hey computer"));
+    }
 
     #[test]
     fn strips_wake_phrase_and_clipped_tails() {

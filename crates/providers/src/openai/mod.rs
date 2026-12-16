@@ -3,9 +3,11 @@
 
 mod request;
 mod response;
+mod search;
 
 pub use request::build_body;
 pub use response::extract_text;
+pub use search::WebSearch;
 
 use crate::{catalog, http};
 use async_trait::async_trait;

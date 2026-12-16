@@ -4,6 +4,7 @@ use super::Voice;
 use cc_core::config::VoiceMode;
 use cc_core::traits::AudioClip;
 use cc_ui::VoiceState;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 impl Voice {
@@ -18,10 +19,18 @@ impl Voice {
             return;
         }
         let text = cc_audio::tts::speakable(text);
+        // Stop (button, Esc, wake word) bumps this; a reply that sees it change stops
+        // playing at once and abandons its synthesis instead of draining it.
+        let generation = self.speech.load(Ordering::SeqCst);
+        let current = || self.speech.load(Ordering::SeqCst) == generation;
+        self.talking.store(true, Ordering::SeqCst);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let play = async {
             let mut started = false;
             while let Some(clip) = rx.recv().await {
+                if !current() {
+                    break;
+                }
                 if !started {
                     self.state(VoiceState::Speaking);
                     started = true;
@@ -30,12 +39,32 @@ impl Voice {
             }
             started
         };
-        let (result, started) = tokio::join!(self.tts.stream(&text, tx), play);
-        if let Err(e) = result {
-            tracing::warn!("text to speech failed: {e}");
+        let cancelled = || async {
+            while current() {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        };
+        let started = tokio::select! {
+            (result, started) = async { tokio::join!(self.tts.stream(&text, tx), play) } => {
+                if let Err(e) = result {
+                    tracing::warn!("text to speech failed: {e}");
+                }
+                if started {
+                    tokio::select! {
+                        () = speaker.wait() => {}
+                        () = cancelled() => {}
+                    }
+                }
+                started
+            }
+            () = cancelled() => false,
+        };
+        self.talking.store(false, Ordering::SeqCst);
+        if !current() {
+            // Interrupted: whoever interrupted decides what happens next.
+            return;
         }
         if started {
-            speaker.wait().await;
             self.state(self.rest_state());
         }
         self.open_follow_up();
@@ -55,11 +84,14 @@ impl Voice {
         }
     }
 
+    /// Playing, or still generating a reply that will play.
     pub(super) fn is_speaking(&self) -> bool {
-        self.speaker.as_ref().is_some_and(|s| s.is_playing())
+        self.talking.load(Ordering::SeqCst) || self.speaker.as_ref().is_some_and(|s| s.is_playing())
     }
 
+    /// Stop the current reply now, including the part not generated yet.
     pub(super) fn interrupt_speech(&self) {
+        self.speech.fetch_add(1, Ordering::SeqCst);
         if let Some(s) = &self.speaker {
             s.interrupt();
         }

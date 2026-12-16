@@ -3,7 +3,7 @@
 use crate::confirm::TerminalConfirmer;
 use crate::secrets;
 use cc_core::AgentEvent;
-use cc_core::config::Config;
+use cc_core::config::{Config, ProviderKind};
 use cc_core::session::{
     Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, History, ToolBox,
 };
@@ -18,6 +18,23 @@ pub struct Parts {
     pub desktop: Option<Arc<dyn Desktop>>,
     pub tools: ToolBox,
     pub settings: AgentSettings,
+}
+
+/// The built-in tools, plus web search when an OpenAI key is available (it uses
+/// OpenAI's hosted search, so lookups need not drive the browser).
+fn tools(cfg: &Config) -> Vec<Arc<dyn cc_core::traits::Tool>> {
+    let mut tools = cc_tools::default_tools(&cfg.ui.output_dir);
+    if let Some(key) = secrets::get(ProviderKind::OpenAi) {
+        let model = if cfg.model.provider == ProviderKind::OpenAi && cfg.model.endpoint.is_empty() {
+            cfg.model.model_id().to_string()
+        } else {
+            ProviderKind::OpenAi.default_model().to_string()
+        };
+        tools.push(Arc::new(cc_providers::openai::WebSearch::new(
+            key, model, None,
+        )));
+    }
+    tools
 }
 
 impl Parts {
@@ -38,7 +55,7 @@ impl Parts {
         Ok(Self {
             model,
             desktop,
-            tools: ToolBox::new(cc_tools::default_tools(&cfg.ui.output_dir)),
+            tools: ToolBox::new(tools(cfg)),
             settings: AgentSettings::from(cfg),
         })
     }

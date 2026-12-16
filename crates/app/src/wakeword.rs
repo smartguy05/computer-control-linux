@@ -115,12 +115,53 @@ pub async fn test(cfg: &Config, seconds: u64) -> anyhow::Result<()> {
         cfg.voice.wake_threshold
     );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
-    let mut hits = 0;
+    let verifier = cfg.voice.wake_verify.then(|| {
+        cc_audio::stt::WhisperCli::new(
+            cfg.voice.whisper_bin.clone(),
+            cc_core::config::expand_home(&cfg.voice.whisper_model),
+        )
+    });
+    let phrase = detector.phrase().to_string();
+    let window_len = cc_audio::wake::RATE as usize * 16 / 10;
+    let mut window: std::collections::VecDeque<i16> = Default::default();
+    let (mut hits, mut ignored) = (0, 0);
     while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, rx.recv()).await {
-        if let Some(score) = detector.push(&chunk) {
+        window.extend(chunk.iter().copied());
+        while window.len() > window_len {
+            window.pop_front();
+        }
+        let Some(score) = detector.push(&chunk) else {
+            continue;
+        };
+        let Some(v) = &verifier else {
             hits += 1;
             println!("  ✓ heard it (score {score:.2})");
+            continue;
+        };
+        let clip = AudioClip {
+            samples: window.iter().copied().collect(),
+            sample_rate: cc_audio::wake::RATE,
+        };
+        use cc_core::traits::SpeechToText;
+        match v.transcribe(&clip).await {
+            Ok(t) if crate::voice::gate::heard_phrase(&t, &phrase) => {
+                hits += 1;
+                println!("  ✓ heard it (score {score:.2}, whisper: {:?})", t.trim());
+            }
+            Ok(t) => {
+                ignored += 1;
+                println!(
+                    "  · ignored a look-alike (score {score:.2}, whisper: {:?})",
+                    t.trim()
+                );
+            }
+            Err(e) => println!("  ? whisper check failed: {e}"),
         }
+        detector.reset();
+        window.clear();
+    }
+    if ignored > 0 {
+        println!("{ignored} look-alike(s) ignored by the whisper check.");
     }
     println!("{hits} detection(s).");
     Ok(())
