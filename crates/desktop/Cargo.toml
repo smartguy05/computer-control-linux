@@ -9,3 +9,13 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+ashpd = { version = "0.14", features = ["screenshot", "screencast", "remote_desktop", "global_shortcuts", "open_uri"] }
+async-trait = "0.1.92"
+cc-core.workspace = true
+futures-util = "0.3.34"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+tokio = { version = "1.54.2", features = ["process", "fs", "time", "sync", "rt"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["full"] }
