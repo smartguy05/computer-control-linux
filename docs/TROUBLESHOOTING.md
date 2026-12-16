@@ -36,5 +36,5 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
 8. Panel: hotkey toggles; Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
 9. Pipeline voice: mic button → speak → transcript appears → reply is spoken → talking interrupts it.
 10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.
-11. Tools: chart, diagram, open_app firefox, draft_email.
+11. Tools: chart, diagram, open_app firefox, draft_email, find_files ("find my resume PDF and open it").
 12. "meanwhile …" runs a second assistant while the first is busy.

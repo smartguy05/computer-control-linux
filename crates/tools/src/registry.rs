@@ -25,6 +25,7 @@ pub fn default_tools(output_dir: &str) -> Vec<Arc<dyn Tool>> {
         Arc::new(crate::diagram::DiagramTool { dir: dir.clone() }),
         Arc::new(crate::apps::OpenApp),
         Arc::new(crate::apps::Open),
+        Arc::new(crate::files::FindFiles::new()),
         Arc::new(crate::drafts::DraftEmail { dir }),
     ]
 }

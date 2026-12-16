@@ -81,6 +81,7 @@ mod tests {
         }
         .render();
         assert!(full.contains("\"click\""));
+        assert!(full.contains("say nothing"));
         assert!(full.contains("- calc: math"));
     }
 }

@@ -8,12 +8,14 @@
 //! | `open_app`    | launches an installed app by name                 |
 //! | `open`        | opens a file, folder or URL with the default app  |
 //! | `draft_email` | writes an unsent `.eml` draft and opens it        |
+//! | `find_files`  | finds files in the home folder (read-only)        |
 
 pub mod apps;
 pub mod calculator;
 pub mod chart;
 pub mod diagram;
 pub mod drafts;
+pub mod files;
 pub mod registry;
 pub mod svg;
 

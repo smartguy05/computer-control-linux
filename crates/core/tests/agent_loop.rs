@@ -340,3 +340,21 @@ async fn risky_policy_only_pauses_consequential_steps() {
     assert!(calls.contains(&DesktopCall::Type("hello".into())));
     assert!(!calls.iter().any(|c| matches!(c, DesktopCall::Key(_))));
 }
+
+/// A finished visible task ends with an empty reply, so nothing is spoken.
+#[tokio::test]
+async fn visible_task_ends_with_silent_reply() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"key","text":"super+shift+right","message":"Move window"}"#,
+        r#"{"action":"done","message":""}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(model, desktop, Arc::new(AutoConfirm), settings(true));
+    let (out, events) = run(&mut a, "move this window to the other monitor").await;
+    assert_eq!(out.unwrap(), "");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text.is_empty()))
+    );
+}

@@ -10,7 +10,7 @@ goes to the monitor under it.
 
 | action | fields | effect | needs `allow_actions` |
 |---|---|---|---|
-| `done` | `message` | final answer to the user (spoken in voice mode) | no |
+| `done` | `message` | final answer to the user (spoken in voice mode); empty after a visible desktop task, so nothing is spoken | no |
 | `point` | `x`,`y`,`message` | show a spot on the preview and end the turn | no |
 | `highlight` | `x`,`y`,`width`,`height`,`message` | show a rectangle and end the turn | no |
 | `click` | `x`,`y`, optional `button`: left/right/middle, `double` | move and click | yes |
@@ -42,6 +42,7 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `open_app` | `{"name":"firefox"}` | launches the best-matching .desktop entry |
 | `open` | `{"target":"https://…" \| "/path" \| "~/path"}` | opens with the default app |
 | `draft_email` | `{"to","subject","body","attachments":[paths]}` | `.eml` draft (X-Unsent), opened in the mail client |
+| `find_files` | `{"query","kind"?,"days"?,"folder"?,"contents"?}` | up to 20 paths in the home folder, newest first (read-only; hidden and build folders skipped; `contents` uses GNOME LocalSearch) |
 
 Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
 
