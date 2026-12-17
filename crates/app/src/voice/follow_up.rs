@@ -2,14 +2,17 @@
 //! heard is first checked ("was that said to me?"), so thinking aloud does nothing.
 
 use super::{Voice, gate, intent};
-use cc_audio::record_utterance;
+use cc_audio::{record_more, record_utterance};
 use cc_core::config::VoiceMode;
-use cc_core::traits::ChatModel;
+use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
 use cc_ui::{UiEvent, VoiceState};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Longest command taken in one go, in seconds.
+const MAX_COMMAND_SECS: f32 = 120.0;
 
 /// Stands in for the reply in the "was that for me?" check after a silent finish.
 const DID_IT: &str = "(It did what was asked, without saying anything.)";
@@ -52,6 +55,31 @@ impl Voice {
         self.state(self.rest_state());
     }
 
+    /// Turn a recording into text. Transcribing takes a moment, and the audio keeps
+    /// queueing meanwhile: if the user went on talking ("…to Japan. Oh, and in
+    /// April"), that is recorded too and the whole thing is transcribed again.
+    pub(super) async fn hear(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        mut clip: AudioClip,
+    ) -> cc_core::Result<String> {
+        loop {
+            self.state(VoiceState::Thinking);
+            let text = self.stt.transcribe(&clip).await?;
+            if clip.seconds() >= MAX_COMMAND_SECS {
+                return Ok(text);
+            }
+            let resumed = || self.state(VoiceState::Listening);
+            match record_more(rx, self.vad_config(), resumed).await {
+                Some(more) => {
+                    tracing::info!("hands-free: the user went on talking");
+                    clip.samples.extend(more);
+                }
+                None => return Ok(text),
+            }
+        }
+    }
+
     /// Accept a follow-up without the wake word for `voice.follow_up_ms`.
     pub(super) fn open_follow_up(&self) {
         if self.cfg.voice.wake && self.cfg.voice.follow_up_ms > 0 {
@@ -78,8 +106,7 @@ impl Voice {
                 samples.extend(clip.samples);
                 clip.samples = samples;
             }
-            self.state(VoiceState::Thinking);
-            self.stt.transcribe(&clip).await
+            self.hear(rx, clip).await
         }
         .await;
         let heard = match result {
@@ -139,6 +166,52 @@ mod tests {
         cfg.voice.output_device = "no such speaker (test)".into();
         change(&mut cfg);
         Voice::new(&cfg, async_channel::unbounded().0)
+    }
+
+    /// Hears one more word in every recording it is given: "one", "one two", …
+    struct Counting(std::sync::atomic::AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl cc_core::traits::SpeechToText for Counting {
+        async fn transcribe(&self, clip: &AudioClip) -> cc_core::Result<String> {
+            let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(format!("pass {n}, {:.1} s", clip.seconds()))
+        }
+    }
+
+    #[tokio::test]
+    async fn talking_on_during_transcription_is_part_of_the_command() {
+        let mut v = voice(|_| {});
+        Arc::get_mut(&mut v).unwrap().stt = Arc::new(Counting(Default::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let loud: Vec<i16> = (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect();
+        // Queued while the first part was transcribed: a pause, a second of speech, quiet.
+        for chunk in vec![vec![0; 320]; 10] {
+            tx.send(chunk).unwrap();
+        }
+        for _ in 0..50 {
+            tx.send(loud.clone()).unwrap();
+        }
+        for chunk in vec![vec![0; 320]; 100] {
+            tx.send(chunk).unwrap();
+        }
+        let first = AudioClip {
+            samples: vec![0; 16_000],
+            sample_rate: 16_000,
+        };
+        let text = v.hear(&mut rx, first).await.unwrap();
+        // Transcribed twice, the second time with both parts (1 s + over 2 s).
+        assert!(text.starts_with("pass 2"), "{text}");
+        let secs: f32 = text
+            .split(", ")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches(" s")
+            .parse()
+            .unwrap();
+        assert!(secs > 2.5, "{text}");
     }
 
     fn open(v: &Voice) -> bool {

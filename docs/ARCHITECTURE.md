@@ -98,7 +98,7 @@ audio streams down to the speaker. The model gets three function tools (`core/sr
 OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 kHz out.
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
-Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance) → WAV → `whisper-cli` →
+Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking) → WAV → `whisper-cli` →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` →
 speaker. Stop, `Esc Esc` or the wake word interrupt it at once.
 
@@ -111,6 +111,8 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 - `speak.rs`: replies and narration share one queue.
 - `follow_up.rs`: `Voice::finish` ends a request. It speaks the reply, if any, and then opens the
   **follow-up window** for `follow_up_ms` (default 30 s), also when nothing was said (a file opened). The voice state is `FollowUp` meanwhile, so no wake word is needed.
+- `Voice::hear` (`follow_up.rs`) transcribes a recording. If the user went on talking meanwhile
+  (`audio::record_more` checks the queued audio), it records that too and transcribes the lot again.
 - `intent.rs`: speech in that window is transcribed, then checked by a short model
   call ("was that said to me?", `{"to_assistant": bool}`). Musing aloud is dropped silently and the
   window keeps running. Speech that starts with the name skips the check. The check fails open after

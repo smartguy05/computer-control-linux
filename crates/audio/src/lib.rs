@@ -12,5 +12,5 @@ pub mod wake;
 pub mod wav;
 
 pub use io::{MicHub, Microphone, Speaker};
-pub use record::{record_utterance, record_utterance_with};
+pub use record::{record_more, record_utterance, record_utterance_with};
 pub use vad::{Vad, VadConfig, VadEvent};

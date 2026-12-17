@@ -36,3 +36,15 @@
 - `Voice::finish` (`voice/follow_up.rs`) now ends every foreground request. With nothing to speak it waits
   for a narration to end, gives way to Stop or a command being recorded (`Voice::shown`), then opens it.
   Background results still open it only when spoken. Failed turns do not open it.
+
+## Long requests were cut off at the first pause (2026-12-17)
+- Reported by the user ("flights from Denver to Japan", pause, more details: it had already answered).
+  Any 900 ms pause ended the recording. Two changes, neither slows a short command:
+  - `VadConfig::long_silence_ms` / `long_after_ms`: after 2 s of talking the pause must reach
+    `voice.long_pause_ms` (1600).
+  - `Voice::hear` + `audio::record_more`: audio queued while whisper ran is checked; if speech started in
+    it, recording continues and the whole clip is transcribed again (also gets past the VAD's 30 s cap).
+- Rejected: raising `silence_ms` for everything (every command slower); cancelling a running turn to merge
+  a late addition (steps may already have run).
+- The "was that for me?" check had `max_tokens = 20`; the reasoning model returned "" or HTTP 400 and the
+  check failed open, so it let everything through (seen in run.log). Now 300.

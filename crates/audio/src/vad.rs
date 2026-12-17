@@ -7,6 +7,11 @@ pub struct VadConfig {
     pub sample_rate: u32,
     /// Trailing silence that ends an utterance.
     pub silence_ms: u32,
+    /// Once the user has talked for `long_after_ms`, a pause must last this long to
+    /// end the utterance: people stop to think in the middle of a long request.
+    /// Never shorter than `silence_ms`; `0` = the same.
+    pub long_silence_ms: u32,
+    pub long_after_ms: u32,
     /// Speech needed before we consider the user to be talking.
     pub min_speech_ms: u32,
     /// Hard cap on an utterance.
@@ -22,6 +27,8 @@ impl Default for VadConfig {
         Self {
             sample_rate: 16_000,
             silence_ms: 900,
+            long_silence_ms: 0,
+            long_after_ms: 2000,
             min_speech_ms: 200,
             max_ms: 30_000,
             ratio: 3.0,
@@ -103,9 +110,14 @@ impl Vad {
             (true, true) => self.silence_ms = 0,
             (true, false) => self.silence_ms += ms,
         }
-        if self.speaking
-            && (self.silence_ms >= self.cfg.silence_ms || self.total_ms >= self.cfg.max_ms)
-        {
+        // How long they had talked when this pause began.
+        let talked = self.total_ms.saturating_sub(self.silence_ms);
+        let pause = if talked >= self.cfg.long_after_ms {
+            self.cfg.silence_ms.max(self.cfg.long_silence_ms)
+        } else {
+            self.cfg.silence_ms
+        };
+        if self.speaking && (self.silence_ms >= pause || self.total_ms >= self.cfg.max_ms) {
             self.speaking = false;
             self.speech_ms = 0;
             return VadEvent::SpeechEnd;
@@ -160,6 +172,28 @@ mod tests {
             .position(|e| *e == VadEvent::SpeechEnd)
             .unwrap();
         assert!(start < end && end >= 30 + 14);
+    }
+
+    /// Whether an utterance of `speech_ms` survives a pause of `pause_ms`.
+    fn survives(speech_ms: u32, pause_ms: u32) -> bool {
+        let mut vad = Vad::new(VadConfig {
+            long_silence_ms: 1600,
+            ..Default::default()
+        });
+        for _ in 0..speech_ms / 20 {
+            vad.push(&tone(20, 0.3));
+        }
+        (0..pause_ms / 20).all(|_| vad.push(&tone(20, 0.001)) != VadEvent::SpeechEnd)
+    }
+
+    #[test]
+    fn a_long_request_allows_a_longer_pause() {
+        // A short command still ends after the usual 900 ms.
+        assert!(!survives(1500, 1000));
+        // After a few seconds of talking, a thinking pause is fine...
+        assert!(survives(4000, 1400));
+        // ...but not an endless one.
+        assert!(!survives(4000, 1700));
     }
 
     #[test]

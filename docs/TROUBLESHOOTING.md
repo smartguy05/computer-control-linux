@@ -21,6 +21,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | no speech | check `piper_bin` and `piper_voice`; espeak-ng is used as a fallback |
 | pill disappears after a reply | the installed overlay is older than the app (no `followup` state): `scripts/install-extension.sh`, then log out and in |
 | it answers things you said to yourself | the follow-up check let it through; lower `voice.follow_up_ms`. `CCLINUX_LOG=info` shows `follow-up not for me` for dropped speech |
+| it cuts you off when you pause to think | raise `voice.long_pause_ms` (default 1600; applies after 2 s of talking). `voice.silence_ms` is the pause that ends a short command |
 | a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
 | no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
@@ -54,6 +55,8 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - After a reply, wait about 10 s and ask a follow-up without the name: it is answered.
     - "Juniper, open my downloads folder" (nothing is said), wait about 10 s, then "now open Firefox"
       without the name: it opens.
+    - A long request with a one-second pause in the middle ("look up flights from Denver to Japan …
+      in April, for two people"): it waits and takes both halves.
     - After a reply, say "hmm, I'll have to think about that": nothing happens, and after
       `follow_up_ms` the dot goes back to armed.
 10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.

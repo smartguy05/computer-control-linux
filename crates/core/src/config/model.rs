@@ -139,6 +139,9 @@ pub struct VoiceConfig {
     pub live_voice: String,
     /// Stop recording after this much trailing silence.
     pub silence_ms: u32,
+    /// After a few seconds of talking, allow pauses up to this long (to think)
+    /// before the command is taken as finished.
+    pub long_pause_ms: u32,
     /// Microphone: part of the device name (empty = system default). Pick a
     /// webcam/USB/built-in mic so a Bluetooth headset is not forced into call mode.
     pub input_device: String,
@@ -186,6 +189,7 @@ impl Default for VoiceConfig {
             live_model: String::new(),
             live_voice: String::new(),
             silence_ms: 900,
+            long_pause_ms: 1600,
             input_device: String::new(),
             output_device: String::new(),
             tts: TtsEngine::Piper,

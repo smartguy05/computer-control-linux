@@ -26,6 +26,7 @@ impl Voice {
     pub(super) fn vad_config(&self) -> VadConfig {
         VadConfig {
             silence_ms: self.cfg.voice.silence_ms,
+            long_silence_ms: self.cfg.voice.long_pause_ms,
             ..VadConfig::default()
         }
     }
@@ -85,8 +86,7 @@ impl Voice {
                         sample_rate: clip.sample_rate,
                     };
                 }
-                self.state(VoiceState::Thinking);
-                self.stt.transcribe(&clip).await
+                self.hear(rx, clip).await
             }
             .await;
             self.state(self.rest_state());
