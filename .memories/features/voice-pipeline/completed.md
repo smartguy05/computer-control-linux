@@ -1,6 +1,6 @@
 # voice-pipeline: Completed
 
-> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice.rs.
+> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice/.
 
 - 2026-12-16: Microphone/Speaker on their own threads with a resampler
 - 2026-12-16: Energy VAD with tests

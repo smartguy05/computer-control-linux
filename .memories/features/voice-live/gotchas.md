@@ -1,6 +1,6 @@
 # voice-live: Gotchas
 
-> Speech-to-speech APIs: crates/providers/src/realtime/{openai,gemini}, crates/core/src/session/live.rs, crates/app/src/voice.rs (run_live).
+> Speech-to-speech APIs: crates/providers/src/realtime/{openai,gemini}, crates/core/src/session/live.rs, crates/app/src/voice/live.rs (run_live).
 
 - Claude has no live API, so pipeline mode is used for Claude.
 - The transcription model ID inside the OpenAI session.update (gpt-4o-mini-transcribe) may also be stale. OpenAI released GPT-Realtime-Whisper in May 2026.

@@ -3,12 +3,15 @@
 ## Layers
 ```
                  ┌────────────────────── crates/app (cclinux) ──────────────────────┐
-                 │ cli · daemon · wiring · voice · ipc · confirm · secrets · doctor │
+                 │ cli · daemon · wiring · voice · overlay · background · memory ·  │
+                 │ schedule · narrate · ipc · confirm · secrets · doctor            │
                  └───────┬──────────────┬──────────────┬──────────────┬─────────────┘
                          │              │              │              │
    crates/ui (GTK4) ◄────┘   crates/providers   crates/desktop   crates/audio   crates/tools
    UiEvent/UiCommand         ChatModel,         Desktop          STT/TTS,       Tool
                              RealtimeModel      (portals)        mic/speaker
+                                                crates/embed
+                                                Embedder (memory search)
                          └──────────────── all implement traits from ────────────────┘
                                          crates/core (cc-core)
 ```
@@ -24,10 +27,11 @@ testable with `cc_core::testing` mocks.
   running without it.
 
 ## A turn (text or pipeline voice)
-`Coordinator::submit(text)` first asks the interceptor ("show me" after a hand-off, "stop the background
-task"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
+`Coordinator::submit(text)` first asks the interceptor ("snooze" or "done" after a reminder, "show me" after a
+hand-off, "stop the background task"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
 request starts with "in the background", "background task", "meanwhile", "in parallel", "at the same time"
-or "simultaneously", or ends with "in the background". With a back desk, background tasks run one at a
+or "simultaneously", or ends with "in the background". A request for later ("every morning …", "in 20
+minutes …", "remind me …") always goes to the primary assistant, the only one that can schedule. With a back desk, background tasks run one at a
 time, each on a fresh agent (`Coordinator::with_background`). Without one, they run on extra assistants
 that share the screen (at most 3 in total).
 
@@ -54,10 +58,12 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
   leaves them alone; `stop_background` answers them.
 
 `Agent::run_turn` (`core/src/session/turn.rs`):
-1. **Observe**: if `screen_context`, `Desktop::screenshot()` (portal), cropped to the input monitor and
-   resized to `screenshot_max_side` as JPEG. This emits `AgentEvent::Screen`.
+0. **Remember**: `TurnContext::render(request)` gives the memory core (system prompt) and the memories that fit
+   this request (user message). Once per turn.
+1. **Observe**: if `screen_context`, `Desktop::screenshot()` (the screen stream, or the portal), covering the shared
+   monitors and resized to `screenshot_max_side` as JPEG. This emits `AgentEvent::Screen`.
 2. **Plan**: `ChatModel::complete(StepRequest{system, history, user, image})`. The system prompt comes
-   from `prompt/templates`, and the user part includes the steps already done this turn.
+   from `prompt/templates`, and the user part includes the time, matching memories and the steps already done this turn.
 3. **Parse**: `action::parse_action` pulls the first JSON object out of the reply and validates it.
    An invalid reply gets 2 retries, with "rejected: why" fed back to the model.
 4. **Confirm**: for input actions (click, scroll, type, key), `Confirmer::confirm` returns Run, Skip or
@@ -69,6 +75,18 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
 
 `tool` actions run a `Tool` from `ToolBox`. The output (and any files) goes back to the model, and a tool
 can end the turn.
+
+## Memory and schedule
+```text
+turn finished ─► TurnLog ─► Learner: local check ─► text-only model call ─► memory.toml ─► "I'll remember that."
+tools (Recorded) ─► usage.json            memory.toml + usage.json + GNOME recents ─► TurnContext ─► prompts
+
+schedule tool / CLI ─► schedule.json ◄─ Runner (wall clock, every 5 s)
+                                          ├─ reminder ─► voice + card (Done / Snooze)
+                                          └─ task ─► Coordinator::submit_scheduled ─► background queue ─► hand-off
+```
+The main model cannot save memories, because it reads the screen and web pages
+([ADR 5](adr/0005-memory-from-user-words.md)). Details: [MEMORY.md](MEMORY.md).
 
 ## Live voice (`voice.mode = "live"`)
 `RealtimeModel::connect` → `RealtimeSession` (WebSocket). Microphone PCM streams up, and the model's
@@ -114,7 +132,8 @@ since a Wayland app cannot draw over other windows. The app talks to it over D-B
 ## Process entry points
 - `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`).
 - `cclinux toggle|talk|stop`: send one line over IPC to the running daemon.
-- `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon.
+- `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon. It learns too.
+- `cclinux memory` / `cclinux schedule`: read and change the data files directly; a running daemon notices.
 - `cclinux doctor`: environment checks.
 
 ## Files on disk
@@ -123,5 +142,6 @@ since a Wayland app cannot draw over other windows. The app talks to it over D-B
 | `~/.config/cclinux/config.toml` | settings (no secrets) |
 | GNOME keyring, service `cclinux` | API keys |
 | `~/.local/share/cclinux/remote-desktop.token` | portal restore token (skips the consent dialog) |
-| `~/.local/share/cclinux/models/`, `voices/` | whisper and piper models |
+| `~/.local/share/cclinux/models/`, `voices/` | whisper, piper and embedding models |
+| `~/.local/share/cclinux/memory/` | memories, usage, schedule ([MEMORY.md](MEMORY.md)) |
 | `~/Pictures/cclinux/` | charts, diagrams, drafts |

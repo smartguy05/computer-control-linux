@@ -7,3 +7,4 @@
 - 2026-12-16: Vision guess from the model name (catalog.rs), including the gpt-6 prefix
 - 2026-12-16: wiremock tests for all three HTTP providers
 - 2026-12-16: Default IDs updated to gpt-6.3-astra and gemini-flash-latest
+- 2026-12-17: Token counts (input, cached, output) logged per call (`http::log_tokens`).

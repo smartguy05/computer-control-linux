@@ -7,3 +7,4 @@
 - A custom OpenAI endpoint may run without a key (local servers).
 - Gemini sends the key in the `x-goog-api-key` header, never in the URL. Thought parts are skipped when reading replies.
 - The demo provider is keyword-driven (chart/pie/diagram/calc/where) and is used for end-to-end tests without keys.
+- OpenAI caches the system prompt by itself on Chat Completions (1160 of about 1200 tokens, 2026-12-17). Keep anything that changes out of it.

@@ -50,10 +50,13 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `open` | `{"target":"https://…" \| "/path" \| "~/path"}` | opens with the default app |
 | `draft_email` | `{"to","subject","body","attachments":[paths]}` | `.eml` draft (X-Unsent), opened in the mail client |
 | `find_files` | `{"query","kind"?,"days"?,"folder"?,"contents"?}` | up to 20 paths in the home folder, newest first (read-only; hidden and build folders skipped; `contents` uses GNOME LocalSearch) |
+| `web_search` | `{"query"}` | an answer from the web (needs an OpenAI key) |
+| `recall` | `{"query"}` | what is remembered about the user that fits; an empty query lists what they use most. Read-only: no tool saves memories ([MEMORY.md](MEMORY.md)) |
+| `schedule` | `{"op":"add","kind":"reminder"\|"task","text","at":"2026-01-31T15:00"}`, or `"in_minutes":20`, or `"repeat":{"days":["mon"],"time":"08:00"}` / `{"day_of_month":1,"time"}` / `{"every_minutes":60}`; `{"op":"list"}`; `{"op":"cancel","id":3}` | the time in words, which the app says aloud, so the model ends with an empty `done`. Tasks need the back desk and at least 15 minutes between runs |
 | `hand_off` | `{"summary","url"?,"title"?,"findings"?:[{"text","url"?}]}` | **background tasks only**: ends the task. The app speaks the summary, shows a card (Show me / Report / Peek / Dismiss) and writes a report page to `~/Pictures/cclinux/reports/`. A missing `url` is filled in from the back desk's browser. Only http(s) links are kept |
 
 Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
-logged-out profile per task, no `draft_email`, plus `hand_off`. Their prompt adds
+logged-out profile per task, no `draft_email` or `schedule`, plus `hand_off`. Their prompt adds
 `prompt/templates/background.md`.
 
 Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
@@ -62,6 +65,7 @@ Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
 Each step lists what has already happened this turn, for example `clicked (0.52, 0.31)`,
 `rejected: <parse error>`, `skipped by the user`, `not allowed: desktop input is disabled`, or
 `unknown tool; available: …`. The focused window title is labelled *untrusted data*.
+The same message starts with the date and time ("Now: …") and any memories that fit the request.
 
 ## Pacing (`control.pace`)
 `responsive`, `standard` or `guided` set the delay before input and the settle time after it
