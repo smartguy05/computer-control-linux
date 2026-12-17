@@ -15,7 +15,15 @@ pub const MAX_WORKERS: usize = 3;
 /// Background (back desk) tasks get worker ids from here up.
 pub const BACKGROUND_BASE: WorkerId = 1_000_000;
 
-/// Whether `worker` is a background task on the back desk.
+/// Background tasks started by the schedule, not by the user just now, count from here.
+pub const SCHEDULED_BASE: WorkerId = 2_000_000;
+
+/// Whether `worker` is a scheduled background task.
+pub fn is_scheduled(worker: WorkerId) -> bool {
+    worker >= SCHEDULED_BASE
+}
+
+/// Whether `worker` is a background task on the back desk (scheduled or not).
 pub fn is_background(worker: WorkerId) -> bool {
     worker >= BACKGROUND_BASE
 }

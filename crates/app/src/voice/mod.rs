@@ -25,7 +25,7 @@ use cc_core::workers::Coordinator;
 use cc_providers::realtime::openai::RealtimeTts;
 use cc_ui::{UiEvent, VoiceState};
 use std::sync::atomic::{AtomicBool, AtomicU64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
@@ -61,6 +61,8 @@ pub struct Voice {
     talking: AtomicBool,
     /// Spoken lines wait here for the one before to finish.
     queue: tokio::sync::Mutex<()>,
+    /// Told what the user says in a live session (other requests show up as turns).
+    on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
 }
 
 /// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
@@ -130,7 +132,13 @@ impl Voice {
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
             queue: tokio::sync::Mutex::new(()),
+            on_live_speech: OnceLock::new(),
         })
+    }
+
+    /// Run `f` on everything the user says in a live session.
+    pub fn on_live_speech(&self, f: Arc<dyn Fn(String) + Send + Sync>) {
+        let _ = self.on_live_speech.set(f);
     }
 
     fn state(&self, s: VoiceState) {

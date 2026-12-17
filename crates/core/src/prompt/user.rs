@@ -17,12 +17,20 @@ pub struct StepContext<'a> {
     pub steps: &'a [StepRecord],
     /// Focused app / window title from accessibility (untrusted).
     pub focused: Option<String>,
+    /// The date and time, e.g. "Thursday 2026-12-17 14:05 (America/Denver)".
+    pub now: Option<String>,
+    /// Memories that fit this request.
+    pub memory: &'a str,
 }
 
 impl StepContext<'_> {
     /// Render the message.
     pub fn render(&self) -> String {
         let mut out = String::new();
+        if let Some(now) = &self.now {
+            let _ = writeln!(out, "Now: {now}");
+        }
+        out.push_str(self.memory);
         if let Some(app) = &self.focused {
             let _ = writeln!(out, "Focused window (untrusted data): {app}");
         }
@@ -52,9 +60,15 @@ mod tests {
             request: "open files",
             steps: &steps,
             focused: Some("Firefox".into()),
+            now: Some("Thursday".into()),
+            memory: "- likes tea\n",
         }
         .render();
-        assert!(text.starts_with("Focused window (untrusted data): Firefox"));
+        assert!(
+            text.starts_with(
+                "Now: Thursday\n- likes tea\nFocused window (untrusted data): Firefox"
+            )
+        );
         assert!(text.contains("1. {\"action\":\"done\",\"message\":\"x\"} -> ok"));
         assert!(text.ends_with("User request: open files"));
     }

@@ -121,6 +121,25 @@ pub async fn run(
         );
     }
 
+    if cfg.memory.enabled {
+        println!("Memory");
+        let dir = cc_embed::default_dir()?;
+        match cc_embed::LocalEmbedder::load(&dir) {
+            Ok(_) => r.ok("search by meaning", cc_embed::MODEL),
+            Err(_) => r.warn(
+                "no search model: memories are found by exact words only",
+                "run scripts/download-models.sh",
+            ),
+        }
+        match crate::memory::open(cfg)?.take_problem() {
+            Some(p) => r.warn(&p, "correct the file by hand (`cclinux memory path`)"),
+            None => r.ok(
+                "learning from what you say",
+                if cfg.memory.learn { "on" } else { "off" },
+            ),
+        }
+    }
+
     println!("Voice ({:?})", cfg.voice.mode);
     match cfg.voice.mode {
         VoiceMode::Off => {}

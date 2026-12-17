@@ -55,3 +55,18 @@ width = 1920                    # the hidden desktop's virtual monitor
 height = 1080
 idle_minutes = 10               # stop the hidden desktop after this long without a task
 announce = true                 # say the result aloud when a background task finishes
+
+[memory]
+# Kept in ~/.local/share/cclinux/memory. What goes into a prompt reaches your model provider.
+enabled = true                  # use what is remembered; count the files and apps opened for you
+learn = false                   # learn facts, preferences and routines from what you say
+gnome_recents = false           # also use GNOME's list of recent files
+core_chars = 1500               # most memory in every prompt (it is sent again on every step)
+match_chars = 1000              # most added to a request it fits
+learn_model = ""                # a cheaper model of the same provider for learning; empty = the main model
+
+[schedule]
+# "Remind me at three to …", "every weekday at eight, summarize …" (tasks need [background])
+enabled = true
+missed_after_minutes = 5        # later than this counts as missed (computer off or asleep)
+snooze_minutes = 10

@@ -317,6 +317,60 @@ impl Default for BackgroundConfig {
     }
 }
 
+/// What the assistant remembers about you, kept in `~/.local/share/cclinux/memory`.
+/// Remembered text that goes into a prompt reaches the model provider.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryConfig {
+    /// Use what is remembered, and count what the assistant opens for you.
+    pub enabled: bool,
+    /// Learn lasting facts, preferences and routines from what you say (one short
+    /// extra model call when something sounds worth keeping).
+    pub learn: bool,
+    /// Also use GNOME's list of recent files to know what you work with.
+    pub gnome_recents: bool,
+    /// Most characters of memory in every prompt. The prompt is sent on every step.
+    pub core_chars: usize,
+    /// Most characters added to a request that they fit.
+    pub match_chars: usize,
+    /// A cheaper model of the same provider for learning; empty = the main model.
+    pub learn_model: String,
+}
+
+impl Default for MemoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            learn: false,
+            gnome_recents: false,
+            core_chars: 1500,
+            match_chars: 1000,
+            learn_model: String::new(),
+        }
+    }
+}
+
+/// Reminders and scheduled background tasks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScheduleConfig {
+    pub enabled: bool,
+    /// Something due longer ago than this was missed (the computer was off or asleep).
+    pub missed_after_minutes: u32,
+    /// What the Snooze button adds.
+    pub snooze_minutes: u32,
+}
+
+impl Default for ScheduleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            missed_after_minutes: 5,
+            snooze_minutes: 10,
+        }
+    }
+}
+
 /// Root configuration.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -326,6 +380,16 @@ pub struct Config {
     pub control: ControlConfig,
     pub ui: UiConfig,
     pub background: BackgroundConfig,
+    pub memory: MemoryConfig,
+    pub schedule: ScheduleConfig,
+}
+
+/// `path` with the home folder written as `~`.
+pub fn collapse_home(path: &std::path::Path, home: &std::path::Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
 }
 
 /// Expand a leading `~/` using `$HOME`.

@@ -1,0 +1,195 @@
+//! Small data files shared by the daemon, the CLI and the user's text editor.
+//!
+//! Changes take a file lock, start from what is on disk now and replace the file in
+//! one step. Reads notice edits made elsewhere. A file that no longer parses (a typo
+//! in a hand edit) is never overwritten: the last good copy stays in use.
+
+use crate::error::{CoreError, Result};
+use serde::{Serialize, de::DeserializeOwned};
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+/// How a [`StoreFile`] is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// For files people edit.
+    Toml,
+    Json,
+}
+
+type Stamp = Option<(SystemTime, u64)>;
+
+struct Cached<T> {
+    value: T,
+    stamp: Stamp,
+    /// Why the file on disk is not in use, until someone asks.
+    problem: Option<String>,
+}
+
+/// One value kept in one file, private to the user (0600).
+pub struct StoreFile<T> {
+    path: PathBuf,
+    format: Format,
+    cached: Mutex<Option<Cached<T>>>,
+}
+
+fn stamp(path: &Path) -> Stamp {
+    let m = fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// Write `data` to `path` (0600) in one step.
+pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        make_dir(dir)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn make_dir(dir: &Path) -> Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    Ok(())
+}
+
+impl<T: Clone + Default + Serialize + DeserializeOwned> StoreFile<T> {
+    pub fn new(path: impl Into<PathBuf>, format: Format) -> Self {
+        Self {
+            path: path.into(),
+            format,
+            cached: Mutex::new(None),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read(&self) -> Result<T> {
+        let text = match fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(e) => return Err(e.into()),
+        };
+        match self.format {
+            Format::Toml => toml::from_str(&text).map_err(|e| e.to_string()),
+            Format::Json => serde_json::from_str(&text).map_err(|e| e.to_string()),
+        }
+        .map_err(|e| CoreError::Config(format!("{}: {e}", self.path.display())))
+    }
+
+    /// The current value, re-read if the file changed.
+    pub fn get(&self) -> T {
+        let mut cached = self.cached.lock().unwrap();
+        let now = stamp(&self.path);
+        if let Some(c) = cached.as_ref()
+            && c.stamp == now
+        {
+            return c.value.clone();
+        }
+        let (value, problem) = match self.read() {
+            Ok(v) => (v, None),
+            Err(e) => {
+                tracing::warn!("{e}");
+                let last = cached.take().map(|c| c.value).unwrap_or_default();
+                (last, Some(e.to_string()))
+            }
+        };
+        *cached = Some(Cached {
+            value: value.clone(),
+            stamp: now,
+            problem,
+        });
+        value
+    }
+
+    /// Why the file cannot be used, reported once per change.
+    pub fn take_problem(&self) -> Option<String> {
+        self.get();
+        self.cached.lock().unwrap().as_mut()?.problem.take()
+    }
+
+    /// Change the value on disk. Fails, changing nothing, if the file does not parse.
+    pub fn update<R>(&self, change: impl FnOnce(&mut T) -> R) -> Result<R> {
+        if let Some(dir) = self.path.parent() {
+            make_dir(dir)?;
+        }
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(self.path.with_extension("lock"))?;
+        lock.lock()?;
+        let mut value = self.read()?;
+        let out = change(&mut value);
+        let text = match self.format {
+            Format::Toml => toml::to_string_pretty(&value).map_err(|e| e.to_string()),
+            Format::Json => serde_json::to_string_pretty(&value).map_err(|e| e.to_string()),
+        }
+        .map_err(CoreError::Config)?;
+        write_private(&self.path, text.as_bytes())?;
+        *self.cached.lock().unwrap() = Some(Cached {
+            value,
+            stamp: stamp(&self.path),
+            problem: None,
+        });
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+
+    type Map = BTreeMap<String, u32>;
+
+    #[test]
+    fn two_handles_see_each_others_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/x.toml");
+        let a = StoreFile::<Map>::new(&path, Format::Toml);
+        let b = StoreFile::<Map>::new(&path, Format::Toml);
+        assert!(a.get().is_empty());
+        a.update(|m| m.insert("one".into(), 1)).unwrap();
+        assert_eq!(b.get()["one"], 1);
+        b.update(|m| m.insert("two".into(), 2)).unwrap();
+        assert_eq!(a.get().len(), 2);
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_broken_file_is_kept_and_reported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.toml");
+        let s = StoreFile::<Map>::new(&path, Format::Toml);
+        s.update(|m| m.insert("one".into(), 1)).unwrap();
+        fs::write(&path, "one = = oops").unwrap();
+        assert_eq!(s.get()["one"], 1, "last good copy");
+        assert!(s.update(|m| m.insert("two".into(), 2)).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one = = oops");
+        assert!(s.take_problem().is_some());
+        assert!(s.take_problem().is_none());
+        fs::write(&path, "three = 3").unwrap();
+        assert_eq!(s.get()["three"], 3, "fixed by hand");
+    }
+}

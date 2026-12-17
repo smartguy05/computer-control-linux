@@ -47,6 +47,16 @@ impl ChatModel for Anthropic {
             ("anthropic-version", API_VERSION.to_string()),
         ];
         let reply = http::post_json(&format!("{}/v1/messages", self.base), &headers, &body).await?;
+        let u = &reply["usage"];
+        http::log_tokens(
+            &self.name(),
+            // Counted apart from the cached ones, unlike elsewhere.
+            &(u["input_tokens"].as_u64().unwrap_or(0)
+                + u["cache_read_input_tokens"].as_u64().unwrap_or(0))
+            .into(),
+            &u["cache_read_input_tokens"],
+            &u["output_tokens"],
+        );
         extract_text(&reply)
     }
 }

@@ -56,6 +56,8 @@ pub enum UiEvent {
         summary: String,
         buttons: Vec<String>,
     },
+    /// Take down a card that was answered by voice.
+    DismissCard(u64),
     /// Background tasks running or queued (the pill's chip).
     Background(usize),
     /// Open the live view of the back desk.

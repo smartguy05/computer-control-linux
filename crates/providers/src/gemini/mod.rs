@@ -43,6 +43,13 @@ impl ChatModel for Gemini {
         let url = format!("{}/models/{}:generateContent", self.base, self.model);
         let body = build_body(request);
         let reply = http::post_json(&url, &[("x-goog-api-key", self.key.clone())], &body).await?;
+        let u = &reply["usageMetadata"];
+        http::log_tokens(
+            &self.name(),
+            &u["promptTokenCount"],
+            &u["cachedContentTokenCount"],
+            &u["candidatesTokenCount"],
+        );
         extract_text(&reply)
     }
 }

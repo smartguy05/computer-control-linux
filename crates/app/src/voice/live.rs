@@ -47,8 +47,10 @@ impl Voice {
             .map(|d| format!("{}: {}", d.name, d.usage))
             .collect();
         let names = agent.tools.names();
+        let now = cc_core::schedule::now_line(&jiff::ZonedDateTime::now());
+        let memory = self.live_memory(&agent).await;
         let config = RealtimeConfig {
-            instructions: live::live_instructions(control, &docs),
+            instructions: live::live_instructions(control, &docs, &now, &memory),
             voice: (!self.cfg.voice.live_voice.is_empty())
                 .then(|| self.cfg.voice.live_voice.clone()),
             tools: live::declarations(&names),
@@ -78,7 +80,12 @@ impl Voice {
                     match event {
                         RealtimeEvent::Audio(pcm) => speaker.push(&pcm, out_rate),
                         RealtimeEvent::SpeechStarted => speaker.interrupt(),
-                        RealtimeEvent::UserTranscript(t) if !t.trim().is_empty() => { let _ = self.ui.send(UiEvent::UserSaid(t)).await; }
+                        RealtimeEvent::UserTranscript(t) if !t.trim().is_empty() => {
+                            if let Some(f) = self.on_live_speech.get() {
+                                f(t.clone());
+                            }
+                            let _ = self.ui.send(UiEvent::UserSaid(t)).await;
+                        }
                         RealtimeEvent::AssistantTranscript(t) => { let _ = self.ui.send(UiEvent::AssistantPartial(t)).await; }
                         RealtimeEvent::ToolCall { call_id, name, arguments } => {
                             let output = self.live_call(&agent, &mut *session, &name, &arguments, &events).await;
@@ -95,6 +102,20 @@ impl Voice {
         drop(chunks);
         let _ = session.close().await;
         Ok(())
+    }
+
+    /// The memory part of the instructions. The app cannot speak up in a live
+    /// session, so the model says itself what it scheduled or will remember.
+    async fn live_memory(&self, agent: &Agent) -> String {
+        let Some(context) = &agent.context else {
+            return String::new();
+        };
+        let core = context.render("").await.core;
+        format!(
+            "{core}In this live conversation the app stays silent: say yourself, briefly, when you \
+             scheduled something and for what time, and answer a request to remember something with a \
+             short \"okay\".\n"
+        )
     }
 
     async fn live_call(

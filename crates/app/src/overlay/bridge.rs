@@ -136,6 +136,7 @@ impl Bridge {
                     vec![Call::Caption("assistant", format!("{title}: {summary}"))]
                 }
             }
+            UiEvent::DismissCard(id) => vec![Call::Dismiss(*id)],
             UiEvent::Background(n) => vec![Call::Background(*n as u32)],
             UiEvent::Peek(_) => vec![],
             UiEvent::Confirm { id, action, .. } => vec![Call::Ask(

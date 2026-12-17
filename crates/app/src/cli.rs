@@ -85,6 +85,16 @@ pub enum Command {
         #[command(subcommand)]
         action: BackAction,
     },
+    /// See or change what is remembered about you.
+    Memory {
+        #[command(subcommand)]
+        action: MemoryAction,
+    },
+    /// See or cancel reminders and scheduled tasks.
+    Schedule {
+        #[command(subcommand)]
+        action: ScheduleAction,
+    },
     /// Manage API keys in the GNOME keyring.
     Key {
         #[command(subcommand)]
@@ -126,6 +136,33 @@ pub enum BackAction {
         #[arg(long)]
         app: Option<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MemoryAction {
+    /// Show memories with their ids, and what you use most.
+    List,
+    /// Forget memories by id.
+    Forget {
+        #[arg(required = true)]
+        ids: Vec<u32>,
+    },
+    /// Print the path of the memory file, to edit it by hand.
+    Path,
+    /// Forget everything, including what you use most.
+    Clear {
+        /// Needed, since this cannot be undone.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ScheduleAction {
+    /// Show what is scheduled, with ids.
+    List,
+    /// Cancel one by id.
+    Cancel { id: u32 },
 }
 
 #[derive(Subcommand, Debug)]
@@ -224,6 +261,8 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
                 app.as_deref(),
             )),
         },
+        Command::Memory { action } => memory(&cfg, action),
+        Command::Schedule { action } => schedule(action),
         Command::Key { action } => match action {
             KeyAction::Set { provider: p } => secrets::set_interactive(provider(&p)?),
             KeyAction::Clear { provider: p } => secrets::clear(provider(&p)?),
@@ -253,6 +292,67 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+fn memory(cfg: &config::Config, action: MemoryAction) -> anyhow::Result<()> {
+    let memory = crate::memory::open(cfg)?;
+    match action {
+        MemoryAction::List => {
+            let entries = memory.entries();
+            if entries.is_empty() {
+                println!("Nothing is remembered yet.");
+            }
+            for e in &entries {
+                println!("{:>3}  {:<10} {}", e.id, format!("{:?}", e.kind), e.line());
+            }
+            let used = memory.used();
+            if !used.is_empty() {
+                println!("\nMost used:");
+                for u in used.iter().take(15) {
+                    println!("     {:<11} {}", u.kind.word(), u.name);
+                }
+            }
+            if let Some(p) = memory.take_problem() {
+                bail!("{p}");
+            }
+        }
+        MemoryAction::Forget { ids } => {
+            let gone = memory.forget(&ids)?;
+            for e in &gone {
+                println!("forgot: {}", e.line());
+            }
+            if gone.len() < ids.len() {
+                bail!("some ids were not found (see `cclinux memory list`)");
+            }
+        }
+        MemoryAction::Path => println!("{}", memory.path().display()),
+        MemoryAction::Clear { yes } => {
+            if !yes {
+                bail!("this forgets everything for good: add --yes to go ahead");
+            }
+            memory.clear()?;
+            println!("forgot everything");
+        }
+    }
+    Ok(())
+}
+
+fn schedule(action: ScheduleAction) -> anyhow::Result<()> {
+    let schedule = cc_core::schedule::Schedule::open_default()?;
+    match action {
+        ScheduleAction::List => {
+            let now = jiff::ZonedDateTime::now();
+            println!("{}", cc_tools::schedule::list(&schedule, &now));
+            if let Some(p) = schedule.take_problem() {
+                bail!("{p}");
+            }
+        }
+        ScheduleAction::Cancel { id } => match schedule.cancel(id)? {
+            Some(job) => println!("cancelled: {}", job.text),
+            None => bail!("nothing is scheduled with id {id}"),
+        },
+    }
+    Ok(())
 }
 
 fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {

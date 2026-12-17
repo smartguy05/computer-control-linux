@@ -12,7 +12,7 @@ use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
 use crate::event::{AgentEvent, WorkerId};
 use crate::prompt::{StepContext, StepRecord, SystemPrompt};
-use crate::traits::{ChatModel, Desktop, ImagePart, StepRequest};
+use crate::traits::{ChatModel, ContextParts, Desktop, ImagePart, StepRequest, TurnContext};
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -60,6 +60,8 @@ pub struct Agent {
     pub confirmer: Arc<dyn Confirmer>,
     pub settings: AgentSettings,
     pub history: History,
+    /// What is remembered about the user.
+    pub context: Option<Arc<dyn TurnContext>>,
 }
 
 /// Per-turn state passed around the loop.
@@ -96,12 +98,13 @@ impl Agent {
         self.settings.screen_context && self.desktop.is_some() && self.model.supports_vision()
     }
 
-    fn system_prompt(&self) -> String {
+    fn system_prompt(&self, memory: String) -> String {
         SystemPrompt {
             screen: self.uses_screen(),
             control: self.uses_screen() && self.settings.allow_actions,
             background: self.settings.background,
             tools: self.tools.docs(),
+            memory,
         }
         .render()
     }
@@ -182,7 +185,11 @@ impl Agent {
     }
 
     async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
-        let system = self.system_prompt();
+        let ContextParts { core, matches } = match &self.context {
+            Some(c) => c.render(turn.request).await,
+            None => ContextParts::default(),
+        };
+        let system = self.system_prompt(core);
         let mut parse_failures = 0;
         for _ in 0..self.settings.max_steps {
             if turn.cancel.wait_while_paused().await {
@@ -203,6 +210,8 @@ impl Agent {
                     request: turn.request,
                     steps: &turn.steps,
                     focused: self.focused().await,
+                    now: Some(crate::schedule::now_line(&jiff::ZonedDateTime::now())),
+                    memory: &matches,
                 }
                 .render(),
                 image,
