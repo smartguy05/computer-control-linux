@@ -12,7 +12,7 @@ assistants and the tools.
 - **Models**: Anthropic Claude, any OpenAI-compatible server (OpenAI, Ollama, LM Studio, vLLM…),
   Google Gemini, plus an offline `--demo` model.
 - **Voice**:
-  - `pipeline`: local whisper.cpp, then any model, then piper. Works with Claude.
+  - `pipeline`: local whisper.cpp, then any model, then piper (or OpenAI's natural voice). Works with Claude.
   - `live`: OpenAI Realtime or Gemini Live, speech to speech, with tool calls for screen and actions.
 - **Wayland-native**: uses XDG desktop portals (Screenshot, RemoteDesktop+ScreenCast,
   GlobalShortcuts). GNOME asks once and remembers.
@@ -54,7 +54,7 @@ consent dialogs.
 |---|---|
 | Show/hide the panel | `Super+Alt+Space` (GlobalShortcuts portal) or `cclinux toggle` |
 | Stop everything | `Super+Alt+Escape` or `cclinux stop` |
-| Talk | mic button in the panel, or `cclinux talk` |
+| Talk | the mic button on the pill or in the panel, `cclinux talk`, or say your wake word |
 | One-off question in a terminal | `cclinux ask "what is 17% of 2300?"` |
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
@@ -116,7 +116,9 @@ from the tray.
 ### Privacy and cost
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
 transcribed request goes to the model. `voice.tts = "openai"` sends reply text to OpenAI for a natural
-voice, at a small cost per reply. `piper` is the free, offline alternative.
+voice, at a small cost per reply. `piper` is the free, offline alternative. With hands-free on, the
+startup hello and the follow-up check ("was that said to me?") are two more short model calls. The
+check sends the transcript of what was heard in the follow-up window, together with the last exchange.
 
 Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to create one, and see
 [`packaging/config.example.toml`](packaging/config.example.toml) for every option.

@@ -19,6 +19,10 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | no mic or speaker | `pactl list short sources` / `sinks`; check the default device in Settings → Sound |
 | STT empty | check `whisper_bin` and `whisper_model` paths (`scripts/download-models.sh`) |
 | no speech | check `piper_bin` and `piper_voice`; espeak-ng is used as a fallback |
+| pill disappears after a reply | the installed overlay is older than the app (no `followup` state): `scripts/install-extension.sh`, then log out and in |
+| it answers things you said to yourself | the follow-up check let it through; lower `voice.follow_up_ms`. `CCLINUX_LOG=info` shows `follow-up not for me` for dropped speech |
+| a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
+| no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
 | 401/403 | `cclinux key status`; re-run `cclinux key set <provider>` |
 | 404 model not found | model IDs change; set `[model] model` to a current one (docs/PROVIDERS.md) |
@@ -34,7 +38,14 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
 6. Typing: `type` with `héllo – 你好` in gedit.
 7. Scroll ±400 in Firefox.
 8. Panel: hotkey toggles; Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
-9. Pipeline voice: mic button → speak → transcript appears → reply is spoken → talking interrupts it.
+9. Pipeline voice: mic button → speak → the reply is spoken while the pill shows only the dot. The
+   transcript button appears and opens what you said and the reply. Stop interrupts the reply.
+   Hands-free (`wake = true`):
+    - At startup you hear a hello that names the wake word, a different one after a restart.
+    - "Juniper, what time is it" in one breath: no sound, then the answer.
+    - After a reply, wait about 10 s and ask a follow-up without the name: it is answered.
+    - After a reply, say "hmm, I'll have to think about that": nothing happens, and after
+      `follow_up_ms` the dot goes back to armed.
 10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.
 11. Tools: chart, diagram, open_app firefox, draft_email, find_files ("find my resume PDF and open it").
 12. Background tasks (back desk):

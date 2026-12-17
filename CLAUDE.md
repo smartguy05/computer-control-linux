@@ -33,7 +33,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), svg → png (resvg)
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray, messages
-crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate}, overlay/ (bridge),
+crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate,cue,follow_up,intent,greet}, overlay/ (bridge),
                                 background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards
 ```
@@ -60,7 +60,10 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   pill (`overlay/bridge.rs`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
-  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`), then a follow-up window.
+  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After a reply, a follow-up window
+  (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
+  first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). The
+  startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → espeak)`. `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
   `/v1/audio/speech` models shut down on 2027-01-06.

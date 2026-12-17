@@ -80,9 +80,36 @@ audio streams down to the speaker. The model gets three function tools (`core/sr
 OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 kHz out.
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
-Mic → energy VAD (`audio/vad.rs`, 900 ms of silence ends the utterance) → WAV → `whisper-cli` →
-text → normal turn → the reply goes to piper (fallback espeak-ng) → speaker. Speaking is interrupted
-when the user starts talking or presses stop.
+Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance) → WAV → `whisper-cli` →
+text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` →
+speaker. Stop, `Esc Esc` or the wake word interrupt it at once.
+
+The microphone is one long-lived `MicHub` (`audio/io/hub.rs`), so Bluetooth headsets are not switched
+into call mode on every utterance. The pieces in `crates/app/src/voice/`:
+- `listen.rs`: the hands-free loop. rustpotter hears the wake word, unprompted whisper double-checks
+  look-alikes (`gate::heard_phrase`), and recording starts at once with 800 ms of pre-roll, so
+  "Juniper, open my email" works in one breath. `gate::strip_wake` removes the name. `cue.rs` plays a
+  soft tock only if the user pauses after the name.
+- `speak.rs`: replies and narration share one queue. After a reply, the **follow-up window** opens for
+  `follow_up_ms` (default 30 s). The voice state is `FollowUp` meanwhile, so no wake word is needed.
+- `follow_up.rs` + `intent.rs`: speech in that window is transcribed, then checked by a short model
+  call ("was that said to me?", `{"to_assistant": bool}`). Musing aloud is dropped silently and the
+  window keeps running. Speech that starts with the name skips the check. The check fails open after
+  `follow_up_check_ms`.
+- `greet.rs`: at startup the model writes a one-line hello that names the wake word. There are stock
+  lines if it is slow (4 s) or off-script. `voice.greet` turns it off.
+- `gate.rs`: the pure, tested decisions (wake vs follow-up, noise, name stripping).
+
+## Overlay (GNOME Shell extension)
+`extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, the agent's pointer and the cards,
+since a Wayland app cannot draw over other windows. The app talks to it over D-Bus
+(`dev.cclinux.Overlay1`, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
+`app/src/overlay/bridge.rs` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, …).
+- States: idle, armed, followup, listening, thinking, speaking, acting, live. Armed and followup shrink
+  to a quiet dot.
+- Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go
+  to a hidden transcript behind a temporary button, which expands it in the pill and hides itself 30 s
+  after things go quiet. The GTK history window keeps the full conversation.
 
 ## Process entry points
 - `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`).
