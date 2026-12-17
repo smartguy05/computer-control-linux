@@ -102,6 +102,13 @@ pub fn strip_wake(transcript: &str, phrase: &str) -> String {
         .to_string()
 }
 
+/// A follow-up that starts with the wake word ("Juniper, and the cheaper one?") is
+/// plainly meant for the assistant: the command without the name, else `None`.
+pub fn addressed_by_name(transcript: &str, phrase: &str) -> Option<String> {
+    let rest = strip_wake(transcript, phrase);
+    (rest != transcript.trim()).then_some(rest)
+}
+
 /// Whether a transcript of the moment the detector fired contains the wake phrase.
 /// Whisper often mishears a name ("Jennifer", "June per", "Tuniper"), so a word, or
 /// two neighbouring words run together, may be a few letters off as long as it
@@ -209,6 +216,19 @@ mod tests {
             strip_wake("paper towels please", "juniper"),
             "paper towels please"
         );
+    }
+
+    #[test]
+    fn follow_ups_that_start_with_the_name_are_addressed() {
+        assert_eq!(
+            addressed_by_name("Juniper, and the cheaper one?", "juniper").as_deref(),
+            Some("and the cheaper one?")
+        );
+        assert_eq!(
+            addressed_by_name("hmm, I'll have to think about this", "juniper"),
+            None
+        );
+        assert_eq!(addressed_by_name("paper towels", "juniper"), None);
     }
 
     #[test]

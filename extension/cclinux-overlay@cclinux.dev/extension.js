@@ -85,6 +85,10 @@ export default class CclinuxOverlay extends Extension {
             this._pill.hideEntry();
             return;
         }
+        if (this._pill.transcriptExpanded) {
+            this._pill.collapseTranscript();
+            return;
+        }
         const now = GLib.get_monotonic_time() / 1000;
         if (now - this._lastEsc < DOUBLE_ESC_MS) {
             this._lastEsc = 0;

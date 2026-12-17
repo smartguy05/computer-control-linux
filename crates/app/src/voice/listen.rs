@@ -6,7 +6,7 @@ use super::{Task, Voice};
 use cc_audio::wake::{WakeDetector, enroll};
 use cc_audio::{MicHub, Vad, VadConfig, VadEvent, record_utterance_with, tones};
 use cc_core::config::VoiceMode;
-use cc_core::traits::AudioClip;
+use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
 use cc_ui::{UiEvent, VoiceState};
 use std::collections::VecDeque;
@@ -23,7 +23,7 @@ const PRE_ROLL_MS: usize = 800;
 const VERIFY_MS: usize = 1600;
 
 impl Voice {
-    fn vad_config(&self) -> VadConfig {
+    pub(super) fn vad_config(&self) -> VadConfig {
         VadConfig {
             silence_ms: self.cfg.voice.silence_ms,
             ..VadConfig::default()
@@ -101,6 +101,7 @@ impl Voice {
                 }
             };
             if !gate::is_noise(&text) {
+                self.last_exchange.lock().unwrap().0 = text.clone();
                 let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
                 coordinator.submit(&text);
                 return true;
@@ -136,8 +137,13 @@ impl Voice {
         }
     }
 
-    /// Start listening for the wake word, if it is turned on and set up.
-    pub fn start_hands_free(self: &Arc<Self>, coordinator: Arc<Coordinator>) {
+    /// Start listening for the wake word, if it is turned on and set up. `model`
+    /// judges whether speech in the follow-up window was meant for the assistant.
+    pub fn start_hands_free(
+        self: &Arc<Self>,
+        coordinator: Arc<Coordinator>,
+        model: Arc<dyn ChatModel>,
+    ) {
         if !self.cfg.voice.wake || self.cfg.voice.mode != VoiceMode::Pipeline {
             return;
         }
@@ -162,7 +168,8 @@ impl Voice {
             }
         };
         let me = self.clone();
-        let handle = tokio::spawn(async move { me.hands_free(detector, hub, coordinator).await });
+        let handle =
+            tokio::spawn(async move { me.hands_free(detector, hub, coordinator, model).await });
         *self.hands_free.lock().unwrap() = Some(handle);
         self.state(VoiceState::Armed);
     }
@@ -189,6 +196,7 @@ impl Voice {
         mut detector: WakeDetector,
         hub: MicHub,
         coordinator: Arc<Coordinator>,
+        model: Arc<dyn ChatModel>,
     ) {
         let mut rx = hub.subscribe();
         let vad_cfg = self.vad_config();
@@ -199,6 +207,7 @@ impl Voice {
         let mut recent: VecDeque<i16> = VecDeque::with_capacity(pre_roll * 2);
         let verify_len = vad_cfg.sample_rate as usize * VERIFY_MS / 1000;
         let mut window: VecDeque<i16> = VecDeque::with_capacity(verify_len * 2);
+        let mut was_following = false;
         tracing::info!("hands-free: listening for the wake word");
         while let Some(chunk) = rx.recv().await {
             if self.button_listening() {
@@ -209,6 +218,11 @@ impl Voice {
             let wake_hit = score.is_some();
             let speaking = self.is_speaking();
             let in_follow_up = self.in_follow_up();
+            if was_following && !in_follow_up && !speaking {
+                // The window ran out with nothing for us: back to the wake word.
+                self.state(self.rest_state());
+            }
+            was_following = in_follow_up;
             let mut speech_started = false;
             if in_follow_up && !speaking {
                 pending.extend_from_slice(&chunk);
@@ -267,18 +281,11 @@ impl Voice {
                     }
                 }
                 Decision::FollowUp => {
-                    tracing::info!("hands-free: follow-up");
-                    *self.follow_up_until.lock().unwrap() = None;
+                    // The window stays open while this is judged; `follow_up` closes
+                    // it only if the speech was meant for us.
                     let prefix: Vec<i16> = recent.iter().copied().collect();
-                    self.command(
-                        &mut rx,
-                        prefix,
-                        Duration::from_secs(2),
-                        None,
-                        false,
-                        &coordinator,
-                    )
-                    .await;
+                    self.follow_up(&mut rx, prefix, &coordinator, model.as_ref())
+                        .await;
                 }
             }
             detector.reset();
@@ -286,6 +293,7 @@ impl Voice {
             window.clear();
             pending.clear();
             vad = Vad::new(vad_cfg);
+            was_following = self.in_follow_up();
         }
     }
 }

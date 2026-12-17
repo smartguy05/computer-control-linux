@@ -9,3 +9,4 @@
 - Esc Esc: `global.display.grab_accelerator('Escape')` only while state is thinking/acting, released otherwise.
 - Install: `scripts/install-extension.sh` (pack + install + enable). New extensions load only after log out/in on Wayland.
 - 2026-12-16: v3 adds Card, SetBackground, CardResult and BackgroundClicked (background tasks, see ../background-tasks/). Card cards are sticky through Dismiss(0).
+- 2026-12-17: `Caption` roles `user`/`assistant` feed the pill's hidden transcript (button + expandable label in `pill.js`); `status`/`notice` still show as captions. States include `followup` (after a reply, no wake word needed). An older installed extension maps `followup` to idle and hides the pill, so reinstall it with the app.

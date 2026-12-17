@@ -88,9 +88,12 @@ runtime folder, so it shares your files and apps but never your screen or settin
 ### Overlay
 With the GNOME Shell extension installed (`scripts/install-extension.sh`, then log out and back in), the
 assistant appears as a small pill at the top of the screen instead of a window. The pill shows its
-state, live captions, a text box (click the caption), highlights over other apps, the agent's cursor,
+state, short status lines, a text box (click the caption), highlights over other apps, the agent's cursor,
 and a review card that counts down before any step that sends, deletes or buys
-(`control.confirm = "risky"`). The panel is still available as a history window from the tray.
+(`control.confirm = "risky"`). What you said and what it answered are not shown as it talks: a small
+speech-bubble button appears instead, which opens the transcript in the pill (click again or `Esc` to
+close). It goes away about 30 s after things go quiet. The panel is still available as a history window
+from the tray.
 
 ### What you hear
 - Say the command in one breath ("Juniper, open a new tab") and there is no sound: the pill turns blue
@@ -100,6 +103,13 @@ and a review card that counts down before any step that sends, deletes or buys
   a one-line summary up front and "All done" at the end, and a highlight comes with its location in
   words ("top right of your left monitor"). A single visible step stays silent. `voice.narrate = false`
   keeps only the answers.
+- At startup it says a short hello that names the wake word, a new one each time (`voice.greet = false`
+  turns it off).
+- After a reply it keeps listening for `voice.follow_up_ms` (30 s) without the wake word; the dot
+  breathes softly in blue meanwhile. Each thing it hears is checked first ("was that said to me?"), so
+  "hmm, I'll have to think about that" does nothing and the window keeps running. A follow-up that
+  starts with the name is always taken. If the check takes longer than `voice.follow_up_check_ms` it
+  accepts the speech, so a real question is never lost.
 - A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
   use the card), says if it fails, and reads its summary when it is done.
 

@@ -2,8 +2,9 @@
 
 use super::Voice;
 use cc_core::config::VoiceMode;
-use cc_core::traits::AudioClip;
+use cc_core::traits::{AudioClip, ChatModel};
 use cc_ui::VoiceState;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -83,12 +84,30 @@ impl Voice {
             // Interrupted: whoever interrupted decides what happens next.
             return;
         }
+        if follow_up {
+            self.last_exchange.lock().unwrap().1 = text.clone();
+            self.open_follow_up();
+        }
         if started {
             self.state(self.rest_state());
         }
-        if follow_up {
-            self.open_follow_up();
+    }
+
+    /// The hello at startup, naming the wake word. Written by `model` (a stock
+    /// line if it is slow); it opens no follow-up window.
+    pub async fn greet(&self, model: Arc<dyn ChatModel>) {
+        if !self.cfg.voice.greet
+            || !self.cfg.voice.speak_replies
+            || self.cfg.voice.mode != VoiceMode::Pipeline
+            || self.speaker.is_none()
+        {
+            return;
         }
+        // Set only when hands-free is on, so the name is one it will hear.
+        let phrase = self.wake_phrase.as_deref();
+        let line = super::greet::line(model.as_ref(), phrase, Duration::from_secs(4)).await;
+        tracing::info!("greeting: {line}");
+        self.say(&line, false).await;
     }
 
     /// After a reply, accept a follow-up without the wake word for a few seconds.

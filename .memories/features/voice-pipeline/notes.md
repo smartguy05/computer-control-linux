@@ -23,3 +23,9 @@
   one-breath command is recognised before any sound could play.
 - Tones are soft tocks (`tones.rs`: 587/440 Hz, faint octave, 12 ms attack, peak < 2500).
   `voice.cue_volume` scales them (0 = pill only); `cclinux say --cue` previews.
+
+## Follow-up window and greeting (2026-12-17)
+- Asked for because 6 s was too short to think, and musing aloud got answered. The model used for the
+  "was that for me?" check is `parts.model` (the main one), passed into `start_hands_free`; with a slow
+  provider the check can take a second or two (the audio keeps queueing, nothing is lost).
+- `Voice::last_exchange` = (last submitted request, last spoken reply) feeds the check.

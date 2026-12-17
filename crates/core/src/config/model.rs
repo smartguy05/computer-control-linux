@@ -160,7 +160,13 @@ pub struct VoiceConfig {
     /// "paper" for "juniper"; adds about a second before the chime).
     pub wake_verify: bool,
     /// After a reply, keep listening this long for a follow-up without the wake word.
+    /// Each thing heard is checked first ("was that said to me?"), so musing aloud
+    /// does nothing and a long window is safe.
     pub follow_up_ms: u32,
+    /// How long that check may take before the speech is accepted anyway.
+    pub follow_up_check_ms: u32,
+    /// Say a short hello (naming the wake word) when the app starts.
+    pub greet: bool,
     /// Loudness of the soft "listening" and "didn't catch that" cues (0 = none,
     /// 1 = normal, up to 2).
     pub cue_volume: f32,
@@ -188,7 +194,9 @@ impl Default for VoiceConfig {
             wake: false,
             wake_threshold: 0.45,
             wake_verify: true,
-            follow_up_ms: 6000,
+            follow_up_ms: 30000,
+            follow_up_check_ms: 3000,
+            greet: true,
             cue_volume: 1.0,
         }
     }

@@ -49,6 +49,7 @@ fn voice_name(v: VoiceState) -> &'static str {
     match v {
         VoiceState::Idle => "idle",
         VoiceState::Armed => "armed",
+        VoiceState::FollowUp => "followup",
         VoiceState::Listening => "listening",
         VoiceState::Thinking => "thinking",
         VoiceState::Speaking => "speaking",
@@ -80,7 +81,11 @@ impl Bridge {
                 self.voice = Some(*v);
                 // While an agent works, idle voice states should not hide that.
                 let s = match v {
-                    VoiceState::Idle | VoiceState::Armed if self.busy > 0 => "thinking",
+                    VoiceState::Idle | VoiceState::Armed | VoiceState::FollowUp
+                        if self.busy > 0 =>
+                    {
+                        "thinking"
+                    }
                     _ => voice_name(*v),
                 };
                 vec![Call::State(s)]
@@ -254,6 +259,23 @@ mod tests {
         );
         let done = UiEvent::Agent(AgentEvent::Finished { worker: 0 });
         assert_eq!(b.map(&done), vec![Call::State("armed"), Call::Dismiss(0)]);
+    }
+
+    #[test]
+    fn follow_up_window_has_its_own_state() {
+        let mut b = Bridge::default();
+        assert_eq!(
+            b.map(&UiEvent::Voice(VoiceState::FollowUp)),
+            vec![Call::State("followup")]
+        );
+        b.map(&UiEvent::Agent(AgentEvent::Started {
+            worker: 0,
+            prompt: "x".into(),
+        }));
+        assert_eq!(
+            b.map(&UiEvent::Voice(VoiceState::FollowUp)),
+            vec![Call::State("thinking")]
+        );
     }
 
     #[test]

@@ -12,6 +12,8 @@ pub enum VoiceState {
     Idle,
     /// Hands-free: waiting (locally) for the wake word.
     Armed,
+    /// Hands-free, just after a reply: a follow-up needs no wake word.
+    FollowUp,
     Listening,
     Thinking,
     Speaking,

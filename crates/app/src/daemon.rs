@@ -143,7 +143,11 @@ async fn background(
         }));
     }
     let voice = Voice::new(&cfg, ui.clone());
-    voice.start_hands_free(coordinator.clone());
+    voice.start_hands_free(coordinator.clone(), parts.model.clone());
+    {
+        let (voice, model) = (voice.clone(), parts.model.clone());
+        tokio::spawn(async move { voice.greet(model).await });
+    }
     // A background step waiting for approval is asked aloud as well as on its card,
     // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
     if hub.is_some() && cfg.background.announce {

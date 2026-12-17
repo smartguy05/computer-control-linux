@@ -15,6 +15,7 @@
 
 .cclinux-dot { width: 12px; height: 12px; border-radius: 6px; background-color: #8a8a8a; }
 .cclinux-dot.cclinux-armed     { background-color: #6b7380; }
+.cclinux-dot.cclinux-followup  { background-color: #3d8bfd; }
 .cclinux-dot.cclinux-listening { background-color: #3d8bfd; }
 .cclinux-dot.cclinux-thinking  { background-color: #a970ff; }
 .cclinux-dot.cclinux-speaking  { background-color: #2fbf71; }
@@ -26,6 +27,11 @@
 .cclinux-caption-status    { color: #c8c8cc; }
 .cclinux-caption-notice    { color: #ffd479; }
 .cclinux-caption-state     { color: #a8a8ad; }
+
+.cclinux-transcript {
+  margin-top: 6px; padding: 8px 10px; max-width: 600px; font-size: 10pt;
+  border-radius: 12px; background-color: rgba(255, 255, 255, 0.06); color: #e6e6e6;
+}
 
 .cclinux-button {
   border-radius: 14px; padding: 5px; color: #e6e6e6;

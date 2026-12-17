@@ -1,14 +1,19 @@
-// The floating status pill: state dot, live caption, text box, mic and stop.
+// The floating status pill: state dot, short status caption, transcript button,
+// text box, mic and stop. What was said (the user's words and the replies) is
+// not shown as it happens; the transcript button reveals it on demand.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const STATES = ['idle', 'armed', 'listening', 'thinking', 'speaking', 'acting', 'live'];
+const STATES = ['idle', 'armed', 'followup', 'listening', 'thinking', 'speaking', 'acting', 'live'];
 const PULSING = new Set(['listening', 'thinking', 'acting', 'live']);
+/** At rest: waiting for the wake word, or for a follow-up after a reply. */
+const RESTING = new Set(['idle', 'armed', 'followup']);
 const LABELS = {
     armed: 'Listening for your wake word',
+    followup: '',
     listening: 'Listening…',
     thinking: 'Working…',
     speaking: '',
@@ -19,11 +24,17 @@ const LABELS = {
 const CAPTION_MS = 9000;
 /** Longer replies are cut; the full text is in the history window. */
 const MAX_CAPTION = 260;
+/** The transcript button goes away this long after the conversation goes quiet. */
+const TRANSCRIPT_MS = 30000;
+/** Longer transcripts are cut; the full text is in the history window. */
+const MAX_TRANSCRIPT = 1500;
 
 export class Pill {
     constructor({onStop, onTalk, onSubmit, onHistory, onBackground}) {
         this.state = 'idle';
         this._background = 0;
+        this._transcript = {user: '', assistant: ''};
+        this._transcriptHideId = 0;
         this._callbacks = {onStop, onTalk, onSubmit, onHistory, onBackground};
 
         this.actor = new St.BoxLayout({
@@ -63,11 +74,19 @@ export class Pill {
         row.add_child(this._chip);
 
         this._mic = this._button('audio-input-microphone-symbolic', 'Talk', () => this._callbacks.onTalk());
+        this._transcriptBtn = this._button('chat-message-new-symbolic', 'Show transcript',
+            () => this.toggleTranscript());
+        this._transcriptBtn.visible = false;
         this._history = this._button('view-list-symbolic', 'History', () => this._callbacks.onHistory());
         this._stop = this._button('media-playback-stop-symbolic', 'Stop (Esc Esc)', () => this._callbacks.onStop());
         this._stop.add_style_class_name('cclinux-stop');
         row.add_child(this._mic);
+        row.add_child(this._transcriptBtn);
         row.add_child(this._history);
+
+        this._transcriptLabel = new St.Label({style_class: 'cclinux-transcript', visible: false});
+        this._transcriptLabel.clutter_text.line_wrap = true;
+        this.actor.add_child(this._transcriptLabel);
         row.add_child(this._stop);
 
         this._entry = new St.Entry({
@@ -132,7 +151,16 @@ export class Pill {
         this.state = state;
         this._dot.remove_all_transitions();
         this._dot.opacity = 255;
-        if (PULSING.has(state)) {
+        if (state === 'followup') {
+            // Still listening, softly: a slow breathe, not the busy pulse.
+            this._dot.ease({
+                opacity: 140,
+                duration: 1400,
+                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                repeatCount: -1,
+                autoReverse: true,
+            });
+        } else if (PULSING.has(state)) {
             this._dot.ease({
                 opacity: 80,
                 duration: 650,
@@ -143,14 +171,79 @@ export class Pill {
         }
         if (!this._captionText || this._captionRole === 'state')
             this._setCaption('state', LABELS[state] ?? '');
-        this._stop.visible = !['idle', 'armed'].includes(state);
-        this._mic.visible = ['idle', 'armed'].includes(state);
+        this._stop.visible = !RESTING.has(state);
+        this._mic.visible = RESTING.has(state);
         this._refresh();
     }
 
     caption(role, text) {
-        this._setCaption(role, text);
+        if (role === 'user' || role === 'assistant')
+            this._addTranscript(role, text);
+        else
+            this._setCaption(role, text);
         this._refresh();
+    }
+
+    // ---- transcript: kept out of sight until asked for ----
+
+    _addTranscript(role, text) {
+        if (role === 'user')
+            this._transcript = {user: text, assistant: ''};
+        else
+            this._transcript.assistant = text;
+        if (!this._transcript.user && !this._transcript.assistant)
+            return;
+        this._transcriptBtn.visible = true;
+        if (this._transcriptLabel.visible)
+            this._showTranscriptText();
+        this._scheduleTranscriptHide();
+    }
+
+    _showTranscriptText() {
+        const {user, assistant} = this._transcript;
+        let text = [user && `You: ${user}`, assistant && `Juniper: ${assistant}`]
+            .filter(Boolean).join('\n\n');
+        if (text.length > MAX_TRANSCRIPT)
+            text = `${text.slice(0, MAX_TRANSCRIPT - 1)}…`;
+        this._transcriptLabel.text = text;
+    }
+
+    get transcriptExpanded() {
+        return this._transcriptLabel.visible;
+    }
+
+    toggleTranscript() {
+        if (this._transcriptLabel.visible) {
+            this.collapseTranscript();
+            return;
+        }
+        this._showTranscriptText();
+        this._transcriptLabel.show();
+        this._transcriptBtn.accessible_name = 'Hide transcript';
+        this._refresh();
+    }
+
+    collapseTranscript() {
+        this._transcriptLabel.hide();
+        this._transcriptBtn.accessible_name = 'Show transcript';
+        this._scheduleTranscriptHide();
+        this._refresh();
+    }
+
+    /** Hide the button once things are quiet: never while it is open or while
+     * Juniper is still busy (the timer just starts over). */
+    _scheduleTranscriptHide() {
+        if (this._transcriptHideId)
+            GLib.source_remove(this._transcriptHideId);
+        this._transcriptHideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TRANSCRIPT_MS, () => {
+            if (this._transcriptLabel.visible || !RESTING.has(this.state))
+                return GLib.SOURCE_CONTINUE;
+            this._transcriptHideId = 0;
+            this._transcript = {user: '', assistant: ''};
+            this._transcriptBtn.visible = false;
+            this._refresh();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _setCaption(role, text) {
@@ -167,7 +260,7 @@ export class Pill {
         if (text && role !== 'state') {
             this._fadeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CAPTION_MS, () => {
                 this._fadeId = 0;
-                if (['idle', 'armed', 'speaking'].includes(this.state)) {
+                if (RESTING.has(this.state) || this.state === 'speaking') {
                     this._setCaption('state', LABELS[this.state] ?? '');
                     this._refresh();
                 }
@@ -179,9 +272,11 @@ export class Pill {
     _refresh() {
         const busy = !['idle'].includes(this.state);
         const show = busy || !!this._captionText || this._entry.visible ||
-            this.cards.get_n_children() > 0 || this._background > 0;
-        // Armed with nothing to say: shrink to a quiet dot.
-        const compact = this.state === 'armed' && !this._entry.visible &&
+            this.cards.get_n_children() > 0 || this._background > 0 ||
+            this._transcriptBtn.visible;
+        // Waiting with nothing to say: shrink to a quiet dot (and buttons).
+        const compact = (this.state === 'armed' || this.state === 'followup') &&
+            !this._entry.visible && !this._transcriptLabel.visible &&
             this.cards.get_n_children() === 0 && this._captionRole === 'state' &&
             this._background === 0;
         this._caption.visible = !compact && !!this._caption.text;
@@ -239,6 +334,8 @@ export class Pill {
         this.hideEntry();
         if (this._fadeId)
             GLib.source_remove(this._fadeId);
+        if (this._transcriptHideId)
+            GLib.source_remove(this._transcriptHideId);
         Main.layoutManager.disconnect(this._monitorsId);
         Main.layoutManager.removeChrome(this.actor);
         this.actor.destroy();

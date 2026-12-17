@@ -4,7 +4,10 @@
 //! is not flipped into call mode and back on every utterance.
 
 mod cue;
+mod follow_up;
 pub(crate) mod gate;
+mod greet;
+mod intent;
 mod listen;
 mod live;
 mod speak;
@@ -48,6 +51,10 @@ pub struct Voice {
     hands_free: Mutex<Option<JoinHandle<()>>>,
     /// Listen for a follow-up (no wake word) until this time.
     follow_up_until: Mutex<Option<Instant>>,
+    /// The enrolled wake phrase ("juniper"), when hands-free is on.
+    wake_phrase: Option<String>,
+    /// The last request submitted and the last reply spoken, for the follow-up check.
+    last_exchange: Mutex<(String, String)>,
     /// Bumped to cancel the reply being spoken (see `speak.rs`).
     speech: AtomicU64,
     /// A reply is being generated or played.
@@ -100,7 +107,7 @@ impl Voice {
                 cfg.voice.whisper_bin.clone(),
                 expand_home(&cfg.voice.whisper_model),
             )
-            .with_prompt(wake_phrase),
+            .with_prompt(wake_phrase.clone()),
         );
         Arc::new(Self {
             cfg: cfg.clone(),
@@ -118,6 +125,8 @@ impl Voice {
             hub: Mutex::new(None),
             hands_free: Mutex::new(None),
             follow_up_until: Mutex::new(None),
+            wake_phrase,
+            last_exchange: Mutex::new(Default::default()),
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
             queue: tokio::sync::Mutex::new(()),
@@ -128,7 +137,8 @@ impl Voice {
         let _ = self.ui.try_send(UiEvent::Voice(s));
     }
 
-    /// Idle, or Armed when the hands-free loop is waiting for the wake word.
+    /// Idle, or Armed when the hands-free loop is waiting for the wake word
+    /// (FollowUp while a follow-up needs no wake word).
     fn rest_state(&self) -> VoiceState {
         let armed = self
             .hands_free
@@ -136,7 +146,14 @@ impl Voice {
             .unwrap()
             .as_ref()
             .is_some_and(|h| !h.is_finished());
-        if armed {
+        let following = self
+            .follow_up_until
+            .lock()
+            .unwrap()
+            .is_some_and(|t| t > Instant::now());
+        if armed && following {
+            VoiceState::FollowUp
+        } else if armed {
             VoiceState::Armed
         } else {
             VoiceState::Idle
