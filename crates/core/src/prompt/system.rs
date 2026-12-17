@@ -6,6 +6,7 @@ const GUIDE: &str = include_str!("templates/guide.md");
 const CONVERSATION: &str = include_str!("templates/conversation.md");
 const TOOLS: &str = include_str!("templates/tools.md");
 const STYLE: &str = include_str!("templates/style.md");
+const BACKGROUND: &str = include_str!("templates/background.md");
 
 /// Documentation for one tool, as shown to the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +22,8 @@ pub struct SystemPrompt {
     pub screen: bool,
     /// Input actions are allowed.
     pub control: bool,
+    /// A background task on the back desk (a hidden desktop of its own).
+    pub background: bool,
     pub tools: Vec<ToolDoc>,
 }
 
@@ -32,6 +35,10 @@ impl SystemPrompt {
             out.push_str(DESKTOP);
             out.push('\n');
             out.push_str(if self.control { CONTROL } else { GUIDE });
+            if self.background {
+                out.push('\n');
+                out.push_str(BACKGROUND);
+            }
         } else {
             out.push_str(CONVERSATION);
         }
@@ -53,10 +60,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn background_tasks_get_their_own_rules() {
+        let text = SystemPrompt {
+            screen: true,
+            control: true,
+            background: true,
+            tools: vec![],
+        }
+        .render();
+        assert!(text.contains("BACKGROUND TASK"));
+        assert!(text.contains("hand_off"));
+        assert!(text.contains("logged out"));
+        let fg = SystemPrompt {
+            screen: true,
+            control: true,
+            background: false,
+            tools: vec![],
+        }
+        .render();
+        assert!(!fg.contains("BACKGROUND TASK"));
+    }
+
+    #[test]
     fn sections_follow_options() {
         let text = SystemPrompt {
             screen: false,
             control: true,
+            background: false,
             tools: vec![],
         }
         .render();
@@ -66,6 +96,7 @@ mod tests {
         let guide = SystemPrompt {
             screen: true,
             control: false,
+            background: false,
             tools: vec![],
         }
         .render();
@@ -74,6 +105,7 @@ mod tests {
         let full = SystemPrompt {
             screen: true,
             control: true,
+            background: false,
             tools: vec![ToolDoc {
                 name: "calc".into(),
                 usage: "math".into(),

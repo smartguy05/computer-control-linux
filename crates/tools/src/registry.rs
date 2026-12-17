@@ -12,21 +12,48 @@ pub fn default_output_dir() -> PathBuf {
     home.join("Pictures").join("cclinux")
 }
 
-/// All tools. `output_dir` empty means [`default_output_dir`].
-pub fn default_tools(output_dir: &str) -> Vec<Arc<dyn Tool>> {
-    let dir = if output_dir.is_empty() {
+/// `output_dir` from the config, or [`default_output_dir`] when empty.
+pub fn output_dir(configured: &str) -> PathBuf {
+    if configured.is_empty() {
         default_output_dir()
     } else {
-        cc_core::config::expand_home(output_dir)
-    };
+        cc_core::config::expand_home(configured)
+    }
+}
+
+/// All tools. `output_dir` empty means [`default_output_dir`].
+pub fn default_tools(output_dir: &str) -> Vec<Arc<dyn Tool>> {
+    let dir = self::output_dir(output_dir);
     vec![
         Arc::new(crate::calculator::Calculator),
         Arc::new(crate::chart::ChartTool { dir: dir.clone() }),
         Arc::new(crate::diagram::DiagramTool { dir: dir.clone() }),
-        Arc::new(crate::apps::OpenApp),
-        Arc::new(crate::apps::Open),
+        Arc::new(crate::apps::OpenApp::default()),
+        Arc::new(crate::apps::Open::default()),
         Arc::new(crate::files::FindFiles::new()),
         Arc::new(crate::drafts::DraftEmail { dir }),
+    ]
+}
+
+/// Tools for a background task on the back desk: apps open there, nothing opens
+/// on the user's screen (no email drafts), and `hand_off` ends the task.
+pub fn background_tools(
+    output_dir: &str,
+    desk: cc_desktop::backdesk::BackDesktop,
+    sink: crate::handoff::HandOffSink,
+) -> Vec<Arc<dyn Tool>> {
+    let dir = self::output_dir(output_dir);
+    let target = crate::apps::Target::Back(desk.desk().clone());
+    vec![
+        Arc::new(crate::calculator::Calculator),
+        Arc::new(crate::chart::ChartTool { dir: dir.clone() }),
+        Arc::new(crate::diagram::DiagramTool { dir }),
+        Arc::new(crate::apps::OpenApp {
+            target: target.clone(),
+        }),
+        Arc::new(crate::apps::Open { target }),
+        Arc::new(crate::files::FindFiles::new()),
+        Arc::new(crate::handoff::HandOffTool { desk, sink }),
     ]
 }
 

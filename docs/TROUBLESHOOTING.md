@@ -37,4 +37,17 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
 9. Pipeline voice: mic button → speak → transcript appears → reply is spoken → talking interrupts it.
 10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.
 11. Tools: chart, diagram, open_app firefox, draft_email, find_files ("find my resume PDF and open it").
-12. "meanwhile …" runs a second assistant while the first is busy.
+12. Background tasks (back desk):
+    - `cclinux doctor --background`: no dialog appears, and `/tmp/cclinux-backdesk.jpg` shows an empty desktop.
+    - `cclinux back shot /tmp/d.jpg --url https://example.com`: the page is in the shot and "browser shows" prints its URL.
+    - `cclinux back shot /tmp/d.jpg --app files`: your file manager is in the shot (D-Bus activated apps too).
+    - "In the background, find today's top Linux story": your pointer and windows stay untouched; the pill
+      shows "1 background task"; then you hear the summary and get a card. Show me opens the page in your
+      browser; Report opens the report page.
+    - A task that would submit a form: the card waits with no countdown until you approve.
+    - Peek shows the desk live. Clicking it takes over and the task waits; Hand back resumes it.
+    - After `idle_minutes`, `pgrep -f cclinux-back-` is empty, and `~/.local/share/cclinux/backdesk/profiles` is gone.
+    - Kill the daemon with `kill -9` while a task runs, then start it again: the leftover desk and its
+      Chrome are stopped ("left over from an earlier run" in the log).
+
+    Logs: `~/.local/share/cclinux/backdesk/shell.log` (the shell) and `apps.log` (apps started there).

@@ -58,7 +58,12 @@ async fn has_bus_name(name: &str) -> bool {
         .is_some()
 }
 
-pub async fn run(cfg: &Config, screenshot: bool, input: bool) -> anyhow::Result<()> {
+pub async fn run(
+    cfg: &Config,
+    screenshot: bool,
+    input: bool,
+    background: bool,
+) -> anyhow::Result<()> {
     let mut r = Report { problems: 0 };
     println!("Session");
     let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
@@ -248,6 +253,7 @@ pub async fn run(cfg: &Config, screenshot: bool, input: bool) -> anyhow::Result<
     } else {
         println!("    (run with --input to test input; GNOME asks for permission once)");
     }
+    check_background(cfg, &mut r, background).await;
     println!();
     if r.problems == 0 {
         println!("All good.")
@@ -255,4 +261,51 @@ pub async fn run(cfg: &Config, screenshot: bool, input: bool) -> anyhow::Result<
         println!("{} thing(s) to fix.", r.problems)
     }
     Ok(())
+}
+
+/// Background tasks: whether they can run, and (`--background`) a real start.
+async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
+    println!("Background tasks (back desk)");
+    if !cfg.background.enabled {
+        println!("    off (background.enabled = false)");
+        return;
+    }
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let ready = crate::wiring::back_desk_wanted(cfg, wayland, true);
+    r.check(
+        ready,
+        "background tasks available",
+        &format!(
+            "say \"in the background, …\"; {}×{}, stops after {} min idle",
+            cfg.background.width, cfg.background.height, cfg.background.idle_minutes
+        ),
+        "they need a Wayland session and control.screen_context + control.allow_actions",
+    );
+    r.check(
+        on_path("gnome-shell") && on_path("dbus-run-session"),
+        "gnome-shell and dbus-run-session",
+        "",
+        "install gnome-shell and dbus (dbus-run-session)",
+    );
+    r.check(
+        cc_desktop::backdesk::browser::binary().is_some(),
+        "Chrome or Chromium for web tasks",
+        "",
+        "install Google Chrome or Chromium; other apps still work",
+    );
+    if !try_it {
+        println!("    (run with --background to start the hidden desktop once)");
+        return;
+    }
+    let path = std::env::temp_dir().join("cclinux-backdesk.jpg");
+    match crate::back::shot(cfg, &path, None, None).await {
+        Ok(()) => r.ok(
+            "back desk",
+            &format!("started and captured, saved to {}", path.display()),
+        ),
+        Err(e) => r.warn(
+            &format!("back desk: {e:#}"),
+            "see ~/.local/share/cclinux/backdesk/shell.log",
+        ),
+    }
 }

@@ -28,6 +28,7 @@ export default class CclinuxOverlay extends Extension {
             onTalk: () => this._service.emit('Talk'),
             onSubmit: text => this._service.emit('TextSubmitted', '(s)', [text]),
             onHistory: () => this._service.emit('OpenHistory'),
+            onBackground: () => this._service.emit('BackgroundClicked'),
         });
         this._service = new OverlayService(this);
         this._escAction = 0;
@@ -124,13 +125,38 @@ export default class CclinuxOverlay extends Extension {
         this._addCard(id, title, detail, Math.max(1, seconds));
     }
 
+    /** v3: a card with the app's own buttons ("key=Label"). Answered with
+     * CardResult(id, key); it stays until answered or dismissed by id. */
+    card(id, title, detail, buttons) {
+        this.dismiss(id);
+        const card = new Card({
+            id, title, detail, seconds: 0, buttons,
+            onDecide: key => {
+                this._service.emit('CardResult', '(ts)', [id, key]);
+                if (key !== 'peek')
+                    this.dismiss(id);
+            },
+        });
+        this._cards.set(id, card);
+        this._pill.cards.add_child(card.actor);
+        this._pill.refresh();
+    }
+
+    /** v3: the background-task chip on the pill; count 0 hides it. */
+    setBackground(count, text) {
+        this._pill.setBackground(count, text);
+    }
+
     ask(id, title, detail) {
         this._addCard(id, title, detail, 0);
     }
 
-    /** Remove a card; id 0 removes them all (work stopped or finished). */
+    /** Remove a card; id 0 removes all but the sticky ones (foreground work
+     * stopped or finished; background cards wait for their answer). */
     dismiss(id) {
-        const ids = id === 0 ? [...this._cards.keys()] : [id];
+        const ids = id === 0
+            ? [...this._cards.entries()].filter(([, c]) => !c.sticky).map(([i]) => i)
+            : [id];
         for (const i of ids) {
             this._cards.get(i)?.destroy();
             this._cards.delete(i);

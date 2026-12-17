@@ -28,6 +28,8 @@ pub struct AgentSettings {
     pub pace: Pace,
     pub max_steps: usize,
     pub max_tokens: u32,
+    /// A background task on the back desk (adds its prompt rules).
+    pub background: bool,
 }
 
 impl Default for AgentSettings {
@@ -45,6 +47,7 @@ impl From<&Config> for AgentSettings {
             pace: c.control.pace,
             max_steps: c.control.max_steps.max(1),
             max_tokens: c.model.max_tokens,
+            background: false,
         }
     }
 }
@@ -97,6 +100,7 @@ impl Agent {
         SystemPrompt {
             screen: self.uses_screen(),
             control: self.uses_screen() && self.settings.allow_actions,
+            background: self.settings.background,
             tools: self.tools.docs(),
         }
         .render()
@@ -181,6 +185,13 @@ impl Agent {
         let system = self.system_prompt();
         let mut parse_failures = 0;
         for _ in 0..self.settings.max_steps {
+            if turn.cancel.wait_while_paused().await {
+                turn.record(
+                    Action::done("(paused)"),
+                    "The user took over the screen for a while and may have changed things. \
+                     Look again before continuing.",
+                );
+            }
             if turn.cancel.is_cancelled() {
                 return Err(CoreError::Cancelled);
             }

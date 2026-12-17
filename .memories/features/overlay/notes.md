@@ -8,3 +8,4 @@
 - Coordinates are fractions of the whole stage, the same as actions (assumes every monitor is shared).
 - Esc Esc: `global.display.grab_accelerator('Escape')` only while state is thinking/acting, released otherwise.
 - Install: `scripts/install-extension.sh` (pack + install + enable). New extensions load only after log out/in on Wayland.
+- 2026-12-16: v3 adds Card, SetBackground, CardResult and BackgroundClicked (background tasks, see ../background-tasks/). Card cards are sticky through Dismiss(0).

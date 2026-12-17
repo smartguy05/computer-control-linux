@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 
 export const BUS_NAME = 'dev.cclinux.Overlay';
 export const OBJECT_PATH = '/dev/cclinux/Overlay';
-export const VERSION = 2;
+export const VERSION = 3;
 
 const XML = `
 <node>
@@ -39,11 +39,20 @@ const XML = `
       <arg type="s" name="desktop_id" direction="in"/><arg type="b" name="raised" direction="out"/>
     </method>
     <method name="FocusNext"><arg type="u" name="ms" direction="in"/></method>
+    <method name="Card">
+      <arg type="t" name="id" direction="in"/><arg type="s" name="title" direction="in"/>
+      <arg type="s" name="detail" direction="in"/><arg type="as" name="buttons" direction="in"/>
+    </method>
+    <method name="SetBackground">
+      <arg type="u" name="count" direction="in"/><arg type="s" name="text" direction="in"/>
+    </method>
     <signal name="Stop"/>
     <signal name="Talk"/>
     <signal name="Decided"><arg type="t" name="id"/><arg type="s" name="decision"/></signal>
     <signal name="TextSubmitted"><arg type="s" name="text"/></signal>
     <signal name="OpenHistory"/>
+    <signal name="CardResult"><arg type="t" name="id"/><arg type="s" name="button"/></signal>
+    <signal name="BackgroundClicked"/>
   </interface>
 </node>`;
 
@@ -70,6 +79,8 @@ export class OverlayService {
     Repaint() { this._handler.repaint(); }
     ActivateApp(id) { return this._handler.activateApp(id); }
     FocusNext(ms) { this._handler.focusNext(ms); }
+    Card(id, title, detail, buttons) { this._handler.card(id, title, detail, buttons); }
+    SetBackground(count, text) { this._handler.setBackground(count, text); }
 
     emit(name, signature = null, args = null) {
         const params = signature ? new GLib.Variant(signature, args) : null;

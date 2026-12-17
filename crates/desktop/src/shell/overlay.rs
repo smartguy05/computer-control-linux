@@ -40,6 +40,11 @@ pub trait Overlay {
     fn activate_app(&self, desktop_id: &str) -> zbus::Result<bool>;
     /// v2: for `ms`, bring windows that ask for attention to the front.
     fn focus_next(&self, ms: u32) -> zbus::Result<()>;
+    /// v3: a card with the app's own buttons (`key=Label`), kept until answered
+    /// (`CardResult`) or dismissed by id.
+    fn card(&self, id: u64, title: &str, detail: &str, buttons: &[&str]) -> zbus::Result<()>;
+    /// v3: the background-task chip on the pill; 0 hides it.
+    fn set_background(&self, count: u32, text: &str) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn stop(&self) -> zbus::Result<()>;
@@ -51,7 +56,14 @@ pub trait Overlay {
     fn text_submitted(&self, text: String) -> zbus::Result<()>;
     #[zbus(signal)]
     fn open_history(&self) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn card_result(&self, id: u64, button: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn background_clicked(&self) -> zbus::Result<()>;
 }
+
+/// First extension version with `Card` and `SetBackground`.
+pub const CARDS_VERSION: u32 = 3;
 
 /// Something the user did in the overlay.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,12 +77,21 @@ pub enum OverlaySignal {
     },
     Text(String),
     OpenHistory,
+    /// v3: a button on a `Card`.
+    CardResult {
+        id: u64,
+        button: String,
+    },
+    /// v3: the background-task chip.
+    BackgroundClicked,
 }
 
 /// A connected overlay. Cheap to clone.
 #[derive(Clone)]
 pub struct Overlay {
     pub proxy: OverlayProxy<'static>,
+    /// The extension's protocol version.
+    pub version: u32,
 }
 
 fn err(e: zbus::Error) -> CoreError {
@@ -85,7 +106,7 @@ impl Overlay {
         match proxy.version().await {
             Ok(v) => {
                 tracing::info!("overlay extension v{v} connected");
-                Some(Self { proxy })
+                Some(Self { proxy, version: v })
             }
             Err(e) => {
                 tracing::info!("overlay extension not running ({e}); using the panel");
@@ -103,12 +124,19 @@ impl Overlay {
         let mut decided = p.receive_decided().await.map_err(err)?;
         let mut text = p.receive_text_submitted().await.map_err(err)?;
         let mut history = p.receive_open_history().await.map_err(err)?;
+        let mut card = p.receive_card_result().await.map_err(err)?;
+        let mut chip = p.receive_background_clicked().await.map_err(err)?;
         tokio::spawn(async move {
             loop {
                 let s = tokio::select! {
                     Some(_) = stop.next() => OverlaySignal::Stop,
                     Some(_) = talk.next() => OverlaySignal::Talk,
                     Some(_) = history.next() => OverlaySignal::OpenHistory,
+                    Some(_) = chip.next() => OverlaySignal::BackgroundClicked,
+                    Some(m) = card.next() => match m.args() {
+                        Ok(a) => OverlaySignal::CardResult { id: a.id, button: a.button.to_string() },
+                        Err(_) => continue,
+                    },
                     Some(m) = decided.next() => match m.args() {
                         Ok(a) => OverlaySignal::Decided { id: a.id, decision: a.decision.to_string() },
                         Err(_) => continue,

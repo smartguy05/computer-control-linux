@@ -1,9 +1,24 @@
-// Review cards: "about to send — runs in 3 s" with Cancel / Run now, and plain
-// Allow? cards for confirm = "every".
+// Review cards: "about to send — runs in 3 s" with Cancel / Run now, plain
+// Allow? cards for confirm = "every", and (v3) cards with the app's own buttons:
+// background approvals and hand-offs, which stay until answered.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
+
+/** Keys styled as the main action / as a stop. */
+const PRIMARY = new Set(['run', 'approve', 'show']);
+const DANGER = new Set(['stop', 'cancel']);
+
+/** "key=Label" → [label, key, class]; a bare "key" is its own label. */
+export function parseButtons(buttons) {
+    return buttons.map(b => {
+        const i = b.indexOf('=');
+        const [key, label] = i < 0 ? [b, b] : [b.slice(0, i), b.slice(i + 1)];
+        const cls = PRIMARY.has(key) ? 'cclinux-primary' : DANGER.has(key) ? 'cclinux-danger' : '';
+        return [label, key, cls];
+    });
+}
 
 export class Card {
     /**
@@ -12,10 +27,13 @@ export class Card {
      * @param {string} opts.title   what the step does ("Click at 40%, 60%")
      * @param {string} opts.detail  why it is paused ("Send the email")
      * @param {number} opts.seconds countdown before it runs; 0 = wait for an answer
-     * @param {Function} opts.onDecide (decision: 'run'|'skip'|'stop') => void
+     * @param {Function} opts.onDecide (decision: 'run'|'skip'|'stop' or a button key) => void
+     * @param {string[]} [opts.buttons] "key=Label" entries; replaces the default
+     *   buttons, and makes the card sticky (kept when other work finishes)
      */
-    constructor({id, title, detail, seconds, onDecide}) {
+    constructor({id, title, detail, seconds, onDecide, buttons = null}) {
         this.id = id;
+        this.sticky = !!buttons;
         this._onDecide = onDecide;
         this._done = false;
         this.actor = new St.BoxLayout({vertical: true, style_class: 'cclinux-card'});
@@ -53,10 +71,13 @@ export class Card {
         }
 
         const row = new St.BoxLayout({style_class: 'cclinux-card-buttons'});
-        const buttons = seconds > 0
+        const defaults = seconds > 0
             ? [['Cancel', 'skip', ''], ['Stop', 'stop', 'cclinux-danger'], ['Run now', 'run', 'cclinux-primary']]
             : [['Skip', 'skip', ''], ['Stop', 'stop', 'cclinux-danger'], ['Allow', 'run', 'cclinux-primary']];
-        for (const [label, decision, cls] of buttons) {
+        const list = buttons ? parseButtons(buttons) : defaults;
+        if (buttons)
+            this.actor.add_style_class_name('cclinux-card-info');
+        for (const [label, decision, cls] of list) {
             const b = new St.Button({label, style_class: `cclinux-card-button ${cls}`, can_focus: true});
             b.connect('clicked', () => this.decide(decision));
             row.add_child(b);
@@ -67,6 +88,11 @@ export class Card {
     decide(decision) {
         if (this._done)
             return;
+        // Peeking at the back desk keeps the card: the answer is still to come.
+        if (decision === 'peek') {
+            this._onDecide(decision);
+            return;
+        }
         this._done = true;
         this._clearTimer();
         this._onDecide(decision);

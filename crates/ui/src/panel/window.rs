@@ -62,6 +62,20 @@ impl Panel {
                 self.input.entry.grab_focus();
             }
             UiEvent::Notice(t) => self.status.set_label(&t),
+            UiEvent::HandOff { title, summary, .. } => self
+                .transcript
+                .add(Kind::Assistant, &format!("[background] {title}: {summary}")),
+            UiEvent::Background(n) => {
+                if n > 0 {
+                    self.status
+                        .set_label(&format!("{n} background task(s) running"));
+                }
+            }
+            UiEvent::Peek(link) => {
+                if let Some(app) = self.window.application() {
+                    crate::peek::open(&app, link);
+                }
+            }
         }
     }
 

@@ -123,6 +123,9 @@ pub struct VoiceConfig {
     pub mode: VoiceMode,
     /// Speak replies aloud.
     pub speak_replies: bool,
+    /// Also say what is happening out of sight ("Searching the web for …",
+    /// "Working on that in the background").
+    pub narrate: bool,
     /// whisper.cpp CLI binary (`whisper-cli`) and model file.
     pub whisper_bin: String,
     pub whisper_model: String,
@@ -165,6 +168,7 @@ impl Default for VoiceConfig {
         Self {
             mode: VoiceMode::Pipeline,
             speak_replies: true,
+            narrate: true,
             whisper_bin: "whisper-cli".into(),
             whisper_model: "~/.local/share/cclinux/models/ggml-base.en.bin".into(),
             piper_bin: "piper".into(),
@@ -273,6 +277,34 @@ impl Default for UiConfig {
     }
 }
 
+/// Background tasks on the back desk, a hidden GNOME desktop with its own screen,
+/// pointer and keyboard. They also need `screen_context` and `allow_actions`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackgroundConfig {
+    /// Run "in the background …" / "meanwhile …" requests on the back desk.
+    pub enabled: bool,
+    /// Size of the back desk's virtual monitor.
+    pub width: u32,
+    pub height: u32,
+    /// Stop the back desk after this many minutes without a task.
+    pub idle_minutes: u32,
+    /// Say the result aloud when a background task finishes.
+    pub announce: bool,
+}
+
+impl Default for BackgroundConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            width: 1920,
+            height: 1080,
+            idle_minutes: 10,
+            announce: true,
+        }
+    }
+}
+
 /// Root configuration.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -281,6 +313,7 @@ pub struct Config {
     pub voice: VoiceConfig,
     pub control: ControlConfig,
     pub ui: UiConfig,
+    pub background: BackgroundConfig,
 }
 
 /// Expand a leading `~/` using `$HOME`.

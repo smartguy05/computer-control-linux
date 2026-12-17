@@ -21,9 +21,10 @@ const CAPTION_MS = 9000;
 const MAX_CAPTION = 260;
 
 export class Pill {
-    constructor({onStop, onTalk, onSubmit, onHistory}) {
+    constructor({onStop, onTalk, onSubmit, onHistory, onBackground}) {
         this.state = 'idle';
-        this._callbacks = {onStop, onTalk, onSubmit, onHistory};
+        this._background = 0;
+        this._callbacks = {onStop, onTalk, onSubmit, onHistory, onBackground};
 
         this.actor = new St.BoxLayout({
             style_class: 'cclinux-pill',
@@ -49,6 +50,17 @@ export class Pill {
             return Clutter.EVENT_STOP;
         });
         row.add_child(this._caption);
+
+        // "1 background task": a task on the hidden desk. Click to peek at it.
+        this._chip = new St.Button({
+            style_class: 'cclinux-chip',
+            label: '',
+            visible: false,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._chip.connect('clicked', () => this._callbacks.onBackground());
+        row.add_child(this._chip);
 
         this._mic = this._button('audio-input-microphone-symbolic', 'Talk', () => this._callbacks.onTalk());
         this._history = this._button('view-list-symbolic', 'History', () => this._callbacks.onHistory());
@@ -166,10 +178,12 @@ export class Pill {
 
     _refresh() {
         const busy = !['idle'].includes(this.state);
-        const show = busy || !!this._captionText || this._entry.visible || this.cards.get_n_children() > 0;
+        const show = busy || !!this._captionText || this._entry.visible ||
+            this.cards.get_n_children() > 0 || this._background > 0;
         // Armed with nothing to say: shrink to a quiet dot.
         const compact = this.state === 'armed' && !this._entry.visible &&
-            this.cards.get_n_children() === 0 && this._captionRole === 'state';
+            this.cards.get_n_children() === 0 && this._captionRole === 'state' &&
+            this._background === 0;
         this._caption.visible = !compact && !!this._caption.text;
         if (compact)
             this.actor.add_style_class_name('cclinux-compact');
@@ -189,6 +203,13 @@ export class Pill {
     }
 
     refresh() {
+        this._refresh();
+    }
+
+    setBackground(count, text) {
+        this._background = count;
+        this._chip.label = text || (count === 1 ? '1 background task' : `${count} background tasks`);
+        this._chip.visible = count > 0;
         this._refresh();
     }
 

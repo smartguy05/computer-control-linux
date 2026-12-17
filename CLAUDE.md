@@ -20,27 +20,29 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel
   session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge
-  workers/          Coordinator (≤3 parallel assistants), routing ("meanwhile …")
+  workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …")
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths
   testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
 crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP) + realtime/{openai,gemini} (WebSocket)
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
-                                shell/overlay (D-Bus client for the extension), display (Mutter), input/keysym, apps/
+                                shell/overlay (D-Bus client for the extension), display (Mutter), input/ (keysym, chords),
+                                apps/, backdesk/ (hidden headless desktop for background tasks)
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
                                 tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
-crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch), drafts/ (.eml), svg → png (resvg)
-crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), tray (ksni), messages
-crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate}, overlay (bridge),
-                                wakeword (setup/test), ipc, confirm, secrets, doctor
+crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
+                                handoff/ (background result + report page), svg → png (resvg)
+crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray, messages
+crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate}, overlay/ (bridge),
+                                background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
 together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
-- **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay.rs` forwards them to the
-  overlay extension (D-Bus `dev.cclinux.Overlay1`, XML in `extension/.../dbus.js`) and to the GTK panel.
+- **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
+  overlay extension (D-Bus `dev.cclinux.Overlay1` v3, XML in `extension/.../dbus.js`) and to the GTK panel.
   `Bridge::map` is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
@@ -50,6 +52,12 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,
   and `capture/frame.rs` composes the monitors. The Screenshot portal (which flashes and plays a sound)
   is only a fallback. The daemon calls `Desktop::warm_up` at startup.
+- **Background tasks**: "in the background …" goes to the coordinator's background queue, which runs
+  one fresh agent at a time on the **back desk** (`desktop/src/backdesk/`). That is a headless
+  gnome-shell in its own `dbus-run-session` and `XDG_RUNTIME_DIR`, driven through Mutter's private
+  RemoteDesktop and ScreenCast APIs (no portal dialog). The agent ends with the `hand_off` tool;
+  `app/src/background/` turns that into a card, speech and a report. Background events never drive the
+  pill (`overlay/bridge.rs`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
   `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`), then a follow-up window.
@@ -63,7 +71,9 @@ scripts/dev-check.sh                 # fmt --check, clippy -D warnings, tests (w
 cargo test -p cc-core                # fast: the agent loop against mocks
 cargo test -p cc-audio wake::enroll  # one module's tests (filter by path or test name)
 cargo run -p cclinux -- --demo ask "draw a bar chart"   # end-to-end without a key or desktop
-cargo run -p cclinux -- doctor [--screenshot] [--input]  # --screenshot saves $TMPDIR/cclinux-doctor.jpg
+cargo run -p cclinux -- doctor [--screenshot] [--input] [--background]  # --screenshot saves $TMPDIR/cclinux-doctor.jpg
+cargo run -p cclinux -- back shot /tmp/d.jpg --url https://example.com   # start the back desk, open a page, capture, stop
+cargo run -p cclinux -- ask --background "find X"                       # one background task in the terminal
 cargo run -p cclinux -- say --engine openai --voice cedar "hello"   # try the reply voice
 cargo run -p cclinux -- wakeword setup --phrase "juniper"          # record a wake word (needs a mic)
 scripts/install-extension.sh         # pack + install the overlay; GNOME loads it after log out/in

@@ -1,16 +1,12 @@
-//! Bridge between the app and the GNOME Shell overlay extension.
+//! The pure mapping from [`UiEvent`]s to overlay calls (tested here).
 //!
-//! Every [`UiEvent`] goes through here. When the overlay is running it gets the
-//! status, captions, highlights and review cards, and the GTK panel becomes an
-//! optional history window. Without the extension everything goes to the panel.
+//! Background tasks (the back desk) never drive the pill's state, pointer or
+//! highlights: the user's screen is not where they work. They show up as the
+//! chip count, their approval cards and their hand-off card.
 
 use cc_core::AgentEvent;
-use cc_core::session::Decision;
-use cc_desktop::shell::overlay::{Overlay, OverlaySignal};
-use cc_ui::{UiCommand, UiEvent, VoiceState};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::mpsc::UnboundedSender;
+use cc_core::workers::is_background;
+use cc_ui::{UiEvent, VoiceState};
 
 /// One overlay method call.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +21,19 @@ pub enum Call {
     /// Remove review cards; 0 = all.
     Dismiss(u64),
     ShowEntry,
+    /// v3: a card with the app's own buttons.
+    Card(u64, String, String, Vec<String>),
+    /// v3: background tasks running or queued.
+    Background(u32),
 }
+
+/// Buttons on a background task's approval card.
+pub const REVIEW_BUTTONS: [&str; 4] = [
+    "approve=Approve",
+    "skip=Skip",
+    "peek=Peek",
+    "stop=Stop task",
+];
 
 /// What the bridge remembers between events.
 #[derive(Debug, Default)]
@@ -33,6 +41,8 @@ pub struct Bridge {
     voice: Option<VoiceState>,
     partial: String,
     busy: usize,
+    /// The extension has `Card` (v3).
+    pub cards: bool,
 }
 
 fn voice_name(v: VoiceState) -> &'static str {
@@ -47,6 +57,14 @@ fn voice_name(v: VoiceState) -> &'static str {
 }
 
 impl Bridge {
+    /// A bridge for an overlay that has `Card` (v3) or not.
+    pub fn new(cards: bool) -> Self {
+        Self {
+            cards,
+            ..Self::default()
+        }
+    }
+
     fn rest(&self) -> &'static str {
         if self.busy > 0 {
             "thinking"
@@ -76,6 +94,45 @@ impl Bridge {
                 vec![Call::Caption("assistant", self.partial.clone())]
             }
             UiEvent::Notice(t) => vec![Call::Caption("notice", t.clone())],
+            UiEvent::Review {
+                id,
+                worker,
+                action,
+                reason,
+                ..
+            } if is_background(*worker) => {
+                let title = format!("Background task wants to: {}", action.label());
+                if self.cards {
+                    vec![Call::Card(
+                        *id,
+                        title,
+                        reason.clone(),
+                        REVIEW_BUTTONS.iter().map(|s| s.to_string()).collect(),
+                    )]
+                } else {
+                    // Older overlays only have countdown or Allow cards: never a countdown.
+                    vec![Call::Ask(*id, title, reason.clone())]
+                }
+            }
+            UiEvent::HandOff {
+                id,
+                title,
+                summary,
+                buttons,
+            } => {
+                if self.cards {
+                    vec![Call::Card(
+                        *id,
+                        title.clone(),
+                        summary.clone(),
+                        buttons.clone(),
+                    )]
+                } else {
+                    vec![Call::Caption("assistant", format!("{title}: {summary}"))]
+                }
+            }
+            UiEvent::Background(n) => vec![Call::Background(*n as u32)],
+            UiEvent::Peek(_) => vec![],
             UiEvent::Confirm { id, action, .. } => vec![Call::Ask(
                 *id,
                 action.label(),
@@ -94,6 +151,17 @@ impl Bridge {
     }
 
     fn agent(&mut self, e: &AgentEvent) -> Vec<Call> {
+        if is_background(e.worker()) {
+            return match e {
+                AgentEvent::Error { message, .. } => {
+                    vec![Call::Caption(
+                        "notice",
+                        format!("Background task: {message}"),
+                    )]
+                }
+                _ => vec![],
+            };
+        }
         match e {
             AgentEvent::Started { .. } => {
                 self.busy += 1;
@@ -145,93 +213,6 @@ impl Bridge {
     pub fn panel_wants(event: &UiEvent) -> bool {
         !matches!(event, UiEvent::Confirm { .. } | UiEvent::Review { .. })
     }
-}
-
-/// What a signal from the overlay means for the app.
-pub fn command(signal: OverlaySignal) -> Option<UiCommand> {
-    Some(match signal {
-        OverlaySignal::Stop => UiCommand::StopAll,
-        OverlaySignal::Talk => UiCommand::ToggleVoice,
-        OverlaySignal::Text(t) if !t.trim().is_empty() => UiCommand::Submit(t),
-        OverlaySignal::Text(_) => return None,
-        OverlaySignal::OpenHistory => UiCommand::ShowPanel,
-        OverlaySignal::Decided { id, decision } => UiCommand::Confirm {
-            id,
-            decision: match decision.as_str() {
-                "run" => Decision::Run,
-                "skip" => Decision::Skip,
-                _ => Decision::Stop,
-            },
-        },
-    })
-}
-
-async fn apply(o: &Overlay, call: Call) -> zbus::Result<()> {
-    let p = &o.proxy;
-    match call {
-        Call::State(s) => p.set_state(s).await,
-        Call::Caption(role, text) => p.caption(role, &text).await,
-        Call::Highlight(x, y, w, h, label) => p.highlight(x, y, w, h, &label).await,
-        Call::Pointer(x, y) => p.pointer(x, y).await,
-        Call::Clear => p.clear_annotations().await,
-        Call::Review(id, title, detail, secs) => p.review(id, &title, &detail, secs).await,
-        Call::Ask(id, title, detail) => p.ask(id, &title, &detail).await,
-        Call::Dismiss(id) => p.dismiss(id).await,
-        Call::ShowEntry => p.show_entry().await,
-    }
-}
-
-/// Set when the overlay is connected (the hotkey then skips showing the panel).
-pub type Active = Arc<AtomicBool>;
-
-/// Forward `events` to the overlay (if any) and the GTK panel; overlay signals
-/// become commands.
-pub async fn run(
-    overlay: Option<Overlay>,
-    active: Active,
-    events: async_channel::Receiver<UiEvent>,
-    panel: async_channel::Sender<UiEvent>,
-    commands: UnboundedSender<UiCommand>,
-) {
-    if let Some(o) = &overlay {
-        active.store(true, Ordering::SeqCst);
-        match o.signals().await {
-            Ok(mut rx) => {
-                let commands = commands.clone();
-                tokio::spawn(async move {
-                    while let Some(s) = rx.recv().await {
-                        if let Some(c) = command(s) {
-                            let _ = commands.send(c);
-                        }
-                    }
-                });
-            }
-            Err(e) => tracing::warn!("overlay signals: {e}"),
-        }
-    }
-    let mut bridge = Bridge::default();
-    while let Ok(event) = events.recv().await {
-        let to_panel = match &overlay {
-            Some(o) => {
-                for call in bridge.map(&event) {
-                    if let Err(e) = apply(o, call).await {
-                        tracing::debug!("overlay call failed: {e}");
-                    }
-                }
-                Bridge::panel_wants(&event)
-            }
-            None => true,
-        };
-        if to_panel && panel.send(event).await.is_err() {
-            break;
-        }
-    }
-    panel.close();
-}
-
-/// Ask the overlay to open its text box (hotkey with voice off).
-pub async fn show_entry(o: &Overlay) {
-    let _ = apply(o, Call::ShowEntry).await;
 }
 
 #[cfg(test)]
@@ -314,22 +295,87 @@ mod tests {
     }
 
     #[test]
-    fn signals_become_commands() {
-        assert_eq!(command(OverlaySignal::Stop), Some(UiCommand::StopAll));
+    fn background_work_stays_off_the_users_pill() {
+        let mut b = Bridge::default();
+        let w = cc_core::workers::BACKGROUND_BASE;
+        for e in [
+            AgentEvent::Started {
+                worker: w,
+                prompt: "x".into(),
+            },
+            AgentEvent::Planned {
+                worker: w,
+                action: click("Click Search"),
+            },
+            AgentEvent::Status {
+                worker: w,
+                text: "Thinking…".into(),
+            },
+            AgentEvent::Reply {
+                worker: w,
+                text: "done".into(),
+            },
+            AgentEvent::Finished { worker: w },
+        ] {
+            assert_eq!(
+                b.map(&UiEvent::Agent(e)),
+                vec![],
+                "background events are silent"
+            );
+        }
         assert_eq!(
-            command(OverlaySignal::Decided {
-                id: 3,
-                decision: "skip".into()
-            }),
-            Some(UiCommand::Confirm {
-                id: 3,
-                decision: Decision::Skip
-            })
+            b.map(&UiEvent::Agent(AgentEvent::Error {
+                worker: w,
+                message: "no network".into()
+            })),
+            vec![Call::Caption(
+                "notice",
+                "Background task: no network".into()
+            )]
         );
-        assert_eq!(command(OverlaySignal::Text("  ".into())), None);
+        assert_eq!(b.map(&UiEvent::Background(2)), vec![Call::Background(2)]);
+    }
+
+    #[test]
+    fn background_reviews_wait_for_an_answer() {
+        let review = UiEvent::Review {
+            id: 9,
+            worker: cc_core::workers::BACKGROUND_BASE,
+            action: click("Submit"),
+            reason: "Submits the form".into(),
+            seconds: 0,
+        };
+        let mut v3 = Bridge::new(true);
+        match v3.map(&review).as_slice() {
+            [Call::Card(9, title, detail, buttons)] => {
+                assert!(title.starts_with("Background task wants to"));
+                assert_eq!(detail, "Submits the form");
+                assert!(buttons.iter().any(|b| b.starts_with("approve=")));
+                assert!(buttons.iter().any(|b| b.starts_with("peek=")));
+            }
+            other => panic!("{other:?}"),
+        }
+        let mut v2 = Bridge::default();
+        assert!(matches!(v2.map(&review).as_slice(), [Call::Ask(9, _, _)]));
+    }
+
+    #[test]
+    fn hand_offs_become_cards() {
+        let h = UiEvent::HandOff {
+            id: 1 << 40,
+            title: "Done: Flights".into(),
+            summary: "Cheapest is $212.".into(),
+            buttons: vec!["show=Show me".into(), "dismiss=Dismiss".into()],
+        };
+        let mut v3 = Bridge::new(true);
+        assert!(matches!(v3.map(&h).as_slice(), [Call::Card(_, _, _, b)] if b.len() == 2));
+        let mut v2 = Bridge::default();
         assert_eq!(
-            command(OverlaySignal::Text("open files".into())),
-            Some(UiCommand::Submit("open files".into()))
+            v2.map(&h),
+            vec![Call::Caption(
+                "assistant",
+                "Done: Flights: Cheapest is $212.".into()
+            )]
         );
     }
 }

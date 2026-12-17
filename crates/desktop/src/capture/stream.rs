@@ -32,6 +32,15 @@ struct Shared {
     seq: AtomicU64,
 }
 
+/// Which PipeWire daemon to read from.
+enum Remote {
+    /// The portal's restricted remote (OpenPipeWireRemote).
+    Fd(OwnedFd),
+    /// The user's own daemon: Mutter's private ScreenCast API (the back desk)
+    /// publishes its nodes there.
+    Default,
+}
+
 /// Messages to the PipeWire thread.
 enum Cmd {
     Quit,
@@ -178,14 +187,17 @@ impl StreamState {
 }
 
 fn run(
-    fd: OwnedFd,
+    remote: Remote,
     nodes: Vec<u32>,
     shared: Arc<Shared>,
     cmd: pw::channel::Receiver<Cmd>,
 ) -> std::result::Result<(), pw::Error> {
     let mainloop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&mainloop, None)?;
-    let core = context.connect_fd_rc(fd, None)?;
+    let core = match remote {
+        Remote::Fd(fd) => context.connect_fd_rc(fd, None)?,
+        Remote::Default => context.connect_rc(None)?,
+    };
     let param = format_param();
     let mut keep = Vec::new();
     for node in nodes {
@@ -240,6 +252,15 @@ fn run(
 impl ScreenCapture {
     /// Start reading `nodes` from the PipeWire remote `fd` (from OpenPipeWireRemote).
     pub fn start(fd: OwnedFd, nodes: Vec<u32>) -> Result<Self> {
+        Self::spawn(Remote::Fd(fd), nodes)
+    }
+
+    /// Start reading `nodes` from the user's own PipeWire daemon.
+    pub fn start_default(nodes: Vec<u32>) -> Result<Self> {
+        Self::spawn(Remote::Default, nodes)
+    }
+
+    fn spawn(remote: Remote, nodes: Vec<u32>) -> Result<Self> {
         let shared = Arc::new(Shared::default());
         let (quit_tx, quit_rx) = pw::channel::channel::<Cmd>();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<std::result::Result<(), String>>();
@@ -250,7 +271,7 @@ impl ScreenCapture {
                 pw::init();
                 // `run` only returns early on a setup error; report it either way.
                 let ready = ready_tx.clone();
-                let result = run(fd, n, s, quit_rx);
+                let result = run(remote, n, s, quit_rx);
                 let _ = ready.send(result.map_err(|e| e.to_string()));
             })
             .map_err(|e| err("screen cast thread", e))?;

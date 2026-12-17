@@ -40,6 +40,9 @@ pub enum Command {
         /// Allow input actions (each one is confirmed in the terminal).
         #[arg(long)]
         act: bool,
+        /// Run as a background task on the back desk (a hidden desktop).
+        #[arg(long)]
+        background: bool,
     },
     /// Speak text aloud with the configured reply voice (to try voices).
     Say {
@@ -65,11 +68,19 @@ pub enum Command {
         /// Also connect remote input (shows GNOME's consent dialog once).
         #[arg(long)]
         input: bool,
+        /// Also start the hidden desktop background tasks use, once.
+        #[arg(long)]
+        background: bool,
     },
     /// Set up or try the hands-free wake word (recorded and detected locally).
     Wakeword {
         #[command(subcommand)]
         action: WakeAction,
+    },
+    /// Try the back desk, the hidden desktop background tasks run on.
+    Back {
+        #[command(subcommand)]
+        action: BackAction,
     },
     /// Manage API keys in the GNOME keyring.
     Key {
@@ -100,6 +111,21 @@ pub enum WakeAction {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum BackAction {
+    /// Start it, optionally open a page in its browser, save a screenshot, stop it.
+    Shot {
+        /// JPEG file to write.
+        out: std::path::PathBuf,
+        /// Page to open first.
+        #[arg(long)]
+        url: Option<String>,
+        /// App to launch there first (by name, like open_app).
+        #[arg(long)]
+        app: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum KeyAction {
     /// Store a key (read from stdin, never from the command line).
     Set { provider: String },
@@ -125,13 +151,21 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
     }
     match args.command.unwrap_or(Command::Run { hidden: false }) {
         Command::Run { hidden } => daemon::run(cfg, !hidden),
-        Command::Ask { text, screen, act } => {
+        Command::Ask {
+            text,
+            screen,
+            act,
+            background,
+        } => {
             let text = text.join(" ");
             if text.trim().is_empty() {
                 bail!("say what to do, e.g. cclinux ask \"what is 17% of 230?\"");
             }
-            cfg.control.screen_context |= screen || act;
-            cfg.control.allow_actions |= act;
+            cfg.control.screen_context |= screen || act || background;
+            cfg.control.allow_actions |= act || background;
+            if background {
+                return runtime()?.block_on(crate::back::ask(cfg, &text));
+            }
             runtime()?.block_on(wiring::ask_once(cfg, &text))
         }
         Command::Say {
@@ -162,15 +196,25 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
         Command::Toggle => runtime()?.block_on(ipc::send("toggle")),
         Command::Talk => runtime()?.block_on(ipc::send("talk")),
         Command::Stop => runtime()?.block_on(ipc::send("stop")),
-        Command::Doctor { screenshot, input } => {
-            runtime()?.block_on(doctor::run(&cfg, screenshot, input))
-        }
+        Command::Doctor {
+            screenshot,
+            input,
+            background,
+        } => runtime()?.block_on(doctor::run(&cfg, screenshot, input, background)),
         Command::Wakeword { action } => runtime()?.block_on(async {
             match action {
                 WakeAction::Setup { phrase } => crate::wakeword::setup(&cfg, &phrase).await,
                 WakeAction::Test { seconds } => crate::wakeword::test(&cfg, seconds).await,
             }
         }),
+        Command::Back { action } => match action {
+            BackAction::Shot { out, url, app } => runtime()?.block_on(crate::back::shot(
+                &cfg,
+                &out,
+                url.as_deref(),
+                app.as_deref(),
+            )),
+        },
         Command::Key { action } => match action {
             KeyAction::Set { provider: p } => secrets::set_interactive(provider(&p)?),
             KeyAction::Clear { provider: p } => secrets::clear(provider(&p)?),

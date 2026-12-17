@@ -8,8 +8,21 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 impl Voice {
-    /// Speak a reply (pipeline mode). Does nothing in live mode or without a speaker.
+    /// Speak a reply (pipeline mode), then listen for a follow-up. Does nothing in
+    /// live mode or without a speaker.
     pub async fn speak(&self, text: &str) {
+        self.say(text, true).await;
+    }
+
+    /// Say what is happening out of sight ("Searching the web…"). Same voice and
+    /// queue as replies, but it does not open the follow-up window.
+    pub async fn narrate(&self, text: &str) {
+        if self.cfg.voice.narrate {
+            self.say(text, false).await;
+        }
+    }
+
+    async fn say(&self, text: &str, follow_up: bool) {
         let Some(speaker) = &self.speaker else { return };
         if !self.cfg.voice.speak_replies
             || self.cfg.voice.mode == VoiceMode::Off
@@ -20,9 +33,15 @@ impl Voice {
         }
         let text = cc_audio::tts::speakable(text);
         // Stop (button, Esc, wake word) bumps this; a reply that sees it change stops
-        // playing at once and abandons its synthesis instead of draining it.
+        // playing at once and abandons its synthesis instead of draining it. It is
+        // read before queueing, so a stop also drops lines still waiting their turn.
         let generation = self.speech.load(Ordering::SeqCst);
         let current = || self.speech.load(Ordering::SeqCst) == generation;
+        // One line at a time: a narration finishes before the reply starts.
+        let _turn = self.queue.lock().await;
+        if !current() {
+            return;
+        }
         self.talking.store(true, Ordering::SeqCst);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let play = async {
@@ -67,7 +86,9 @@ impl Voice {
         if started {
             self.state(self.rest_state());
         }
-        self.open_follow_up();
+        if follow_up {
+            self.open_follow_up();
+        }
     }
 
     /// After a reply, accept a follow-up without the wake word for a few seconds.

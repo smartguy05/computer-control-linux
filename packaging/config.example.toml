@@ -10,6 +10,7 @@ max_tokens = 1024
 [voice]
 mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | live (speech-to-speech API)
 speak_replies = true
+narrate = true                  # say what happens out of sight ("Searching the web for …")
 whisper_bin = "whisper-cli"
 whisper_model = "~/.local/share/cclinux/models/ggml-base.en.bin"
 piper_bin = "piper"
@@ -42,3 +43,12 @@ jpeg_quality = 80
 tray = true
 hotkey = "<Super><Alt>space"    # suggested to GNOME; you can change it in the dialog
 output_dir = ""                 # charts, diagrams, drafts; empty = ~/Pictures/cclinux
+
+[background]
+# "In the background, …" or "meanwhile, …" runs on a hidden GNOME desktop with its own
+# screen, pointer and keyboard, so it never touches yours. Needs allow_actions above.
+enabled = true
+width = 1920                    # the hidden desktop's virtual monitor
+height = 1080
+idle_minutes = 10               # stop the hidden desktop after this long without a task
+announce = true                 # say the result aloud when a background task finishes

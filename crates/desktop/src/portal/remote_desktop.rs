@@ -2,7 +2,7 @@
 
 use super::{err, tokens};
 use crate::geometry::LogicalRect;
-use crate::input::keysym;
+use crate::input::{self, Keys, keysym};
 use crate::layout::{self, SharedStream};
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::Session;
@@ -195,14 +195,30 @@ impl InputSession {
 
     /// Scroll by whole wheel steps; positive `pixels` scrolls up (≈ 100 px per step).
     pub async fn scroll(&self, pixels: i32) -> Result<()> {
-        let steps = -(pixels.signum() * ((pixels.abs() + 50) / 100).max(1));
+        let steps = input::scroll_steps(pixels);
         self.proxy
             .notify_pointer_axis_discrete(&self.session, Axis::Vertical, steps, Default::default())
             .await
             .map_err(|e| err("scroll", e))
     }
 
-    pub async fn keysym(&self, sym: i32, pressed: bool) -> Result<()> {
+    /// Press modifiers, tap the key, release in reverse order.
+    pub async fn chord(&self, chord: &Chord) -> Result<()> {
+        input::chord(self, chord).await
+    }
+
+    pub async fn type_text(&self, text: &str) -> Result<()> {
+        input::type_text(self, text).await
+    }
+
+    /// Forget the saved approval (next connect shows the dialog again).
+    pub fn forget() {
+        tokens::clear(TOKEN);
+    }
+}
+
+impl Keys for InputSession {
+    async fn keysym(&self, sym: i32, pressed: bool) -> Result<()> {
         let state = if pressed {
             KeyState::Pressed
         } else {
@@ -212,45 +228,5 @@ impl InputSession {
             .notify_keyboard_keysym(&self.session, sym, state, Default::default())
             .await
             .map_err(|e| err("key", e))
-    }
-
-    /// Press modifiers, tap the key, release in reverse order.
-    pub async fn chord(&self, chord: &Chord) -> Result<()> {
-        let mods: Vec<i32> = chord
-            .modifiers
-            .iter()
-            .map(|m| keysym::modifier(*m))
-            .collect();
-        for m in &mods {
-            self.keysym(*m, true).await?;
-        }
-        let tapped = match chord.key {
-            Some(k) => {
-                let sym = keysym::key(k);
-                let down = self.keysym(sym, true).await;
-                let up = self.keysym(sym, false).await;
-                down.and(up)
-            }
-            None => Ok(()),
-        };
-        for m in mods.iter().rev() {
-            self.keysym(*m, false).await?;
-        }
-        tapped
-    }
-
-    pub async fn type_text(&self, text: &str) -> Result<()> {
-        for c in text.chars() {
-            let sym = keysym::char_keysym(c);
-            self.keysym(sym, true).await?;
-            self.keysym(sym, false).await?;
-            tokio::time::sleep(std::time::Duration::from_millis(8)).await;
-        }
-        Ok(())
-    }
-
-    /// Forget the saved approval (next connect shows the dialog again).
-    pub fn forget() {
-        tokens::clear(TOKEN);
     }
 }

@@ -44,7 +44,16 @@
   border-radius: 14px; background-color: rgba(255, 159, 26, 0.14);
   border: 1px solid rgba(255, 159, 26, 0.45);
 }
+.cclinux-card.cclinux-card-info {
+  background-color: rgba(61, 139, 253, 0.14);
+  border: 1px solid rgba(61, 139, 253, 0.45);
+}
 .cclinux-card-title { font-weight: bold; }
+.cclinux-chip {
+  padding: 3px 10px; border-radius: 11px; font-size: 9.5pt; color: #cfe2ff;
+  background-color: rgba(61, 139, 253, 0.22);
+}
+.cclinux-chip:hover { background-color: rgba(61, 139, 253, 0.36); }
 .cclinux-card-detail { color: #c8c8cc; font-size: 9.5pt; }
 .cclinux-progress { height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.12); }
 .cclinux-progress-fill { height: 4px; border-radius: 2px; background-color: #ff9f1a; }

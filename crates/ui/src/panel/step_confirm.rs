@@ -70,6 +70,7 @@ impl ConfirmBar {
     }
 
     /// Queue a review: it runs by itself after `seconds` unless answered first.
+    /// `seconds == 0` waits for an answer (background tasks).
     pub fn review(
         self: &Rc<Self>,
         id: ConfirmId,
@@ -78,21 +79,27 @@ impl ConfirmBar {
         reason: &str,
         seconds: u32,
     ) {
-        let who = if worker == 0 {
+        let who = if cc_core::workers::is_background(worker) {
+            "[background task] ".to_string()
+        } else if worker == 0 {
             String::new()
         } else {
             format!("[assistant {worker}] ")
         };
-        self.queue.borrow_mut().push_back((
-            id,
-            format!(
-                "{who}{reason}\n{}: runs in {seconds} s unless you Skip or Stop.",
-                action.label()
-            ),
-        ));
+        let when = if seconds == 0 {
+            "needs your approval: Run, Skip or Stop.".to_string()
+        } else {
+            format!("runs in {seconds} s unless you Skip or Stop.")
+        };
+        self.queue
+            .borrow_mut()
+            .push_back((id, format!("{who}{reason}\n{}: {when}", action.label())));
         self.refresh();
+        if seconds == 0 {
+            return;
+        }
         let bar = self.clone();
-        gtk::glib::timeout_add_seconds_local_once(seconds.max(1), move || {
+        gtk::glib::timeout_add_seconds_local_once(seconds, move || {
             let front = bar.queue.borrow().front().map(|(i, _)| *i);
             // If another request is in front, this one waits to be answered by hand.
             if front == Some(id) {

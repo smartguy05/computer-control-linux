@@ -51,6 +51,8 @@ pub struct Voice {
     speech: AtomicU64,
     /// A reply is being generated or played.
     talking: AtomicBool,
+    /// Spoken lines wait here for the one before to finish.
+    queue: tokio::sync::Mutex<()>,
 }
 
 /// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
@@ -117,6 +119,7 @@ impl Voice {
             follow_up_until: Mutex::new(None),
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
+            queue: tokio::sync::Mutex::new(()),
         })
     }
 

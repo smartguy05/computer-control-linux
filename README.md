@@ -59,10 +59,31 @@ consent dialogs.
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |
-| Parallel task | start a request with "meanwhile …" (up to 3 assistants) |
+| Background task | "In the background, find …" or "… in the background" (also "meanwhile …"); runs on a hidden desktop |
+| See a background task | click the pill's "1 background task" chip, or Peek on its card |
 | Hands-free | `cclinux wakeword setup` once (say your phrase 6 times), then `wake = true` under `[voice]` |
 | Try the reply voice | `cclinux say --engine openai --voice cedar "Hello there"` |
 | Stop the agent | the pill's stop button, or press `Esc` twice while it works |
+
+### Background tasks
+Say "in the background, compare the three cheapest flights to Denver" (or end a request with "in the
+background") and keep working. Juniper runs it on a **back desk**: a hidden GNOME desktop with its own
+screen, pointer, keyboard and windows, started on demand (about 2 s) and stopped after
+`background.idle_minutes`. Nothing moves on your screen.
+
+- Its Chrome starts with a fresh, logged-out profile each task, deleted afterwards.
+- A step that sends, submits, buys or deletes waits for your approval on a card, with no countdown.
+- When it is done, Juniper says the result, and a card offers **Show me** (opens the page in your own
+  browser; saying "show me" works too), **Report** (a self-contained page in
+  `~/Pictures/cclinux/reports/` with the findings, links and a final screenshot), **Peek** and **Dismiss**.
+- **Peek** opens "Juniper's desk", a live view of the back desk. Click it, or press **Take over**, to use it
+  yourself; the task waits until you **Hand back**.
+- "Stop the background task" stops it. `Esc` twice only stops work on your own screen.
+
+It needs `screen_context` and `allow_actions` on. Try it with `cclinux doctor --background`,
+`cclinux back shot /tmp/desk.jpg --url https://example.com`, or `cclinux ask --background "…"`.
+No VM is involved: it is a second `gnome-shell --headless` under your user, on its own D-Bus session and
+runtime folder, so it shares your files and apps but never your screen or settings.
 
 ### Overlay
 With the GNOME Shell extension installed (`scripts/install-extension.sh`, then log out and back in), the

@@ -700,6 +700,7 @@ dependencies = [
  "futures-util",
  "image",
  "pipewire",
+ "serde_json",
  "tokio",
  "tracing",
  "zbus 6.6.0",
@@ -729,6 +730,7 @@ name = "cc-tools"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "cc-core",
  "cc-desktop",
  "resvg",
@@ -767,6 +769,7 @@ dependencies = [
  "clap",
  "keyring",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",

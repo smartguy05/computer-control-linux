@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use cc_core::Action;
 use cc_core::event::WorkerId;
 use cc_core::session::{Confirmer, Decision};
+use cc_core::workers::is_background;
 use cc_ui::{ConfirmId, UiEvent};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -15,7 +16,7 @@ pub struct UiConfirmer {
     ui: async_channel::Sender<UiEvent>,
     review_seconds: u32,
     next: AtomicU64,
-    pending: Mutex<HashMap<ConfirmId, oneshot::Sender<Decision>>>,
+    pending: Mutex<HashMap<ConfirmId, (WorkerId, oneshot::Sender<Decision>)>>,
 }
 
 impl UiConfirmer {
@@ -30,24 +31,42 @@ impl UiConfirmer {
 
     /// Deliver the user's answer.
     pub fn answer(&self, id: ConfirmId, decision: Decision) {
-        if let Some(tx) = self.pending.lock().unwrap().remove(&id) {
+        if let Some((_, tx)) = self.pending.lock().unwrap().remove(&id) {
             let _ = tx.send(decision);
         }
     }
 
-    /// Answer `Stop` to everything pending (Stop button / hotkey).
+    /// Answer `Stop` to every foreground request (Stop button / hotkey). Background
+    /// tasks wait on: they never touch the user's screen.
     pub fn stop_all(&self) {
-        for (_, tx) in self.pending.lock().unwrap().drain() {
-            let _ = tx.send(Decision::Stop);
+        self.stop_where(|w| !is_background(w));
+    }
+
+    /// Answer `Stop` to the background task's requests.
+    pub fn stop_background(&self) {
+        self.stop_where(is_background);
+    }
+
+    fn stop_where(&self, pick: impl Fn(WorkerId) -> bool) {
+        let mut pending = self.pending.lock().unwrap();
+        let ids: Vec<ConfirmId> = pending
+            .iter()
+            .filter(|(_, (w, _))| pick(*w))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            if let Some((_, tx)) = pending.remove(&id) {
+                let _ = tx.send(Decision::Stop);
+            }
         }
     }
 }
 
 impl UiConfirmer {
-    async fn ask(&self, event: impl FnOnce(ConfirmId) -> UiEvent) -> Decision {
+    async fn ask(&self, worker: WorkerId, event: impl FnOnce(ConfirmId) -> UiEvent) -> Decision {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, tx);
+        self.pending.lock().unwrap().insert(id, (worker, tx));
         if self.ui.send(event(id)).await.is_err() {
             return Decision::Stop;
         }
@@ -58,7 +77,7 @@ impl UiConfirmer {
 #[async_trait]
 impl Confirmer for UiConfirmer {
     async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
-        self.ask(|id| UiEvent::Confirm {
+        self.ask(worker, |id| UiEvent::Confirm {
             id,
             worker,
             action: action.clone(),
@@ -67,8 +86,13 @@ impl Confirmer for UiConfirmer {
     }
 
     async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
-        let seconds = self.review_seconds;
-        self.ask(|id| UiEvent::Review {
+        // A background task's risky step waits for the user, however long it takes.
+        let seconds = if is_background(worker) {
+            0
+        } else {
+            self.review_seconds
+        };
+        self.ask(worker, |id| UiEvent::Review {
             id,
             worker,
             action: action.clone(),
@@ -102,5 +126,50 @@ impl Confirmer for TerminalConfirmer {
         })
         .await
         .unwrap_or(Decision::Stop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::workers::BACKGROUND_BASE;
+
+    async fn review(
+        c: &std::sync::Arc<UiConfirmer>,
+        worker: WorkerId,
+    ) -> tokio::task::JoinHandle<Decision> {
+        let c = c.clone();
+        tokio::spawn(async move {
+            c.review(worker, &Action::done("Send"), "sends a message")
+                .await
+        })
+    }
+
+    #[tokio::test]
+    async fn background_reviews_wait_and_survive_stop() {
+        let (tx, rx) = async_channel::unbounded();
+        let c = std::sync::Arc::new(UiConfirmer::new(tx, 3));
+        let bg = review(&c, BACKGROUND_BASE).await;
+        let fg = review(&c, 0).await;
+        let mut seconds = Vec::new();
+        for _ in 0..2 {
+            if let UiEvent::Review {
+                worker, seconds: s, ..
+            } = rx.recv().await.unwrap()
+            {
+                seconds.push((worker, s));
+            }
+        }
+        seconds.sort();
+        assert_eq!(seconds, [(0, 3), (BACKGROUND_BASE, 0)]);
+        c.stop_all();
+        assert_eq!(fg.await.unwrap(), Decision::Stop);
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(
+            !bg.is_finished(),
+            "Stop must not answer the background task"
+        );
+        c.stop_background();
+        assert_eq!(bg.await.unwrap(), Decision::Stop);
     }
 }

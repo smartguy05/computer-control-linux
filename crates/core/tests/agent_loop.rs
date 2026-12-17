@@ -20,6 +20,7 @@ fn settings(actions: bool) -> AgentSettings {
         pace: cc_core::Pace::Responsive,
         max_steps: 6,
         max_tokens: 256,
+        background: false,
     }
 }
 

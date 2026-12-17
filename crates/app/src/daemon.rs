@@ -5,6 +5,7 @@
 //!                                                   └──► Voice (listen once / live session)
 //! ```
 
+use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::ipc::{self, Request};
 use crate::overlay;
@@ -12,7 +13,7 @@ use crate::voice::Voice;
 use crate::wiring::Parts;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
-use cc_core::session::Confirmer;
+use cc_core::session::{Confirmer, Decision};
 use cc_core::workers::{AgentFactory, Coordinator};
 use cc_desktop::shell::overlay::Overlay;
 use cc_ui::{UiCommand, UiEvent};
@@ -82,7 +83,57 @@ async fn background(
         let (parts, confirmer) = (parts.clone(), confirmer.clone());
         Arc::new(move || parts.agent(confirmer.clone() as Arc<dyn Confirmer>))
     };
-    let coordinator = Arc::new(Coordinator::new(factory, events_tx.clone()));
+    // Background tasks run on the back desk, a hidden desktop of their own.
+    let cards = overlay
+        .as_ref()
+        .is_some_and(|o| o.version >= cc_desktop::shell::overlay::CARDS_VERSION);
+    let hub = parts.back.clone().map(|d| {
+        Hub::new(
+            d,
+            ui.clone(),
+            cc_tools::output_dir(&cfg.ui.output_dir),
+            cards,
+        )
+    });
+    let background_factory: Option<AgentFactory> = hub.clone().map(|hub| {
+        let (parts, confirmer) = (parts.clone(), confirmer.clone());
+        Arc::new(move || {
+            parts
+                .background_agent(confirmer.clone() as Arc<dyn Confirmer>, hub.sink())
+                .expect("the back desk exists when the hub does")
+        }) as AgentFactory
+    });
+    let coordinator = Arc::new(Coordinator::with_background(
+        factory,
+        background_factory,
+        events_tx.clone(),
+    ));
+    if let Some(hub) = &hub {
+        tracing::info!("background tasks run on the back desk");
+        hub.attach(&coordinator);
+        hub.desk.reap_leftovers().await;
+        hub.desk.watch_idle();
+        let (weak, cmds) = (Arc::downgrade(hub), cmd_tx.clone());
+        coordinator.set_interceptor(Arc::new(move |text: &str| {
+            let Some(hub) = weak.upgrade() else {
+                return false;
+            };
+            match hub.intercept(text) {
+                Intercepted::ShowMe(id) => {
+                    let _ = cmds.send(UiCommand::Card {
+                        id,
+                        button: "show".into(),
+                    });
+                    true
+                }
+                Intercepted::StopBackground => {
+                    let _ = cmds.send(UiCommand::StopBackground);
+                    true
+                }
+                Intercepted::No => false,
+            }
+        }));
+    }
     let voice = Voice::new(&cfg, ui.clone());
     voice.start_hands_free(coordinator.clone());
     // Start the screen stream now (silent once approved), so frames are ready by the
@@ -99,10 +150,28 @@ async fn background(
 
     // Fan agent events out to the panel and the speaker.
     {
-        let (ui, voice) = (ui.clone(), voice.clone());
+        let (ui, voice, hub, announce) = (
+            ui.clone(),
+            voice.clone(),
+            hub.clone(),
+            cfg.background.announce,
+        );
         tokio::spawn(async move {
+            let mut narrator = crate::narrate::Narrator::default();
             while let Some(event) = events_rx.recv().await {
-                if let AgentEvent::Reply { text, .. } = &event {
+                if let Some(hub) = &hub {
+                    hub.on_event(&event).await;
+                }
+                let quiet = cc_core::workers::is_background(event.worker()) && !announce;
+                if let Some(line) = narrator.line(&event)
+                    && !quiet
+                {
+                    let voice = voice.clone();
+                    tokio::spawn(async move { voice.narrate(&line).await });
+                }
+                if let AgentEvent::Reply { text, .. } = &event
+                    && !quiet
+                {
                     let (voice, text) = (voice.clone(), text.clone());
                     tokio::spawn(async move { voice.speak(&text).await });
                 }
@@ -174,11 +243,49 @@ async fn background(
                 let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
             }
             UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),
+            UiCommand::Card { id, button } => match &hub {
+                Some(hub) if Hub::is_handoff(id) => {
+                    let hub = hub.clone();
+                    tokio::spawn(async move { hub.card(id, &button).await });
+                }
+                Some(hub) if button == "peek" => hub.peek().await,
+                // A background task's approval card.
+                _ => confirmer.answer(
+                    id,
+                    match button.as_str() {
+                        "approve" | "run" => Decision::Run,
+                        "skip" => Decision::Skip,
+                        _ => Decision::Stop,
+                    },
+                ),
+            },
+            UiCommand::PeekBackground => match &hub {
+                Some(hub) => hub.peek().await,
+                None => {
+                    let _ = ui
+                        .send(UiEvent::Notice(
+                            "Background tasks are off: they need screen_context and allow_actions."
+                                .into(),
+                        ))
+                        .await;
+                }
+            },
+            UiCommand::StopBackground => {
+                coordinator.cancel_background();
+                confirmer.stop_background();
+                let _ = ui
+                    .send(UiEvent::Notice("Stopped the background task.".into()))
+                    .await;
+            }
             UiCommand::ShowPanel => {
                 let _ = ui.send(UiEvent::Show).await;
             }
             UiCommand::Quit => {
                 coordinator.cancel_all();
+                coordinator.cancel_background();
+                if let Some(hub) = &hub {
+                    hub.desk.stop().await;
+                }
                 voice.shutdown();
                 ui.close();
                 break;

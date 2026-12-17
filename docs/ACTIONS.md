@@ -43,6 +43,11 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `open` | `{"target":"https://…" \| "/path" \| "~/path"}` | opens with the default app |
 | `draft_email` | `{"to","subject","body","attachments":[paths]}` | `.eml` draft (X-Unsent), opened in the mail client |
 | `find_files` | `{"query","kind"?,"days"?,"folder"?,"contents"?}` | up to 20 paths in the home folder, newest first (read-only; hidden and build folders skipped; `contents` uses GNOME LocalSearch) |
+| `hand_off` | `{"summary","url"?,"title"?,"findings"?:[{"text","url"?}]}` | **background tasks only**: ends the task. The app speaks the summary, shows a card (Show me / Report / Peek / Dismiss) and writes a report page to `~/Pictures/cclinux/reports/`. A missing `url` is filled in from the back desk's browser. Only http(s) links are kept |
+
+Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
+logged-out profile per task, no `draft_email`, plus `hand_off`. Their prompt adds
+`prompt/templates/background.md`.
 
 Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
 
