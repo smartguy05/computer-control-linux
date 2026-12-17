@@ -6,6 +6,7 @@
 
 mod howto;
 mod learn;
+mod say;
 mod turns;
 
 pub use learn::Learner;

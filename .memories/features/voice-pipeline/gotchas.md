@@ -16,3 +16,4 @@
 - Unprompted whisper on a 1.6 s clip mishears names badly ("Jennifer", "Thank you.", "(indistinct chatter)"). Keep the wake verifier lenient; a strict edit distance of 2 rejected real wakes.
 - 2026-12-17 **unverified on real hardware**: the 30 s follow-up window and the intent check (false accepts of TV/room talk, latency of the check), and the startup greeting (does the realtime TTS connect in time at login autostart?).
 - A follow-up that whisper hears as noise is silent now (no "didn't catch that"); only wake-word commands say that.
+- 2026-12-17 **not yet tried by voice**: the window after a silent action (unit-tested only).

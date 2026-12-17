@@ -159,7 +159,7 @@ pub struct VoiceConfig {
     /// Double-check each detection with local whisper (rejects look-alikes such as
     /// "paper" for "juniper"; adds about a second before the chime).
     pub wake_verify: bool,
-    /// After a reply, keep listening this long for a follow-up without the wake word.
+    /// After a reply or a silent action, keep listening this long for a follow-up without the wake word.
     /// Each thing heard is checked first ("was that said to me?"), so musing aloud
     /// does nothing and a long window is safe.
     pub follow_up_ms: u32,

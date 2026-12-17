@@ -27,7 +27,7 @@ tts_style = ""
 wake = false                     # hands-free: say your wake word instead of clicking Talk
 wake_threshold = 0.45           # raise if it triggers by itself, lower if it misses you
 wake_verify = true              # double-check detections with whisper (fewer false wakes from look-alikes)
-follow_up_ms = 30000            # after a reply, listen this long for a follow-up without the wake word
+follow_up_ms = 30000            # after a reply or a silent action, listen this long for a follow-up without the wake word
 follow_up_check_ms = 3000       # each follow-up is checked ("was that for me?"); accept it if the check takes longer
 greet = true                    # say a short hello naming the wake word at startup
 cue_volume = 1.0                # soft "listening" tock (only when you pause after the name); 0 = none, up to 2

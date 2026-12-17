@@ -257,7 +257,16 @@ async fn background(
                     && !quiet
                 {
                     let (voice, text) = (voice.clone(), text.clone());
-                    tokio::spawn(async move { voice.speak(&text).await });
+                    // Only what the user is waiting for keeps the microphone open
+                    // without a word; a background result must be spoken to do so.
+                    let background = cc_core::workers::is_background(event.worker());
+                    tokio::spawn(async move {
+                        if background {
+                            voice.speak(&text).await;
+                        } else {
+                            voice.finish(&text).await;
+                        }
+                    });
                 }
                 if ui.send(UiEvent::Agent(event)).await.is_err() {
                     break;

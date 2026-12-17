@@ -128,7 +128,8 @@ from the tray.
   keeps only the answers.
 - At startup it says a short hello that names the wake word, a new one each time (`voice.greet = false`
   turns it off).
-- After a reply it keeps listening for `voice.follow_up_ms` (30 s) without the wake word; the dot
+- After a reply, or after doing something silently (opening a file), it keeps listening for
+  `voice.follow_up_ms` (30 s) without the wake word; the dot
   breathes softly in blue meanwhile. Each thing it hears is checked first ("was that said to me?"), so
   "hmm, I'll have to think about that" does nothing and the window keeps running. A follow-up that
   starts with the name is always taken. If the check takes longer than `voice.follow_up_check_ms` it

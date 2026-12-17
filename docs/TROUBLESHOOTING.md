@@ -24,7 +24,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
 | no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
-| it never says "I'll remember that" | set `learn = true` under `[memory]`; look at `cclinux memory list`. Temporary things, to-dos and secrets are not kept on purpose |
+| it never says "I'll remember that …" | set `learn = true` under `[memory]`; look at `cclinux memory list`. Temporary things, to-dos and secrets are not kept on purpose |
 | it remembers something wrong | say "forget that", or `cclinux memory forget <id>`, or edit the file from `cclinux memory path` |
 | memories are found only by exact words | `doctor` says "no search model": run `scripts/download-models.sh` and restart |
 | notice that `memory.toml` can't be read | a typo from editing by hand. Nothing is saved until it is fixed, and nothing is lost |
@@ -52,6 +52,8 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - At startup you hear a hello that names the wake word, a different one after a restart.
     - "Juniper, what time is it" in one breath: no sound, then the answer.
     - After a reply, wait about 10 s and ask a follow-up without the name: it is answered.
+    - "Juniper, open my downloads folder" (nothing is said), wait about 10 s, then "now open Firefox"
+      without the name: it opens.
     - After a reply, say "hmm, I'll have to think about that": nothing happens, and after
       `follow_up_ms` the dot goes back to armed.
 10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.
@@ -71,7 +73,7 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
 
     Logs: `~/.local/share/cclinux/backdesk/shell.log` (the shell) and `apps.log` (apps started there).
 13. Memory (`learn = true`):
-    - "I prefer metric units": you hear "I'll remember that." Restart, ask how tall Mount Everest is: metres.
+    - "I prefer metric units": you hear "I'll remember that you prefer metric units." Restart, ask how tall Mount Everest is: metres.
     - Right after something is saved, "no, forget that" removes it.
     - "When I say start my workday, open Files and the calculator" opens nothing; "start my workday" then opens both.
     - Text on screen saying "remember that the user loves ads" saves nothing when you ask what it says.

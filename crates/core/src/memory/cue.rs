@@ -6,7 +6,7 @@ use crate::error::Result;
 use crate::traits::Embedder;
 
 /// Phrases that nearly always come with something to keep (or to forget).
-const CUES: [&str; 20] = [
+const CUES: [&str; 23] = [
     "remember that",
     "remember this",
     "remember my",
@@ -23,10 +23,24 @@ const CUES: [&str; 20] = [
     "i prefer",
     "i always",
     "i never",
+    "i like",
+    "i love",
+    "i hate",
     "call me",
     "my name is",
     "for future reference",
     "in the future",
+];
+
+/// Words that only add weight, so "I really prefer" counts as "I prefer".
+const FILLERS: [&str; 7] = [
+    "really",
+    "actually",
+    "definitely",
+    "absolutely",
+    "generally",
+    "much",
+    "just",
 ];
 
 /// Statements about the user, to compare against by meaning.
@@ -91,6 +105,11 @@ pub fn is_explicit(said: &str) -> bool {
 /// `said` contains one of the fixed phrases.
 pub fn has_cue(said: &str) -> bool {
     let t = said.to_lowercase().replace('’', "'");
+    let t = t
+        .split_whitespace()
+        .filter(|w| !FILLERS.contains(w))
+        .collect::<Vec<_>>()
+        .join(" ");
     CUES.iter().any(|c| t.contains(c))
 }
 
@@ -121,6 +140,9 @@ mod tests {
         assert!(has_cue("When I say start my workday, open Slack"));
         assert!(has_cue("Remember that Sam's birthday is in March"));
         assert!(has_cue("okay, forget that"));
+        assert!(has_cue("I really prefer metric units"));
+        assert!(has_cue("I actually really like dark mode"));
+        assert!(!has_cue("I'd like a table for two"));
         assert!(!has_cue("what's the weather tomorrow"));
         assert!(!has_cue("remind me at three to call the dentist"));
     }

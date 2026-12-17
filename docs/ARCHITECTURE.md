@@ -78,7 +78,7 @@ can end the turn.
 
 ## Memory and schedule
 ```text
-turn finished ─► TurnLog ─► Learner: local check ─► text-only model call ─► memory.toml ─► "I'll remember that."
+turn finished ─► TurnLog ─► Learner: local check ─► text-only model call ─► memory.toml ─► "I'll remember that you …"
 tools (Recorded) ─► usage.json            memory.toml + usage.json + GNOME recents ─► TurnContext ─► prompts
 
 schedule tool / CLI ─► schedule.json ◄─ Runner (wall clock, every 5 s)
@@ -108,9 +108,10 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
   look-alikes (`gate::heard_phrase`), and recording starts at once with 800 ms of pre-roll, so
   "Juniper, open my email" works in one breath. `gate::strip_wake` removes the name. `cue.rs` plays a
   soft tock only if the user pauses after the name.
-- `speak.rs`: replies and narration share one queue. After a reply, the **follow-up window** opens for
-  `follow_up_ms` (default 30 s). The voice state is `FollowUp` meanwhile, so no wake word is needed.
-- `follow_up.rs` + `intent.rs`: speech in that window is transcribed, then checked by a short model
+- `speak.rs`: replies and narration share one queue.
+- `follow_up.rs`: `Voice::finish` ends a request. It speaks the reply, if any, and then opens the
+  **follow-up window** for `follow_up_ms` (default 30 s), also when nothing was said (a file opened). The voice state is `FollowUp` meanwhile, so no wake word is needed.
+- `intent.rs`: speech in that window is transcribed, then checked by a short model
   call ("was that said to me?", `{"to_assistant": bool}`). Musing aloud is dropped silently and the
   window keeps running. Speech that starts with the name skips the check. The check fails open after
   `follow_up_check_ms`.

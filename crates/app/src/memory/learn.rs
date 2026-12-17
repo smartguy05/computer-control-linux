@@ -6,6 +6,7 @@
 //! might need changing. A local check (`cc_core::memory::cue`) skips the call for
 //! most requests.
 
+use super::say::spoken;
 use cc_core::action::extract_json_object;
 use cc_core::memory::{Entry, Kind, Memory, NewEntry, cue, guard};
 use cc_core::traits::{ChatModel, StepRequest};
@@ -24,7 +25,7 @@ const MAX_SAVES: usize = 4;
 
 const SYSTEM: &str = "You keep the long-term memory of a desktop voice assistant. You see what the \
 user just said and decide what is worth keeping for months. Reply with exactly one JSON object:\n\
-{\"save\":[{\"kind\":\"preference\"|\"fact\"|\"routine\",\"name\":\"\",\"text\":\"…\",\"replaces\":null}],\"forget\":[]}\n\
+{\"save\":[{\"kind\":\"preference\"|\"fact\"|\"routine\",\"name\":\"\",\"text\":\"…\",\"say\":\"…\",\"replaces\":null}],\"forget\":[]}\n\
 - preference: how the user likes things done. fact: something lasting about them, their people, things or \
 files, or what they call something (\"the budget\" is ~/Documents/Budget.xlsx).\n\
 - routine: steps the user wants carried out when they say a phrase (\"when I say start my workday, open \
@@ -33,6 +34,8 @@ Slack\"). name is the phrase, text is the steps.\n\
 one-off instruction, reminder, to-do, passing mood or guess is not a memory: save nothing.\n\
 - Never save passwords, codes, card or account numbers.\n\
 - text is one short sentence that makes sense on its own, without \"the user\": \"Prefers metric units\".\n\
+- say is the same thing told back to the user, to finish the sentence \"I'll remember that …\": \
+\"you prefer metric units\".\n\
 - When something stored is changed or corrected, set replaces to its id instead of saving a second one. \
 Do not save what is stored already.\n\
 - forget: ids of stored memories the user asks to forget. \"Forget that\" means the newest one, unless \
@@ -52,6 +55,9 @@ struct Save {
     #[serde(default)]
     name: Option<String>,
     text: String,
+    /// The memory in the second person, to follow "I'll remember that".
+    #[serde(default)]
+    say: Option<String>,
     #[serde(default)]
     replaces: Option<u32>,
 }
@@ -225,6 +231,7 @@ fn apply(memory: &Memory, v: Verdict, offered: Vec<u32>) -> cc_core::Result<Opti
         if s.kind == Kind::Howto || (s.kind == Kind::Routine && name.trim().is_empty()) {
             continue;
         }
+        let say = s.say;
         let replaces = s.replaces.filter(|id| offered.contains(id));
         let new = NewEntry {
             kind: s.kind,
@@ -239,7 +246,7 @@ fn apply(memory: &Memory, v: Verdict, offered: Vec<u32>) -> cc_core::Result<Opti
         match memory.save(new) {
             Ok(e) => {
                 changed |= replaces.is_some();
-                kept.push(e);
+                kept.push((e, say));
             }
             // A secret or an empty line: leave that one out.
             Err(cc_core::CoreError::Tool { message, .. }) => {
@@ -248,26 +255,21 @@ fn apply(memory: &Memory, v: Verdict, offered: Vec<u32>) -> cc_core::Result<Opti
             Err(e) => return Err(e),
         }
     }
-    let list = |entries: &[Entry]| {
-        entries
-            .iter()
-            .map(Entry::line)
-            .collect::<Vec<_>>()
-            .join(" · ")
+    let list = |entries: &mut dyn Iterator<Item = &Entry>| {
+        entries.map(Entry::line).collect::<Vec<_>>().join(" · ")
     };
     Ok(match (kept.as_slice(), gone.as_slice()) {
         ([], []) => None,
         ([], gone) => Some(Learned {
-            line: "Okay, forgotten.".into(),
-            detail: format!("Forgot: {}", list(gone)),
+            line: match gone {
+                [one] => format!("Okay, forgotten: {}", one.line()),
+                _ => format!("Okay, I've forgotten {} things.", gone.len()),
+            },
+            detail: format!("Forgot: {}", list(&mut gone.iter())),
         }),
         (kept, _) => Some(Learned {
-            line: match kept.iter().find(|e| e.kind == Kind::Routine) {
-                Some(r) => format!("Got it. Just say \"{}\".", r.name),
-                None if changed => "Okay, I've updated that.".into(),
-                None => "I'll remember that.".into(),
-            },
-            detail: format!("Remembered: {}", list(kept)),
+            line: spoken(kept, changed),
+            detail: format!("Remembered: {}", list(&mut kept.iter().map(|(e, _)| e))),
         }),
     })
 }
@@ -288,15 +290,18 @@ mod tests {
     #[tokio::test]
     async fn saves_replaces_and_forgets() {
         let (_d, model, l) = learner(&[
-            r#"{"save":[{"kind":"preference","text":"Prefers metric units"}]}"#,
-            r#"{"save":[{"kind":"preference","text":"Prefers imperial units","replaces":1}],"forget":[]}"#,
+            r#"{"save":[{"kind":"preference","text":"Prefers metric units","say":"you prefer metric units"}]}"#,
+            r#"{"save":[{"kind":"preference","text":"Prefers imperial units","say":"you prefer imperial units","replaces":1}],"forget":[]}"#,
             r#"{"save":[],"forget":[1, 77]}"#,
         ]);
         let a = l.heard("I prefer metric units", &[]).await.unwrap();
-        assert_eq!(a.line, "I'll remember that.");
+        assert_eq!(a.line, "I'll remember that you prefer metric units.");
         assert_eq!(a.detail, "Remembered: Prefers metric units");
         let b = l.heard("I prefer imperial units now", &[]).await.unwrap();
-        assert_eq!(b.line, "Okay, I've updated that.");
+        assert_eq!(
+            b.line,
+            "Okay, I've updated my memory: you prefer imperial units."
+        );
         assert_eq!(l.memory.entries().len(), 1);
         {
             let requests = model.requests.lock().unwrap();
@@ -308,7 +313,7 @@ mod tests {
             assert!(requests.iter().all(|r| r.image.is_none()));
         }
         let c = l.heard("forget that", &[]).await.unwrap();
-        assert_eq!(c.line, "Okay, forgotten.");
+        assert_eq!(c.line, "Okay, forgotten: Prefers imperial units");
         assert!(l.memory.entries().is_empty());
     }
 
@@ -334,6 +339,25 @@ mod tests {
                 .user
                 .contains("Just opened for the user: ~/b.xlsx")
         );
+    }
+
+    #[tokio::test]
+    async fn what_was_kept_is_always_named() {
+        let (_d, _m, l) = learner(&[
+            r#"{"save":[{"kind":"fact","text":"Lives in Arvada","say":"that you live in Arvada."},
+                        {"kind":"fact","text":"Has a dog","say":"you have a dog"}]}"#,
+            r#"{"save":[{"kind":"fact","text":"Works from home"}]}"#,
+        ]);
+        let two = l
+            .heard("remember I live in Arvada and have a dog", &[])
+            .await;
+        assert_eq!(
+            two.unwrap().line,
+            "I'll remember that you live in Arvada, and that you have a dog."
+        );
+        // The model left the wording out.
+        let plain = l.heard("remember that I work from home", &[]).await;
+        assert_eq!(plain.unwrap().line, "I'll remember this: Works from home");
     }
 
     #[tokio::test]

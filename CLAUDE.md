@@ -66,7 +66,7 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   pill (`overlay/bridge.rs`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
-  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After a reply, a follow-up window
+  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
   (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
   first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). The
   startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.

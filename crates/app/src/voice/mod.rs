@@ -53,7 +53,9 @@ pub struct Voice {
     follow_up_until: Mutex<Option<Instant>>,
     /// The enrolled wake phrase ("juniper"), when hands-free is on.
     wake_phrase: Option<String>,
-    /// The last request submitted and the last reply spoken, for the follow-up check.
+    /// The state last shown, so a quiet finish never hides a recording in progress.
+    shown: Mutex<VoiceState>,
+    /// The last request submitted and the last reply given, for the follow-up check.
     last_exchange: Mutex<(String, String)>,
     /// Bumped to cancel the reply being spoken (see `speak.rs`).
     speech: AtomicU64,
@@ -128,6 +130,7 @@ impl Voice {
             hands_free: Mutex::new(None),
             follow_up_until: Mutex::new(None),
             wake_phrase,
+            shown: Mutex::new(VoiceState::Idle),
             last_exchange: Mutex::new(Default::default()),
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
@@ -142,6 +145,7 @@ impl Voice {
     }
 
     fn state(&self, s: VoiceState) {
+        *self.shown.lock().unwrap() = s;
         let _ = self.ui.try_send(UiEvent::Voice(s));
     }
 

@@ -29,3 +29,10 @@
   "was that for me?" check is `parts.model` (the main one), passed into `start_hands_free`; with a slow
   provider the check can take a second or two (the audio keeps queueing, nothing is lost).
 - `Voice::last_exchange` = (last submitted request, last spoken reply) feeds the check.
+
+## Silent finishes open the window too (2026-12-17)
+- Reported by the user: after "open my resume" it no longer listened. Cause: only `say` opened the window,
+  and it returns early on an empty reply (also with `speak_replies = false` or no speaker).
+- `Voice::finish` (`voice/follow_up.rs`) now ends every foreground request. With nothing to speak it waits
+  for a narration to end, gives way to Stop or a command being recorded (`Voice::shown`), then opens it.
+  Background results still open it only when spoken. Failed turns do not open it.

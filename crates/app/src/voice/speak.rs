@@ -6,7 +6,7 @@ use cc_core::traits::{AudioClip, ChatModel};
 use cc_ui::VoiceState;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 impl Voice {
     /// Speak a reply (pipeline mode), then listen for a follow-up. Does nothing in
@@ -23,13 +23,16 @@ impl Voice {
         }
     }
 
+    /// Whether replies are spoken at all.
+    pub(super) fn speaks(&self) -> bool {
+        self.speaker.is_some()
+            && self.cfg.voice.speak_replies
+            && self.cfg.voice.mode != VoiceMode::Off
+    }
+
     async fn say(&self, text: &str, follow_up: bool) {
         let Some(speaker) = &self.speaker else { return };
-        if !self.cfg.voice.speak_replies
-            || self.cfg.voice.mode == VoiceMode::Off
-            || self.live_active()
-            || text.trim().is_empty()
-        {
+        if !self.speaks() || self.live_active() || text.trim().is_empty() {
             return;
         }
         let text = cc_audio::tts::speakable(text);
@@ -108,14 +111,6 @@ impl Voice {
         let line = super::greet::line(model.as_ref(), phrase, Duration::from_secs(4)).await;
         tracing::info!("greeting: {line}");
         self.say(&line, false).await;
-    }
-
-    /// After a reply, accept a follow-up without the wake word for a few seconds.
-    fn open_follow_up(&self) {
-        if self.cfg.voice.wake && self.cfg.voice.follow_up_ms > 0 {
-            let until = Instant::now() + Duration::from_millis(self.cfg.voice.follow_up_ms.into());
-            *self.follow_up_until.lock().unwrap() = Some(until);
-        }
     }
 
     /// A short cue at `voice.cue_volume` (0 = none; the pill still shows the state).
