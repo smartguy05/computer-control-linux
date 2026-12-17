@@ -3,6 +3,7 @@
 //! The microphone is opened once ([`MicHub`]) and kept open, so a Bluetooth headset
 //! is not flipped into call mode and back on every utterance.
 
+mod cue;
 pub(crate) mod gate;
 mod listen;
 mod live;

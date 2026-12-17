@@ -1,60 +1,115 @@
-//! Spoken progress for work the user cannot see on screen: a web search, a file
-//! search, a draft being written, a task starting on the hidden back desk. Steps
-//! that show up on screen (clicks, typing, opening apps) stay quiet.
+//! Spoken progress for work the user cannot see, and the start and end of longer
+//! tasks.
+//!
+//! - A step's `say` line is spoken. The model writes it for lookups ("Checking
+//!   tomorrow's weather.") and as a one-line summary at the start of a multi-step
+//!   task. Only the first `say` on an input step is used, so a chatty model cannot
+//!   narrate every click.
+//! - An unseen tool step without `say` gets a generic line ("Searching the web
+//!   for …"), once per tool per turn.
+//! - A turn that announced itself and then acted ends with "All done." when the
+//!   model's own wrap-up is missing.
+//! - Background tasks announce their start and any failure; the hand-off speaks
+//!   the end. Their steps stay quiet.
+//!
+//! Single visible steps (open a tab, move a window) stay silent.
 
-use cc_core::action::ActionKind;
+use cc_core::CoreError;
+use cc_core::action::{Action, ActionKind};
 use cc_core::event::{AgentEvent, WorkerId};
 use cc_core::workers::is_background;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Longest search query read out, in words.
 const QUERY_WORDS: usize = 10;
+/// Longest error read out, in words.
+const ERROR_WORDS: usize = 12;
 
-/// Remembers what was already said in each turn, so a turn that searches five
-/// times speaks once.
+/// What one turn has said and done so far.
+#[derive(Default)]
+struct TurnState {
+    tools: HashSet<String>,
+    said: bool,
+    acted: bool,
+}
+
+/// Remembers each worker's turn, so lines are not repeated.
 #[derive(Default)]
 pub struct Narrator {
-    said: HashSet<(WorkerId, String)>,
+    turns: HashMap<WorkerId, TurnState>,
 }
 
 impl Narrator {
     /// The line to speak for `event`, if any.
     pub fn line(&mut self, event: &AgentEvent) -> Option<String> {
+        let worker = event.worker();
         match event {
-            AgentEvent::Started { worker, .. } => {
-                self.forget(*worker);
-                is_background(*worker)
+            AgentEvent::Started { .. } => {
+                self.turns.insert(worker, TurnState::default());
+                is_background(worker)
                     .then(|| "Okay, I'm working on that in the background.".to_string())
             }
-            AgentEvent::Finished { worker } => {
-                self.forget(*worker);
+            AgentEvent::Finished { .. } => {
+                self.turns.remove(&worker);
                 None
             }
+            AgentEvent::Error { message, .. } if is_background(worker) => {
+                (*message != CoreError::Cancelled.to_string()).then(|| {
+                    format!(
+                        "Your background task couldn't finish: {}",
+                        sentence(message)
+                    )
+                })
+            }
             // The back desk is never on screen, but a running commentary while the
-            // user works would be noise: they hear the start and the hand-off.
-            AgentEvent::Planned { worker, .. } if is_background(*worker) => None,
-            AgentEvent::Planned { worker, action } if action.action == ActionKind::Tool => {
-                let name = action.name.as_deref().unwrap_or_default();
-                let line = tool_line(name, action.args.as_ref())?;
-                self.said
-                    .insert((*worker, name.to_string()))
-                    .then_some(line)
+            // user works would be noise. Approvals are asked aloud elsewhere.
+            _ if is_background(worker) => None,
+            AgentEvent::Planned { action, .. } => self.planned(worker, action),
+            AgentEvent::Reply { text, .. } => {
+                let t = self.turns.get(&worker)?;
+                (text.trim().is_empty() && t.said && t.acted).then(|| "All done.".to_string())
             }
             _ => None,
         }
     }
 
-    fn forget(&mut self, worker: WorkerId) {
-        self.said.retain(|(w, _)| *w != worker);
+    fn planned(&mut self, worker: WorkerId, action: &Action) -> Option<String> {
+        let t = self.turns.entry(worker).or_default();
+        if action.action == ActionKind::Tool {
+            let name = action.name.clone().unwrap_or_default();
+            let line = match &action.say {
+                Some(say) => Some(say.clone()),
+                None => tool_line(&name, action.args.as_ref()),
+            }?;
+            if !t.tools.insert(name) {
+                return None;
+            }
+            t.said = true;
+            return Some(line);
+        }
+        if action.action.is_terminal() {
+            return None;
+        }
+        t.acted = true;
+        match &action.say {
+            Some(say) if !t.said => {
+                t.said = true;
+                Some(say.clone())
+            }
+            _ => None,
+        }
     }
 }
 
-/// What to say while `tool` runs. `None` for tools whose result appears on screen
-/// at once, or that finish too fast to need it.
+/// The fallback line while `tool` runs. `None` for tools whose result appears on
+/// screen at once, or that finish too fast to need it.
 fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     Some(match tool {
         "calculator" | "open" | "open_app" | "hand_off" => return None,
-        "web_search" => match args.and_then(|a| a["query"].as_str()).map(short) {
+        "web_search" => match args
+            .and_then(|a| a["query"].as_str())
+            .map(|q| words(q, QUERY_WORDS))
+        {
             Some(q) if !q.is_empty() => format!("Searching the web for {q}."),
             _ => "Searching the web.".into(),
         },
@@ -66,10 +121,20 @@ fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     })
 }
 
-fn short(text: &str) -> String {
+/// The first sentence of an error, short enough to say.
+fn sentence(message: &str) -> String {
+    let first = message.split(['.', '\n']).next().unwrap_or(message).trim();
+    let mut out = words(first, ERROR_WORDS);
+    if !out.ends_with('…') {
+        out.push('.');
+    }
+    out
+}
+
+fn words(text: &str, max: usize) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
-    let mut out = words[..words.len().min(QUERY_WORDS)].join(" ");
-    if words.len() > QUERY_WORDS {
+    let mut out = words[..words.len().min(max)].join(" ");
+    if words.len() > max {
         out.push('…');
     }
     out
@@ -78,7 +143,6 @@ fn short(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cc_core::action::Action;
     use cc_core::workers::BACKGROUND_BASE;
     use serde_json::json;
 
@@ -94,6 +158,38 @@ mod tests {
         }
     }
 
+    fn step(kind: ActionKind, say: Option<&str>) -> AgentEvent {
+        AgentEvent::Planned {
+            worker: 0,
+            action: Action {
+                action: kind,
+                say: say.map(Into::into),
+                ..Action::default()
+            },
+        }
+    }
+
+    fn with_say(mut e: AgentEvent, say: &str) -> AgentEvent {
+        if let AgentEvent::Planned { action, .. } = &mut e {
+            action.say = Some(say.into());
+        }
+        e
+    }
+
+    fn start(worker: WorkerId) -> AgentEvent {
+        AgentEvent::Started {
+            worker,
+            prompt: "x".into(),
+        }
+    }
+
+    fn reply(text: &str) -> AgentEvent {
+        AgentEvent::Reply {
+            worker: 0,
+            text: text.into(),
+        }
+    }
+
     #[test]
     fn web_search_says_what_it_looks_up() {
         let mut n = Narrator::default();
@@ -101,6 +197,24 @@ mod tests {
         assert_eq!(
             line.as_deref(),
             Some("Searching the web for linux news today.")
+        );
+    }
+
+    #[test]
+    fn the_models_own_words_replace_the_fallback() {
+        let mut n = Narrator::default();
+        let search = with_say(
+            tool(0, "web_search", json!({"query": "weather tomorrow"})),
+            "Checking tomorrow's weather.",
+        );
+        assert_eq!(
+            n.line(&search).as_deref(),
+            Some("Checking tomorrow's weather.")
+        );
+        // The same tool again this turn: nothing, not even the fallback.
+        assert!(
+            n.line(&tool(0, "web_search", json!({"query": "b"})))
+                .is_none()
         );
     }
 
@@ -127,14 +241,7 @@ mod tests {
                 .is_none()
         );
         assert!(n.line(&tool(0, "calculator", json!({}))).is_none());
-        let click = AgentEvent::Planned {
-            worker: 0,
-            action: Action {
-                action: ActionKind::Click,
-                ..Action::default()
-            },
-        };
-        assert!(n.line(&click).is_none());
+        assert!(n.line(&step(ActionKind::Click, None)).is_none());
     }
 
     #[test]
@@ -153,22 +260,70 @@ mod tests {
     }
 
     #[test]
-    fn background_tasks_announce_the_start_only() {
+    fn a_multi_step_task_announces_once_and_wraps_up() {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        let first = step(ActionKind::Click, Some("I'll add that to your notes file."));
+        assert_eq!(
+            n.line(&first).as_deref(),
+            Some("I'll add that to your notes file.")
+        );
+        // Later steps' lines are dropped: one summary, not a running commentary.
+        assert!(
+            n.line(&step(ActionKind::Type, Some("Typing it in.")))
+                .is_none()
+        );
+        assert!(n.line(&step(ActionKind::Key, None)).is_none());
+        // The model forgot its wrap-up: "All done." fills in.
+        assert_eq!(n.line(&reply("")).as_deref(), Some("All done."));
+    }
+
+    #[test]
+    fn a_wrap_up_from_the_model_is_not_doubled() {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        n.line(&step(ActionKind::Click, Some("I'll save that for you.")));
+        assert!(n.line(&reply("All done, it's saved.")).is_none());
+    }
+
+    #[test]
+    fn a_single_visible_step_stays_silent() {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        assert!(n.line(&step(ActionKind::Key, None)).is_none());
+        assert!(n.line(&reply("")).is_none());
+    }
+
+    #[test]
+    fn a_lookup_alone_needs_no_wrap_up() {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        n.line(&tool(0, "web_search", json!({"query": "a"})));
+        assert!(n.line(&reply("")).is_none());
+    }
+
+    #[test]
+    fn background_tasks_announce_the_start_and_failures_only() {
         let mut n = Narrator::default();
         let worker = BACKGROUND_BASE + 1;
-        let start = AgentEvent::Started {
-            worker,
-            prompt: "find x".into(),
-        };
-        assert!(n.line(&start).unwrap().contains("background"));
+        assert!(n.line(&start(worker)).unwrap().contains("background"));
         assert!(
             n.line(&tool(worker, "web_search", json!({"query": "x"})))
                 .is_none()
         );
-        let foreground = AgentEvent::Started {
-            worker: 0,
-            prompt: "hi".into(),
+        let failed = AgentEvent::Error {
+            worker,
+            message: "model: request timed out after 60 s. Retry later".into(),
         };
-        assert!(n.line(&foreground).is_none());
+        assert_eq!(
+            n.line(&failed).as_deref(),
+            Some("Your background task couldn't finish: model: request timed out after 60 s.")
+        );
+        let stopped = AgentEvent::Error {
+            worker,
+            message: CoreError::Cancelled.to_string(),
+        };
+        assert!(n.line(&stopped).is_none());
+        assert!(n.line(&start(0)).is_none());
     }
 }

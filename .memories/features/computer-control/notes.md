@@ -8,3 +8,13 @@
 - Pace: responsive/standard/guided delays before input and settle after it.
 - Each planned step is logged at info (`step: Click (0.512, 0.300) "Click Send"`); typed text only as a length. Read `cclinux.log` to see what a turn actually did.
 - 2026-12-16 test: "search Firefox for Linux news" opened a new tab instead of typing; lookups drove Chrome. Prompt now says questions use web_search, and a named app is typed into directly without new tabs.
+
+## Spoken feedback rules (2026-12-17, user's spec)
+- One visible step ("open a new tab"): silent. Unseen work (web_search, find_files): a natural `say`
+  line first. Multi-step task: first-person summary `say` on step one, wrap-up in `done`
+  ("All done, it's saved"); the narrator adds "All done." if the model leaves `done` empty.
+- point/highlight messages must say where in words (which monitor, which part, what it looks like):
+  small marks are hard to spot on big or multiple monitors.
+- Background: start + failure + hand-off spoken; a review step is asked aloud (`say` as a yes/no
+  question, fallback in `confirm.rs` `review_question`) and a short "yes"/"no"
+  (`background::approval`) answers it when exactly one background review waits.

@@ -53,6 +53,9 @@ pub enum Command {
         /// Override the OpenAI voice (e.g. marin, cedar, coral).
         #[arg(long)]
         voice: Option<String>,
+        /// Play the "listening" and "didn't catch that" cues instead (at `cue_volume`).
+        #[arg(long)]
+        cue: bool,
     },
     /// Show/hide the panel of the running assistant (bind this to a GNOME shortcut).
     Toggle,
@@ -172,6 +175,7 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             text,
             engine,
             voice,
+            cue,
         } => {
             match engine.as_deref() {
                 Some("openai") => cfg.voice.tts = config::TtsEngine::OpenAi,
@@ -189,7 +193,12 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             let text = text.join(" ");
             runtime()?.block_on(async move {
                 let (ui, _rx) = async_channel::unbounded();
-                crate::voice::Voice::new(&cfg, ui).speak(&text).await;
+                let voice = crate::voice::Voice::new(&cfg, ui);
+                if cue {
+                    voice.preview_cues().await;
+                } else {
+                    voice.speak(&text).await;
+                }
                 Ok(())
             })
         }

@@ -99,9 +99,23 @@ impl Voice {
         }
     }
 
+    /// A short cue at `voice.cue_volume` (0 = none; the pill still shows the state).
     pub(super) fn chime(&self, clip: AudioClip) {
-        if let Some(s) = &self.speaker {
-            s.play(&clip);
+        let volume = self.cfg.voice.cue_volume;
+        if let Some(s) = &self.speaker
+            && volume > 0.0
+        {
+            s.play(&cc_audio::tones::scaled(clip, volume));
+        }
+    }
+
+    /// `cclinux say --cue`: the listening tock, then the "didn't catch that" note.
+    pub async fn preview_cues(&self) {
+        let Some(speaker) = &self.speaker else { return };
+        for clip in [cc_audio::tones::listening(), cc_audio::tones::done()] {
+            self.chime(clip);
+            speaker.wait().await;
+            tokio::time::sleep(Duration::from_millis(700)).await;
         }
     }
 

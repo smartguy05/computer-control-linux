@@ -19,6 +19,13 @@ goes to the monitor under it.
 | `key` | `text`: chord like `ctrl+l`, `super`, `alt+f4`, `shift+tab` | press a key chord | yes |
 | `tool` | `name`, `args` (object) | run a tool; its output goes back to the model | no |
 
+Any action may carry `"say"`: one short line (≤ 160 characters, longer is cut) spoken as the step
+starts. The model uses it before work the user can't see ("Checking tomorrow's weather.") and as a
+first-person summary on the first step of a multi-step task. `app/src/narrate.rs` speaks it: only the
+first `say` on an input step per turn, each tool's first one, and a generic line for unseen tools that
+have none. A turn that announced itself and acted but ends with an empty `done` gets "All done.". On a
+background task's `review` step, `say` is the yes/no question asked aloud.
+
 Any input action may carry `"review": true`. The model sets it on steps that send, submit, post,
 delete, buy or are otherwise hard to undo. Under `control.confirm = "risky"` those steps pause with a
 cancellable countdown (`control.review_seconds`, default 3) and everything else runs straight away.

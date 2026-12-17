@@ -1,9 +1,10 @@
 //! Taking spoken commands: on the Talk button, or hands-free after the wake word.
 
+use super::cue::PauseCue;
 use super::gate::{self, Decision};
 use super::{Task, Voice};
 use cc_audio::wake::{WakeDetector, enroll};
-use cc_audio::{MicHub, Vad, VadConfig, VadEvent, record_utterance, tones};
+use cc_audio::{MicHub, Vad, VadConfig, VadEvent, record_utterance_with, tones};
 use cc_core::config::VoiceMode;
 use cc_core::traits::AudioClip;
 use cc_core::workers::Coordinator;
@@ -43,6 +44,7 @@ impl Voice {
             Vec::new(),
             Duration::from_secs(8),
             None,
+            false,
             &coordinator,
         )
         .await;
@@ -51,6 +53,8 @@ impl Voice {
     /// Record until the user stops talking, transcribe locally, submit.
     /// With `wake`, the wake phrase is removed from the start of the transcript, and
     /// if nothing is left (the user said only the name and paused) it listens again.
+    /// With `cue`, a soft tock plays if the user pauses after the wake word (never
+    /// when they say the command in one breath; see `cue.rs`).
     /// Returns whether a command was submitted.
     async fn command(
         &self,
@@ -58,14 +62,22 @@ impl Voice {
         prefix: Vec<i16>,
         wait: Duration,
         wake: Option<&str>,
+        cue: bool,
         coordinator: &Coordinator,
     ) -> bool {
         let mut prefix = Some(prefix);
         let attempts = if wake.is_some() { 2 } else { 1 };
+        let vad = self.vad_config();
+        let mut pause = cue.then(|| PauseCue::new(vad.sample_rate));
         for _ in 0..attempts {
             self.state(VoiceState::Listening);
             let result = async {
-                let mut clip = record_utterance(rx, self.vad_config(), wait).await?;
+                let on_frame = |f: &[i16], e: VadEvent| {
+                    if pause.as_mut().is_some_and(|p| p.push(f, e)) {
+                        self.chime(tones::listening());
+                    }
+                };
+                let mut clip = record_utterance_with(rx, vad, wait, on_frame).await?;
                 if let Some(mut samples) = prefix.take().filter(|p| !p.is_empty()) {
                     samples.extend(clip.samples);
                     clip = AudioClip {
@@ -237,15 +249,16 @@ impl Voice {
                     self.interrupt_speech();
                     *self.follow_up_until.lock().unwrap() = None;
                     // Keep every sample from here on, so "Juniper, open my email" works in
-                    // one breath. The chime plays over the recording (headphones keep it
-                    // out of the mic; on speakers whisper hears a tone, not words).
-                    self.chime(tones::listening());
+                    // one breath. The pill shows Listening at once; the tock plays only
+                    // if they pause (it plays over the recording, where whisper hears a
+                    // tone, not words).
                     if !self
                         .command(
                             &mut rx,
                             prefix,
                             Duration::from_secs(6),
                             Some(&phrase),
+                            true,
                             &coordinator,
                         )
                         .await
@@ -257,8 +270,15 @@ impl Voice {
                     tracing::info!("hands-free: follow-up");
                     *self.follow_up_until.lock().unwrap() = None;
                     let prefix: Vec<i16> = recent.iter().copied().collect();
-                    self.command(&mut rx, prefix, Duration::from_secs(2), None, &coordinator)
-                        .await;
+                    self.command(
+                        &mut rx,
+                        prefix,
+                        Duration::from_secs(2),
+                        None,
+                        false,
+                        &coordinator,
+                    )
+                    .await;
                 }
             }
             detector.reset();

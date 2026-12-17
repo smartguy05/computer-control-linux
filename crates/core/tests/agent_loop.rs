@@ -359,3 +359,27 @@ async fn visible_task_ends_with_silent_reply() {
             .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text.is_empty()))
     );
 }
+
+#[tokio::test]
+async fn a_spoken_line_rides_on_the_planned_step_and_empty_replies_are_emitted() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"click","x":0.5,"y":0.25,"say":"I'll add that to your notes."}"#,
+        r#"{"action":"done","message":""}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(model, desktop, Arc::new(AutoConfirm), settings(true));
+    let (out, events) = run(&mut a, "add a note").await;
+    assert_eq!(out.unwrap(), "");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Planned { action, .. }
+        if action.say.as_deref() == Some("I'll add that to your notes.")))
+    );
+    // The narrator's "All done." fallback relies on seeing the empty reply.
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text.is_empty()))
+    );
+}

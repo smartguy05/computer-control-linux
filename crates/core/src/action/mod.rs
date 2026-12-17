@@ -23,6 +23,8 @@ pub const MAX_TYPE_CHARS: usize = 240;
 pub const MAX_SCROLL: i32 = 1200;
 /// Longest message accepted from the model.
 pub const MAX_MESSAGE_CHARS: usize = 4096;
+/// Longest spoken `say` line; longer ones are cut, not rejected.
+pub const MAX_SAY_CHARS: usize = 160;
 
 /// Mouse button for `click`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +88,10 @@ pub struct Action {
     /// user gets a review pause under `confirm = "risky"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<bool>,
+    /// A short line spoken as the step starts, for work the user cannot see ("Checking
+    /// tomorrow's weather.") or a summary at the start of a longer task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
 }
 
 impl Action {
@@ -168,7 +174,12 @@ impl Action {
     }
 
     /// Check the action is well formed. Returns it unchanged on success.
-    pub fn validated(self) -> Result<Self> {
+    pub fn validated(mut self) -> Result<Self> {
+        self.say = self
+            .say
+            .take()
+            .map(|t| t.trim().chars().take(MAX_SAY_CHARS).collect::<String>())
+            .filter(|t| !t.is_empty());
         let bad = |why: &str| Err(CoreError::InvalidAction(why.to_string()));
         if self
             .message
@@ -228,6 +239,30 @@ mod tests {
 
     fn act(json: &str) -> Result<Action> {
         serde_json::from_str::<Action>(json).unwrap().validated()
+    }
+
+    #[test]
+    fn say_is_kept_trimmed_and_capped() {
+        let a = act(
+            r#"{"action":"tool","name":"web_search","args":{},"say":"  Checking the weather. "}"#,
+        )
+        .unwrap();
+        assert_eq!(a.say.as_deref(), Some("Checking the weather."));
+        let long = "word ".repeat(100);
+        let a = act(&format!(
+            r#"{{"action":"done","message":"","say":"{long}"}}"#
+        ))
+        .unwrap();
+        assert_eq!(a.say.unwrap().chars().count(), MAX_SAY_CHARS);
+        assert!(
+            act(r#"{"action":"done","say":"   "}"#)
+                .unwrap()
+                .say
+                .is_none()
+        );
+        // Not serialized when absent, so old transcripts and the protocol stay tidy.
+        let json = serde_json::to_string(&Action::done("hi")).unwrap();
+        assert!(!json.contains("say"), "{json}");
     }
 
     #[test]

@@ -161,6 +161,9 @@ pub struct VoiceConfig {
     pub wake_verify: bool,
     /// After a reply, keep listening this long for a follow-up without the wake word.
     pub follow_up_ms: u32,
+    /// Loudness of the soft "listening" and "didn't catch that" cues (0 = none,
+    /// 1 = normal, up to 2).
+    pub cue_volume: f32,
 }
 
 impl Default for VoiceConfig {
@@ -186,6 +189,7 @@ impl Default for VoiceConfig {
             wake_threshold: 0.45,
             wake_verify: true,
             follow_up_ms: 6000,
+            cue_volume: 1.0,
         }
     }
 }

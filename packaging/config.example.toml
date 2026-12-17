@@ -28,6 +28,7 @@ wake = false                     # hands-free: say your wake word instead of cli
 wake_threshold = 0.45           # raise if it triggers by itself, lower if it misses you
 wake_verify = true              # double-check detections with whisper (fewer false wakes, ~1 s later chime)
 follow_up_ms = 6000             # after a reply, listen this long for a follow-up without the wake word
+cue_volume = 1.0                # soft "listening" tock (only when you pause after the name); 0 = none, up to 2
 
 [control]
 screen_context = true           # send a screenshot with each request

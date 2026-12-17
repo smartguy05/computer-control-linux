@@ -14,3 +14,12 @@
 - `Voice::narrate` shares a `tokio::sync::Mutex` queue with `speak`, so a narration finishes before the
   reply starts; it never opens the follow-up window. `voice.narrate = true` turns it off/on.
 - Asked for after a research task ran a silent web search and the only feedback was the pill text.
+
+## Listening cue only on a pause (2026-12-17)
+- The old two-note chime played ~1 s after "Juniper" (whisper wake check) and landed mid-sentence.
+  Now `voice/cue.rs` `PauseCue` watches the frames recorded after the wake (`record_utterance_with`
+  hook): speech starting after the 150 ms wake tail = no sound; 600 ms of quiet = one soft tock.
+- Decided on **audio time**: the audio queued during the whisper check is processed at once, so a
+  one-breath command is recognised before any sound could play.
+- Tones are soft tocks (`tones.rs`: 587/440 Hz, faint octave, 12 ms attack, peak < 2500).
+  `voice.cue_volume` scales them (0 = pill only); `cclinux say --cue` previews.

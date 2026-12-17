@@ -113,11 +113,19 @@ async fn background(
         hub.attach(&coordinator);
         hub.desk.reap_leftovers().await;
         hub.desk.watch_idle();
-        let (weak, cmds) = (Arc::downgrade(hub), cmd_tx.clone());
+        let (weak, cmds, confirm) = (Arc::downgrade(hub), cmd_tx.clone(), confirmer.clone());
         coordinator.set_interceptor(Arc::new(move |text: &str| {
             let Some(hub) = weak.upgrade() else {
                 return false;
             };
+            // "Yes" / "no" answers the background step that asked aloud.
+            if let Some(yes) = crate::background::approval(text)
+                && let Some(id) = confirm.only_background_review()
+            {
+                let decision = if yes { Decision::Run } else { Decision::Skip };
+                let _ = cmds.send(UiCommand::Confirm { id, decision });
+                return true;
+            }
             match hub.intercept(text) {
                 Intercepted::ShowMe(id) => {
                     let _ = cmds.send(UiCommand::Card {
@@ -136,6 +144,15 @@ async fn background(
     }
     let voice = Voice::new(&cfg, ui.clone());
     voice.start_hands_free(coordinator.clone());
+    // A background step waiting for approval is asked aloud as well as on its card,
+    // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
+    if hub.is_some() && cfg.background.announce {
+        let voice = voice.clone();
+        confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
+            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+            tokio::spawn(async move { voice.speak(&question).await });
+        }));
+    }
     // Start the screen stream now (silent once approved), so frames are ready by the
     // first request and screenshots never need the flashing portal.
     if cfg.control.screen_context

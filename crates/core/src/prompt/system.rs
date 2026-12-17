@@ -82,6 +82,40 @@ mod tests {
     }
 
     #[test]
+    fn speaking_rules_are_in_every_desktop_prompt() {
+        let full = SystemPrompt {
+            screen: true,
+            control: true,
+            background: false,
+            tools: vec![],
+        }
+        .render();
+        // Unseen work is announced; multi-step tasks get a summary and a wrap-up.
+        assert!(full.contains("\"say\""));
+        assert!(full.contains("Checking tomorrow's weather"));
+        assert!(full.contains("first-person summary"));
+        assert!(full.contains("wrap-up"));
+        // Point and highlight say where, in words.
+        assert!(full.contains("which monitor"));
+        let guide = SystemPrompt {
+            screen: true,
+            control: false,
+            background: false,
+            tools: vec![],
+        }
+        .render();
+        assert!(guide.contains("which monitor"));
+        let bg = SystemPrompt {
+            screen: true,
+            control: true,
+            background: true,
+            tools: vec![],
+        }
+        .render();
+        assert!(bg.contains("Want me to send it?"));
+    }
+
+    #[test]
     fn sections_follow_options() {
         let text = SystemPrompt {
             screen: false,
@@ -113,7 +147,7 @@ mod tests {
         }
         .render();
         assert!(full.contains("\"click\""));
-        assert!(full.contains("say nothing"));
+        assert!(full.contains("\"message\":\"\""));
         assert!(full.contains("never answered by typing into the browser"));
         assert!(full.contains("Do not open a new tab"));
         assert!(full.contains("- calc: math"));

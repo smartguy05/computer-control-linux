@@ -92,6 +92,17 @@ state, live captions, a text box (click the caption), highlights over other apps
 and a review card that counts down before any step that sends, deletes or buys
 (`control.confirm = "risky"`). The panel is still available as a history window from the tray.
 
+### What you hear
+- Say the command in one breath ("Juniper, open a new tab") and there is no sound: the pill turns blue
+  and it just happens. Pause after the name and a soft tock tells you it is listening
+  (`voice.cue_volume`, 0 to turn it off; try it with `cclinux say --cue`).
+- Work you can't see is announced first ("Checking tomorrow's weather…"), a task of several steps gets
+  a one-line summary up front and "All done" at the end, and a highlight comes with its location in
+  words ("top right of your left monitor"). A single visible step stays silent. `voice.narrate = false`
+  keeps only the answers.
+- A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
+  use the card), says if it fails, and reads its summary when it is done.
+
 ### Privacy and cost
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
 transcribed request goes to the model. `voice.tts = "openai"` sends reply text to OpenAI for a natural
