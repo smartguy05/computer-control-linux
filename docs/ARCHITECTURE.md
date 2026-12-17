@@ -24,8 +24,34 @@ testable with `cc_core::testing` mocks.
   running without it.
 
 ## A turn (text or pipeline voice)
-`Coordinator::submit(text)` → `route()` picks the primary assistant, or an extra one (at most 3 in
-total) when the request starts with "meanwhile", "in parallel", "at the same time" or "simultaneously".
+`Coordinator::submit(text)` first asks the interceptor ("show me" after a hand-off, "stop the background
+task"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
+request starts with "in the background", "background task", "meanwhile", "in parallel", "at the same time"
+or "simultaneously", or ends with "in the background". With a back desk, background tasks run one at a
+time, each on a fresh agent (`Coordinator::with_background`). Without one, they run on extra assistants
+that share the screen (at most 3 in total).
+
+## The back desk (background tasks)
+```text
+"in the background, …" ─► Coordinator background queue ─► Agent{BackDesktop, background_tools}
+                                                              │ screenshots / input
+                         dbus-run-session ── gnome-shell --headless --virtual-monitor
+                           (private bus, XDG_RUNTIME_DIR, keyfile settings)
+                              │ org.gnome.Mutter.{RemoteDesktop,ScreenCast} (no portal, no dialog)
+                              └─ PipeWire node on the user's daemon ─► capture::ScreenCapture
+hand_off tool ─► background::Hub ─► card + voice + report page; Show me ─► gio open on the user's screen
+```
+- `desktop/src/backdesk/`: `process.rs` (start, stop, reap a crashed run's shell from `shell.pid`),
+  `mutter.rs` (sessions; they live as long as their D-Bus connection), `desktop.rs` (`Desktop` impl;
+  nudges the embedded pointer before each grab, because a still screen sends no frames),
+  `browser.rs` (per-task Chrome profile, active tab URL over DevTools `/json/list`).
+- Apps on the back desk get its Wayland socket (absolute path), its bus, `GSETTINGS_BACKEND=memory` and
+  `DISPLAY=""`. They join the shell's process group, so stopping the desk ends them. D-Bus activated apps
+  get the same through `UpdateActivationEnvironment`.
+- `app/src/background/`: `Hub` (task lifecycle, hand-offs, cards, interceptor), `handoff.rs`, `peek.rs`
+  (frames out about every 200 ms, input in, take-over pauses through `CancelFlag::pause`).
+- Background reviews always wait (`seconds = 0`) whatever `control.confirm` says. `UiConfirmer::stop_all`
+  leaves them alone; `stop_background` answers them.
 
 `Agent::run_turn` (`core/src/session/turn.rs`):
 1. **Observe**: if `screen_context`, `Desktop::screenshot()` (portal), cropped to the input monitor and

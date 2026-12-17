@@ -8,6 +8,7 @@ pub mod keys;
 mod kind;
 mod pace;
 pub mod parse;
+pub mod risk;
 
 pub use kind::ActionKind;
 pub use pace::Pace;
@@ -22,6 +23,8 @@ pub const MAX_TYPE_CHARS: usize = 240;
 pub const MAX_SCROLL: i32 = 1200;
 /// Longest message accepted from the model.
 pub const MAX_MESSAGE_CHARS: usize = 4096;
+/// Longest spoken `say` line; longer ones are cut, not rejected.
+pub const MAX_SAY_CHARS: usize = 160;
 
 /// Mouse button for `click`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +84,14 @@ pub struct Action {
     /// Short explanation, or the final answer for `done`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The model marks steps that are hard to undo (send, delete, buy, …) so the
+    /// user gets a review pause under `confirm = "risky"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<bool>,
+    /// A short line spoken as the step starts, for work the user cannot see ("Checking
+    /// tomorrow's weather.") or a summary at the start of a longer task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
 }
 
 impl Action {
@@ -94,6 +105,28 @@ impl Action {
     }
 
     /// The point of a positional action, if any.
+    /// One line for the log, so a misbehaving turn can be read back. Typed text is
+    /// never included (it may be private), only its length.
+    pub fn summary(&self) -> String {
+        let detail = match self.action {
+            ActionKind::Type => format!(
+                "{} chars",
+                self.text.as_deref().unwrap_or("").chars().count()
+            ),
+            ActionKind::Key => self.text.clone().unwrap_or_default(),
+            ActionKind::Tool => self.name.clone().unwrap_or_default(),
+            _ => self
+                .point()
+                .map(|p| format!("({:.3}, {:.3})", p.x, p.y))
+                .unwrap_or_default(),
+        };
+        format!(
+            "{:?} {detail} {:?}",
+            self.action,
+            self.message.as_deref().unwrap_or("")
+        )
+    }
+
     pub fn point(&self) -> Option<Point> {
         Some(Point {
             x: self.x?,
@@ -141,7 +174,12 @@ impl Action {
     }
 
     /// Check the action is well formed. Returns it unchanged on success.
-    pub fn validated(self) -> Result<Self> {
+    pub fn validated(mut self) -> Result<Self> {
+        self.say = self
+            .say
+            .take()
+            .map(|t| t.trim().chars().take(MAX_SAY_CHARS).collect::<String>())
+            .filter(|t| !t.is_empty());
         let bad = |why: &str| Err(CoreError::InvalidAction(why.to_string()));
         if self
             .message
@@ -204,6 +242,30 @@ mod tests {
     }
 
     #[test]
+    fn say_is_kept_trimmed_and_capped() {
+        let a = act(
+            r#"{"action":"tool","name":"web_search","args":{},"say":"  Checking the weather. "}"#,
+        )
+        .unwrap();
+        assert_eq!(a.say.as_deref(), Some("Checking the weather."));
+        let long = "word ".repeat(100);
+        let a = act(&format!(
+            r#"{{"action":"done","message":"","say":"{long}"}}"#
+        ))
+        .unwrap();
+        assert_eq!(a.say.unwrap().chars().count(), MAX_SAY_CHARS);
+        assert!(
+            act(r#"{"action":"done","say":"   "}"#)
+                .unwrap()
+                .say
+                .is_none()
+        );
+        // Not serialized when absent, so old transcripts and the protocol stay tidy.
+        let json = serde_json::to_string(&Action::done("hi")).unwrap();
+        assert!(!json.contains("say"), "{json}");
+    }
+
+    #[test]
     fn valid_actions() {
         assert!(act(r#"{"action":"click","x":0.5,"y":0.5}"#).is_ok());
         assert!(act(r#"{"action":"highlight","x":0.1,"y":0.2,"width":0.2,"height":0.05}"#).is_ok());
@@ -232,6 +294,20 @@ mod tests {
         assert!(!ActionKind::Point.needs_input());
         assert!(ActionKind::Highlight.is_terminal());
         assert!(!ActionKind::Tool.is_terminal());
+    }
+
+    #[test]
+    fn summary_hides_typed_text() {
+        let typed =
+            act(r#"{"action":"type","text":"my secret note","message":"Type note"}"#).unwrap();
+        let line = typed.summary();
+        assert!(
+            line.contains("14 chars") && line.contains("Type note"),
+            "{line}"
+        );
+        assert!(!line.contains("secret"));
+        let tool = act(r#"{"action":"tool","name":"open_app","args":{"name":"x"}}"#).unwrap();
+        assert!(tool.summary().contains("open_app"));
     }
 
     #[test]

@@ -64,6 +64,14 @@ mod tests {
     }
 
     #[test]
+    fn background_section_has_defaults() {
+        let c: Config = toml::from_str("[background]\nidle_minutes = 3\n").unwrap();
+        assert!(c.background.enabled);
+        assert_eq!(c.background.idle_minutes, 3);
+        assert_eq!((c.background.width, c.background.height), (1920, 1080));
+    }
+
+    #[test]
     fn partial_file_and_roundtrip() {
         let dir = std::env::temp_dir().join(format!("cclinux-test-{}", std::process::id()));
         let path = dir.join("config.toml");

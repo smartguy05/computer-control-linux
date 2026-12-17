@@ -99,3 +99,30 @@ async fn errors_are_readable_and_5xx_retried() {
             .contains("bad key")
     );
 }
+
+#[tokio::test]
+async fn web_search_round_trip() {
+    use cc_core::traits::Tool;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/responses"))
+        .and(header("authorization", "Bearer k"))
+        .and(body_partial_json(
+            json!({"model":"m","tools":[{"type":"web_search"}],"input":"weather in Chicago"}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output":[
+            {"type":"message","content":[{"type":"output_text","text":"Cloudy, 41°F.",
+              "annotations":[{"type":"url_citation","url":"https://w.example","title":"W"}]}]}]})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let t = cc_providers::openai::WebSearch::new(
+        "k".into(),
+        "m".into(),
+        Some(format!("{}/v1", server.uri())),
+    );
+    let out = t.run(json!({"query":"weather in Chicago"})).await.unwrap();
+    assert!(out.message.starts_with("Cloudy, 41°F."));
+    assert!(out.message.contains("https://w.example"));
+    assert!(t.run(json!({})).await.is_err());
+}

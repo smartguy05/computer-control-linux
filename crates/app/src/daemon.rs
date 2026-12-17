@@ -5,14 +5,17 @@
 //!                                                   └──► Voice (listen once / live session)
 //! ```
 
+use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::ipc::{self, Request};
+use crate::overlay;
 use crate::voice::Voice;
 use crate::wiring::Parts;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
-use cc_core::session::Confirmer;
+use cc_core::session::{Confirmer, Decision};
 use cc_core::workers::{AgentFactory, Coordinator};
+use cc_desktop::shell::overlay::Overlay;
 use cc_ui::{UiCommand, UiEvent};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -21,16 +24,36 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let (ui_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
+    // Everything sends UI events to `ui_tx`; the overlay bridge forwards them to the
+    // GNOME Shell overlay (if installed) and the GTK panel.
+    let (ui_tx, bridge_rx) = async_channel::unbounded::<UiEvent>();
+    let (panel_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
     rt.block_on(ipc::serve(req_tx))?;
+    let overlay = rt.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_millis(1500), Overlay::connect())
+            .await
+            .ok()
+            .flatten()
+    });
+    let active: overlay::Active = Arc::default();
+    rt.spawn(overlay::run(
+        overlay.clone(),
+        active.clone(),
+        bridge_rx,
+        panel_tx,
+        cmd_tx.clone(),
+    ));
+    // With the overlay, the panel is an optional history window (tray › Show).
+    let show = show && overlay.is_none();
     let parts = Parts::new(&cfg)?;
     tracing::info!("model: {}", parts.model.name());
     {
         let (ui, cmds) = (ui_tx.clone(), cmd_tx.clone());
         rt.spawn(async move {
-            if let Err(e) = background(cfg, parts, ui.clone(), cmds, cmd_rx, req_rx).await {
+            if let Err(e) = background(cfg, parts, overlay, ui.clone(), cmds, cmd_rx, req_rx).await
+            {
                 tracing::error!("{e:#}");
                 let _ = ui.send(UiEvent::Notice(format!("{e:#}"))).await;
             }
@@ -45,6 +68,7 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
 async fn background(
     cfg: Config,
     parts: Parts,
+    overlay: Option<Overlay>,
     ui: async_channel::Sender<UiEvent>,
     cmd_tx: mpsc::UnboundedSender<UiCommand>,
     mut cmd_rx: mpsc::UnboundedReceiver<UiCommand>,
@@ -53,21 +77,122 @@ async fn background(
     if cfg.ui.tray {
         cc_ui::tray::spawn(cmd_tx.clone()).await;
     }
-    let confirmer = Arc::new(UiConfirmer::new(ui.clone()));
+    let confirmer = Arc::new(UiConfirmer::new(ui.clone(), cfg.control.review_seconds));
     let (events_tx, mut events_rx) = mpsc::unbounded_channel::<AgentEvent>();
     let factory: AgentFactory = {
         let (parts, confirmer) = (parts.clone(), confirmer.clone());
         Arc::new(move || parts.agent(confirmer.clone() as Arc<dyn Confirmer>))
     };
-    let coordinator = Arc::new(Coordinator::new(factory, events_tx.clone()));
+    // Background tasks run on the back desk, a hidden desktop of their own.
+    let cards = overlay
+        .as_ref()
+        .is_some_and(|o| o.version >= cc_desktop::shell::overlay::CARDS_VERSION);
+    let hub = parts.back.clone().map(|d| {
+        Hub::new(
+            d,
+            ui.clone(),
+            cc_tools::output_dir(&cfg.ui.output_dir),
+            cards,
+        )
+    });
+    let background_factory: Option<AgentFactory> = hub.clone().map(|hub| {
+        let (parts, confirmer) = (parts.clone(), confirmer.clone());
+        Arc::new(move || {
+            parts
+                .background_agent(confirmer.clone() as Arc<dyn Confirmer>, hub.sink())
+                .expect("the back desk exists when the hub does")
+        }) as AgentFactory
+    });
+    let coordinator = Arc::new(Coordinator::with_background(
+        factory,
+        background_factory,
+        events_tx.clone(),
+    ));
+    if let Some(hub) = &hub {
+        tracing::info!("background tasks run on the back desk");
+        hub.attach(&coordinator);
+        hub.desk.reap_leftovers().await;
+        hub.desk.watch_idle();
+        let (weak, cmds, confirm) = (Arc::downgrade(hub), cmd_tx.clone(), confirmer.clone());
+        coordinator.set_interceptor(Arc::new(move |text: &str| {
+            let Some(hub) = weak.upgrade() else {
+                return false;
+            };
+            // "Yes" / "no" answers the background step that asked aloud.
+            if let Some(yes) = crate::background::approval(text)
+                && let Some(id) = confirm.only_background_review()
+            {
+                let decision = if yes { Decision::Run } else { Decision::Skip };
+                let _ = cmds.send(UiCommand::Confirm { id, decision });
+                return true;
+            }
+            match hub.intercept(text) {
+                Intercepted::ShowMe(id) => {
+                    let _ = cmds.send(UiCommand::Card {
+                        id,
+                        button: "show".into(),
+                    });
+                    true
+                }
+                Intercepted::StopBackground => {
+                    let _ = cmds.send(UiCommand::StopBackground);
+                    true
+                }
+                Intercepted::No => false,
+            }
+        }));
+    }
     let voice = Voice::new(&cfg, ui.clone());
+    voice.start_hands_free(coordinator.clone(), parts.model.clone());
+    {
+        let (voice, model) = (voice.clone(), parts.model.clone());
+        tokio::spawn(async move { voice.greet(model).await });
+    }
+    // A background step waiting for approval is asked aloud as well as on its card,
+    // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
+    if hub.is_some() && cfg.background.announce {
+        let voice = voice.clone();
+        confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
+            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+            tokio::spawn(async move { voice.speak(&question).await });
+        }));
+    }
+    // Start the screen stream now (silent once approved), so frames are ready by the
+    // first request and screenshots never need the flashing portal.
+    if cfg.control.screen_context
+        && let Some(desktop) = parts.desktop.clone()
+    {
+        tokio::spawn(async move {
+            if let Err(e) = desktop.warm_up().await {
+                tracing::info!("screen stream not started yet: {e}");
+            }
+        });
+    }
 
     // Fan agent events out to the panel and the speaker.
     {
-        let (ui, voice) = (ui.clone(), voice.clone());
+        let (ui, voice, hub, announce) = (
+            ui.clone(),
+            voice.clone(),
+            hub.clone(),
+            cfg.background.announce,
+        );
         tokio::spawn(async move {
+            let mut narrator = crate::narrate::Narrator::default();
             while let Some(event) = events_rx.recv().await {
-                if let AgentEvent::Reply { text, .. } = &event {
+                if let Some(hub) = &hub {
+                    hub.on_event(&event).await;
+                }
+                let quiet = cc_core::workers::is_background(event.worker()) && !announce;
+                if let Some(line) = narrator.line(&event)
+                    && !quiet
+                {
+                    let voice = voice.clone();
+                    tokio::spawn(async move { voice.narrate(&line).await });
+                }
+                if let AgentEvent::Reply { text, .. } = &event
+                    && !quiet
+                {
                     let (voice, text) = (voice.clone(), text.clone());
                     tokio::spawn(async move { voice.speak(&text).await });
                 }
@@ -80,11 +205,12 @@ async fn background(
 
     // Global shortcut (GNOME 48+); falls back to `cclinux toggle` bound in GNOME settings.
     {
-        let (cmds, ui, hotkey, voice_on) = (
+        let (cmds, ui, hotkey, voice_on, overlay) = (
             cmd_tx.clone(),
             ui.clone(),
             cfg.ui.hotkey.clone(),
             cfg.voice.mode != VoiceMode::Off,
+            overlay.clone(),
         );
         tokio::spawn(async move {
             match cc_desktop::portal::global_shortcuts::listen(&hotkey).await {
@@ -93,8 +219,12 @@ async fn background(
                         if id == cc_desktop::portal::global_shortcuts::STOP {
                             let _ = cmds.send(UiCommand::StopAll);
                         } else if voice_on {
-                            let _ = ui.send(UiEvent::Show).await;
+                            if overlay.is_none() {
+                                let _ = ui.send(UiEvent::Show).await;
+                            }
                             let _ = cmds.send(UiCommand::ToggleVoice);
+                        } else if let Some(o) = &overlay {
+                            crate::overlay::show_entry(o).await;
                         } else {
                             let _ = ui.send(UiEvent::Toggle).await;
                         }
@@ -134,12 +264,50 @@ async fn background(
                 let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
             }
             UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),
+            UiCommand::Card { id, button } => match &hub {
+                Some(hub) if Hub::is_handoff(id) => {
+                    let hub = hub.clone();
+                    tokio::spawn(async move { hub.card(id, &button).await });
+                }
+                Some(hub) if button == "peek" => hub.peek().await,
+                // A background task's approval card.
+                _ => confirmer.answer(
+                    id,
+                    match button.as_str() {
+                        "approve" | "run" => Decision::Run,
+                        "skip" => Decision::Skip,
+                        _ => Decision::Stop,
+                    },
+                ),
+            },
+            UiCommand::PeekBackground => match &hub {
+                Some(hub) => hub.peek().await,
+                None => {
+                    let _ = ui
+                        .send(UiEvent::Notice(
+                            "Background tasks are off: they need screen_context and allow_actions."
+                                .into(),
+                        ))
+                        .await;
+                }
+            },
+            UiCommand::StopBackground => {
+                coordinator.cancel_background();
+                confirmer.stop_background();
+                let _ = ui
+                    .send(UiEvent::Notice("Stopped the background task.".into()))
+                    .await;
+            }
             UiCommand::ShowPanel => {
                 let _ = ui.send(UiEvent::Show).await;
             }
             UiCommand::Quit => {
                 coordinator.cancel_all();
-                voice.stop();
+                coordinator.cancel_background();
+                if let Some(hub) = &hub {
+                    hub.desk.stop().await;
+                }
+                voice.shutdown();
                 ui.close();
                 break;
             }

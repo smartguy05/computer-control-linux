@@ -16,6 +16,8 @@ pub struct WhisperCli {
     /// Language code, or `auto`.
     pub language: String,
     pub threads: usize,
+    /// Vocabulary hint (e.g. the wake word), so names are spelled right.
+    pub prompt: Option<String>,
 }
 
 impl WhisperCli {
@@ -23,12 +25,22 @@ impl WhisperCli {
         let threads = std::thread::available_parallelism()
             .map(|n| n.get().min(8))
             .unwrap_or(4);
+        // English-only models (`*.en.bin`) must not be asked to detect the language.
+        let english_only = model
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().contains(".en."));
         Self {
             bin: bin.into(),
             model,
-            language: "auto".into(),
+            language: if english_only { "en" } else { "auto" }.into(),
             threads,
+            prompt: None,
         }
+    }
+
+    pub fn with_prompt(mut self, prompt: Option<String>) -> Self {
+        self.prompt = prompt.filter(|p| !p.trim().is_empty());
+        self
     }
 }
 
@@ -68,7 +80,11 @@ impl SpeechToText for WhisperCli {
         }
         let path = std::env::temp_dir().join(format!("cclinux-stt-{}.wav", std::process::id()));
         wav::write(&path, clip)?;
-        let output = tokio::process::Command::new(&self.bin)
+        let mut cmd = tokio::process::Command::new(&self.bin);
+        if let Some(p) = &self.prompt {
+            cmd.arg("--prompt").arg(p);
+        }
+        let output = cmd
             .args(["-m"])
             .arg(&self.model)
             .args(["-f"])
@@ -100,6 +116,15 @@ impl SpeechToText for WhisperCli {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn english_models_skip_language_detection() {
+        let en = WhisperCli::new("w", PathBuf::from("/m/ggml-base.en.bin"));
+        assert_eq!(en.language, "en");
+        let multi = WhisperCli::new("w", PathBuf::from("/m/ggml-base.bin"));
+        assert_eq!(multi.language, "auto");
+        assert_eq!(en.with_prompt(Some(" ".into())).prompt, None);
+    }
 
     #[test]
     fn cleans_output() {

@@ -10,6 +10,7 @@ max_tokens = 1024
 [voice]
 mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | live (speech-to-speech API)
 speak_replies = true
+narrate = true                  # say what happens out of sight ("Searching the web for …")
 whisper_bin = "whisper-cli"
 whisper_model = "~/.local/share/cclinux/models/ggml-base.en.bin"
 piper_bin = "piper"
@@ -18,11 +19,24 @@ live_provider = "openai"        # openai (Realtime) | gemini (Live)
 live_model = ""                 # empty = provider default
 live_voice = ""
 silence_ms = 900
+input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
+output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
+tts = "piper"                  # piper (local, free) | openai (natural voice, tiny cost per reply)
+tts_voice = ""                  # openai voices: marin, cedar, coral, sage, … (empty = marin)
+tts_style = ""
+wake = false                     # hands-free: say your wake word instead of clicking Talk
+wake_threshold = 0.45           # raise if it triggers by itself, lower if it misses you
+wake_verify = true              # double-check detections with whisper (fewer false wakes, ~1 s later chime)
+follow_up_ms = 30000            # after a reply, listen this long for a follow-up without the wake word
+follow_up_check_ms = 3000       # each follow-up is checked ("was that for me?"); accept it if the check takes longer
+greet = true                    # say a short hello naming the wake word at startup
+cue_volume = 1.0                # soft "listening" tock (only when you pause after the name); 0 = none, up to 2
 
 [control]
 screen_context = true           # send a screenshot with each request
 allow_actions = false           # let the model click/type/scroll/press keys
-confirm_each_step = true        # ask before every input action (keep this on)
+confirm = "every"               # every | risky (pause only before send/delete/buy…) | never
+review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
 pace = "standard"               # responsive | standard | guided
 max_steps = 20
 screenshot_max_side = 1568
@@ -32,3 +46,12 @@ jpeg_quality = 80
 tray = true
 hotkey = "<Super><Alt>space"    # suggested to GNOME; you can change it in the dialog
 output_dir = ""                 # charts, diagrams, drafts; empty = ~/Pictures/cclinux
+
+[background]
+# "In the background, …" or "meanwhile, …" runs on a hidden GNOME desktop with its own
+# screen, pointer and keyboard, so it never touches yours. Needs allow_actions above.
+enabled = true
+width = 1920                    # the hidden desktop's virtual monitor
+height = 1080
+idle_minutes = 10               # stop the hidden desktop after this long without a task
+announce = true                 # say the result aloud when a background task finishes

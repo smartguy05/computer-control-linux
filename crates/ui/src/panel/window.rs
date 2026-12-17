@@ -31,6 +31,16 @@ impl Panel {
                 self.confirm.ask(id, worker, &action);
                 self.window.present();
             }
+            UiEvent::Review {
+                id,
+                worker,
+                action,
+                reason,
+                seconds,
+            } => {
+                self.confirm.review(id, worker, &action, &reason, seconds);
+                self.window.present();
+            }
             UiEvent::Voice(v) => {
                 self.input.set_voice(v);
                 if v == VoiceState::Listening {
@@ -52,6 +62,20 @@ impl Panel {
                 self.input.entry.grab_focus();
             }
             UiEvent::Notice(t) => self.status.set_label(&t),
+            UiEvent::HandOff { title, summary, .. } => self
+                .transcript
+                .add(Kind::Assistant, &format!("[background] {title}: {summary}")),
+            UiEvent::Background(n) => {
+                if n > 0 {
+                    self.status
+                        .set_label(&format!("{n} background task(s) running"));
+                }
+            }
+            UiEvent::Peek(link) => {
+                if let Some(app) = self.window.application() {
+                    crate::peek::open(&app, link);
+                }
+            }
         }
     }
 

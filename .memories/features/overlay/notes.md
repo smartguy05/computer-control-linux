@@ -1,0 +1,12 @@
+# overlay: Notes
+
+> Skydive-style on-screen UI drawn by a GNOME Shell extension (`extension/cclinux-overlay@cclinux.dev`).
+
+- Normal Wayland apps can't draw always-on-top or over other windows on GNOME, so the shell draws it.
+- D-Bus: the extension owns `dev.cclinux.Overlay` at `/dev/cclinux/Overlay` (interface `dev.cclinux.Overlay1`, XML in `dbus.js`). The Rust proxy is in `desktop/src/shell/overlay.rs`.
+- `app/src/overlay.rs`: every UiEvent goes through the bridge. `Bridge::map` (pure, tested) turns it into overlay calls. With the overlay up, Confirm/Review go only to the overlay, and the GTK panel starts hidden (tray › Show, or the pill's history button).
+- Coordinates are fractions of the whole stage, the same as actions (assumes every monitor is shared).
+- Esc Esc: `global.display.grab_accelerator('Escape')` only while state is thinking/acting, released otherwise.
+- Install: `scripts/install-extension.sh` (pack + install + enable). New extensions load only after log out/in on Wayland.
+- 2026-12-16: v3 adds Card, SetBackground, CardResult and BackgroundClicked (background tasks, see ../background-tasks/). Card cards are sticky through Dismiss(0).
+- 2026-12-17: `Caption` roles `user`/`assistant` feed the pill's hidden transcript (button + expandable label in `pill.js`); `status`/`notice` still show as captions. States include `followup` (after a reply, no wake word needed). An older installed extension maps `followup` to idle and hides the pill, so reinstall it with the app.

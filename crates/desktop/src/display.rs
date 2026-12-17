@@ -1,8 +1,7 @@
 //! Monitor layout from Mutter's `org.gnome.Mutter.DisplayConfig` D-Bus API.
 //!
-//! The Screenshot portal captures every monitor in one image, while input goes to
-//! one monitor. We crop the screenshot to that monitor so the model's fractions
-//! line up with where clicks land.
+//! The Screenshot portal captures every monitor in one image. We crop it to the
+//! monitors shared for input, so the model's fractions line up with where clicks land.
 
 use crate::geometry::LogicalRect;
 use ashpd::zbus;
@@ -85,22 +84,7 @@ fn from_state(state: &State) -> Vec<MonitorRect> {
 
 /// Bounding box of all monitors.
 pub fn bounds(monitors: &[MonitorRect]) -> Option<LogicalRect> {
-    let min_x = monitors.iter().map(|m| m.rect.x).reduce(f64::min)?;
-    let min_y = monitors.iter().map(|m| m.rect.y).reduce(f64::min)?;
-    let max_x = monitors
-        .iter()
-        .map(|m| m.rect.x + m.rect.width)
-        .reduce(f64::max)?;
-    let max_y = monitors
-        .iter()
-        .map(|m| m.rect.y + m.rect.height)
-        .reduce(f64::max)?;
-    Some(LogicalRect {
-        x: min_x,
-        y: min_y,
-        width: max_x - min_x,
-        height: max_y - min_y,
-    })
+    LogicalRect::union(monitors.iter().map(|m| m.rect))
 }
 
 /// Pixel crop of `area` inside a full-desktop screenshot of `img_w` pixels wide.

@@ -1,6 +1,7 @@
-//! Runs the primary assistant's queue and spawns extra assistants.
+//! Runs the primary assistant's queue, the background queue (one task at a time
+//! on the back desk) and, without a back desk, extra assistants.
 
-use super::{MAX_WORKERS, Route, route};
+use super::{BACKGROUND_BASE, MAX_WORKERS, Route, route};
 use crate::event::{AgentEvent, WorkerId};
 use crate::session::{Agent, CancelFlag};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -9,6 +10,10 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 
 /// Builds a fresh [`Agent`] for each assistant.
 pub type AgentFactory = Arc<dyn Fn() -> Agent + Send + Sync>;
+
+/// Sees every request first; returns true when it handled it ("show me" after a
+/// background hand-off, "stop the background task").
+pub type Interceptor = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 struct Queued {
     generation: u64,
@@ -25,11 +30,82 @@ pub struct Coordinator {
     generation: Arc<AtomicU64>,
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
+    background: Option<Background>,
+    intercept: Mutex<Option<Interceptor>>,
+}
+
+/// The back desk's queue. Tasks run one at a time, each on a fresh agent.
+struct Background {
+    queue: UnboundedSender<(WorkerId, String, u64)>,
+    cancel: CancelFlag,
+    /// The task running now (0 = none).
+    current: Arc<AtomicUsize>,
+    /// Tasks submitted and not finished yet (running or queued).
+    pending: Arc<AtomicUsize>,
+    next_id: AtomicUsize,
+    /// Bumped by [`Coordinator::cancel_background`] so queued tasks are dropped.
+    generation: Arc<AtomicU64>,
+}
+
+impl Background {
+    fn start(factory: AgentFactory, events: UnboundedSender<AgentEvent>) -> Self {
+        let (tx, mut rx) = mpsc::unbounded_channel::<(WorkerId, String, u64)>();
+        let cancel = CancelFlag::new();
+        let current = Arc::new(AtomicUsize::new(0));
+        let pending = Arc::new(AtomicUsize::new(0));
+        let generation = Arc::new(AtomicU64::new(0));
+        let (c, cur, pend, gen_now) = (
+            cancel.clone(),
+            current.clone(),
+            pending.clone(),
+            generation.clone(),
+        );
+        tokio::spawn(async move {
+            while let Some((id, request, generation)) = rx.recv().await {
+                if generation == gen_now.load(Ordering::SeqCst) {
+                    c.reset();
+                    cur.store(id, Ordering::SeqCst);
+                    let mut agent = factory();
+                    let _ = agent.run_turn(id, &request, &events, &c).await;
+                    cur.store(0, Ordering::SeqCst);
+                }
+                pend.fetch_sub(1, Ordering::SeqCst);
+            }
+        });
+        Self {
+            queue: tx,
+            cancel,
+            current,
+            pending,
+            next_id: AtomicUsize::new(BACKGROUND_BASE),
+            generation,
+        }
+    }
+
+    fn submit(&self, request: String) -> WorkerId {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        self.pending.fetch_add(1, Ordering::SeqCst);
+        let generation = self.generation.load(Ordering::SeqCst);
+        let _ = self.queue.send((id, request, generation));
+        id
+    }
 }
 
 impl Coordinator {
-    /// Start the primary assistant (worker `0`).
+    /// Start the primary assistant (worker `0`). Background requests run on extra
+    /// assistants that share the desktop.
     pub fn new(factory: AgentFactory, events: UnboundedSender<AgentEvent>) -> Self {
+        Self::with_background(factory, None, events)
+    }
+
+    /// Like [`new`](Self::new), with background requests queued on agents from
+    /// `background` (the back desk), one at a time.
+    pub fn with_background(
+        factory: AgentFactory,
+        background: Option<AgentFactory>,
+        events: UnboundedSender<AgentEvent>,
+    ) -> Self {
+        let background = background.map(|f| Background::start(f, events.clone()));
         let (tx, mut rx) = mpsc::unbounded_channel::<Queued>();
         let primary_cancel = CancelFlag::new();
         let generation = Arc::new(AtomicU64::new(0));
@@ -52,7 +128,14 @@ impl Coordinator {
             generation,
             extras: Arc::new(Mutex::new(Vec::new())),
             next_id: AtomicUsize::new(1),
+            background,
+            intercept: Mutex::new(None),
         }
+    }
+
+    /// Let `f` handle requests before any assistant sees them.
+    pub fn set_interceptor(&self, f: Interceptor) {
+        *self.intercept.lock().unwrap() = Some(f);
     }
 
     /// Number of extra assistants currently running.
@@ -60,13 +143,33 @@ impl Coordinator {
         self.extras.lock().unwrap().len()
     }
 
-    /// Submit a request; returns the worker that will handle it.
+    /// Submit a request; returns the worker that will handle it (`0` too when the
+    /// interceptor handled it).
     pub fn submit(&self, request: &str) -> WorkerId {
+        self.try_submit(request).unwrap_or(0)
+    }
+
+    /// Like [`submit`](Self::submit), but says when nothing was queued because the
+    /// interceptor handled the request.
+    pub fn try_submit(&self, request: &str) -> Option<WorkerId> {
+        let intercept = self.intercept.lock().unwrap().clone();
+        if intercept.is_some_and(|f| f(request.trim())) {
+            return None;
+        }
+        Some(self.route(request))
+    }
+
+    fn route(&self, request: &str) -> WorkerId {
         match route(request) {
-            Route::Parallel(body) if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS => {
+            Route::Background(body) if !body.is_empty() && self.background.is_some() => {
+                self.background.as_ref().expect("checked").submit(body)
+            }
+            Route::Background(body)
+                if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS =>
+            {
                 self.spawn_extra(body)
             }
-            Route::Parallel(body) | Route::Primary(body) => {
+            Route::Background(body) | Route::Primary(body) => {
                 let generation = self.generation.load(Ordering::SeqCst);
                 let _ = self.primary.send(Queued {
                     generation,
@@ -90,9 +193,42 @@ impl Coordinator {
         id
     }
 
+    /// Background tasks running or queued.
+    pub fn background_pending(&self) -> usize {
+        self.background
+            .as_ref()
+            .map_or(0, |b| b.pending.load(Ordering::SeqCst))
+    }
+
+    /// Stop the running background task and drop queued ones.
+    pub fn cancel_background(&self) {
+        if let Some(b) = &self.background {
+            b.generation.fetch_add(1, Ordering::SeqCst);
+            b.cancel.cancel();
+        }
+    }
+
+    /// Hold (or release) the running background task between steps, while the
+    /// user takes over the back desk.
+    pub fn pause_background(&self, paused: bool) {
+        if let Some(b) = &self.background {
+            if paused {
+                b.cancel.pause();
+            } else {
+                b.cancel.resume();
+            }
+        }
+    }
+
     /// Stop one worker.
     pub fn cancel(&self, worker: WorkerId) {
-        if worker == 0 {
+        if super::is_background(worker) {
+            if let Some(b) = &self.background
+                && b.current.load(Ordering::SeqCst) == worker
+            {
+                b.cancel.cancel();
+            }
+        } else if worker == 0 {
             self.primary_cancel.cancel();
         } else if let Some((_, flag)) = self
             .extras
@@ -105,7 +241,8 @@ impl Coordinator {
         }
     }
 
-    /// Stop everything and drop queued requests.
+    /// Stop foreground work and drop queued requests. Background tasks keep going:
+    /// they never touch the user's screen ([`cancel_background`](Self::cancel_background)).
     pub fn cancel_all(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();

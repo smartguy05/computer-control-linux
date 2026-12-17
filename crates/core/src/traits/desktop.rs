@@ -26,6 +26,11 @@ pub struct AppInfo {
 pub trait Desktop: Send + Sync {
     /// Capture the screen the user works on.
     async fn screenshot(&self) -> Result<Screenshot>;
+    /// Get ready ahead of the first request (e.g. start the screen stream), so the
+    /// first screenshot is fast. Optional.
+    async fn warm_up(&self) -> Result<()> {
+        Ok(())
+    }
     /// Move the pointer.
     async fn move_pointer(&self, to: Point) -> Result<()>;
     /// Click (after moving to `at`).

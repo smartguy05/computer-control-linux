@@ -53,6 +53,14 @@ impl InputBar {
         self.mic.remove_css_class("live");
         let (icon, tip) = match state {
             VoiceState::Idle => ("audio-input-microphone-symbolic", "Talk"),
+            VoiceState::Armed => (
+                "audio-input-microphone-symbolic",
+                "Say your wake word (or click to talk)",
+            ),
+            VoiceState::FollowUp => (
+                "audio-input-microphone-symbolic",
+                "Still listening for a follow-up (no wake word needed)",
+            ),
             VoiceState::Listening => {
                 self.mic.add_css_class("listening");
                 ("media-record-symbolic", "Listening…")

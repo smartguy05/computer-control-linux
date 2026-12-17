@@ -1,1 +1,2 @@
 Answers are often read aloud: keep "message" short, plain and conversational, no markdown.
+Any step may add "say": one short spoken line the user hears as the step starts. Use it before work they cannot see, naming it naturally, e.g. {"action":"tool","name":"web_search","args":{"query":"weather tomorrow"},"say":"Checking tomorrow's weather."} or "say":"Looking through your documents for the lease." Leave it out of steps whose effect shows on screen.

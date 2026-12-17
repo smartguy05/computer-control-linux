@@ -16,6 +16,14 @@ pub enum Decision {
 #[async_trait]
 pub trait Confirmer: Send + Sync {
     async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision;
+
+    /// A step that is hard to undo, under `confirm = "risky"`. A UI may show a
+    /// countdown that runs it unless cancelled; the default asks like [`confirm`].
+    ///
+    /// [`confirm`]: Confirmer::confirm
+    async fn review(&self, worker: WorkerId, action: &Action, _reason: &str) -> Decision {
+        self.confirm(worker, action).await
+    }
 }
 
 /// Approves everything. Only used when `confirm_each_step` is off, and in tests.

@@ -19,7 +19,7 @@ mkdir -p "$BIN" "$APPS"
 echo "== system packages (sudo)"
 sudo apt-get update
 sudo apt-get install -y build-essential pkg-config cmake git curl \
-  libgtk-4-dev libasound2-dev libdbus-1-dev \
+  libgtk-4-dev libasound2-dev libdbus-1-dev libpipewire-0.3-dev libclang-dev \
   xdg-desktop-portal xdg-desktop-portal-gnome libglib2.0-bin \
   gnome-shell-extension-appindicator espeak-ng pipx
 
@@ -60,6 +60,8 @@ if [ "$VOICE" = 1 ]; then
 fi
 
 gnome-extensions enable ubuntu-appindicators@ubuntu.com 2>/dev/null || true
+echo "== overlay (GNOME Shell extension)"
+scripts/install-extension.sh
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "NOTE: add $BIN to your PATH" ;; esac
 cat <<MSG
 
@@ -67,5 +69,7 @@ Installed. Next:
   cclinux key set anthropic      # or openai / gemini
   cclinux doctor --screenshot --input
   cclinux                        # or open "Computer Control" from the app grid
-Edit $CONF to enable screen context and actions.
+  cclinux wakeword setup         # hands-free: record your wake phrase
+Edit $CONF to enable screen context, actions and the wake word.
+Log out and back in once so GNOME loads the overlay extension.
 MSG

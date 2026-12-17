@@ -2,7 +2,7 @@
 
 use super::resample::{f32_to_i16, resample, to_mono};
 use cc_core::{CoreError, Result};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +21,22 @@ impl Drop for Microphone {
 }
 
 impl Microphone {
+    /// A handle that owns no device (tests).
+    #[cfg(test)]
+    pub(crate) fn dummy() -> Self {
+        Self {
+            stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     /// Open the default input device.
     pub fn start(rate: u32) -> Result<(Self, mpsc::UnboundedReceiver<Vec<i16>>)> {
+        Self::start_on("", rate)
+    }
+
+    /// Open the input device whose name contains `device` (empty = default).
+    pub fn start_on(device: &str, rate: u32) -> Result<(Self, mpsc::UnboundedReceiver<Vec<i16>>)> {
+        let device = device.to_string();
         let (tx, rx) = mpsc::unbounded_channel();
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
@@ -30,7 +44,7 @@ impl Microphone {
         std::thread::Builder::new()
             .name("cclinux-mic".into())
             .spawn(move || {
-                let stream = match open(rate, tx) {
+                let stream = match open(&device, rate, tx) {
                     Ok(s) => s,
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -51,11 +65,8 @@ impl Microphone {
     }
 }
 
-fn open(rate: u32, tx: mpsc::UnboundedSender<Vec<i16>>) -> Result<cpal::Stream> {
-    let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| CoreError::Audio("no microphone found".into()))?;
+fn open(wanted: &str, rate: u32, tx: mpsc::UnboundedSender<Vec<i16>>) -> Result<cpal::Stream> {
+    let device = super::device::find(true, wanted)?;
     let config = device
         .default_input_config()
         .map_err(|e| CoreError::Audio(e.to_string()))?;

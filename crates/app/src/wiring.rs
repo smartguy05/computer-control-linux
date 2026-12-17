@@ -3,11 +3,11 @@
 use crate::confirm::TerminalConfirmer;
 use crate::secrets;
 use cc_core::AgentEvent;
-use cc_core::config::Config;
+use cc_core::config::{Config, ProviderKind};
 use cc_core::session::{
     Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, History, ToolBox,
 };
-use cc_core::traits::{ChatModel, Desktop};
+use cc_core::traits::{ChatModel, Desktop, Tool};
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 use std::sync::Arc;
 
@@ -18,6 +18,42 @@ pub struct Parts {
     pub desktop: Option<Arc<dyn Desktop>>,
     pub tools: ToolBox,
     pub settings: AgentSettings,
+    /// The back desk for background tasks, when they can run (see [`back_desk`]).
+    pub back: Option<cc_desktop::backdesk::BackDesktop>,
+    web_search: Option<Arc<dyn Tool>>,
+    output_dir: String,
+}
+
+/// Web search when an OpenAI key is available (it uses OpenAI's hosted search, so
+/// lookups need not drive the browser).
+fn web_search(cfg: &Config) -> Option<Arc<dyn Tool>> {
+    let key = secrets::get(ProviderKind::OpenAi)?;
+    let model = if cfg.model.provider == ProviderKind::OpenAi && cfg.model.endpoint.is_empty() {
+        cfg.model.model_id().to_string()
+    } else {
+        ProviderKind::OpenAi.default_model().to_string()
+    };
+    Some(Arc::new(cc_providers::openai::WebSearch::new(
+        key, model, None,
+    )))
+}
+
+/// The built-in tools, plus web search.
+fn tools(cfg: &Config, search: &Option<Arc<dyn Tool>>) -> Vec<Arc<dyn Tool>> {
+    let mut tools = cc_tools::default_tools(&cfg.ui.output_dir);
+    tools.extend(search.clone());
+    tools
+}
+
+/// Background tasks need the back desk to be enabled, a Wayland session, and
+/// screen context, actions and a vision model, since they work by looking and
+/// clicking.
+pub fn back_desk_wanted(cfg: &Config, wayland: bool, vision: bool) -> bool {
+    cfg.background.enabled
+        && wayland
+        && vision
+        && cfg.control.screen_context
+        && cfg.control.allow_actions
 }
 
 impl Parts {
@@ -35,21 +71,55 @@ impl Parts {
         if !wayland && cfg.control.screen_context {
             tracing::warn!("not a Wayland session: screen context and input are unavailable");
         }
+        let back = back_desk_wanted(cfg, wayland, model.supports_vision())
+            .then(|| crate::back::desk(cfg))
+            .transpose()?
+            .map(|desk| crate::back::desktop(cfg, desk));
+        let search = web_search(cfg);
         Ok(Self {
             model,
             desktop,
-            tools: ToolBox::new(cc_tools::default_tools(&cfg.ui.output_dir)),
+            tools: ToolBox::new(tools(cfg, &search)),
             settings: AgentSettings::from(cfg),
+            back,
+            web_search: search,
+            output_dir: cfg.ui.output_dir.clone(),
+        })
+    }
+
+    /// A fresh background agent on the back desk (`None` without one). Its risky
+    /// steps always wait for the user's approval, whatever `control.confirm` says.
+    pub fn background_agent(
+        &self,
+        confirmer: Arc<dyn Confirmer>,
+        sink: cc_tools::handoff::HandOffSink,
+    ) -> Option<Agent> {
+        let back = self.back.clone()?;
+        let mut tools = cc_tools::background_tools(&self.output_dir, back.clone(), sink);
+        tools.extend(self.web_search.clone());
+        let mut settings = self.settings.clone();
+        settings.background = true;
+        settings.screen_context = true;
+        settings.confirm = cc_core::config::ConfirmPolicy::Risky;
+        settings.max_steps = settings.max_steps.max(40);
+        Some(Agent {
+            model: self.model.clone(),
+            desktop: Some(Arc::new(back) as Arc<dyn Desktop>),
+            tools: ToolBox::new(tools),
+            confirmer,
+            settings,
+            history: History::default(),
         })
     }
 
     /// A fresh assistant using `confirmer` for input approval.
     pub fn agent(&self, confirmer: Arc<dyn Confirmer>) -> Agent {
-        let confirmer: Arc<dyn Confirmer> = if self.settings.confirm_each_step {
-            confirmer
-        } else {
-            Arc::new(AutoConfirm)
-        };
+        let confirmer: Arc<dyn Confirmer> =
+            if self.settings.confirm == cc_core::config::ConfirmPolicy::Never {
+                Arc::new(AutoConfirm)
+            } else {
+                confirmer
+            };
         Agent {
             model: self.model.clone(),
             desktop: self.desktop.clone(),
@@ -87,4 +157,25 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
     let _ = printer.await;
     println!("{}", result?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn back_desk_needs_control_and_vision() {
+        let mut cfg = Config::default();
+        assert!(
+            !back_desk_wanted(&cfg, true, true),
+            "safety defaults keep it off"
+        );
+        cfg.control.screen_context = true;
+        cfg.control.allow_actions = true;
+        assert!(back_desk_wanted(&cfg, true, true));
+        assert!(!back_desk_wanted(&cfg, false, true), "needs Wayland");
+        assert!(!back_desk_wanted(&cfg, true, false), "needs a vision model");
+        cfg.background.enabled = false;
+        assert!(!back_desk_wanted(&cfg, true, true));
+    }
 }

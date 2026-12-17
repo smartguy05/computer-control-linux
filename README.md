@@ -59,7 +59,64 @@ consent dialogs.
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |
-| Parallel task | start a request with "meanwhile …" (up to 3 assistants) |
+| Background task | "In the background, find …" or "… in the background" (also "meanwhile …"); runs on a hidden desktop |
+| See a background task | click the pill's "1 background task" chip, or Peek on its card |
+| Hands-free | `cclinux wakeword setup` once (say your phrase 6 times), then `wake = true` under `[voice]` |
+| Try the reply voice | `cclinux say --engine openai --voice cedar "Hello there"` |
+| Stop the agent | the pill's stop button, or press `Esc` twice while it works |
+
+### Background tasks
+Say "in the background, compare the three cheapest flights to Denver" (or end a request with "in the
+background") and keep working. Juniper runs it on a **back desk**: a hidden GNOME desktop with its own
+screen, pointer, keyboard and windows, started on demand (about 2 s) and stopped after
+`background.idle_minutes`. Nothing moves on your screen.
+
+- Its Chrome starts with a fresh, logged-out profile each task, deleted afterwards.
+- A step that sends, submits, buys or deletes waits for your approval on a card, with no countdown.
+- When it is done, Juniper says the result, and a card offers **Show me** (opens the page in your own
+  browser; saying "show me" works too), **Report** (a self-contained page in
+  `~/Pictures/cclinux/reports/` with the findings, links and a final screenshot), **Peek** and **Dismiss**.
+- **Peek** opens "Juniper's desk", a live view of the back desk. Click it, or press **Take over**, to use it
+  yourself; the task waits until you **Hand back**.
+- "Stop the background task" stops it. `Esc` twice only stops work on your own screen.
+
+It needs `screen_context` and `allow_actions` on. Try it with `cclinux doctor --background`,
+`cclinux back shot /tmp/desk.jpg --url https://example.com`, or `cclinux ask --background "…"`.
+No VM is involved: it is a second `gnome-shell --headless` under your user, on its own D-Bus session and
+runtime folder, so it shares your files and apps but never your screen or settings.
+
+### Overlay
+With the GNOME Shell extension installed (`scripts/install-extension.sh`, then log out and back in), the
+assistant appears as a small pill at the top of the screen instead of a window. The pill shows its
+state, short status lines, a text box (click the caption), highlights over other apps, the agent's cursor,
+and a review card that counts down before any step that sends, deletes or buys
+(`control.confirm = "risky"`). What you said and what it answered are not shown as it talks: a small
+speech-bubble button appears instead, which opens the transcript in the pill (click again or `Esc` to
+close). It goes away about 30 s after things go quiet. The panel is still available as a history window
+from the tray.
+
+### What you hear
+- Say the command in one breath ("Juniper, open a new tab") and there is no sound: the pill turns blue
+  and it just happens. Pause after the name and a soft tock tells you it is listening
+  (`voice.cue_volume`, 0 to turn it off; try it with `cclinux say --cue`).
+- Work you can't see is announced first ("Checking tomorrow's weather…"), a task of several steps gets
+  a one-line summary up front and "All done" at the end, and a highlight comes with its location in
+  words ("top right of your left monitor"). A single visible step stays silent. `voice.narrate = false`
+  keeps only the answers.
+- At startup it says a short hello that names the wake word, a new one each time (`voice.greet = false`
+  turns it off).
+- After a reply it keeps listening for `voice.follow_up_ms` (30 s) without the wake word; the dot
+  breathes softly in blue meanwhile. Each thing it hears is checked first ("was that said to me?"), so
+  "hmm, I'll have to think about that" does nothing and the window keeps running. A follow-up that
+  starts with the name is always taken. If the check takes longer than `voice.follow_up_check_ms` it
+  accepts the speech, so a real question is never lost.
+- A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
+  use the card), says if it fails, and reads its summary when it is done.
+
+### Privacy and cost
+The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
+transcribed request goes to the model. `voice.tts = "openai"` sends reply text to OpenAI for a natural
+voice, at a small cost per reply. `piper` is the free, offline alternative.
 
 Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to create one, and see
 [`packaging/config.example.toml`](packaging/config.example.toml) for every option.

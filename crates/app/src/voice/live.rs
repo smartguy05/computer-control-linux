@@ -1,0 +1,137 @@
+//! Live speech-to-speech sessions (OpenAI Realtime / Gemini Live).
+
+use super::Voice;
+use cc_audio::io::resample::{f32_to_i16, i16_to_f32, resample};
+use cc_core::AgentEvent;
+use cc_core::session::Agent;
+use cc_core::session::live::{self, LiveCall};
+use cc_core::traits::RealtimeEvent;
+use cc_core::traits::realtime::RealtimeConfig;
+use cc_ui::{UiEvent, VoiceState};
+use tokio::sync::mpsc::UnboundedSender;
+
+fn resample_i16(pcm: &[i16], from: u32, to: u32) -> Vec<i16> {
+    if from == to {
+        return pcm.to_vec();
+    }
+    f32_to_i16(&resample(&i16_to_f32(pcm), from, to))
+}
+
+impl Voice {
+    pub(super) async fn run_live(
+        &self,
+        agent: Agent,
+        events: UnboundedSender<AgentEvent>,
+    ) -> anyhow::Result<()> {
+        let provider = match self.cfg.voice.live_provider {
+            cc_core::config::LiveProvider::OpenAi => cc_core::config::ProviderKind::OpenAi,
+            cc_core::config::LiveProvider::Gemini => cc_core::config::ProviderKind::Gemini,
+        };
+        let key = crate::secrets::get(provider).ok_or_else(|| {
+            anyhow::anyhow!(
+                "live voice needs a {} key: run `cclinux key set {}`",
+                provider.key_name(),
+                provider.key_name()
+            )
+        })?;
+        let speaker = self
+            .speaker
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("no audio output device"))?;
+        let model = cc_providers::realtime_model(&self.cfg.voice, key);
+        let control = self.cfg.control.screen_context && self.cfg.control.allow_actions;
+        let docs: Vec<String> = agent
+            .tools
+            .docs()
+            .into_iter()
+            .map(|d| format!("{}: {}", d.name, d.usage))
+            .collect();
+        let names = agent.tools.names();
+        let config = RealtimeConfig {
+            instructions: live::live_instructions(control, &docs),
+            voice: (!self.cfg.voice.live_voice.is_empty())
+                .then(|| self.cfg.voice.live_voice.clone()),
+            tools: live::declarations(&names),
+        };
+        self.notice(format!("Connecting to {}…", model.name()));
+        let mut session = model.connect(config).await?;
+        let mut incoming = session.events();
+        let hub = self.hub()?;
+        let mut chunks = hub.subscribe();
+        let (hub_rate, in_rate) = (hub.rate(), session.input_rate());
+        let out_rate = session.output_rate();
+        self.state(VoiceState::Live);
+        self.notice("Live: just talk. Click the mic to end.");
+        let mut batch: Vec<i16> = Vec::new();
+        let batch_len = session.input_rate() as usize / 10; // 100 ms
+        loop {
+            tokio::select! {
+                Some(chunk) = chunks.recv() => {
+                    batch.extend(resample_i16(&chunk, hub_rate, in_rate));
+                    if batch.len() >= batch_len {
+                        session.send_audio(&batch).await?;
+                        batch.clear();
+                    }
+                }
+                event = incoming.recv() => {
+                    let Some(event) = event else { break };
+                    match event {
+                        RealtimeEvent::Audio(pcm) => speaker.push(&pcm, out_rate),
+                        RealtimeEvent::SpeechStarted => speaker.interrupt(),
+                        RealtimeEvent::UserTranscript(t) if !t.trim().is_empty() => { let _ = self.ui.send(UiEvent::UserSaid(t)).await; }
+                        RealtimeEvent::AssistantTranscript(t) => { let _ = self.ui.send(UiEvent::AssistantPartial(t)).await; }
+                        RealtimeEvent::ToolCall { call_id, name, arguments } => {
+                            let output = self.live_call(&agent, &mut *session, &name, &arguments, &events).await;
+                            session.send_tool_result(&call_id, &name, &output).await?;
+                        }
+                        RealtimeEvent::TurnComplete => { let _ = events.send(AgentEvent::Finished { worker: 0 }); }
+                        RealtimeEvent::Error(e) => self.notice(format!("Live: {e}")),
+                        RealtimeEvent::Closed => break,
+                        RealtimeEvent::UserTranscript(_) => {}
+                    }
+                }
+            }
+        }
+        drop(chunks);
+        let _ = session.close().await;
+        Ok(())
+    }
+
+    async fn live_call(
+        &self,
+        agent: &Agent,
+        session: &mut dyn cc_core::traits::RealtimeSession,
+        name: &str,
+        arguments: &str,
+        events: &UnboundedSender<AgentEvent>,
+    ) -> String {
+        match live::decode(name, arguments) {
+            LiveCall::Look => {
+                let Some(desktop) = agent
+                    .desktop
+                    .as_ref()
+                    .filter(|_| self.cfg.control.screen_context)
+                else {
+                    return "screen context is off in settings".into();
+                };
+                match desktop.screenshot().await {
+                    Ok(shot) => {
+                        let _ = events.send(AgentEvent::Screen {
+                            worker: 0,
+                            jpeg: shot.jpeg.clone().into(),
+                            width: shot.width,
+                            height: shot.height,
+                        });
+                        match session.send_image(&shot.jpeg).await {
+                            Ok(()) => "screenshot attached".into(),
+                            Err(e) => format!("error: {e}"),
+                        }
+                    }
+                    Err(e) => format!("error: {e}"),
+                }
+            }
+            LiveCall::Act(action) => live::run_action(agent, 0, action, events).await,
+            LiveCall::Invalid(e) => e,
+        }
+    }
+}

@@ -20,8 +20,12 @@ portals** (`xdg-desktop-portal-gnome`), called with [ashpd](https://crates.io/cr
 - If a call fails, the session is dropped and reconnects on the next action, using the restore token.
 
 ## Multi-monitor
-Screenshots cover the whole desktop. They are cropped to the monitor that the input stream targets, or
-to the primary monitor, so fractions always refer to one monitor.
+The RemoteDesktop dialog lets the user share one or more monitors (`set_multiple(true)`), one
+ScreenCast stream each. Screenshots cover the whole desktop and are cropped to the bounding box of
+the shared monitors (the whole desktop before input connects). Fractions are of that frame: the app
+turns them into a global logical point and sends motion to the stream under it, in its local
+coordinates (`layout.rs`). A point on a gap or on an unshared monitor is refused, not guessed.
+To change which monitors are shared, delete the restore token and run `cclinux doctor --input`.
 
 ## GNOME limits (by design, not bugs)
 - **No always-on-top or overlay windows** for normal clients, so there is no on-screen pointer or

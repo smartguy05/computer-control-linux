@@ -1,13 +1,18 @@
-# CLAUDE.md: guide for AI coding agents
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 `AGENTS.md` is a symlink to this file. Read this first, then the `.memories/` folder for the area you
 are touching.
 
 ## What this is
-`cclinux` is a Rust voice and vision desktop assistant for Ubuntu 26.04, GNOME and Wayland. It takes a
-screenshot, asks a model for **one JSON action**, has the user confirm it, injects input through XDG
-portals, and repeats. Voice runs either as a local pipeline (whisper.cpp → model → piper) or through
-live speech-to-speech APIs (OpenAI Realtime, Gemini Live).
+`cclinux` is a Rust voice and vision desktop assistant for Ubuntu 26.04, GNOME and Wayland, modelled
+on OpenAI Skydive. It captures the screen, asks a model for **one JSON action**, confirms the step when
+policy requires it, injects input through XDG portals, and repeats.
+
+Voice runs either as a local pipeline (wake word → whisper.cpp → model → OpenAI or piper voice) or
+through live speech-to-speech APIs (OpenAI Realtime, Gemini Live). The on-screen UI is a GNOME Shell
+extension (`extension/`), and the GTK panel is a fallback and history window.
 
 ## Crate map (dependencies point inward to `cc-core`)
 ```
@@ -15,28 +20,68 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel
   session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge
-  workers/          Coordinator (≤3 parallel assistants), routing ("meanwhile …")
+  workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …")
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths
   testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
 crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP) + realtime/{openai,gemini} (WebSocket)
-crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, display (Mutter), input/keysym, apps/
-crates/audio      cc-audio      io/{capture,playback,resample} (cpal), vad, record, stt/whisper, tts/{piper,espeak}
-crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch), drafts/ (.eml), svg → png (resvg)
-crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), tray (ksni), messages
-crates/app        cclinux       the binary: cli, daemon, wiring, voice, ipc, confirm, secrets, doctor
+crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
+                                shell/overlay (D-Bus client for the extension), display (Mutter), input/ (keysym, chords),
+                                apps/, backdesk/ (hidden headless desktop for background tasks)
+crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
+                                tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
+crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
+                                handoff/ (background result + report page), svg → png (resvg)
+crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray, messages
+crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate}, overlay/ (bridge),
+                                background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
+extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
 together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
+
+## How the pieces connect (read several files to see this)
+- **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
+  overlay extension (D-Bus `dev.cclinux.Overlay1` v3, XML in `extension/.../dbus.js`) and to the GTK panel.
+  `Bridge::map` is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
+  panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
+- **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
+  maps to it). Under `risky`, `core/src/action/risk.rs` decides which steps get `Confirmer::review`
+  (countdown card, auto-run unless cancelled). The model can flag steps with `"review": true`.
+- **Screen**: the RemoteDesktop+ScreenCast session (`portal/remote_desktop.rs`) is used for input
+  **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,
+  and `capture/frame.rs` composes the monitors. The Screenshot portal (which flashes and plays a sound)
+  is only a fallback. The daemon calls `Desktop::warm_up` at startup.
+- **Background tasks**: "in the background …" goes to the coordinator's background queue, which runs
+  one fresh agent at a time on the **back desk** (`desktop/src/backdesk/`). That is a headless
+  gnome-shell in its own `dbus-run-session` and `XDG_RUNTIME_DIR`, driven through Mutter's private
+  RemoteDesktop and ScreenCast APIs (no portal dialog). The agent ends with the `hand_off` tool;
+  `app/src/background/` turns that into a card, speech and a report. Background events never drive the
+  pill (`overlay/bridge.rs`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
+- **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
+  into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
+  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`), then a follow-up window.
+  Replies stream through `Fallback(OpenAI RealtimeTts → piper → espeak)`. `RealtimeTts`
+  (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
+  `/v1/audio/speech` models shut down on 2027-01-06.
 
 ## Commands
 ```bash
 scripts/dev-check.sh                 # fmt --check, clippy -D warnings, tests (what CI runs)
 cargo test -p cc-core                # fast: the agent loop against mocks
+cargo test -p cc-audio wake::enroll  # one module's tests (filter by path or test name)
 cargo run -p cclinux -- --demo ask "draw a bar chart"   # end-to-end without a key or desktop
-cargo run -p cclinux -- doctor
+cargo run -p cclinux -- doctor [--screenshot] [--input] [--background]  # --screenshot saves $TMPDIR/cclinux-doctor.jpg
+cargo run -p cclinux -- back shot /tmp/d.jpg --url https://example.com   # start the back desk, open a page, capture, stop
+cargo run -p cclinux -- ask --background "find X"                       # one background task in the terminal
+cargo run -p cclinux -- say --engine openai --voice cedar "hello"   # try the reply voice
+cargo run -p cclinux -- wakeword setup --phrase "juniper"          # record a wake word (needs a mic)
+scripts/install-extension.sh         # pack + install the overlay; GNOME loads it after log out/in
 ```
-Build deps (Ubuntu): `libgtk-4-dev libasound2-dev libdbus-1-dev pkg-config`.
+Build deps (Ubuntu): `libgtk-4-dev libasound2-dev libdbus-1-dev libpipewire-0.3-dev libclang-dev pkg-config`.
+
+To run the installed copy after a change: `cargo build --release -p cclinux`, stop the running
+`cclinux run`, `install -m 755 target/release/cclinux ~/.local/bin/cclinux`, and start it again.
 
 ## Conventions
 - **TDD**: write or extend a test first. Core logic is tested against `cc_core::testing` mocks, HTTP
@@ -48,18 +93,30 @@ Build deps (Ubuntu): `libgtk-4-dev libasound2-dev libdbus-1-dev pkg-config`.
 - **Secrets**: API keys come only from env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
   `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Never put them in config, logs, errors or tests.
   `http.rs` redacts `key=`.
-- **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm_each_step=true`.
+- **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
+  `voice.wake=false`, `voice.tts=piper`. Only a user's own config turns them on.
   The model never types passwords (prompt rule), and window titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
-  (`ProviderKind::default_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`).
+  (`ProviderKind::default_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
   They go stale fast, so check them against the provider docs.
 - The action protocol is a public contract. If you change it, update `prompt/templates/*.md`,
-  `docs/ACTIONS.md` and the parser tests together.
+  `docs/ACTIONS.md`, `core/src/session/live.rs` (the live tool schema) and the parser tests together.
+- The overlay D-Bus interface is a contract too. Change `extension/.../dbus.js` (XML), its handler in
+  `extension.js` and `desktop/src/shell/overlay.rs` together.
+- `Cargo.lock` pins `half` to 2.4.1: rustpotter's old candle-core does not build with newer `half`.
 
 ## Things that cannot be tested in CI or containers
 Portals, GNOME dialogs, audio devices, whisper/piper binaries and live APIs. Use
 `docs/TROUBLESHOOTING.md` (manual checklist) on a real Ubuntu desktop and record results in
 `.memories`.
+
+The extension can be exercised in a throwaway headless shell:
+`gnome-shell --headless --virtual-monitor 1920x1080 --wayland --no-x11` inside `dbus-run-session`, then
+call its methods with `gdbus`. **Set `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
+`GSETTINGS_BACKEND=keyfile` *before* `dbus-run-session`.** Otherwise the private bus's dconf-service writes
+to the user's real `~/.config/dconf`. GNOME 50 removed `affectsInputRegion` from `addChrome`, so
+full-screen non-interactive layers go straight into `uiGroup`. Details are in
+`.memories/features/overlay/gotchas.md`.
 
 ## Memories (`.memories/`)
 Working knowledge that outlives a session. **Update it as you work, not just at the end.**

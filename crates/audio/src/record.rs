@@ -15,6 +15,17 @@ pub async fn record_utterance(
     cfg: VadConfig,
     wait_for_speech: Duration,
 ) -> Result<AudioClip> {
+    record_utterance_with(chunks, cfg, wait_for_speech, |_, _| {}).await
+}
+
+/// [`record_utterance`], calling `on_frame` with every 20 ms frame and what the VAD
+/// made of it (used to decide whether the user paused after the wake word).
+pub async fn record_utterance_with(
+    chunks: &mut UnboundedReceiver<Vec<i16>>,
+    cfg: VadConfig,
+    wait_for_speech: Duration,
+    mut on_frame: impl FnMut(&[i16], VadEvent),
+) -> Result<AudioClip> {
     let mut vad = Vad::new(cfg);
     let pre_roll = (cfg.sample_rate as usize * 300) / 1000;
     let mut samples: Vec<i16> = Vec::new();
@@ -37,7 +48,9 @@ pub async fn record_utterance(
         while pending.len() >= frame {
             let f: Vec<i16> = pending.drain(..frame).collect();
             samples.extend_from_slice(&f);
-            match vad.push(&f) {
+            let event = vad.push(&f);
+            on_frame(&f, event);
+            match event {
                 VadEvent::SpeechEnd => {
                     return Ok(AudioClip {
                         samples,
@@ -82,6 +95,38 @@ mod tests {
             clip.seconds()
         );
         assert!(clip.samples.contains(&9000));
+    }
+
+    #[tokio::test]
+    async fn the_hook_sees_every_frame_and_the_speech_start() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let loud: Vec<i16> = (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect();
+        for _ in 0..10 {
+            tx.send(vec![0; 320]).unwrap();
+        }
+        for _ in 0..25 {
+            tx.send(loud.clone()).unwrap();
+        }
+        for _ in 0..60 {
+            tx.send(vec![0; 320]).unwrap();
+        }
+        let (mut frames, mut starts) = (0, 0);
+        record_utterance_with(
+            &mut rx,
+            VadConfig::default(),
+            Duration::from_secs(1),
+            |f, e| {
+                assert_eq!(f.len(), 320);
+                frames += 1;
+                starts += usize::from(e == VadEvent::SpeechStart);
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(starts, 1);
+        assert!(frames > 35, "{frames}");
     }
 
     #[tokio::test]

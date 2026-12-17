@@ -13,6 +13,7 @@ async-trait = "0.1.92"
 cc-core.workspace = true
 cpal = "0.18.2"
 hound = "3.5.1"
+rustpotter = "3.0.2"
 tokio = { version = "1.54.2", features = ["process", "sync", "rt", "time", "io-util", "fs"] }
 tracing = "0.1.45"
 

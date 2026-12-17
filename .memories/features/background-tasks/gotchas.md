@@ -1,0 +1,25 @@
+# Background tasks: gotchas
+
+- Mutter sessions die with the D-Bus connection that made them: `gdbus call` one-liners can't hold one
+  (use a persistent client; `MutterSession` keeps `_conn`).
+- `org.gnome.Shell.Screenshot` on the headless shell answers "Screenshot is not allowed". Use the ScreenCast stream.
+- **Still screens send no frames**, and `ScreenCapture` only copies a frame when asked: a window that appeared
+  between looks was missed (blank desk in screenshots). `BackDesktop::frame` nudges the embedded pointer 1 px
+  first. Found 2026-12-16 with Calculator and Files.
+- Every gnome-shell writes `$XDG_RUNTIME_DIR/gnome-shell-disable-extensions` for its first 60 s. If the user's
+  real shell crashes while it exists, GNOME's systemd unit disables their extensions. A back desk killed early
+  leaves it behind, hence the private `XDG_RUNTIME_DIR`. The private dir also holds the document portal's
+  FUSE mount `doc/`: **never `remove_dir_all` it**. Only `cclinux-back-*` files are cleaned.
+- D-Bus activated apps (Nautilus, Calculator) start from the private bus with its environment:
+  `UpdateActivationEnvironment` must provide WAYLAND_DISPLAY (absolute path). Set DISPLAY="" too: a
+  DISPLAY=:0 would put X11 apps on the user's screen.
+- `gio launch`'s app inherits gio's stdout/stderr: waiting with `.output()` on a pipe hangs forever. Use
+  `.status()` with output to `apps.log`.
+- Chrome's DevTools server ignores HTTP/1.0 requests and keeps the connection open: send HTTP/1.1 with
+  `Host: 127.0.0.1:PORT` and read Content-Length bytes.
+- Processes spawned by cclinux live in cclinux's process group unless moved: apps now join the shell's group
+  (`process_group(pgid)`), so a reap or a stop ends Chrome too.
+- "Files" matches Nemo on this machine (it's the user's default file manager, per `xdg-mime`), not Nautilus.
+- The headless shell starts in the activities overview; the prompt says to press escape when no window is open.
+- **Unverified on the desktop yet** (needs a daemon restart plus a log-out/in for overlay v3): the card and chip
+  in the real shell, "show me" by voice, the peek window and take-over, the notify-send fallback, and the idle stop.

@@ -1,0 +1,216 @@
+// cclinux overlay: draws the assistant's UI over the desktop (a normal Wayland app
+// cannot). Talks to the cclinux app over D-Bus; does nothing when it is not running.
+
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {Annotations} from './annotations.js';
+import {Card} from './card.js';
+import {OverlayService} from './dbus.js';
+import {Pill} from './pill.js';
+
+/** Two Escape presses within this window stop the agent. */
+const DOUBLE_ESC_MS = 600;
+/** Agent states during which Escape is captured for the double-press stop. */
+const BUSY = new Set(['thinking', 'acting']);
+/** Longest FocusNext window the app may ask for. */
+const MAX_FOCUS_MS = 15000;
+
+export default class CclinuxOverlay extends Extension {
+    enable() {
+        this._cards = new Map();
+        this._annotations = new Annotations();
+        this._pill = new Pill({
+            onStop: () => this._service.emit('Stop'),
+            onTalk: () => this._service.emit('Talk'),
+            onSubmit: text => this._service.emit('TextSubmitted', '(s)', [text]),
+            onHistory: () => this._service.emit('OpenHistory'),
+            onBackground: () => this._service.emit('BackgroundClicked'),
+        });
+        this._service = new OverlayService(this);
+        this._escAction = 0;
+        this._lastEsc = 0;
+        this._accelId = global.display.connect('accelerator-activated', (_d, action) => {
+            if (action === this._escAction)
+                this._onEscape();
+        });
+        // An app the user asked for that is already running asks for attention
+        // instead of showing its window (GNOME's "… is ready" banner). Within a
+        // FocusNext window, bring such windows straight to the front.
+        this._focusUntil = 0;
+        this._attentionIds = ['window-demands-attention', 'window-marked-urgent'].map(sig =>
+            global.display.connect(sig, (_d, win) => this._onAttention(win)));
+    }
+
+    disable() {
+        this._releaseEscape();
+        global.display.disconnect(this._accelId);
+        for (const id of this._attentionIds)
+            global.display.disconnect(id);
+        for (const card of this._cards.values())
+            card.destroy();
+        this._cards.clear();
+        this._service.destroy();
+        this._pill.destroy();
+        this._annotations.destroy();
+        this._service = this._pill = this._annotations = null;
+    }
+
+    // ---- Esc Esc to stop (only while the agent is working) ----
+
+    _grabEscape() {
+        if (this._escAction)
+            return;
+        const action = global.display.grab_accelerator('Escape', Meta.KeyBindingFlags.NONE);
+        if (action === Meta.KeyBindingAction.NONE)
+            return;
+        this._escAction = action;
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
+    }
+
+    _releaseEscape() {
+        if (!this._escAction)
+            return;
+        global.display.ungrab_accelerator(this._escAction);
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(this._escAction), Shell.ActionMode.NONE);
+        this._escAction = 0;
+    }
+
+    _onEscape() {
+        // The text box is open: Esc closes it rather than counting towards a stop.
+        if (this._pill.entryVisible) {
+            this._pill.hideEntry();
+            return;
+        }
+        if (this._pill.transcriptExpanded) {
+            this._pill.collapseTranscript();
+            return;
+        }
+        const now = GLib.get_monotonic_time() / 1000;
+        if (now - this._lastEsc < DOUBLE_ESC_MS) {
+            this._lastEsc = 0;
+            this._service.emit('Stop');
+        } else {
+            this._lastEsc = now;
+            this._pill.caption('status', 'Press Esc again to stop');
+        }
+    }
+
+    // ---- D-Bus methods (called by dbus.js) ----
+
+    setState(state) {
+        this._pill.setState(state);
+        if (BUSY.has(state))
+            this._grabEscape();
+        else
+            this._releaseEscape();
+    }
+
+    caption(role, text) {
+        this._pill.caption(role, text);
+    }
+
+    highlight(x, y, w, h, label) {
+        this._annotations.highlight(x, y, w, h, label);
+    }
+
+    pointer(x, y) {
+        this._annotations.pointer(x, y);
+    }
+
+    clearAnnotations() {
+        this._annotations.clear();
+    }
+
+    review(id, title, detail, seconds) {
+        this._addCard(id, title, detail, Math.max(1, seconds));
+    }
+
+    /** v3: a card with the app's own buttons ("key=Label"). Answered with
+     * CardResult(id, key); it stays until answered or dismissed by id. */
+    card(id, title, detail, buttons) {
+        this.dismiss(id);
+        const card = new Card({
+            id, title, detail, seconds: 0, buttons,
+            onDecide: key => {
+                this._service.emit('CardResult', '(ts)', [id, key]);
+                if (key !== 'peek')
+                    this.dismiss(id);
+            },
+        });
+        this._cards.set(id, card);
+        this._pill.cards.add_child(card.actor);
+        this._pill.refresh();
+    }
+
+    /** v3: the background-task chip on the pill; count 0 hides it. */
+    setBackground(count, text) {
+        this._pill.setBackground(count, text);
+    }
+
+    ask(id, title, detail) {
+        this._addCard(id, title, detail, 0);
+    }
+
+    /** Remove a card; id 0 removes all but the sticky ones (foreground work
+     * stopped or finished; background cards wait for their answer). */
+    dismiss(id) {
+        const ids = id === 0
+            ? [...this._cards.entries()].filter(([, c]) => !c.sticky).map(([i]) => i)
+            : [id];
+        for (const i of ids) {
+            this._cards.get(i)?.destroy();
+            this._cards.delete(i);
+        }
+        this._pill.refresh();
+    }
+
+    showEntry() {
+        this._pill.showEntry();
+    }
+
+    /** Redraw all monitors so screen-cast streams deliver a frame (the app's
+     * silent screenshots need one from every monitor). */
+    repaint() {
+        global.stage.queue_redraw();
+    }
+
+    /** Bring a running app's window to the front. False if it has no window yet,
+     * so the caller launches it normally. */
+    activateApp(id) {
+        const app = Shell.AppSystem.get_default().lookup_app(id);
+        if (!app || app.get_n_windows() === 0)
+            return false;
+        app.activate();
+        return true;
+    }
+
+    /** For `ms`, raise windows that ask for attention (the app just opened one). */
+    focusNext(ms) {
+        const now = GLib.get_monotonic_time() / 1000;
+        this._focusUntil = now + Math.min(ms, MAX_FOCUS_MS);
+    }
+
+    _onAttention(win) {
+        if (!win || GLib.get_monotonic_time() / 1000 > this._focusUntil)
+            return;
+        Main.activateWindow(win);
+    }
+
+    _addCard(id, title, detail, seconds) {
+        this.dismiss(id);
+        const card = new Card({
+            id, title, detail, seconds,
+            onDecide: decision => {
+                this._service.emit('Decided', '(ts)', [id, decision]);
+                this.dismiss(id);
+            },
+        });
+        this._cards.set(id, card);
+        this._pill.cards.add_child(card.actor);
+        this._pill.refresh();
+    }
+}

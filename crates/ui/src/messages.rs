@@ -10,6 +10,10 @@ pub type ConfirmId = u64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceState {
     Idle,
+    /// Hands-free: waiting (locally) for the wake word.
+    Armed,
+    /// Hands-free, just after a reply: a follow-up needs no wake word.
+    FollowUp,
     Listening,
     Thinking,
     Speaking,
@@ -27,6 +31,14 @@ pub enum UiEvent {
         worker: usize,
         action: Action,
     },
+    /// A step that is hard to undo: runs after `seconds` unless the user cancels.
+    Review {
+        id: ConfirmId,
+        worker: usize,
+        action: Action,
+        reason: String,
+        seconds: u32,
+    },
     Voice(VoiceState),
     /// What the user said (from STT or the live API).
     UserSaid(String),
@@ -37,6 +49,17 @@ pub enum UiEvent {
     /// Show the panel.
     Show,
     Notice(String),
+    /// A background task finished: a card with the app's buttons (`key=Label`).
+    HandOff {
+        id: u64,
+        title: String,
+        summary: String,
+        buttons: Vec<String>,
+    },
+    /// Background tasks running or queued (the pill's chip).
+    Background(usize),
+    /// Open the live view of the back desk.
+    Peek(crate::peek::PeekLink),
 }
 
 /// Sent from the UI.
@@ -51,5 +74,14 @@ pub enum UiCommand {
         decision: Decision,
     },
     ShowPanel,
+    /// A button on a hand-off or background-review card.
+    Card {
+        id: u64,
+        button: String,
+    },
+    /// Open the live view of the back desk.
+    PeekBackground,
+    /// Stop the background task (the foreground keeps going).
+    StopBackground,
     Quit,
 }

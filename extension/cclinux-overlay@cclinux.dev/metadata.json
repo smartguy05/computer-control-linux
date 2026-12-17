@@ -1,0 +1,8 @@
+{
+  "uuid": "cclinux-overlay@cclinux.dev",
+  "name": "cclinux overlay",
+  "description": "On-screen overlay for the cclinux desktop assistant: status pill, live captions, highlights, the agent's cursor and review cards before risky steps. Does nothing unless cclinux is running.",
+  "shell-version": ["48", "49", "50"],
+  "url": "https://github.com/smartguy05/computer-control-linux",
+  "version": 1
+}

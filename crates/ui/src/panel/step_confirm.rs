@@ -14,6 +14,7 @@ pub struct ConfirmBar {
     pub root: gtk::Revealer,
     label: gtk::Label,
     queue: Rc<RefCell<VecDeque<(ConfirmId, String)>>>,
+    commands: UnboundedSender<UiCommand>,
 }
 
 impl ConfirmBar {
@@ -42,6 +43,7 @@ impl ConfirmBar {
             root,
             label,
             queue: Rc::new(RefCell::new(VecDeque::new())),
+            commands: commands.clone(),
         });
         for (button, decision) in [
             (run, Decision::Run),
@@ -65,6 +67,46 @@ impl ConfirmBar {
             .borrow_mut()
             .push_back((id, format!("{who}Allow: {}?", action.label())));
         self.refresh();
+    }
+
+    /// Queue a review: it runs by itself after `seconds` unless answered first.
+    /// `seconds == 0` waits for an answer (background tasks).
+    pub fn review(
+        self: &Rc<Self>,
+        id: ConfirmId,
+        worker: usize,
+        action: &Action,
+        reason: &str,
+        seconds: u32,
+    ) {
+        let who = if cc_core::workers::is_background(worker) {
+            "[background task] ".to_string()
+        } else if worker == 0 {
+            String::new()
+        } else {
+            format!("[assistant {worker}] ")
+        };
+        let when = if seconds == 0 {
+            "needs your approval: Run, Skip or Stop.".to_string()
+        } else {
+            format!("runs in {seconds} s unless you Skip or Stop.")
+        };
+        self.queue
+            .borrow_mut()
+            .push_back((id, format!("{who}{reason}\n{}: {when}", action.label())));
+        self.refresh();
+        if seconds == 0 {
+            return;
+        }
+        let bar = self.clone();
+        gtk::glib::timeout_add_seconds_local_once(seconds, move || {
+            let front = bar.queue.borrow().front().map(|(i, _)| *i);
+            // If another request is in front, this one waits to be answered by hand.
+            if front == Some(id) {
+                let commands = bar.commands.clone();
+                bar.answer(&commands, Decision::Run);
+            }
+        });
     }
 
     /// Answer the front request (keyboard shortcuts call this too).

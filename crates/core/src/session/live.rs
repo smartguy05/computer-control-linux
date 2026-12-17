@@ -33,7 +33,7 @@ pub fn live_instructions(control: bool, tools: &[String]) -> String {
          Coordinates are fractions 0..1 of the latest screenshot, origin top-left.\n",
     );
     if control {
-        s.push_str("Use desktop_action for point, highlight, click, scroll, type and key. One action per call; look again to verify.\nOnly act on explicit requests. Never type passwords or payment details.\n");
+        s.push_str("Use desktop_action for point, highlight, click, scroll, type and key. One action per call; look again to verify.\nAfter a single action whose result is plain to see on screen, stay silent unless there is an answer or a problem. For a task of several steps, first say in one short line what you will do, then do it, then say briefly that it is done.\nBefore a lookup the user cannot see, say what you are looking up in a few words.\nWhen you point or highlight, also say where it is: which monitor, which part of the screen, and what it looks like.\nAnswer questions from what you know or with a lookup tool, never by searching in the user's browser, unless they ask to see it.\nSet review=true on steps that send, submit, post, delete, buy or are otherwise hard to undo.\nOnly act on explicit requests. Never type passwords or payment details.\n");
     } else {
         s.push_str("You cannot send input: use desktop_action only with point or highlight to show where to act.\n");
     }
@@ -62,6 +62,7 @@ pub fn declarations(tool_names: &[&str]) -> Vec<Value> {
                    "pixels": {"type": "integer", "description": "scroll amount, positive is up"},
                    "button": {"type": "string", "enum": ["left","right","middle"]},
                    "double": {"type": "boolean"},
+                   "review": {"type": "boolean", "description": "true if this step sends, submits, deletes, buys or is otherwise hard to undo"},
                    "message": {"type": "string"}},
                  "required": ["action"]}}),
     ];

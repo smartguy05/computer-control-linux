@@ -1,13 +1,18 @@
 //! `cclinux`: an AI assistant that talks, sees your screen and works in your apps
 //! on Ubuntu (GNOME, Wayland). See `README.md` and `docs/`.
 
+mod back;
+mod background;
 mod cli;
 mod confirm;
 mod daemon;
 mod doctor;
 mod ipc;
+mod narrate;
+mod overlay;
 mod secrets;
 mod voice;
+mod wakeword;
 mod wiring;
 
 use clap::Parser;

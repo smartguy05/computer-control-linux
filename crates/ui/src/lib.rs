@@ -6,7 +6,9 @@
 
 mod messages;
 pub mod panel;
+pub mod peek;
 pub mod tray;
 
 pub use messages::{ConfirmId, UiCommand, UiEvent, VoiceState};
 pub use panel::run;
+pub use peek::{PeekControl, PeekFrame, PeekInput, PeekLink};

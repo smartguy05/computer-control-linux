@@ -16,10 +16,11 @@ fn settings(actions: bool) -> AgentSettings {
     AgentSettings {
         screen_context: true,
         allow_actions: actions,
-        confirm_each_step: true,
+        confirm: cc_core::config::ConfirmPolicy::Every,
         pace: cc_core::Pace::Responsive,
         max_steps: 6,
         max_tokens: 256,
+        background: false,
     }
 }
 
@@ -226,7 +227,7 @@ async fn step_limit_and_history() {
     let click = r#"{"action":"click","x":0.5,"y":0.5}"#;
     let model = Arc::new(MockModel::new(vec![click; 6]));
     let mut s = settings(true);
-    s.confirm_each_step = false;
+    s.confirm = cc_core::config::ConfirmPolicy::Never;
     let mut a = agent(
         model,
         Arc::new(MockDesktop::default()),
@@ -294,4 +295,91 @@ async fn coordinator_runs_parallel_and_queued() {
         }
     }
     assert!(finished.contains(&0) && finished.contains(&extra));
+}
+
+/// Records which steps were sent for review, and refuses them.
+#[derive(Default)]
+struct RecordingReview(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl Confirmer for RecordingReview {
+    async fn confirm(&self, _: cc_core::event::WorkerId, _: &cc_core::Action) -> Decision {
+        panic!("risky policy must not ask for ordinary steps");
+    }
+    async fn review(
+        &self,
+        _: cc_core::event::WorkerId,
+        action: &cc_core::Action,
+        _reason: &str,
+    ) -> Decision {
+        self.0.lock().unwrap().push(action.label());
+        Decision::Skip
+    }
+}
+
+#[tokio::test]
+async fn risky_policy_only_pauses_consequential_steps() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"click","x":0.5,"y":0.25,"message":"Focus the message box"}"#,
+        r#"{"action":"type","text":"hello"}"#,
+        r#"{"action":"key","text":"return"}"#,
+        r#"{"action":"click","x":0.9,"y":0.9,"review":true,"message":"Send"}"#,
+        r#"{"action":"done","message":"Left it for you to send."}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::default());
+    let review = Arc::new(RecordingReview::default());
+    let mut s = settings(true);
+    s.confirm = cc_core::config::ConfirmPolicy::Risky;
+    let mut a = agent(model, desktop.clone(), review.clone(), s);
+    let (out, _) = run(&mut a, "draft hello").await;
+    assert!(out.is_ok());
+    // The click and the typing ran without asking; Enter-after-typing and the
+    // flagged Send click were both reviewed (and skipped).
+    let reviewed = review.0.lock().unwrap().clone();
+    assert_eq!(reviewed, vec!["Press return", "Click at 90%, 90%"]);
+    let calls = desktop.calls();
+    assert!(calls.contains(&DesktopCall::Type("hello".into())));
+    assert!(!calls.iter().any(|c| matches!(c, DesktopCall::Key(_))));
+}
+
+/// A finished visible task ends with an empty reply, so nothing is spoken.
+#[tokio::test]
+async fn visible_task_ends_with_silent_reply() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"key","text":"super+shift+right","message":"Move window"}"#,
+        r#"{"action":"done","message":""}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(model, desktop, Arc::new(AutoConfirm), settings(true));
+    let (out, events) = run(&mut a, "move this window to the other monitor").await;
+    assert_eq!(out.unwrap(), "");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text.is_empty()))
+    );
+}
+
+#[tokio::test]
+async fn a_spoken_line_rides_on_the_planned_step_and_empty_replies_are_emitted() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"click","x":0.5,"y":0.25,"say":"I'll add that to your notes."}"#,
+        r#"{"action":"done","message":""}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(model, desktop, Arc::new(AutoConfirm), settings(true));
+    let (out, events) = run(&mut a, "add a note").await;
+    assert_eq!(out.unwrap(), "");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Planned { action, .. }
+        if action.say.as_deref() == Some("I'll add that to your notes.")))
+    );
+    // The narrator's "All done." fallback relies on seeing the empty reply.
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text.is_empty()))
+    );
 }
