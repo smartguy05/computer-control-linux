@@ -4,3 +4,4 @@
 - For screenshots in the harness, set `global.context.unsafe_mode = true` in a test copy only, then call org.gnome.Shell.Screenshot.
 - While the agent is thinking/acting, Escape is a global accelerator for the double-Esc stop, so it never reaches the text entry; `_onEscape` must close the entry first.
 - GNOME focus-stealing prevention: `gio launch` of an already running single-instance app (Sublime Text, Chrome) only raises a "… is ready" notification. Only the shell can raise it: `Shell.App.activate()` or `Main.activateWindow` on `window-demands-attention`.
+- The picture card is chrome (`addTopChrome`, reactive) and is dragged with `global.stage.grab(actor)`; dragging cannot be tried in the headless harness. **Unverified** on a real session.

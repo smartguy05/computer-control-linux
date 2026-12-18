@@ -7,7 +7,7 @@ Implements `ChatModel` and `RealtimeModel` from cc-core.
 - `init_tls()` must be called once at startup because both rustls crypto backends are linked.
 - `http.rs`: shared reqwest client, one retry, error shortening, key redaction, and `log_tokens` (input, cached
   and output tokens of each call).
-- `openai/search.rs`: the `web_search` tool. `realtime/openai/tts.rs`: the natural reply voice.
+- `image.rs`: the `generate_image` tool (OpenAI or Gemini). `openai/search.rs`: the `web_search` tool. `realtime/openai/tts.rs`: the natural reply voice.
 - `catalog.rs`: vision support guessed from the model name.
 - Each provider folder has `request.rs` (build JSON), `response.rs` (parse) and `mod.rs` (the trait impl).
 

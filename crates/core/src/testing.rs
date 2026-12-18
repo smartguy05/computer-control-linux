@@ -1,11 +1,11 @@
 //! Test doubles for the core traits. Public so other crates' tests can use them too.
 
 use crate::action::keys::Chord;
-use crate::action::{Action, Button, Point};
+use crate::action::{Action, Button, Point, Rect};
 use crate::error::{CoreError, Result};
 use crate::event::WorkerId;
 use crate::session::{Confirmer, Decision};
-use crate::traits::{ChatModel, Desktop, Screenshot, StepRequest, Tool, ToolOutput};
+use crate::traits::{ChatModel, Desktop, MonitorInfo, Screenshot, StepRequest, Tool, ToolOutput};
 use async_trait::async_trait;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -58,6 +58,8 @@ impl ChatModel for MockModel {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DesktopCall {
     Screenshot,
+    /// A capture of one monitor.
+    ScreenshotOf(usize),
     Move(Point),
     Click(Point, Button, bool),
     Scroll(Point, i32),
@@ -69,9 +71,19 @@ pub enum DesktopCall {
 #[derive(Default)]
 pub struct MockDesktop {
     pub calls: Mutex<Vec<DesktopCall>>,
+    /// Monitors side by side, each an equal slice of the desktop's width.
+    pub monitors: usize,
+    last: Mutex<Option<usize>>,
 }
 
 impl MockDesktop {
+    /// A desktop with `n` monitors side by side.
+    pub fn with_monitors(n: usize) -> Self {
+        Self {
+            monitors: n,
+            ..Self::default()
+        }
+    }
     pub fn calls(&self) -> Vec<DesktopCall> {
         self.calls.lock().unwrap().clone()
     }
@@ -89,6 +101,43 @@ impl Desktop for MockDesktop {
             width: 1920,
             height: 1080,
         })
+    }
+    async fn screenshot_of(&self, monitor: Option<usize>) -> Result<Screenshot> {
+        *self.last.lock().unwrap() = monitor;
+        match monitor {
+            Some(n) => self.log(DesktopCall::ScreenshotOf(n)),
+            None => return self.screenshot().await,
+        }
+        Ok(Screenshot {
+            jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            width: 1920,
+            height: 1080,
+        })
+    }
+    async fn monitors(&self) -> Vec<MonitorInfo> {
+        (1..=self.monitors)
+            .map(|index| MonitorInfo {
+                index,
+                width: 1920,
+                height: 1080,
+                position: String::new(),
+                primary: index == 1,
+            })
+            .collect()
+    }
+    async fn shown(&self) -> Rect {
+        match *self.last.lock().unwrap() {
+            Some(n) if self.monitors > 0 => {
+                let w = 1.0 / self.monitors as f64;
+                Rect {
+                    x: (n - 1) as f64 * w,
+                    y: 0.0,
+                    width: w,
+                    height: 1.0,
+                }
+            }
+            _ => Rect::FULL,
+        }
     }
     async fn move_pointer(&self, to: Point) -> Result<()> {
         self.log(DesktopCall::Move(to));

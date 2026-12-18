@@ -3,7 +3,8 @@
 A voice and vision assistant for **Ubuntu 26.04 (GNOME on Wayland)**. It can talk to you, look at your
 screen and, when you allow it, click, type, scroll and press keys for you, one confirmed step at a time.
 It can also remember your preferences, remind you of things, run tasks in the background or on a schedule, draw
-charts and diagrams, do maths, open apps and files, and write email drafts.
+charts and diagrams, make pictures, point things out on screen with arrows and labels, do maths, open apps
+and files, and write email drafts.
 
 It is a from-scratch Rust rewrite inspired by [airglide](https://github.com/castor639/airglide) (macOS).
 None of airglide's code is used. Only the ideas carried over: the JSON action protocol, pacing, parallel
@@ -59,6 +60,9 @@ consent dialogs.
 | One-off question in a terminal | `cclinux ask "what is 17% of 2300?"` |
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
+| Be shown how | "Show me how to change the wallpaper": arrows, boxes and labels over the screen (needs the overlay) |
+| Read one monitor closely | "Read the small text on my right monitor": it looks at that monitor alone, at full detail |
+| Make a picture | "Make a picture of a red fox in snow" (needs an OpenAI or Gemini key; `[image]` in the config) |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |
 | Background task | "In the background, find …" or "… in the background" (also "meanwhile …"); runs on a hidden desktop |
 | See a background task | click the pill's "1 background task" chip, or Peek on its card |
@@ -110,13 +114,18 @@ runs on your computer (`scripts/download-models.sh`). Details: [docs/MEMORY.md](
 
 ### Overlay
 With the GNOME Shell extension installed (`scripts/install-extension.sh`, then log out and back in), the
-assistant appears as a small pill at the top of the screen instead of a window. The pill shows its
-state, short status lines, a text box (click the caption), highlights over other apps, the agent's cursor,
+assistant appears as a small pill at the top of the screen instead of a window. Drag it by its dot,
+caption or edge to put it anywhere; it stays there. The pill shows its
+state, short status lines and a text box (click the caption). The overlay also draws highlights, arrows
+and labels over other apps, the agent's cursor,
 and a review card that counts down before any step that sends, deletes or buys
 (`control.confirm = "risky"`). What you said and what it answered are not shown as it talks: a small
 speech-bubble button appears instead, which opens the transcript in the pill (click again or `Esc` to
 close). It goes away about 30 s after things go quiet. The panel is still available as a history window
 from the tray.
+
+Pictures the assistant makes (generated images, charts, diagrams) float in a card you can drag anywhere,
+with Open, Show in Files and Close. They are also saved in `~/Pictures/cclinux`.
 
 ### What you hear
 - Say the command in one breath ("Juniper, open a new tab") and there is no sound: the pill turns blue
@@ -139,7 +148,8 @@ from the tray.
 
 ### Privacy and cost
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
-transcribed request goes to the model. `voice.tts = "openai"` sends reply text to OpenAI for a natural
+transcribed request goes to the model. Each generated picture is a paid request to OpenAI or Gemini
+(`[image] provider = "off"` removes the tool). `voice.tts = "openai"` sends reply text to OpenAI for a natural
 voice, at a small cost per reply. `piper` is the free, offline alternative. With hands-free on, the
 startup hello and the follow-up check ("was that said to me?") are two more short model calls. The
 check sends the transcript of what was heard in the follow-up window, together with the last exchange.

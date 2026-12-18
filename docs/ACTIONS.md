@@ -6,18 +6,36 @@ first balanced `{…}` is used (`core/src/action/parse.rs`). A reply with no JSO
 
 Coordinates are **fractions of the screenshot** from 0 to 1, with the origin at the top left. The
 screenshot spans every monitor shared for input, laid out as in Settings › Displays, and each point
-goes to the monitor under it.
+goes to the monitor under it. After `look` it shows one monitor, and fractions are of that monitor.
+What is drawn for the user (`AgentEvent::Highlight`, `Annotate`, `Planned.at`) is converted to
+fractions of the whole desktop first (`Desktop::shown`).
 
 | action | fields | effect | needs `allow_actions` |
 |---|---|---|---|
 | `done` | `message` | final answer to the user (spoken in voice mode); empty after a visible desktop task, so nothing is spoken | no |
 | `point` | `x`,`y`,`message` | show a spot on the preview and end the turn | no |
 | `highlight` | `x`,`y`,`width`,`height`,`message` | show a rectangle and end the turn | no |
+| `annotate` | `shapes` (1–12), `message` | draw several marks at once and end the turn (see below) | no |
+| `look` | `monitor`: a number from 1 (leftmost), or `"all"` | the following screenshots of this turn show only that monitor, at full detail; the turn goes on. Each request starts with all monitors | no |
 | `click` | `x`,`y`, optional `button`: left/right/middle, `double` | move and click | yes |
 | `scroll` | `x`,`y`,`pixels` (positive = up, \|p\| ≤ 1200) | move and scroll (~100 px per wheel step) | yes |
 | `type` | `text` (≤ 240 chars, single line) | type Unicode text | yes |
 | `key` | `text`: chord like `ctrl+l`, `super`, `alt+f4`, `shift+tab` | press a key chord | yes |
 | `tool` | `name`, `args` (object) | run a tool; its output goes back to the model | no |
+
+Shapes for `annotate` (`core/src/action/shape.rs`; labels are cut at 80 characters):
+
+| `type` | fields | drawn as |
+|---|---|---|
+| `arrow` | `x`,`y` (tail), `to_x`,`to_y` (head, at the target), optional `label` | an arrow; the label sits behind the tail |
+| `label` | `x`,`y` (top left), `text` | floating text |
+| `box` | `x`,`y`,`width`,`height`, optional `label` | a rectangle, like `highlight` |
+| `point` | `x`,`y`, optional `label` | a dot |
+
+They stay until the next request, or a minute. An overlay older than v4 shows each as a highlight.
+
+With more than one monitor, each step's message lists them, e.g. `Monitors: monitor 1 (1440×900, left,
+primary); monitor 2 (1920×1080, right). The screenshot shows all of them.`
 
 Any action may carry `"say"`: one short line (≤ 160 characters, longer is cut) spoken as the step
 starts. The model uses it before work the user can't see ("Checking tomorrow's weather.") and as a
@@ -50,6 +68,7 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `open` | `{"target":"https://…" \| "/path" \| "~/path"}` | opens with the default app |
 | `draft_email` | `{"to","subject","body","attachments":[paths]}` | `.eml` draft (X-Unsent), opened in the mail client |
 | `find_files` | `{"query","kind"?,"days"?,"folder"?,"contents"?}` | up to 20 paths in the home folder, newest first (read-only; hidden and build folders skipped; `contents` uses GNOME LocalSearch) |
+| `generate_image` | `{"prompt","title"?,"shape"?:"square"\|"wide"\|"tall"}` | a picture in `~/Pictures/cclinux`, shown in a floating card (needs an OpenAI or Gemini key; `[image]` in the config; not for background tasks) |
 | `web_search` | `{"query"}` | an answer from the web (needs an OpenAI key) |
 | `recall` | `{"query"}` | what is remembered about the user that fits; an empty query lists what they use most. Read-only: no tool saves memories ([MEMORY.md](MEMORY.md)) |
 | `schedule` | `{"op":"add","kind":"reminder"\|"task","text","at":"2026-01-31T15:00"}`, or `"in_minutes":20`, or `"repeat":{"days":["mon"],"time":"08:00"}` / `{"day_of_month":1,"time"}` / `{"every_minutes":60}`; `{"op":"list"}`; `{"op":"cancel","id":3}` | the time in words, which the app says aloud, so the model ends with an empty `done`. Tasks need the back desk and at least 15 minutes between runs |
@@ -58,6 +77,9 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
 logged-out profile per task, no `draft_email` or `schedule`, plus `hand_off`. Their prompt adds
 `prompt/templates/background.md`.
+
+A tool that writes a picture (`generate_image`, `chart`, `diagram`) also shows it in a floating card
+drawn by the overlay (v4): drag it anywhere; Open, Show in Files and Close are on it. It stays until closed.
 
 Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
 

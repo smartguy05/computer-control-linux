@@ -53,6 +53,8 @@ async fn apply(o: &Overlay, call: Call) -> zbus::Result<()> {
             p.card(id, &title, &detail, &b).await
         }
         Call::Background(n) => p.set_background(n, "").await,
+        Call::Annotate(shapes) => p.annotate(&shapes).await,
+        Call::Image(id, path, title) => p.show_image(id, &path, &title).await,
     }
 }
 
@@ -84,11 +86,7 @@ pub async fn run(
             Err(e) => tracing::warn!("overlay signals: {e}"),
         }
     }
-    let mut bridge = Bridge::new(
-        overlay
-            .as_ref()
-            .is_some_and(|o| o.version >= cc_desktop::shell::overlay::CARDS_VERSION),
-    );
+    let mut bridge = Bridge::new(overlay.as_ref().map_or(0, |o| o.version));
     while let Ok(event) = events.recv().await {
         let to_panel = match &overlay {
             Some(o) => {

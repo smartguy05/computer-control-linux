@@ -60,8 +60,9 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
 `Agent::run_turn` (`core/src/session/turn.rs`):
 0. **Remember**: `TurnContext::render(request)` gives the memory core (system prompt) and the memories that fit
    this request (user message). Once per turn.
-1. **Observe**: if `screen_context`, `Desktop::screenshot()` (the screen stream, or the portal), covering the shared
-   monitors and resized to `screenshot_max_side` as JPEG. This emits `AgentEvent::Screen`.
+1. **Observe**: if `screen_context`, `Desktop::screenshot_of(view)` (the screen stream, or the portal), covering the shared
+   monitors, or the one monitor a `look` step chose for this turn, resized to `screenshot_max_side` as JPEG.
+   This emits `AgentEvent::Screen`. With several monitors the user message lists them.
 2. **Plan**: `ChatModel::complete(StepRequest{system, history, user, image})`. The system prompt comes
    from `prompt/templates`, and the user part includes the time, matching memories and the steps already done this turn.
 3. **Parse**: `action::parse_action` pulls the first JSON object out of the reply and validates it.
@@ -70,11 +71,16 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
    Stop. The panel shows the action and highlights the target on the screenshot preview.
 5. **Act**: `execute(desktop, action)` maps the 0..1 fractions to the monitor and injects input through
    the RemoteDesktop portal, then waits `Pace::settle`.
-6. Repeat until a terminal action (`done`, `point` or `highlight`), `max_steps` (→ `StepLimit`), or
+6. Repeat until a terminal action (`done`, `point`, `highlight` or `annotate`), `max_steps` (→ `StepLimit`), or
    cancel.
 
+The model's coordinates are fractions of the screenshot it saw. Input uses them as they are. Everything
+drawn for the user (`AgentEvent::Highlight`, `Annotate`, `Planned.at`) is first turned into fractions of the
+whole desktop with `Desktop::shown()` (`core/src/session/guide.rs`), because the overlay covers every monitor
+and the screenshot may not.
+
 `tool` actions run a `Tool` from `ToolBox`. The output (and any files) goes back to the model, and a tool
-can end the turn.
+can end the turn. A picture among the files (`generate_image`, `chart`, `diagram`) is shown in a floating card.
 
 ## Memory and schedule
 ```text
@@ -91,7 +97,8 @@ The main model cannot save memories, because it reads the screen and web pages
 ## Live voice (`voice.mode = "live"`)
 `RealtimeModel::connect` → `RealtimeSession` (WebSocket). Microphone PCM streams up, and the model's
 audio streams down to the speaker. The model gets three function tools (`core/src/session/live.rs`):
-- `look_at_screen`: we capture a screenshot and send it back as an image or text item.
+- `look_at_screen`: we capture a screenshot and send it back as an image or text item. With `monitor`
+  it shows that monitor alone; the reply lists the monitors.
 - `desktop_action`: one Action, which goes through the same confirm and execute path as text turns.
 - `use_tool`: calls a `Tool` by name with args.
 
@@ -122,10 +129,15 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 - `gate.rs`: the pure, tested decisions (wake vs follow-up, noise, name stripping).
 
 ## Overlay (GNOME Shell extension)
-`extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, the agent's pointer and the cards,
-since a Wayland app cannot draw over other windows. The app talks to it over D-Bus
-(`dev.cclinux.Overlay1`, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
-`app/src/overlay/bridge.rs` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, …).
+`extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,
+the cards and floating pictures, since a Wayland app cannot draw over other windows. The app talks to it
+over D-Bus (`dev.cclinux.Overlay1` v4, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
+`app/src/overlay/bridge/` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, `Annotate`,
+`ShowImage`, …); an older extension gets what it understands (one highlight per shape, no picture cards).
+- `annotations.js`: a full-screen layer that takes no input. `Annotate` takes the shapes of an `annotate`
+  action as JSON, in fractions of the whole desktop. Marks stay until the next request or a minute.
+- `image_card.js`: `ShowImage(id, path, title)`, a draggable card kept until closed (six at most).
+- The pill can be dragged; its place is kept in `~/.local/state/cclinux/pill.json`.
 - States: idle, armed, followup, listening, thinking, speaking, acting, live. Armed and followup shrink
   to a quiet dot.
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go
@@ -147,4 +159,5 @@ since a Wayland app cannot draw over other windows. The app talks to it over D-B
 | `~/.local/share/cclinux/remote-desktop.token` | portal restore token (skips the consent dialog) |
 | `~/.local/share/cclinux/models/`, `voices/` | whisper, piper and embedding models |
 | `~/.local/share/cclinux/memory/` | memories, usage, schedule ([MEMORY.md](MEMORY.md)) |
-| `~/Pictures/cclinux/` | charts, diagrams, drafts |
+| `~/Pictures/cclinux/` | charts, diagrams, generated pictures, drafts |
+| `~/.local/state/cclinux/pill.json` | where the pill was dragged to (delete it to centre the pill again) |

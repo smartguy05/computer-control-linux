@@ -50,6 +50,17 @@ Override with `live_model` and `live_voice`. Claude has no speech-to-speech API,
   it, so OpenAI caches it by itself (prompts over 1,024 tokens). Anthropic needs `cache_control`, which is not sent yet.
 - Error bodies are shortened and `key=` query values are redacted before logging.
 
+## Pictures (`generate_image`)
+| `[image] provider` | Default model | API |
+|---|---|---|
+| `openai` | `gpt-image-2.6-flare` | `POST /v1/images/generations`, base64 PNG back |
+| `gemini` | `gemini-nano-banana-3` | `generateContent` with `responseModalities: ["TEXT","IMAGE"]`, `inlineData` back |
+
+`provider = "auto"` (the default) uses the chat provider when it is OpenAI or Gemini and has a key,
+else OpenAI, else Gemini. Without either key there is no tool. `"off"` removes it. Override the model
+with `[image] model`. Each picture is a paid request. Ids checked against the provider docs on
+2026-12-17 (`core/src/config/model.rs`, `default_image_model`).
+
 ## Other models in use
 - `[memory] learn_model`: a cheaper model of the same provider for learning ([MEMORY.md](MEMORY.md)).
 - Memory search uses a small local model (`crates/embed`), not a provider.

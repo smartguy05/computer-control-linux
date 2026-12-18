@@ -17,7 +17,7 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ## Crate map (dependencies point inward to `cc-core`)
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
-  action/           Action schema, parse (JSON extraction), keys (chords), pace
+  action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext
   session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
@@ -27,7 +27,7 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
   store_file.rs     locked, atomic, hand-editable data files
   testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
-crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP) + realtime/{openai,gemini} (WebSocket)
+crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket)
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
                                 shell/overlay (D-Bus client for the extension), display (Mutter), input/ (keysym, chords),
                                 apps/, backdesk/ (hidden headless desktop for background tasks)
@@ -41,14 +41,15 @@ crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_con
 crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate,cue,follow_up,intent,greet}, overlay/ (bridge),
                                 memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
-extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards
+extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
+                                        arrows and labels (annotations.js), floating pictures (image_card.js)
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
 together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
 - **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
-  overlay extension (D-Bus `dev.cclinux.Overlay1` v3, XML in `extension/.../dbus.js`) and to the GTK panel.
+  overlay extension (D-Bus `dev.cclinux.Overlay1` v4, XML in `extension/.../dbus.js`) and to the GTK panel.
   `Bridge::map` is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
@@ -57,13 +58,15 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
 - **Screen**: the RemoteDesktop+ScreenCast session (`portal/remote_desktop.rs`) is used for input
   **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,
   and `capture/frame.rs` composes the monitors. The Screenshot portal (which flashes and plays a sound)
-  is only a fallback. The daemon calls `Desktop::warm_up` at startup.
+  is only a fallback. The daemon calls `Desktop::warm_up` at startup. The `look` action shows one monitor
+  (`Desktop::screenshot_of`); the model's fractions are of the last screenshot, and `Desktop::shown` turns
+  them into whole-desktop fractions for everything drawn for the user (`core/src/session/guide.rs`).
 - **Background tasks**: "in the background …" goes to the coordinator's background queue, which runs
   one fresh agent at a time on the **back desk** (`desktop/src/backdesk/`). That is a headless
   gnome-shell in its own `dbus-run-session` and `XDG_RUNTIME_DIR`, driven through Mutter's private
   RemoteDesktop and ScreenCast APIs (no portal dialog). The agent ends with the `hand_off` tool;
   `app/src/background/` turns that into a card, speech and a report. Background events never drive the
-  pill (`overlay/bridge.rs`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
+  pill (`overlay/bridge/`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
   `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
@@ -116,7 +119,7 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `memory.gnome_recents=false`. Only a user's own config turns them on.
   The model never types passwords (prompt rule), and window titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
-  (`ProviderKind::default_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
+  (`ProviderKind::default_model`, `default_image_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
   They go stale fast, so check them against the provider docs.
 - The action protocol is a public contract. If you change it, update `prompt/templates/*.md`,
   `docs/ACTIONS.md`, `core/src/session/live.rs` (the live tool schema) and the parser tests together.

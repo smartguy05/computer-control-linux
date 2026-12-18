@@ -127,7 +127,7 @@ impl Voice {
         events: &UnboundedSender<AgentEvent>,
     ) -> String {
         match live::decode(name, arguments) {
-            LiveCall::Look => {
+            LiveCall::Look(monitor) => {
                 let Some(desktop) = agent
                     .desktop
                     .as_ref()
@@ -135,23 +135,24 @@ impl Voice {
                 else {
                     return "screen context is off in settings".into();
                 };
-                match desktop.screenshot().await {
+                match desktop.screenshot_of(monitor).await {
                     Ok(shot) => {
                         let _ = events.send(AgentEvent::Screen {
                             worker: 0,
                             jpeg: shot.jpeg.clone().into(),
                             width: shot.width,
                             height: shot.height,
+                            shown: desktop.shown().await,
                         });
                         match session.send_image(&shot.jpeg).await {
-                            Ok(()) => "screenshot attached".into(),
+                            Ok(()) => live::look_reply(&desktop.monitors().await, monitor),
                             Err(e) => format!("error: {e}"),
                         }
                     }
                     Err(e) => format!("error: {e}"),
                 }
             }
-            LiveCall::Act(action) => live::run_action(agent, 0, action, events).await,
+            LiveCall::Act(action) => live::run_action(agent, 0, *action, events).await,
             LiveCall::Invalid(e) => e,
         }
     }

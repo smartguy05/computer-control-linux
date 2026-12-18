@@ -9,7 +9,7 @@ pub mod tool;
 pub mod voice;
 
 pub use context::{ContextParts, TurnContext};
-pub use desktop::{AppInfo, Desktop, Screenshot};
+pub use desktop::{AppInfo, Desktop, MonitorInfo, Screenshot};
 pub use embed::Embedder;
 pub use model::{ChatModel, ChatTurn, ImagePart, Role, StepRequest};
 pub use realtime::{RealtimeConfig, RealtimeEvent, RealtimeModel, RealtimeSession};

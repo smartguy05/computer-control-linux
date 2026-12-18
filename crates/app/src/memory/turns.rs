@@ -107,6 +107,7 @@ mod tests {
         AgentEvent::Planned {
             worker,
             action: serde_json::from_str(json).unwrap(),
+            at: None,
         }
     }
 

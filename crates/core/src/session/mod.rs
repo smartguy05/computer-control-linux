@@ -2,6 +2,7 @@
 
 mod cancel;
 mod confirm;
+mod guide;
 mod history;
 pub mod live;
 mod toolbox;

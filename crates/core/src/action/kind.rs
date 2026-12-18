@@ -10,6 +10,10 @@ pub enum ActionKind {
     Point,
     /// Show a rectangle on screen (guidance only).
     Highlight,
+    /// Draw several marks (arrows, labels, boxes, points) on screen (guidance only).
+    Annotate,
+    /// Choose which monitor the next screenshots show.
+    Look,
     /// Click at (x, y).
     Click,
     /// Scroll at (x, y) by `pixels` (positive = up).
@@ -33,6 +37,9 @@ impl ActionKind {
 
     /// True for kinds that end the turn.
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Done | Self::Point | Self::Highlight)
+        matches!(
+            self,
+            Self::Done | Self::Point | Self::Highlight | Self::Annotate
+        )
     }
 }

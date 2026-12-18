@@ -4,7 +4,8 @@
 //! highlights: the user's screen is not where they work. They show up as the
 //! chip count, their approval cards and their hand-off card.
 
-use cc_core::AgentEvent;
+mod agent;
+
 use cc_core::workers::is_background;
 use cc_ui::{UiEvent, VoiceState};
 
@@ -25,6 +26,10 @@ pub enum Call {
     Card(u64, String, String, Vec<String>),
     /// v3: background tasks running or queued.
     Background(u32),
+    /// v4: several marks at once, as the JSON list of shapes.
+    Annotate(String),
+    /// v4: a floating picture (id, file path, title), kept until the user closes it.
+    Image(u64, String, String),
 }
 
 /// Buttons on a background task's approval card.
@@ -43,6 +48,10 @@ pub struct Bridge {
     busy: usize,
     /// The extension has `Card` (v3).
     pub cards: bool,
+    /// The extension has `Annotate` and `ShowImage` (v4).
+    pub marks: bool,
+    /// Pictures shown so far (their ids).
+    images: u64,
 }
 
 fn voice_name(v: VoiceState) -> &'static str {
@@ -58,10 +67,11 @@ fn voice_name(v: VoiceState) -> &'static str {
 }
 
 impl Bridge {
-    /// A bridge for an overlay that has `Card` (v3) or not.
-    pub fn new(cards: bool) -> Self {
+    /// A bridge for an overlay extension of this protocol version.
+    pub fn new(version: u32) -> Self {
         Self {
-            cards,
+            cards: version >= cc_desktop::shell::overlay::CARDS_VERSION,
+            marks: version >= cc_desktop::shell::overlay::MARKS_VERSION,
             ..Self::default()
         }
     }
@@ -156,65 +166,6 @@ impl Bridge {
         }
     }
 
-    fn agent(&mut self, e: &AgentEvent) -> Vec<Call> {
-        if is_background(e.worker()) {
-            return match e {
-                AgentEvent::Error { message, .. } => {
-                    vec![Call::Caption(
-                        "notice",
-                        format!("Background task: {message}"),
-                    )]
-                }
-                _ => vec![],
-            };
-        }
-        match e {
-            AgentEvent::Started { .. } => {
-                self.busy += 1;
-                self.partial.clear();
-                vec![Call::Clear, Call::State("thinking")]
-            }
-            AgentEvent::Status { text, .. } => vec![Call::Caption("status", text.clone())],
-            AgentEvent::Planned { action, .. } if action.action.needs_input() => {
-                let mut calls = vec![Call::State("acting")];
-                if let Some(p) = action.point() {
-                    calls.push(Call::Pointer(p.x, p.y));
-                }
-                if let Some(m) = &action.message {
-                    calls.push(Call::Caption("status", m.clone()));
-                }
-                calls
-            }
-            AgentEvent::Highlight { rect, message, .. } => vec![Call::Highlight(
-                rect.x,
-                rect.y,
-                rect.width,
-                rect.height,
-                message.clone(),
-            )],
-            AgentEvent::Skipped { .. } => vec![Call::Caption("status", "Skipped.".into())],
-            AgentEvent::Reply { text, .. } => vec![Call::Caption("assistant", text.clone())],
-            AgentEvent::Error { message, .. } => vec![Call::Caption("notice", message.clone())],
-            AgentEvent::Finished { .. } => {
-                self.busy = self.busy.saturating_sub(1);
-                let mut calls = vec![Call::State(self.rest())];
-                if self.busy == 0 {
-                    // Stopped or done: no card can still be waiting.
-                    calls.push(Call::Dismiss(0));
-                }
-                calls
-            }
-            AgentEvent::ToolOutput { message, .. } => {
-                vec![Call::Caption("status", message.clone())]
-            }
-            AgentEvent::Planned { .. }
-            | AgentEvent::Executed { .. }
-            | AgentEvent::Screen { .. } => {
-                vec![]
-            }
-        }
-    }
-
     /// Whether the GTK panel should also get this event when the overlay is up.
     pub fn panel_wants(event: &UiEvent) -> bool {
         !matches!(event, UiEvent::Confirm { .. } | UiEvent::Review { .. })
@@ -224,7 +175,7 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cc_core::Action;
+    use cc_core::{Action, AgentEvent};
 
     fn click(message: &str) -> Action {
         serde_json::from_str(&format!(
@@ -244,12 +195,14 @@ mod tests {
         let planned = UiEvent::Agent(AgentEvent::Planned {
             worker: 0,
             action: click("Click Save"),
+            // On the whole desktop the click is elsewhere than in the screenshot.
+            at: Some(cc_core::action::Point { x: 0.625, y: 0.5 }),
         });
         assert_eq!(
             b.map(&planned),
             vec![
                 Call::State("acting"),
-                Call::Pointer(0.25, 0.5),
+                Call::Pointer(0.625, 0.5),
                 Call::Caption("status", "Click Save".into())
             ]
         );
@@ -329,6 +282,7 @@ mod tests {
             AgentEvent::Planned {
                 worker: w,
                 action: click("Click Search"),
+                at: None,
             },
             AgentEvent::Status {
                 worker: w,
@@ -368,7 +322,7 @@ mod tests {
             reason: "Submits the form".into(),
             seconds: 0,
         };
-        let mut v3 = Bridge::new(true);
+        let mut v3 = Bridge::new(3);
         match v3.map(&review).as_slice() {
             [Call::Card(9, title, detail, buttons)] => {
                 assert!(title.starts_with("Background task wants to"));
@@ -390,7 +344,7 @@ mod tests {
             summary: "Cheapest is $212.".into(),
             buttons: vec!["show=Show me".into(), "dismiss=Dismiss".into()],
         };
-        let mut v3 = Bridge::new(true);
+        let mut v3 = Bridge::new(3);
         assert!(matches!(v3.map(&h).as_slice(), [Call::Card(_, _, _, b)] if b.len() == 2));
         let mut v2 = Bridge::default();
         assert_eq!(

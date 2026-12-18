@@ -9,10 +9,12 @@ mod kind;
 mod pace;
 pub mod parse;
 pub mod risk;
+pub mod shape;
 
 pub use kind::ActionKind;
 pub use pace::Pace;
 pub use parse::{extract_json_object, parse_action};
+pub use shape::{MonitorPick, Shape};
 
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
@@ -81,6 +83,12 @@ pub struct Action {
     /// Tool arguments for `tool`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<serde_json::Value>,
+    /// Marks for `annotate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shapes: Option<Vec<Shape>>,
+    /// The monitor for `look`: a number from 1, or "all".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<MonitorPick>,
     /// Short explanation, or the final answer for `done`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -115,6 +123,11 @@ impl Action {
             ),
             ActionKind::Key => self.text.clone().unwrap_or_default(),
             ActionKind::Tool => self.name.clone().unwrap_or_default(),
+            ActionKind::Annotate => format!("{} shapes", self.shapes.as_ref().map_or(0, Vec::len)),
+            ActionKind::Look => match self.view() {
+                Some(n) => format!("monitor {n}"),
+                None => "all monitors".into(),
+            },
             _ => self
                 .point()
                 .map(|p| format!("({:.3}, {:.3})", p.x, p.y))
@@ -151,6 +164,11 @@ impl Action {
                 height: 0.02,
             },
         })
+    }
+
+    /// The monitor a `look` asks for; `None` is all of them.
+    pub fn view(&self) -> Option<usize> {
+        self.monitor.as_ref().and_then(|m| m.index().ok().flatten())
     }
 
     /// Short label for confirmation prompts and logs.
@@ -227,6 +245,15 @@ impl Action {
                     return bad("tool needs a name");
                 }
             }
+            ActionKind::Annotate => {
+                let shapes = self.shapes.take().unwrap_or_default();
+                self.shapes = Some(shape::validated(shapes).map_err(CoreError::InvalidAction)?);
+            }
+            ActionKind::Look => {
+                if let Some(m) = &self.monitor {
+                    m.index().map_err(CoreError::InvalidAction)?;
+                }
+            }
             ActionKind::Done => {}
         }
         Ok(self)
@@ -274,6 +301,20 @@ mod tests {
         assert!(act(r#"{"action":"key","text":"ctrl+l"}"#).is_ok());
         assert!(act(r#"{"action":"tool","name":"chart","args":{}}"#).is_ok());
         assert!(act(r#"{"action":"done","message":"ok"}"#).is_ok());
+        let a = act(
+            r#"{"action":"annotate","shapes":[{"type":"label","x":0.5,"y":0.5,"text":"Here"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(a.summary(), "Annotate 1 shapes \"\"");
+        assert_eq!(
+            act(r#"{"action":"look","monitor":2}"#).unwrap().view(),
+            Some(2)
+        );
+        assert_eq!(
+            act(r#"{"action":"look","monitor":"all"}"#).unwrap().view(),
+            None
+        );
+        assert_eq!(act(r#"{"action":"look"}"#).unwrap().view(), None);
     }
 
     #[test]
@@ -286,6 +327,9 @@ mod tests {
         assert!(act(r#"{"action":"type","text":"a\nb"}"#).is_err());
         assert!(act(r#"{"action":"key","text":"ctrl+nope"}"#).is_err());
         assert!(act(r#"{"action":"tool"}"#).is_err());
+        assert!(act(r#"{"action":"annotate"}"#).is_err());
+        assert!(act(r#"{"action":"annotate","shapes":[{"type":"point","x":2,"y":0}]}"#).is_err());
+        assert!(act(r#"{"action":"look","monitor":0}"#).is_err());
     }
 
     #[test]
@@ -294,6 +338,8 @@ mod tests {
         assert!(!ActionKind::Point.needs_input());
         assert!(ActionKind::Highlight.is_terminal());
         assert!(!ActionKind::Tool.is_terminal());
+        assert!(ActionKind::Annotate.is_terminal() && !ActionKind::Annotate.needs_input());
+        assert!(!ActionKind::Look.is_terminal() && !ActionKind::Look.needs_input());
     }
 
     #[test]

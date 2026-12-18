@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 
 export const BUS_NAME = 'dev.cclinux.Overlay';
 export const OBJECT_PATH = '/dev/cclinux/Overlay';
-export const VERSION = 3;
+export const VERSION = 4;
 
 const XML = `
 <node>
@@ -46,6 +46,11 @@ const XML = `
     <method name="SetBackground">
       <arg type="u" name="count" direction="in"/><arg type="s" name="text" direction="in"/>
     </method>
+    <method name="Annotate"><arg type="s" name="shapes_json" direction="in"/></method>
+    <method name="ShowImage">
+      <arg type="t" name="id" direction="in"/><arg type="s" name="path" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+    </method>
     <signal name="Stop"/>
     <signal name="Talk"/>
     <signal name="Decided"><arg type="t" name="id"/><arg type="s" name="decision"/></signal>
@@ -81,6 +86,8 @@ export class OverlayService {
     FocusNext(ms) { this._handler.focusNext(ms); }
     Card(id, title, detail, buttons) { this._handler.card(id, title, detail, buttons); }
     SetBackground(count, text) { this._handler.setBackground(count, text); }
+    Annotate(shapes) { this._handler.annotate(shapes); }
+    ShowImage(id, path, title) { this._handler.showImage(id, path, title); }
 
     emit(name, signature = null, args = null) {
         const params = signature ? new GLib.Variant(signature, args) : null;

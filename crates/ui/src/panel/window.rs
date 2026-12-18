@@ -99,8 +99,9 @@ impl Panel {
                 jpeg,
                 width,
                 height,
+                shown,
                 ..
-            } => self.preview.set_image(&jpeg, width, height),
+            } => self.preview.set_image(&jpeg, width, height, shown),
             AgentEvent::Status { worker, text } => {
                 self.status.set_label(&format!("{}{text}", tag(worker)))
             }
@@ -113,6 +114,7 @@ impl Panel {
                 &format!("{}skipped {}", tag(worker), action.label()),
             ),
             AgentEvent::Highlight { rect, .. } => self.preview.highlight(rect),
+            AgentEvent::Annotate { shapes, .. } => self.preview.annotate(shapes),
             AgentEvent::ToolOutput {
                 worker, message, ..
             } => self

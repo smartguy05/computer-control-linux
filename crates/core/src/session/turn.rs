@@ -65,16 +65,18 @@ pub struct Agent {
 }
 
 /// Per-turn state passed around the loop.
-struct Turn<'a> {
-    worker: WorkerId,
+pub(super) struct Turn<'a> {
+    pub(super) worker: WorkerId,
     request: &'a str,
     events: &'a UnboundedSender<AgentEvent>,
     cancel: &'a CancelFlag,
     steps: Vec<StepRecord>,
+    /// The monitor `look` chose; `None` shows all of them.
+    pub(super) view: Option<usize>,
 }
 
 impl Turn<'_> {
-    fn emit(&self, event: AgentEvent) {
+    pub(super) fn emit(&self, event: AgentEvent) {
         // A closed receiver just means nobody is listening; the turn still completes.
         let _ = self.events.send(event);
     }
@@ -84,7 +86,7 @@ impl Turn<'_> {
             text: text.into(),
         });
     }
-    fn record(&mut self, action: Action, outcome: impl Into<String>) {
+    pub(super) fn record(&mut self, action: Action, outcome: impl Into<String>) {
         self.steps.push(StepRecord {
             action,
             outcome: outcome.into(),
@@ -94,7 +96,7 @@ impl Turn<'_> {
 
 impl Agent {
     /// Whether this agent will attach screenshots.
-    fn uses_screen(&self) -> bool {
+    pub(super) fn uses_screen(&self) -> bool {
         self.settings.screen_context && self.desktop.is_some() && self.model.supports_vision()
     }
 
@@ -125,6 +127,7 @@ impl Agent {
             events,
             cancel,
             steps: Vec::new(),
+            view: None,
         };
         turn.emit(AgentEvent::Started {
             worker,
@@ -158,16 +161,19 @@ impl Agent {
         cancel: &CancelFlag,
     ) -> Result<String> {
         let action = action.validated()?;
+        let at = self.desktop_point(&action).await;
         let mut turn = Turn {
             worker,
             request: "",
             events,
             cancel,
             steps: Vec::new(),
+            view: None,
         };
         turn.emit(AgentEvent::Planned {
             worker,
             action: action.clone(),
+            at,
         });
         Ok(match self.apply(&mut turn, action).await? {
             Some(answer) => {
@@ -203,6 +209,10 @@ impl Agent {
                 return Err(CoreError::Cancelled);
             }
             let image = self.capture(turn).await?;
+            let monitors = match (&self.desktop, image.is_some()) {
+                (Some(d), true) => super::guide::monitors_line(&d.monitors().await, turn.view),
+                _ => None,
+            };
             let request = StepRequest {
                 system: system.clone(),
                 history: self.history.turns().to_vec(),
@@ -212,6 +222,7 @@ impl Agent {
                     focused: self.focused().await,
                     now: Some(crate::schedule::now_line(&jiff::ZonedDateTime::now())),
                     memory: &matches,
+                    monitors,
                 }
                 .render(),
                 image,
@@ -243,6 +254,7 @@ impl Agent {
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),
+                at: self.desktop_point(&action).await,
             });
             if let Some(answer) = self.apply(turn, action).await? {
                 return Ok(answer);
@@ -259,12 +271,13 @@ impl Agent {
             return Ok(None);
         };
         turn.status("Looking at the screen…");
-        let shot = desktop.screenshot().await?;
+        let shot = desktop.screenshot_of(turn.view).await?;
         turn.emit(AgentEvent::Screen {
             worker: turn.worker,
             jpeg: shot.jpeg.clone().into(),
             width: shot.width,
             height: shot.height,
+            shown: desktop.shown().await,
         });
         Ok(Some(ImagePart {
             jpeg: shot.jpeg,
@@ -286,26 +299,14 @@ impl Agent {
 
     /// Apply one action. Returns `Some(answer)` when the turn is over.
     async fn apply(&self, turn: &mut Turn<'_>, action: Action) -> Result<Option<String>> {
-        let worker = turn.worker;
         match action.action {
             ActionKind::Done => Ok(Some(action.message.unwrap_or_default())),
-            ActionKind::Point | ActionKind::Highlight => {
-                let message = action.message.clone().unwrap_or_default();
-                if let Some(rect) = action.rect() {
-                    turn.emit(AgentEvent::Highlight {
-                        worker,
-                        rect,
-                        message: message.clone(),
-                    });
-                }
-                // Moving the real pointer is visible feedback that works even without an overlay.
-                if let (Some(desktop), Some(p), true) =
-                    (&self.desktop, action.point(), self.settings.allow_actions)
-                    && let Err(e) = desktop.move_pointer(p).await
-                {
-                    tracing::debug!("could not move pointer for guidance: {e}");
-                }
-                Ok(Some(message))
+            ActionKind::Point | ActionKind::Highlight | ActionKind::Annotate => {
+                Ok(Some(self.guide(turn, action).await))
+            }
+            ActionKind::Look => {
+                self.look(turn, action).await;
+                Ok(None)
             }
             ActionKind::Tool => self.run_tool(turn, action).await,
             _ => {
@@ -349,7 +350,7 @@ impl Agent {
         let Some(desktop) = self.desktop.clone().filter(|_| self.settings.allow_actions) else {
             turn.record(
                 action,
-                "not allowed: desktop input is disabled; guide with point or highlight instead",
+                "not allowed: desktop input is disabled; guide with point, highlight or annotate instead",
             );
             return Ok(());
         };

@@ -188,6 +188,7 @@ mod tests {
                 args: Some(args),
                 ..Action::default()
             },
+            at: None,
         }
     }
 
@@ -199,6 +200,7 @@ mod tests {
                 say: say.map(Into::into),
                 ..Action::default()
             },
+            at: None,
         }
     }
 

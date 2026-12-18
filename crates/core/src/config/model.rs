@@ -46,6 +46,15 @@ impl ProviderKind {
             Self::Gemini => "gemini-flash-latest",
         }
     }
+
+    /// The default model for making pictures, for providers that can.
+    pub fn default_image_model(self) -> Option<&'static str> {
+        match self {
+            Self::OpenAi => Some("gpt-image-2.6-flare"),
+            Self::Gemini => Some("gemini-nano-banana-3"),
+            Self::Demo | Self::Anthropic => None,
+        }
+    }
 }
 
 /// Chat model settings.
@@ -386,6 +395,7 @@ pub struct Config {
     pub background: BackgroundConfig,
     pub memory: MemoryConfig,
     pub schedule: ScheduleConfig,
+    pub image: super::ImageConfig,
 }
 
 /// `path` with the home folder written as `~`.
