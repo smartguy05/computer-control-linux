@@ -37,6 +37,10 @@ impl Default for VadConfig {
     }
 }
 
+/// Once someone is talking, sound below this share of their level is a pause, not
+/// speech: a TV or people across the room must not keep the recording open.
+const BACKGROUND: f32 = 0.3;
+
 /// What a frame changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VadEvent {
@@ -52,6 +56,8 @@ pub struct Vad {
     cfg: VadConfig,
     noise: f32,
     speaking: bool,
+    /// How loud this speaker is (average of their loud frames in this utterance).
+    level: f32,
     speech_ms: u32,
     silence_ms: u32,
     total_ms: u32,
@@ -63,6 +69,7 @@ impl Vad {
             cfg,
             noise: cfg.min_rms / 2.0,
             speaking: false,
+            level: 0.0,
             speech_ms: 0,
             silence_ms: 0,
             total_ms: 0,
@@ -71,6 +78,19 @@ impl Vad {
 
     pub fn is_speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// How loud the speech in `samples` is: the average of its loudest quarter of
+    /// 20 ms frames (RMS, 0..1).
+    pub fn speech_level(samples: &[i16], sample_rate: u32) -> f32 {
+        let frame = (sample_rate as usize / 50).max(1);
+        let mut rms: Vec<f32> = samples.chunks(frame).map(Self::rms).collect();
+        rms.sort_by(|a, b| b.total_cmp(a));
+        let top = &rms[..rms.len().div_ceil(4)];
+        if top.is_empty() {
+            return 0.0;
+        }
+        top.iter().sum::<f32>() / top.len() as f32
     }
 
     /// RMS of a PCM16 frame in 0..1.
@@ -88,8 +108,17 @@ impl Vad {
     pub fn push(&mut self, frame: &[i16]) -> VadEvent {
         let ms = (frame.len() as u64 * 1000 / u64::from(self.cfg.sample_rate.max(1))) as u32;
         let rms = Self::rms(frame);
-        let loud = rms > self.cfg.min_rms && rms > self.noise * self.cfg.ratio;
-        if !loud {
+        let audible = rms > self.cfg.min_rms && rms > self.noise * self.cfg.ratio;
+        let loud = audible && (!self.speaking || rms > self.level * BACKGROUND);
+        if loud {
+            self.level = if self.speaking {
+                self.level * 0.95 + rms * 0.05
+            } else {
+                // Before the start: the loudest of the first frames.
+                self.level.max(rms)
+            };
+        }
+        if !audible {
             // Track the noise floor only on quiet frames.
             self.noise = self.noise * 0.95 + rms * 0.05;
         }
@@ -106,7 +135,10 @@ impl Vad {
                     return VadEvent::SpeechStart;
                 }
             }
-            (false, false) => self.speech_ms = 0,
+            (false, false) => {
+                self.speech_ms = 0;
+                self.level = 0.0;
+            }
             (true, true) => self.silence_ms = 0,
             (true, false) => self.silence_ms += ms,
         }
@@ -194,6 +226,30 @@ mod tests {
         assert!(survives(4000, 1400));
         // ...but not an endless one.
         assert!(!survives(4000, 1700));
+    }
+
+    #[test]
+    fn quieter_voices_in_the_room_do_not_keep_it_open() {
+        let mut vad = Vad::new(VadConfig::default());
+        for _ in 0..50 {
+            vad.push(&tone(20, 0.3));
+        }
+        // A TV at a sixth of the speaker's level: well above the absolute floor.
+        let ended = (0..60).any(|_| vad.push(&tone(20, 0.05)) == VadEvent::SpeechEnd);
+        assert!(ended);
+        // The same sound alone still counts as speech (someone quiet, far from the mic).
+        let mut vad = Vad::new(VadConfig::default());
+        let started = (0..20).any(|_| vad.push(&tone(20, 0.05)) == VadEvent::SpeechStart);
+        assert!(started);
+    }
+
+    #[test]
+    fn speech_level_is_that_of_the_loud_part() {
+        let mut clip = tone(1000, 0.3);
+        clip.extend(tone(3000, 0.01));
+        let level = Vad::speech_level(&clip, 16_000);
+        assert!((0.18..0.24).contains(&level), "{level}");
+        assert_eq!(Vad::speech_level(&[], 16_000), 0.0);
     }
 
     #[test]

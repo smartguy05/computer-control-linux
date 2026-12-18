@@ -17,4 +17,4 @@
 - 2026-12-17 **unverified on real hardware**: the 30 s follow-up window and the intent check (false accepts of TV/room talk, latency of the check), and the startup greeting (does the realtime TTS connect in time at login autostart?).
 - A follow-up that whisper hears as noise is silent now (no "didn't catch that"); only wake-word commands say that.
 - 2026-12-17 **not yet tried by voice**: the window after a silent action (unit-tested only).
-- 2026-12-17 **not yet tried by voice**: longer thinking pauses and talking on during transcription (unit-tested with synthetic audio only).
+- 2026-12-17 **not confirmed by voice**: longer thinking pauses, talking on during transcription, and the loudness rule that keeps background voices out (synthetic audio in tests only; the first version failed in a noisy room).

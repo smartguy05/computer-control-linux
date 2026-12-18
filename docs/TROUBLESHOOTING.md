@@ -22,6 +22,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | pill disappears after a reply | the installed overlay is older than the app (no `followup` state): `scripts/install-extension.sh`, then log out and in |
 | it answers things you said to yourself | the follow-up check let it through; lower `voice.follow_up_ms`. `CCLINUX_LOG=info` shows `follow-up not for me` for dropped speech |
 | it cuts you off when you pause to think | raise `voice.long_pause_ms` (default 1600; applies after 2 s of talking). `voice.silence_ms` is the pause that ends a short command |
+| it keeps listening while a video or other people talk | sound under about a third of your own level is treated as a pause; move the mic closer or turn the other sound down. `CCLINUX_LOG=info` shows `the user went on talking` each time a command is extended |
 | a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
 | no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |

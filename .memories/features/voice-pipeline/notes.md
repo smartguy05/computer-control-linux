@@ -48,3 +48,11 @@
   a late addition (steps may already have run).
 - The "was that for me?" check had `max_tokens = 20`; the reasoning model returned "" or HTTP 400 and the
   check failed open, so it let everything through (seen in run.log). Now 300.
+
+## Background voices kept the recording open (2026-12-17, same day)
+- The first version of `Voice::hear` extended commands on any speech heard during transcription. With a video
+  and people talking in the room it extended four times in a row (run.log: "the user went on talking").
+- Now loudness decides who is talking: `Vad` keeps the speaker's `level` and treats sound under 30 % of it as
+  a pause (`BACKGROUND`); `hear` only extends on sound at least half as loud as the command (`SAME_SPEAKER`),
+  at most `MAX_EXTRA` (3) times.
+- Limit: a second person as loud and as close as the user still counts as the user.

@@ -2,7 +2,7 @@
 //! heard is first checked ("was that said to me?"), so thinking aloud does nothing.
 
 use super::{Voice, gate, intent};
-use cc_audio::{record_more, record_utterance};
+use cc_audio::{Vad, record_more, record_utterance};
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
@@ -13,6 +13,13 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Longest command taken in one go, in seconds.
 const MAX_COMMAND_SECS: f32 = 120.0;
+
+/// Most times a command is extended because the user went on talking.
+const MAX_EXTRA: usize = 3;
+
+/// Going on talking must be at least this loud, compared with the command so far:
+/// the user at the microphone, not a video or people elsewhere in the room.
+const SAME_SPEAKER: f32 = 0.5;
 
 /// Stands in for the reply in the "was that for me?" check after a silent finish.
 const DID_IT: &str = "(It did what was asked, without saying anything.)";
@@ -63,14 +70,17 @@ impl Voice {
         rx: &mut UnboundedReceiver<Vec<i16>>,
         mut clip: AudioClip,
     ) -> cc_core::Result<String> {
-        loop {
+        let mut vad = self.vad_config();
+        let level = Vad::speech_level(&clip.samples, clip.sample_rate);
+        vad.min_rms = vad.min_rms.max(level * SAME_SPEAKER);
+        for extra in 0.. {
             self.state(VoiceState::Thinking);
             let text = self.stt.transcribe(&clip).await?;
-            if clip.seconds() >= MAX_COMMAND_SECS {
+            if extra == MAX_EXTRA || clip.seconds() >= MAX_COMMAND_SECS {
                 return Ok(text);
             }
             let resumed = || self.state(VoiceState::Listening);
-            match record_more(rx, self.vad_config(), resumed).await {
+            match record_more(rx, vad, resumed).await {
                 Some(more) => {
                     tracing::info!("hands-free: the user went on talking");
                     clip.samples.extend(more);
@@ -78,6 +88,7 @@ impl Voice {
                 None => return Ok(text),
             }
         }
+        unreachable!("the loop returns")
     }
 
     /// Accept a follow-up without the wake word for `voice.follow_up_ms`.
@@ -198,7 +209,7 @@ mod tests {
             tx.send(chunk).unwrap();
         }
         let first = AudioClip {
-            samples: vec![0; 16_000],
+            samples: loud.repeat(50),
             sample_rate: 16_000,
         };
         let text = v.hear(&mut rx, first).await.unwrap();
@@ -212,6 +223,28 @@ mod tests {
             .parse()
             .unwrap();
         assert!(secs > 2.5, "{text}");
+    }
+
+    #[tokio::test]
+    async fn quieter_talk_in_the_room_is_not_the_user_going_on() {
+        let mut v = voice(|_| {});
+        Arc::get_mut(&mut v).unwrap().stt = Arc::new(Counting(Default::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let at = |amp: i16| -> Vec<i16> {
+            (0..320)
+                .map(|i| if i % 2 == 0 { amp } else { -amp })
+                .collect()
+        };
+        // A video a third as loud as the user, talking without a break.
+        for _ in 0..200 {
+            tx.send(at(3000)).unwrap();
+        }
+        let first = AudioClip {
+            samples: at(9000).repeat(50),
+            sample_rate: 16_000,
+        };
+        let text = v.hear(&mut rx, first).await.unwrap();
+        assert!(text.starts_with("pass 1"), "{text}");
     }
 
     fn open(v: &Voice) -> bool {
