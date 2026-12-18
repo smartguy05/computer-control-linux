@@ -30,6 +30,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | it remembers something wrong | say "forget that", or `cclinux memory forget <id>`, or edit the file from `cclinux memory path` |
 | memories are found only by exact words | `doctor` says "no search model": run `scripts/download-models.sh` and restart |
 | notice that `memory.toml` can't be read | a typo from editing by hand. Nothing is saved until it is fixed, and nothing is lost |
+| no arrows or floating pictures, only single highlights | the overlay loaded is older than v4 (the log says `overlay extension v3`): `scripts/install-extension.sh`, then log out and in |
 | reminders come as notifications, not cards | the overlay loaded is older than v3 (the log says `overlay extension v1`): `scripts/install-extension.sh`, then log out and in |
 | a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |
 | "background tasks are off" for a scheduled task | needs `[background] enabled`, `screen_context` and `allow_actions` |
@@ -87,3 +88,13 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - "In 3 minutes, find today's top Linux story in the background" waits, then runs on the back desk.
     - Quit, let a reminder and a task pass by more than 5 minutes, start again: the reminder is read out once, and
       the task is offered on a card without running. Do the same with a suspend.
+15. Arrows, labels, monitors and pictures (overlay v4; `scripts/install-extension.sh`, log out and in):
+    - "Show me how to change the wallpaper": arrows and labels appear over the right spots, on the right
+      monitor, and stay until your next request.
+    - With two monitors, "read the small text on my right monitor": the log shows `step: Look monitor 2`, and a
+      click asked for afterwards lands on that monitor. `cclinux doctor --screenshot` lists the monitors.
+    - "Make a picture of a red fox" with only an OpenAI key, only a Gemini key, and both: a card with the
+      picture appears and the file is in `~/Pictures/cclinux`. Drag it; try Open, Show in Files and Close.
+    - "Draw a bar chart of 3, 5, 8": the chart floats in the same kind of card.
+    - Drag the pill by its dot, caption or edge: it follows, stays there, and is in the same place after
+      logging out and in. A plain click on the caption still opens the text box, and the buttons still work.

@@ -6,11 +6,13 @@ Wiring and the command line. This is the only crate that depends on every other 
   config`, plus global `--demo` and `-v`.
 - `daemon.rs`: GTK on the main thread and Tokio in the background. Handles tray, hotkeys, IPC, the event
   fan-out (UI + TTS) and the command loop.
-- `wiring.rs`: builds `Parts` (model, desktop, tools, settings, memory, schedule, back desk) from config. The
+- `wiring.rs`: builds `Parts` (model, desktop, tools, settings, memory, schedule, back desk) from config, and
+  adds `web_search` and `generate_image` when their keys exist. The
   desktop exists only on Wayland. The demo model gets no memory or schedule.
 - `voice/`: the hands-free loop (`listen`), follow-ups (`follow_up`, `intent`), replies (`speak`), cues, the
   startup hello (`greet`), pure decisions (`gate`) and live sessions (`live`, → cc-core live bridge).
-- `overlay/`: forwards `UiEvent`s to the GNOME Shell overlay. `bridge.rs` is the pure mapping.
+- `overlay/`: forwards `UiEvent`s to the GNOME Shell overlay. `bridge/` is the pure mapping
+  (`agent.rs`: an agent's events, including shapes and pictures).
 - `background/`: background tasks (`Hub`), hand-off cards and the Peek window's streams. `back.rs` is their CLI.
 - `memory/`: learning from the user's words (`learn`), notes on longer tasks (`howto`), and `turns`, which puts
   a turn back together from events. See `docs/MEMORY.md`.

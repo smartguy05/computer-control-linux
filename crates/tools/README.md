@@ -2,7 +2,7 @@
 
 Tools the model can call with `{"action":"tool","name":…,"args":{…}}`. Each one implements
 `cc_core::traits::Tool`. `registry::default_tools(output_dir)` builds the basic set and
-`background_tools` the one for background tasks. `app/src/wiring.rs` adds `web_search`, `recall` and `schedule`.
+`background_tools` the one for background tasks. `app/src/wiring.rs` adds `web_search` and `generate_image` (both in `cc-providers`), `recall` and `schedule`.
 
 | file | tool |
 |---|---|
@@ -17,4 +17,5 @@ Tools the model can call with `{"action":"tool","name":…,"args":{…}}`. Each 
 | `schedule/` | `schedule`: add, list and cancel reminders and background tasks |
 | `svg.rs` | shared SVG helpers and PNG output |
 
-Output goes to `~/Pictures/cclinux` by default. Test: `cargo test -p cc-tools`.
+Output goes to `~/Pictures/cclinux` by default. With the overlay (v4), a picture a tool writes is also shown
+in a floating card. Test: `cargo test -p cc-tools`.

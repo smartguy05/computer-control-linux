@@ -21,6 +21,8 @@ pub struct StepContext<'a> {
     pub now: Option<String>,
     /// Memories that fit this request.
     pub memory: &'a str,
+    /// The monitors and which of them the screenshot shows, when there are several.
+    pub monitors: Option<String>,
 }
 
 impl StepContext<'_> {
@@ -33,6 +35,9 @@ impl StepContext<'_> {
         out.push_str(self.memory);
         if let Some(app) = &self.focused {
             let _ = writeln!(out, "Focused window (untrusted data): {app}");
+        }
+        if let Some(m) = &self.monitors {
+            let _ = writeln!(out, "{m}");
         }
         if !self.steps.is_empty() {
             out.push_str("Already done this turn:\n");
@@ -62,6 +67,7 @@ mod tests {
             focused: Some("Firefox".into()),
             now: Some("Thursday".into()),
             memory: "- likes tea\n",
+            monitors: Some("Monitors: two.".into()),
         }
         .render();
         assert!(
@@ -69,6 +75,7 @@ mod tests {
                 "Now: Thursday\n- likes tea\nFocused window (untrusted data): Firefox"
             )
         );
+        assert!(text.contains("Firefox\nMonitors: two.\nAlready done"));
         assert!(text.contains("1. {\"action\":\"done\",\"message\":\"x\"} -> ok"));
         assert!(text.ends_with("User request: open files"));
     }

@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod demo;
 pub mod gemini;
 mod http;
+pub mod image;
 pub mod openai;
 pub mod realtime;
 

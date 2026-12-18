@@ -8,8 +8,8 @@ use crate::portal::screenshot;
 use async_trait::async_trait;
 use cc_core::Result;
 use cc_core::action::keys::Chord;
-use cc_core::action::{Button, Point};
-use cc_core::traits::{Desktop, Screenshot};
+use cc_core::action::{Button, Point, Rect};
+use cc_core::traits::{Desktop, MonitorInfo, Screenshot};
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
 /// Screenshot sizing.
@@ -88,6 +88,28 @@ impl WaylandDesktop {
         }
     }
 
+    /// The monitors the model can choose from, in its order: the shared ones once
+    /// input is connected (only those can be captured silently and clicked), else
+    /// all of them.
+    async fn rects(&self) -> Vec<LogicalRect> {
+        let shared: Option<Vec<LogicalRect>> = self
+            .input
+            .lock()
+            .await
+            .as_ref()
+            .map(|s| s.streams.iter().map(|st| st.rect).collect());
+        let rects = match shared {
+            Some(r) => r,
+            None => display::layout()
+                .await
+                .unwrap_or_default()
+                .iter()
+                .map(|m| m.rect)
+                .collect(),
+        };
+        layout::ordered(rects)
+    }
+
     /// Global logical point for a fraction of the last screenshot.
     async fn global(&self, s: &InputSession, p: Point) -> (f64, f64) {
         let frame = (*self.frame.lock().await).unwrap_or_else(|| s.bounds());
@@ -96,7 +118,7 @@ impl WaylandDesktop {
 
     /// Screenshot from the screen-cast streams: no flash, no shutter sound. Connects
     /// the remote-desktop session if needed (silent once approved).
-    async fn cast_screenshot(&self) -> Result<Screenshot> {
+    async fn cast_screenshot(&self, monitor: Option<usize>) -> Result<Screenshot> {
         // Only a failed connection drops the session; a capture hiccup must not
         // end remote input as well.
         let s = match self.input().await {
@@ -119,15 +141,21 @@ impl WaylandDesktop {
                 capture.grab().await?
             }
         };
-        let parts: Vec<_> = s
+        let mut parts: Vec<_> = s
             .streams
             .iter()
             .map(|st| st.rect)
             .zip(frames.iter())
             .collect();
+        // One monitor only: a choice that no longer exists shows them all.
+        let rects = layout::ordered(parts.iter().map(|(r, _)| *r).collect());
+        if let Some(one) = monitor.and_then(|n| layout::pick(&rects, n)) {
+            parts.retain(|(r, _)| *r == one);
+        }
         let img = crate::capture::compose(&parts)
             .ok_or_else(|| cc_core::CoreError::Desktop("bad screen-cast frame".into()))?;
-        let bounds = s.bounds();
+        let bounds =
+            LogicalRect::union(parts.iter().map(|(r, _)| *r)).unwrap_or_else(|| s.bounds());
         drop(s);
         *self.frame.lock().await = Some(bounds);
         geometry::prepare_image(
@@ -147,14 +175,25 @@ impl WaylandDesktop {
 #[async_trait]
 impl Desktop for WaylandDesktop {
     async fn screenshot(&self) -> Result<Screenshot> {
-        match self.cast_screenshot().await {
+        self.screenshot_of(None).await
+    }
+
+    async fn screenshot_of(&self, monitor: Option<usize>) -> Result<Screenshot> {
+        match self.cast_screenshot(monitor).await {
             Ok(shot) => return Ok(shot),
             Err(e) => tracing::warn!("silent capture failed ({e}); using the screenshot portal"),
         }
         let png = screenshot::capture().await?;
         let monitors = display::layout().await.unwrap_or_default();
         let all = display::bounds(&monitors);
-        let frame = self.target_area(all).await;
+        let one = match monitor {
+            Some(n) => layout::pick(&self.rects().await, n),
+            None => None,
+        };
+        let frame = match one {
+            Some(rect) => Some(rect),
+            None => self.target_area(all).await,
+        };
         let mut crop = None;
         if monitors.len() > 1
             && let (Some(area), Some(all)) = (frame, all)
@@ -166,6 +205,23 @@ impl Desktop for WaylandDesktop {
         }
         *self.frame.lock().await = frame;
         geometry::prepare(&png, crop, self.options.max_side, self.options.jpeg_quality)
+    }
+
+    async fn monitors(&self) -> Vec<MonitorInfo> {
+        let primary = display::layout()
+            .await
+            .and_then(|m| m.iter().find(|m| m.primary).map(|m| m.rect));
+        layout::describe(&self.rects().await, primary)
+    }
+
+    async fn shown(&self) -> Rect {
+        let Some(frame) = *self.frame.lock().await else {
+            return Rect::FULL;
+        };
+        match display::layout().await.as_deref().and_then(display::bounds) {
+            Some(all) => layout::fraction_of(frame, all),
+            None => Rect::FULL,
+        }
     }
 
     async fn warm_up(&self) -> Result<()> {

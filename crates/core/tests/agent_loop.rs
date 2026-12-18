@@ -419,3 +419,79 @@ async fn memory_and_the_time_reach_the_model() {
         assert!(r.user.contains("- fits dinner"));
     }
 }
+
+#[tokio::test]
+async fn look_picks_a_monitor_for_the_rest_of_the_turn() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"look","monitor":2}"#,
+        r#"{"action":"look","monitor":5}"#,
+        r#"{"action":"click","x":0.5,"y":0.5}"#,
+        r#"{"action":"highlight","x":0.0,"y":0.0,"width":0.5,"height":1.0,"message":"There"}"#,
+        r#"{"action":"done","message":"next"}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::with_monitors(2));
+    let mut s = settings(true);
+    s.confirm = cc_core::config::ConfirmPolicy::Never;
+    let mut a = agent(model.clone(), desktop.clone(), Arc::new(AutoConfirm), s);
+    let (out, events) = run(&mut a, "read the right monitor").await;
+    assert_eq!(out.unwrap(), "There");
+    let shots: Vec<_> = desktop
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, DesktopCall::Screenshot | DesktopCall::ScreenshotOf(_)))
+        .collect();
+    assert_eq!(
+        shots,
+        [
+            DesktopCall::Screenshot,
+            DesktopCall::ScreenshotOf(2),
+            DesktopCall::ScreenshotOf(2),
+            DesktopCall::ScreenshotOf(2)
+        ]
+    );
+    let requests = model.requests.lock().unwrap().clone();
+    assert!(
+        requests[0]
+            .user
+            .contains("The screenshot shows all of them.")
+    );
+    assert!(requests[1].user.contains("now showing monitor 2"));
+    assert!(
+        requests[1]
+            .user
+            .contains("The screenshot shows only monitor 2.")
+    );
+    assert!(requests[2].user.contains("no monitor 5; there are 2"));
+    // The click lands in the middle of the right monitor: 75% across the desktop.
+    assert!(events.iter().any(|e| matches!(e,
+        AgentEvent::Planned { at: Some(p), action, .. } if action.action == cc_core::ActionKind::Click && p.x == 0.75)));
+    // So does the highlight: the left half of the right monitor.
+    assert!(events.iter().any(|e| matches!(e,
+        AgentEvent::Highlight { rect, .. } if rect.x == 0.5 && rect.width == 0.25)));
+    // The next request starts with every monitor again.
+    let (_, _) = run(&mut a, "and now?").await;
+    assert_eq!(desktop.calls().last(), Some(&DesktopCall::Screenshot));
+}
+
+#[tokio::test]
+async fn annotate_draws_shapes_and_ends_the_turn() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"annotate","message":"Two steps.","shapes":[
+            {"type":"arrow","x":0.2,"y":0.3,"to_x":0.4,"to_y":0.35,"label":"1"},
+            {"type":"label","x":0.6,"y":0.1,"text":"2"}]}"#,
+    ]));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(
+        model,
+        desktop.clone(),
+        Arc::new(AutoConfirm),
+        settings(false),
+    );
+    let (out, events) = run(&mut a, "how?").await;
+    assert_eq!(out.unwrap(), "Two steps.");
+    assert!(events.iter().any(
+        |e| matches!(e, AgentEvent::Annotate { shapes, message, .. } if shapes.len() == 2 && message == "Two steps.")
+    ));
+    // Nothing is sent to the desktop.
+    assert_eq!(desktop.calls(), [DesktopCall::Screenshot]);
+}

@@ -45,6 +45,11 @@ pub trait Overlay {
     fn card(&self, id: u64, title: &str, detail: &str, buttons: &[&str]) -> zbus::Result<()>;
     /// v3: the background-task chip on the pill; 0 hides it.
     fn set_background(&self, count: u32, text: &str) -> zbus::Result<()>;
+    /// v4: draw several marks at once. `shapes` is the JSON list of an `annotate`
+    /// action (arrow, label, box, point), in fractions of the whole desktop.
+    fn annotate(&self, shapes: &str) -> zbus::Result<()>;
+    /// v4: a floating, draggable picture that stays until the user closes it.
+    fn show_image(&self, id: u64, path: &str, title: &str) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn stop(&self) -> zbus::Result<()>;
@@ -64,6 +69,8 @@ pub trait Overlay {
 
 /// First extension version with `Card` and `SetBackground`.
 pub const CARDS_VERSION: u32 = 3;
+/// First extension version with `Annotate` and `ShowImage`.
+pub const MARKS_VERSION: u32 = 4;
 
 /// Something the user did in the overlay.
 #[derive(Debug, Clone, PartialEq)]

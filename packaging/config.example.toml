@@ -48,6 +48,11 @@ tray = true
 hotkey = "<Super><Alt>space"    # suggested to GNOME; you can change it in the dialog
 output_dir = ""                 # charts, diagrams, drafts; empty = ~/Pictures/cclinux
 
+[image]
+# "Make me a picture of …" (needs an OpenAI or Gemini key; each picture is a paid request)
+provider = "auto"               # auto (the chat provider if it can, else whichever key exists) | openai | gemini | off
+model = ""                      # empty = provider default (see docs/PROVIDERS.md)
+
 [background]
 # "In the background, …" or "meanwhile, …" runs on a hidden GNOME desktop with its own
 # screen, pointer and keyboard, so it never touches yours. Needs allow_actions above.

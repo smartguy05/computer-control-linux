@@ -16,7 +16,8 @@ start, and update it while you work.
 
 Feature folders: providers, voice-pipeline, voice-live, screen-understanding, computer-control,
 wayland-portals, ui-panel, tray-hotkey, tools-charts, tools-diagrams, app-control,
-parallel-assistants, background-tasks, config-secrets, packaging, overlay, memory, scheduling.
+parallel-assistants, background-tasks, config-secrets, packaging, overlay, memory, scheduling,
+annotations, image-gen.
 
 ## Rules
 - When you finish a todo, move it to `completed.md` with the date.

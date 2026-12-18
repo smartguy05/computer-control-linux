@@ -28,6 +28,22 @@ const MAX_CAPTION = 260;
 const TRANSCRIPT_MS = 30000;
 /** Longer transcripts are cut; the full text is in the history window. */
 const MAX_TRANSCRIPT = 1500;
+/** The pointer must travel this far with the button down before the pill moves,
+ * so a click on the caption still opens the text box. */
+const DRAG_THRESHOLD = 6;
+
+/** Where the pill was dragged to: the middle of its top edge, in stage pixels. */
+function anchorFile() {
+    return GLib.build_filenamev([GLib.get_user_state_dir(), 'cclinux', 'pill.json']);
+}
+
+/** Top left corner for a pill `w`×`h` anchored at (cx, y), kept on a stage `sw`×`sh`. */
+export function placeAt(cx, y, w, h, sw, sh) {
+    return [
+        Math.round(Math.max(0, Math.min(cx - w / 2, sw - w))),
+        Math.round(Math.max(0, Math.min(y, sh - h))),
+    ];
+}
 
 export class Pill {
     constructor({onStop, onTalk, onSubmit, onHistory, onBackground}) {
@@ -57,6 +73,9 @@ export class Pill {
         });
         this._caption.clutter_text.line_wrap = true;
         this._caption.connect('button-release-event', () => {
+            // The end of a drag is not a click.
+            if (this._dragged)
+                return Clutter.EVENT_PROPAGATE;
             this.showEntry();
             return Clutter.EVENT_STOP;
         });
@@ -115,6 +134,12 @@ export class Pill {
         this.actor.add_child(this.cards);
 
         Main.layoutManager.addTopChrome(this.actor);
+        // Drag the pill anywhere (by its dot, caption or edge); it stays there, also
+        // after a restart. Buttons and the text box keep their own clicks.
+        this._anchor = this._loadAnchor();
+        this.actor.connect('button-press-event', (_a, event) => this._press(event));
+        this.actor.connect('motion-event', (_a, event) => this._motion(event));
+        this.actor.connect('button-release-event', () => this._release());
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._place());
         this.actor.connect('notify::width', () => this._place());
         this._place();
@@ -139,7 +164,69 @@ export class Pill {
         const top = Main.panel?.visible ? Main.panel.height : 0;
         const [, natural] = this.actor.get_preferred_width(-1);
         const w = this.actor.width || natural;
+        if (this._anchor) {
+            this.actor.set_position(...placeAt(
+                this._anchor.cx, this._anchor.y, w, this.actor.height,
+                global.stage.width, global.stage.height));
+            return;
+        }
         this.actor.set_position(Math.round(m.x + (m.width - w) / 2), m.y + top + 10);
+    }
+
+    // ---- dragging ----
+
+    _loadAnchor() {
+        try {
+            const [ok, bytes] = GLib.file_get_contents(anchorFile());
+            const a = ok ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+            return Number.isFinite(a?.cx) && Number.isFinite(a?.y) ? {cx: a.cx, y: a.y} : null;
+        } catch (_e) {
+            return null;   // never moved
+        }
+    }
+
+    _saveAnchor() {
+        try {
+            const file = anchorFile();
+            GLib.mkdir_with_parents(GLib.path_get_dirname(file), 0o700);
+            GLib.file_set_contents(file, JSON.stringify(this._anchor));
+        } catch (e) {
+            console.warn(`cclinux: could not save the pill's place: ${e.message}`);
+        }
+    }
+
+    _press(event) {
+        this._dragged = false;
+        if (event.get_button() !== 1 || this._drag || this.entryVisible)
+            return Clutter.EVENT_PROPAGATE;
+        const [x, y] = event.get_coords();
+        this._drag = {x, y, dx: x - this.actor.x, dy: y - this.actor.y};
+        this._dragGrab = global.stage.grab(this.actor);
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _motion(event) {
+        if (!this._drag)
+            return Clutter.EVENT_PROPAGATE;
+        const [x, y] = event.get_coords();
+        if (!this._dragged && Math.hypot(x - this._drag.x, y - this._drag.y) < DRAG_THRESHOLD)
+            return Clutter.EVENT_PROPAGATE;
+        this._dragged = true;
+        // Anchored by the middle of the top edge, so it stays put as its width changes.
+        this._anchor = {cx: x - this._drag.dx + this.actor.width / 2, y: y - this._drag.dy};
+        this._place();
+        return Clutter.EVENT_STOP;
+    }
+
+    _release() {
+        if (!this._drag)
+            return Clutter.EVENT_PROPAGATE;
+        this._drag = null;
+        this._dragGrab?.dismiss();
+        this._dragGrab = null;
+        if (this._dragged)
+            this._saveAnchor();
+        return Clutter.EVENT_PROPAGATE;
     }
 
     setState(state) {
@@ -331,6 +418,8 @@ export class Pill {
     }
 
     destroy() {
+        this._dragGrab?.dismiss();
+        this._dragGrab = null;
         this.hideEntry();
         if (this._fadeId)
             GLib.source_remove(this._fadeId);

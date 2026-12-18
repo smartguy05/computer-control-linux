@@ -28,14 +28,21 @@ turns them into a global logical point and sends motion to the stream under it, 
 coordinates (`layout.rs`). A point on a gap or on an unshared monitor is refused, not guessed.
 To change which monitors are shared, delete the restore token and run `cclinux doctor --input`.
 
+The model can look at one monitor alone with the `look` action (`Desktop::screenshot_of`): only that
+stream is composed, so nothing is lost to downscaling, and the frame becomes that monitor, so clicks
+still land where the model points. Monitors are counted from 1, left to right (`layout::ordered`): the
+shared ones once input is connected, else all of Mutter's. `cclinux doctor --screenshot` lists them.
+Marks drawn by the overlay use fractions of the whole desktop, so `WaylandDesktop::shown` reports which
+part of it the last screenshot showed (`layout::fraction_of`).
+
 ## GNOME limits (by design, not bugs)
-- **No always-on-top or overlay windows** for normal clients. The pill, highlights and cards are therefore drawn
-  by a GNOME Shell extension (`extension/`). Without it, the panel shows highlights on its screenshot preview,
-  and results and reminders come as notifications.
+- **No always-on-top or overlay windows** for normal clients. The pill, highlights, arrows, labels, cards and floating
+  pictures are therefore drawn by a GNOME Shell extension (`extension/`). Without it, the panel shows marks on
+  its screenshot preview, pictures are only saved, and results and reminders come as notifications.
 - A new or updated extension loads only after you **log out and back in**.
 - **Focus-stealing prevention** may stop `toggle` from raising the panel. GNOME then shows an
   "is ready" notification.
-- The panel itself appears in screenshots. Hide it or move it to another monitor for clean captures.
+- The panel itself appears in screenshots, and so do the overlay's marks and picture cards. Hide it or move it to another monitor for clean captures.
 - Revoke permissions with `flatpak permission-reset dev.cclinux.Assistant` (it also works for host apps
   with that app ID) or by deleting the token file.
 

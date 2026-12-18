@@ -126,3 +126,106 @@ async fn web_search_round_trip() {
     assert!(out.message.contains("https://w.example"));
     assert!(t.run(json!({})).await.is_err());
 }
+
+#[tokio::test]
+async fn generate_image_round_trip_openai() {
+    use cc_core::traits::Tool;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/images/generations"))
+        .and(header("authorization", "Bearer k"))
+        .and(body_partial_json(
+            json!({"model":"img","prompt":"a red fox","size":"1536x1024"}),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"data":[{"b64_json":"aGVsbG8="}],"output_format":"png"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = std::env::temp_dir().join(format!("cclinux-img-test-{}", std::process::id()));
+    let t = cc_providers::image::ImageTool::new(
+        cc_core::config::ProviderKind::OpenAi,
+        "k".into(),
+        "img".into(),
+        Some(format!("{}/v1", server.uri())),
+        dir.clone(),
+    )
+    .unwrap();
+    let out = t
+        .run(json!({"prompt":"a red fox","title":"Red fox","shape":"wide"}))
+        .await
+        .unwrap();
+    assert_eq!(out.files.len(), 1);
+    let file = &out.files[0];
+    assert!(file.starts_with(&dir) && file.extension().unwrap() == "png");
+    assert!(
+        file.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("red-fox-")
+    );
+    assert_eq!(std::fs::read(file).unwrap(), b"hello");
+    assert!(out.message.contains("shown on screen"));
+    assert!(t.run(json!({})).await.is_err());
+    assert!(t.run(json!({"prompt":"x".repeat(2001)})).await.is_err());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn generate_image_round_trip_gemini_and_errors() {
+    use cc_core::traits::Tool;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/img:generateContent"))
+        .and(header("x-goog-api-key", "k"))
+        .and(body_partial_json(json!({"contents":[{"parts":[{"text":"a fox"}]}],
+            "generationConfig":{"imageConfig":{"aspectRatio":"1:1"}}})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"candidates":[{"content":
+            {"parts":[{"text":"Here"},{"inlineData":{"mimeType":"image/jpeg","data":"aGVsbG8="}}]}}]})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/refuses:generateContent"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({"error":{"message":"This prompt is not allowed."}})),
+        )
+        .mount(&server)
+        .await;
+    let dir = std::env::temp_dir().join(format!("cclinux-img-test-g-{}", std::process::id()));
+    let tool = |model: &str| {
+        cc_providers::image::ImageTool::new(
+            cc_core::config::ProviderKind::Gemini,
+            "k".into(),
+            model.into(),
+            Some(format!("{}/v1beta", server.uri())),
+            dir.clone(),
+        )
+        .unwrap()
+    };
+    let out = tool("img").run(json!({"prompt":"a fox"})).await.unwrap();
+    assert_eq!(out.files[0].extension().unwrap(), "jpg");
+    assert_eq!(std::fs::read(&out.files[0]).unwrap(), b"hello");
+    // The provider's reason reaches the model, never the key.
+    let e = tool("refuses")
+        .run(json!({"prompt":"a fox"}))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not allowed") && !e.contains("\"k\""), "{e}");
+    // Claude has no picture model.
+    assert!(
+        cc_providers::image::ImageTool::new(
+            cc_core::config::ProviderKind::Anthropic,
+            "k".into(),
+            "m".into(),
+            None,
+            dir.clone()
+        )
+        .is_none()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

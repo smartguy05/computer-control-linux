@@ -5,9 +5,10 @@
 - Normal Wayland apps can't draw always-on-top or over other windows on GNOME, so the shell draws it.
 - D-Bus: the extension owns `dev.cclinux.Overlay` at `/dev/cclinux/Overlay` (interface `dev.cclinux.Overlay1`, XML in `dbus.js`). The Rust proxy is in `desktop/src/shell/overlay.rs`.
 - `app/src/overlay/{mod,bridge}.rs`: every UiEvent goes through the bridge. `Bridge::map` (pure, tested) turns it into overlay calls. With the overlay up, Confirm/Review go only to the overlay, and the GTK panel starts hidden (tray › Show, or the pill's history button).
-- Coordinates are fractions of the whole stage, the same as actions (assumes every monitor is shared).
+- Coordinates are fractions of the whole stage. Actions are fractions of the last screenshot, so core converts them first (see the 2026-12-17 note below).
 - Esc Esc: `global.display.grab_accelerator('Escape')` only while state is thinking/acting, released otherwise.
 - Install: `scripts/install-extension.sh` (pack + install + enable). New extensions load only after log out/in on Wayland.
 - 2026-12-16: v3 adds Card, SetBackground, CardResult and BackgroundClicked (background tasks, see ../background-tasks/). Card cards are sticky through Dismiss(0).
 - 2026-12-17: `Caption` roles `user`/`assistant` feed the pill's hidden transcript (button + expandable label in `pill.js`); `status`/`notice` still show as captions. States include `followup` (after a reply, no wake word needed). An older installed extension maps `followup` to idle and hides the pill, so reinstall it with the app.
 - 2026-12-17: `UiEvent::DismissCard(id)` → `Dismiss(id)` takes down a reminder card answered by voice. No D-Bus change.
+- 2026-12-17: Overlay coordinates are fractions of the whole stage, but actions are fractions of the last screenshot (one monitor after `look`, or only the shared ones). `core/src/session/guide.rs` converts with `Desktop::shown()` before anything reaches the bridge. `bridge.rs` is now `bridge/{mod,agent}.rs`.

@@ -10,6 +10,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {Annotations} from './annotations.js';
 import {Card} from './card.js';
 import {OverlayService} from './dbus.js';
+import {ImageCard, MAX_IMAGES} from './image_card.js';
 import {Pill} from './pill.js';
 
 /** Two Escape presses within this window stop the agent. */
@@ -22,6 +23,7 @@ const MAX_FOCUS_MS = 15000;
 export default class CclinuxOverlay extends Extension {
     enable() {
         this._cards = new Map();
+        this._images = new Map();
         this._annotations = new Annotations();
         this._pill = new Pill({
             onStop: () => this._service.emit('Stop'),
@@ -53,6 +55,9 @@ export default class CclinuxOverlay extends Extension {
         for (const card of this._cards.values())
             card.destroy();
         this._cards.clear();
+        for (const image of this._images.values())
+            image.destroy();
+        this._images.clear();
         this._service.destroy();
         this._pill.destroy();
         this._annotations.destroy();
@@ -123,6 +128,39 @@ export default class CclinuxOverlay extends Extension {
 
     clearAnnotations() {
         this._annotations.clear();
+    }
+
+    /** v4: several marks at once; `json` is a list of shapes. */
+    annotate(json) {
+        let shapes;
+        try {
+            shapes = JSON.parse(json);
+        } catch (e) {
+            console.warn(`cclinux: bad shapes: ${e.message}`);
+            return;
+        }
+        if (Array.isArray(shapes))
+            this._annotations.annotate(shapes);
+    }
+
+    /** v4: a floating picture, kept until the user closes it. */
+    showImage(id, path, title) {
+        this._closeImage(id);
+        while (this._images.size >= MAX_IMAGES)
+            this._closeImage(this._images.keys().next().value);
+        try {
+            this._images.set(id, new ImageCard({
+                path, title, index: this._images.size,
+                onClose: () => this._closeImage(id),
+            }));
+        } catch (e) {
+            console.warn(`cclinux: ${e.message}`);
+        }
+    }
+
+    _closeImage(id) {
+        this._images.get(id)?.destroy();
+        this._images.delete(id);
     }
 
     review(id, title, detail, seconds) {

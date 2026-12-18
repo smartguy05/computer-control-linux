@@ -43,7 +43,35 @@ fn web_search(cfg: &Config) -> Option<Arc<dyn Tool>> {
     )))
 }
 
-/// The built-in tools, plus web search, memory and the schedule. With memory on,
+/// Picture generation when an OpenAI or Gemini key is available (`[image]` in the
+/// config chooses between them or turns it off).
+fn image_tool(cfg: &Config) -> Option<Arc<dyn Tool>> {
+    if cfg.model.provider == ProviderKind::Demo {
+        return None;
+    }
+    let (openai, gemini) = (
+        secrets::get(ProviderKind::OpenAi),
+        secrets::get(ProviderKind::Gemini),
+    );
+    let provider = cfg
+        .image
+        .pick(cfg.model.provider, openai.is_some(), gemini.is_some())?;
+    let key = if provider == ProviderKind::Gemini {
+        gemini
+    } else {
+        openai
+    }?;
+    let tool = cc_providers::image::ImageTool::new(
+        provider,
+        key,
+        cfg.image.model_id(provider),
+        None,
+        cc_tools::output_dir(&cfg.ui.output_dir),
+    )?;
+    Some(Arc::new(tool))
+}
+
+/// The built-in tools, plus picture generation, web search, memory and the schedule. With memory on,
 /// what they open and make is counted.
 fn tools(
     cfg: &Config,
@@ -54,6 +82,7 @@ fn tools(
 ) -> Vec<Arc<dyn Tool>> {
     let mut tools = cc_tools::default_tools(&cfg.ui.output_dir);
     tools.extend(search.clone());
+    tools.extend(image_tool(cfg));
     if let Some(memory) = memory {
         for tool in &mut tools {
             *tool = Arc::new(cc_tools::memory::Recorded {
@@ -200,6 +229,11 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
                     (rect.y + rect.height / 2.0) * 100.0
                 ),
                 AgentEvent::ToolOutput { message, .. } => eprintln!("• {message}"),
+                AgentEvent::Annotate { shapes, .. } => {
+                    for shape in shapes {
+                        eprintln!("→ {}", shape.describe());
+                    }
+                }
                 _ => {}
             }
         }

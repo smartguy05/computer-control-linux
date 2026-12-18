@@ -5,7 +5,8 @@
 //! stream (monitor) under it, in that stream's local coordinates.
 
 use crate::geometry::LogicalRect;
-use cc_core::action::Point;
+use cc_core::action::{Point, Rect};
+use cc_core::traits::MonitorInfo;
 
 /// One monitor shared through the RemoteDesktop session.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,9 +41,100 @@ pub fn bounds(streams: &[SharedStream]) -> Option<LogicalRect> {
     LogicalRect::union(streams.iter().map(|s| s.rect))
 }
 
+/// Monitors in the order the model counts them: left to right, then top to bottom.
+pub fn ordered(mut rects: Vec<LogicalRect>) -> Vec<LogicalRect> {
+    rects.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    rects
+}
+
+/// Monitor `index` (from 1) of [`ordered`] rects.
+pub fn pick(rects: &[LogicalRect], index: usize) -> Option<LogicalRect> {
+    rects.get(index.checked_sub(1)?).copied()
+}
+
+/// Describe [`ordered`] monitors for the model. `primary` is the primary one's rect.
+pub fn describe(rects: &[LogicalRect], primary: Option<LogicalRect>) -> Vec<MonitorInfo> {
+    let side_by_side = rects.windows(2).all(|w| w[1].x > w[0].x);
+    let stacked = rects.windows(2).all(|w| w[1].y > w[0].y);
+    let words: [&str; 3] = if side_by_side {
+        ["left", "middle", "right"]
+    } else if stacked {
+        ["top", "middle", "bottom"]
+    } else {
+        ["", "", ""]
+    };
+    let last = rects.len().saturating_sub(1);
+    rects
+        .iter()
+        .enumerate()
+        .map(|(i, r)| MonitorInfo {
+            index: i + 1,
+            width: r.width.round() as u32,
+            height: r.height.round() as u32,
+            position: match i {
+                _ if last == 0 => "",
+                0 => words[0],
+                i if i == last => words[2],
+                _ => words[1],
+            }
+            .to_string(),
+            primary: rects.len() > 1 && primary == Some(*r),
+        })
+        .collect()
+}
+
+/// `frame` as fractions of the whole desktop `all`.
+pub fn fraction_of(frame: LogicalRect, all: LogicalRect) -> Rect {
+    if all.width <= 0.0 || all.height <= 0.0 {
+        return Rect::FULL;
+    }
+    Rect {
+        x: (frame.x - all.x) / all.width,
+        y: (frame.y - all.y) / all.height,
+        width: frame.width / all.width,
+        height: frame.height / all.height,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_monitors_from_the_left() {
+        let s = two();
+        let rects = ordered(vec![s[1].rect, s[0].rect]);
+        assert_eq!(rects, [s[0].rect, s[1].rect]);
+        assert_eq!(pick(&rects, 2), Some(s[1].rect));
+        assert_eq!(pick(&rects, 0), None);
+        assert_eq!(pick(&rects, 3), None);
+        let info = describe(&rects, Some(s[0].rect));
+        assert_eq!(info[0].describe(), "monitor 1 (1440×900, left, primary)");
+        assert_eq!(info[1].describe(), "monitor 2 (1920×1080, right)");
+        // One monitor needs no words.
+        assert_eq!(
+            describe(&rects[..1], None)[0].describe(),
+            "monitor 1 (1440×900)"
+        );
+        // Stacked monitors.
+        let stacked = [rect(0.0, 0.0, 100.0, 100.0), rect(0.0, 100.0, 100.0, 100.0)];
+        assert_eq!(describe(&stacked, None)[1].position, "bottom");
+    }
+
+    #[test]
+    fn a_monitor_is_a_fraction_of_the_desktop() {
+        let s = two();
+        let all = bounds(&s).unwrap();
+        let f = fraction_of(s[1].rect, all);
+        assert!((f.x - 1440.0 / 3360.0).abs() < 1e-9 && f.y == 0.0);
+        assert!((f.width - 1920.0 / 3360.0).abs() < 1e-9 && f.height == 1.0);
+        // The middle of the right monitor is 2400 px across the desktop.
+        let p = f.point(Point { x: 0.5, y: 0.5 });
+        assert!((p.x * 3360.0 - 2400.0).abs() < 1e-6);
+        assert_eq!(fraction_of(all, all), Rect::FULL);
+        // The laptop is shorter than the desktop.
+        assert!((fraction_of(s[0].rect, all).height - 900.0 / 1080.0).abs() < 1e-9);
+    }
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> LogicalRect {
         LogicalRect {

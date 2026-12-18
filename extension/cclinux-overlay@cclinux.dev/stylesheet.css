@@ -86,3 +86,15 @@
   border-radius: 7px; background-color: #ff9f1a;
   border: 2px solid #fff; box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
 }
+.cclinux-mark-dot {
+  border-radius: 9px; background-color: #a970ff;
+  border: 2px solid #fff; box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+}
+.cclinux-image-card {
+  padding: 8px; spacing: 8px; border-radius: 14px; color: #f2f2f2;
+  background-color: rgba(24, 24, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.cclinux-image-bar { spacing: 6px; }
+.cclinux-image-title { font-size: 10pt; color: #c8c8cc; padding-left: 4px; }

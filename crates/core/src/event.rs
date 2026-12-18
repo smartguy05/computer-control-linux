@@ -1,6 +1,6 @@
 //! Events the agent emits while working. The UI, CLI and logs subscribe to these.
 
-use crate::action::{Action, Rect};
+use crate::action::{Action, Point, Rect, Shape};
 use std::path::PathBuf;
 
 /// Identifies one assistant (worker). The primary assistant is `0`.
@@ -17,19 +17,33 @@ pub enum AgentEvent {
         jpeg: std::sync::Arc<[u8]>,
         width: u32,
         height: u32,
+        /// The part of the whole desktop it shows, as fractions of the desktop.
+        shown: Rect,
     },
     /// Short human-readable status ("Looking at the screen…").
     Status { worker: WorkerId, text: String },
     /// The model proposed an action (before confirmation / execution).
-    Planned { worker: WorkerId, action: Action },
+    /// `at` is where a positional action lands, as fractions of the whole desktop
+    /// (the action's own fractions are of the screenshot the model saw).
+    Planned {
+        worker: WorkerId,
+        action: Action,
+        at: Option<Point>,
+    },
     /// The action ran on the desktop.
     Executed { worker: WorkerId, action: Action },
     /// The user skipped a proposed action.
     Skipped { worker: WorkerId, action: Action },
-    /// Show the user a location (fractions of the screen, see [`Rect`]).
+    /// Show the user a location (fractions of the whole desktop, see [`Rect`]).
     Highlight {
         worker: WorkerId,
         rect: Rect,
+        message: String,
+    },
+    /// Show the user several marks (fractions of the whole desktop).
+    Annotate {
+        worker: WorkerId,
+        shapes: Vec<Shape>,
         message: String,
     },
     /// A tool produced output (message plus any files written).
@@ -58,6 +72,7 @@ impl AgentEvent {
             | Self::Executed { worker, .. }
             | Self::Skipped { worker, .. }
             | Self::Highlight { worker, .. }
+            | Self::Annotate { worker, .. }
             | Self::ToolOutput { worker, .. }
             | Self::Reply { worker, .. }
             | Self::Error { worker, .. }

@@ -249,6 +249,11 @@ pub async fn run(
                 let saved = std::fs::write(&path, &s.jpeg).is_ok();
                 r.ok("screenshot", &format!("{}×{} JPEG, {} KB{}", s.width, s.height, s.jpeg.len() / 1024,
                     if saved { format!(", saved to {}", path.display()) } else { String::new() }));
+                let monitors = cc_core::traits::Desktop::monitors(&desktop).await;
+                if monitors.len() > 1 {
+                    let list: Vec<String> = monitors.iter().map(cc_core::traits::MonitorInfo::describe).collect();
+                    r.ok("monitors the assistant can look at", &list.join("; "));
+                }
             }
             Err(e) => r.warn(&format!("screenshot: {e}"), "allow screenshots for cclinux in Settings › Apps, or update xdg-desktop-portal-gnome"),
         }

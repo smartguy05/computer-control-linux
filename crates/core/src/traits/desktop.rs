@@ -2,7 +2,7 @@
 //! and by [`crate::testing::MockDesktop`].
 
 use crate::action::keys::Chord;
-use crate::action::{Button, Point};
+use crate::action::{Button, Point, Rect};
 use crate::error::Result;
 use async_trait::async_trait;
 
@@ -21,11 +21,55 @@ pub struct AppInfo {
     pub window_title: Option<String>,
 }
 
+/// One monitor the model can choose with `look`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonitorInfo {
+    /// From 1, left to right (then top to bottom).
+    pub index: usize,
+    /// Size in logical pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Where it sits among the others: "left", "middle", "right", "top", "bottom".
+    pub position: String,
+    pub primary: bool,
+}
+
+impl MonitorInfo {
+    /// e.g. `monitor 2 (2560×1440, right)`.
+    pub fn describe(&self) -> String {
+        let mut s = format!("monitor {} ({}×{}", self.index, self.width, self.height);
+        if !self.position.is_empty() {
+            s.push_str(", ");
+            s.push_str(&self.position);
+        }
+        if self.primary {
+            s.push_str(", primary");
+        }
+        s.push(')');
+        s
+    }
+}
+
 /// Screen capture plus input injection. Points are fractions of the captured screen.
 #[async_trait]
 pub trait Desktop: Send + Sync {
     /// Capture the screen the user works on.
     async fn screenshot(&self) -> Result<Screenshot>;
+    /// Capture one monitor (its `index` from [`Desktop::monitors`]), or all with `None`.
+    /// Later input is relative to this capture. Desktops with one monitor ignore the choice.
+    async fn screenshot_of(&self, monitor: Option<usize>) -> Result<Screenshot> {
+        let _ = monitor;
+        self.screenshot().await
+    }
+    /// The monitors that can be captured. Empty when there is no choice to make.
+    async fn monitors(&self) -> Vec<MonitorInfo> {
+        Vec::new()
+    }
+    /// The part of the whole desktop the last capture showed, as fractions of the
+    /// desktop. Marks are drawn over the whole desktop, so they go through this.
+    async fn shown(&self) -> Rect {
+        Rect::FULL
+    }
     /// Get ready ahead of the first request (e.g. start the screen stream), so the
     /// first screenshot is fast. Optional.
     async fn warm_up(&self) -> Result<()> {

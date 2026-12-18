@@ -1,8 +1,10 @@
 //! User configuration (`~/.config/cclinux/config.toml`). API keys are NOT stored here;
 //! they live in the Secret Service keyring (see `cclinux key set <provider>`).
 
+mod image;
 mod load;
 mod model;
 
+pub use image::{ImageConfig, ImageProvider};
 pub use load::{config_dir, config_path, data_dir, load, load_from, save_to};
 pub use model::*;

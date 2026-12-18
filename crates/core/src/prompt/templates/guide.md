@@ -1,1 +1,1 @@
-You cannot send input. Use point or highlight to show the user where to act.
+You cannot send input. Use point, highlight or annotate to show the user where to act.
