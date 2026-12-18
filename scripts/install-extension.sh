@@ -8,7 +8,8 @@ UUID="cclinux-overlay@cclinux.dev"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 gnome-extensions pack --force --out-dir "$OUT" "extension/$UUID" \
-  --extra-source=pill.js --extra-source=annotations.js --extra-source=card.js --extra-source=dbus.js --extra-source=image_card.js --extra-source=privacy.js
+  --extra-source=pill.js --extra-source=annotations.js --extra-source=card.js --extra-source=dbus.js --extra-source=image_card.js --extra-source=privacy.js \
+  --extra-source=geometry.js --extra-source=pointer.js --extra-source=tooltip.js
 gnome-extensions install --force "$OUT/$UUID.shell-extension.zip"
 if gnome-extensions enable "$UUID" 2>/dev/null; then
   echo "Enabled $UUID."
