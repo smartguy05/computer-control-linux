@@ -67,9 +67,95 @@ pub async fn record_utterance_with(
     }
 }
 
+/// Did the user go on talking? Looks at the audio that queued up since the last
+/// recording ended (while it was being transcribed). If speech started in it, calls
+/// `on_resume` and records until they stop; returns everything from the queue on.
+/// `None` when the queue holds no speech: nothing more is waited for.
+pub async fn record_more(
+    chunks: &mut UnboundedReceiver<Vec<i16>>,
+    cfg: VadConfig,
+    on_resume: impl FnOnce(),
+) -> Option<Vec<i16>> {
+    let mut vad = Vad::new(cfg);
+    let frame = (cfg.sample_rate as usize * 20) / 1000;
+    let mut samples: Vec<i16> = Vec::new();
+    let mut pending: Vec<i16> = Vec::new();
+    let mut on_resume = Some(on_resume);
+    loop {
+        let chunk = if vad.is_speaking() {
+            chunks.recv().await?
+        } else {
+            match chunks.try_recv() {
+                Ok(c) => c,
+                Err(_) => return None,
+            }
+        };
+        pending.extend(chunk);
+        while pending.len() >= frame {
+            let f: Vec<i16> = pending.drain(..frame).collect();
+            samples.extend_from_slice(&f);
+            match vad.push(&f) {
+                VadEvent::SpeechStart => {
+                    if let Some(f) = on_resume.take() {
+                        f();
+                    }
+                }
+                VadEvent::SpeechEnd => return Some(samples),
+                VadEvent::None => {}
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn loud() -> Vec<i16> {
+        (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn speech_that_resumed_meanwhile_is_recorded_too() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for chunk in vec![vec![0; 320]; 20] {
+            tx.send(chunk).unwrap();
+        }
+        for _ in 0..25 {
+            tx.send(loud()).unwrap();
+        }
+        for chunk in vec![vec![0; 320]; 60] {
+            tx.send(chunk).unwrap();
+        }
+        let mut resumed = false;
+        let more = record_more(&mut rx, VadConfig::default(), || resumed = true)
+            .await
+            .unwrap();
+        assert!(resumed);
+        // The pause before it is kept, so the words stay apart.
+        assert!(more.len() > 45 * 320 && more.contains(&9000));
+    }
+
+    #[tokio::test]
+    async fn quiet_or_nothing_queued_returns_at_once() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(
+            record_more(&mut rx, VadConfig::default(), || {})
+                .await
+                .is_none()
+        );
+        for chunk in vec![vec![0; 320]; 30] {
+            tx.send(chunk).unwrap();
+        }
+        // Would hang here if it waited for more audio.
+        assert!(
+            record_more(&mut rx, VadConfig::default(), || {})
+                .await
+                .is_none()
+        );
+    }
 
     #[tokio::test]
     async fn records_until_silence() {

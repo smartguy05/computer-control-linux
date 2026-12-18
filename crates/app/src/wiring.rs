@@ -4,10 +4,12 @@ use crate::confirm::TerminalConfirmer;
 use crate::secrets;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, ProviderKind};
+use cc_core::memory::Memory;
+use cc_core::schedule::Schedule;
 use cc_core::session::{
     Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, History, ToolBox,
 };
-use cc_core::traits::{ChatModel, Desktop, Tool};
+use cc_core::traits::{ChatModel, Desktop, Tool, TurnContext};
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 use std::sync::Arc;
 
@@ -20,6 +22,9 @@ pub struct Parts {
     pub settings: AgentSettings,
     /// The back desk for background tasks, when they can run (see [`back_desk`]).
     pub back: Option<cc_desktop::backdesk::BackDesktop>,
+    /// What is remembered about the user (`None` when off, or for the demo model).
+    pub memory: Option<Arc<Memory>>,
+    pub schedule: Option<Arc<Schedule>>,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -38,10 +43,32 @@ fn web_search(cfg: &Config) -> Option<Arc<dyn Tool>> {
     )))
 }
 
-/// The built-in tools, plus web search.
-fn tools(cfg: &Config, search: &Option<Arc<dyn Tool>>) -> Vec<Arc<dyn Tool>> {
+/// The built-in tools, plus web search, memory and the schedule. With memory on,
+/// what they open and make is counted.
+fn tools(
+    cfg: &Config,
+    search: &Option<Arc<dyn Tool>>,
+    memory: &Option<Arc<Memory>>,
+    schedule: &Option<Arc<Schedule>>,
+    tasks: bool,
+) -> Vec<Arc<dyn Tool>> {
     let mut tools = cc_tools::default_tools(&cfg.ui.output_dir);
     tools.extend(search.clone());
+    if let Some(memory) = memory {
+        for tool in &mut tools {
+            *tool = Arc::new(cc_tools::memory::Recorded {
+                tool: tool.clone(),
+                memory: memory.clone(),
+            });
+        }
+        tools.push(Arc::new(cc_tools::memory::Recall(memory.clone())));
+    }
+    if let Some(schedule) = schedule {
+        tools.push(Arc::new(cc_tools::schedule::ScheduleTool {
+            schedule: schedule.clone(),
+            tasks,
+        }));
+    }
     tools
 }
 
@@ -76,15 +103,31 @@ impl Parts {
             .transpose()?
             .map(|desk| crate::back::desktop(cfg, desk));
         let search = web_search(cfg);
+        let real = cfg.model.provider != ProviderKind::Demo;
+        let memory = (real && cfg.memory.enabled)
+            .then(|| crate::memory::open(cfg))
+            .transpose()?;
+        let schedule = (real && cfg.schedule.enabled)
+            .then(Schedule::open_default)
+            .transpose()?
+            .map(Arc::new);
+        let tools = tools(cfg, &search, &memory, &schedule, back.is_some());
         Ok(Self {
             model,
             desktop,
-            tools: ToolBox::new(tools(cfg, &search)),
+            tools: ToolBox::new(tools),
             settings: AgentSettings::from(cfg),
             back,
+            memory,
+            schedule,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })
+    }
+
+    fn context(&self) -> Option<Arc<dyn TurnContext>> {
+        let memory = self.memory.clone()?;
+        Some(Arc::new(memory))
     }
 
     /// A fresh background agent on the back desk (`None` without one). Its risky
@@ -97,6 +140,10 @@ impl Parts {
         let back = self.back.clone()?;
         let mut tools = cc_tools::background_tools(&self.output_dir, back.clone(), sink);
         tools.extend(self.web_search.clone());
+        // It may look things up, but not save, schedule or count anything.
+        if let Some(m) = &self.memory {
+            tools.push(Arc::new(cc_tools::memory::Recall(m.clone())));
+        }
         let mut settings = self.settings.clone();
         settings.background = true;
         settings.screen_context = true;
@@ -109,6 +156,7 @@ impl Parts {
             confirmer,
             settings,
             history: History::default(),
+            context: self.context(),
         })
     }
 
@@ -127,6 +175,7 @@ impl Parts {
             confirmer,
             settings: self.settings.clone(),
             history: History::default(),
+            context: self.context(),
         }
     }
 }
@@ -137,7 +186,10 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
     let mut agent = parts.agent(Arc::new(TerminalConfirmer));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let printer = tokio::spawn(async move {
+        let mut turns = crate::memory::TurnLog::default();
+        let mut turn = None;
         while let Some(e) = rx.recv().await {
+            turn = turns.on_event(&e).or(turn);
             match e {
                 AgentEvent::Status { text, .. } => eprintln!("… {text}"),
                 AgentEvent::Executed { action, .. } => eprintln!("✓ {}", action.label()),
@@ -151,11 +203,23 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
                 _ => {}
             }
         }
+        turn
     });
     let result = agent.run_turn(0, text, &tx, &CancelFlag::new()).await;
     drop(tx);
-    let _ = printer.await;
+    let turn = printer.await.ok().flatten();
     println!("{}", result?);
+    if let (Some(memory), Some(turn), true) = (parts.memory, turn, cfg.memory.learn) {
+        let model = crate::memory::learning_model(&cfg, &parts.model);
+        let learner = crate::memory::Learner::new(memory, model);
+        if let Some(l) = learner.heard(&turn.request, &turn.opened).await {
+            println!("{}", l.line);
+            if !l.detail.is_empty() {
+                eprintln!("• {}", l.detail);
+            }
+        }
+        learner.note(&turn).await;
+    }
     Ok(())
 }
 

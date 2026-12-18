@@ -1,7 +1,7 @@
 //! Runs the primary assistant's queue, the background queue (one task at a time
 //! on the back desk) and, without a back desk, extra assistants.
 
-use super::{BACKGROUND_BASE, MAX_WORKERS, Route, route};
+use super::{BACKGROUND_BASE, MAX_WORKERS, Route, SCHEDULED_BASE, route};
 use crate::event::{AgentEvent, WorkerId};
 use crate::session::{Agent, CancelFlag};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -43,6 +43,7 @@ struct Background {
     /// Tasks submitted and not finished yet (running or queued).
     pending: Arc<AtomicUsize>,
     next_id: AtomicUsize,
+    next_scheduled: AtomicUsize,
     /// Bumped by [`Coordinator::cancel_background`] so queued tasks are dropped.
     generation: Arc<AtomicU64>,
 }
@@ -78,12 +79,18 @@ impl Background {
             current,
             pending,
             next_id: AtomicUsize::new(BACKGROUND_BASE),
+            next_scheduled: AtomicUsize::new(SCHEDULED_BASE),
             generation,
         }
     }
 
-    fn submit(&self, request: String) -> WorkerId {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+    fn submit(&self, request: String, scheduled: bool) -> WorkerId {
+        let ids = if scheduled {
+            &self.next_scheduled
+        } else {
+            &self.next_id
+        };
+        let id = ids.fetch_add(1, Ordering::SeqCst);
         self.pending.fetch_add(1, Ordering::SeqCst);
         let generation = self.generation.load(Ordering::SeqCst);
         let _ = self.queue.send((id, request, generation));
@@ -161,9 +168,11 @@ impl Coordinator {
 
     fn route(&self, request: &str) -> WorkerId {
         match route(request) {
-            Route::Background(body) if !body.is_empty() && self.background.is_some() => {
-                self.background.as_ref().expect("checked").submit(body)
-            }
+            Route::Background(body) if !body.is_empty() && self.background.is_some() => self
+                .background
+                .as_ref()
+                .expect("checked")
+                .submit(body, false),
             Route::Background(body)
                 if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS =>
             {
@@ -178,6 +187,12 @@ impl Coordinator {
                 0
             }
         }
+    }
+
+    /// Queue a scheduled task on the back desk. `None` without one.
+    pub fn submit_scheduled(&self, request: &str) -> Option<WorkerId> {
+        let b = self.background.as_ref()?;
+        Some(b.submit(request.trim().to_string(), true))
     }
 
     fn spawn_extra(&self, request: String) -> WorkerId {

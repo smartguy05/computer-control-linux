@@ -25,6 +25,9 @@ pub struct SystemPrompt {
     /// A background task on the back desk (a hidden desktop of its own).
     pub background: bool,
     pub tools: Vec<ToolDoc>,
+    /// What is remembered about the user. Comes last: everything before it never
+    /// changes, so providers can cache it.
+    pub memory: String,
 }
 
 impl SystemPrompt {
@@ -51,6 +54,10 @@ impl SystemPrompt {
         }
         out.push('\n');
         out.push_str(STYLE);
+        if !self.memory.is_empty() {
+            out.push('\n');
+            out.push_str(&self.memory);
+        }
         out
     }
 }
@@ -66,6 +73,7 @@ mod tests {
             control: true,
             background: true,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(text.contains("BACKGROUND TASK"));
@@ -76,6 +84,7 @@ mod tests {
             control: true,
             background: false,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(!fg.contains("BACKGROUND TASK"));
@@ -88,6 +97,7 @@ mod tests {
             control: true,
             background: false,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         // Unseen work is announced; multi-step tasks get a summary and a wrap-up.
@@ -102,6 +112,7 @@ mod tests {
             control: false,
             background: false,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(guide.contains("which monitor"));
@@ -110,9 +121,19 @@ mod tests {
             control: true,
             background: true,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(bg.contains("Want me to send it?"));
+    }
+
+    #[test]
+    fn memory_comes_last() {
+        let mut p = SystemPrompt::default();
+        let without = p.render();
+        p.memory = "Prefers tea".into();
+        assert!(p.render().starts_with(&without));
+        assert!(p.render().ends_with("Prefers tea"));
     }
 
     #[test]
@@ -122,6 +143,7 @@ mod tests {
             control: true,
             background: false,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(text.contains("cannot see the screen"));
@@ -132,6 +154,7 @@ mod tests {
             control: false,
             background: false,
             tools: vec![],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(guide.contains("cannot send input"));
@@ -144,6 +167,7 @@ mod tests {
                 name: "calc".into(),
                 usage: "math".into(),
             }],
+            ..SystemPrompt::default()
         }
         .render();
         assert!(full.contains("\"click\""));

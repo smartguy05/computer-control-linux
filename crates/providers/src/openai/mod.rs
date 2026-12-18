@@ -60,6 +60,13 @@ impl ChatModel for OpenAi {
         }
         let reply =
             http::post_json(&format!("{}/chat/completions", self.base), &headers, &body).await?;
+        let u = &reply["usage"];
+        http::log_tokens(
+            &self.name(),
+            &u["prompt_tokens"],
+            &u["prompt_tokens_details"]["cached_tokens"],
+            &u["completion_tokens"],
+        );
         extract_text(&reply)
     }
 }

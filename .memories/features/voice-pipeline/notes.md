@@ -1,6 +1,6 @@
 # voice-pipeline: Notes
 
-> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice.rs.
+> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice/.
 
 - Flow: Microphone (16 kHz) → Vad → record_utterance (300 ms pre-roll) → WAV temp file → `whisper-cli -nt -np -l auto` → text.
 - TTS: piper `-m voice -f out.wav` with text on stdin. Fallback is `espeak-ng --stdout -v en-us --stdin`. `speakable()` strips markdown and code.
@@ -29,3 +29,30 @@
   "was that for me?" check is `parts.model` (the main one), passed into `start_hands_free`; with a slow
   provider the check can take a second or two (the audio keeps queueing, nothing is lost).
 - `Voice::last_exchange` = (last submitted request, last spoken reply) feeds the check.
+
+## Silent finishes open the window too (2026-12-17)
+- Reported by the user: after "open my resume" it no longer listened. Cause: only `say` opened the window,
+  and it returns early on an empty reply (also with `speak_replies = false` or no speaker).
+- `Voice::finish` (`voice/follow_up.rs`) now ends every foreground request. With nothing to speak it waits
+  for a narration to end, gives way to Stop or a command being recorded (`Voice::shown`), then opens it.
+  Background results still open it only when spoken. Failed turns do not open it.
+
+## Long requests were cut off at the first pause (2026-12-17)
+- Reported by the user ("flights from Denver to Japan", pause, more details: it had already answered).
+  Any 900 ms pause ended the recording. Two changes, neither slows a short command:
+  - `VadConfig::long_silence_ms` / `long_after_ms`: after 2 s of talking the pause must reach
+    `voice.long_pause_ms` (1600).
+  - `Voice::hear` + `audio::record_more`: audio queued while whisper ran is checked; if speech started in
+    it, recording continues and the whole clip is transcribed again (also gets past the VAD's 30 s cap).
+- Rejected: raising `silence_ms` for everything (every command slower); cancelling a running turn to merge
+  a late addition (steps may already have run).
+- The "was that for me?" check had `max_tokens = 20`; the reasoning model returned "" or HTTP 400 and the
+  check failed open, so it let everything through (seen in run.log). Now 300.
+
+## Background voices kept the recording open (2026-12-17, same day)
+- The first version of `Voice::hear` extended commands on any speech heard during transcription. With a video
+  and people talking in the room it extended four times in a row (run.log: "the user went on talking").
+- Now loudness decides who is talking: `Vad` keeps the speaker's `level` and treats sound under 30 % of it as
+  a pause (`BACKGROUND`); `hear` only extends on sound at least half as loud as the command (`SAME_SPEAKER`),
+  at most `MAX_EXTRA` (3) times.
+- Limit: a second person as loud and as close as the user still counts as the user.

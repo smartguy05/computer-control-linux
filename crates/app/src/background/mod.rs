@@ -139,7 +139,7 @@ impl Hub {
 
     /// Whether `id` is a hand-off card (not a confirmation).
     pub fn is_handoff(id: u64) -> bool {
-        id >= HANDOFF_BASE
+        (HANDOFF_BASE..crate::schedule::CARD_BASE).contains(&id)
     }
 
     /// A hand-off card's button.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install computer-control-linux on Ubuntu (GNOME, Wayland).
-#   scripts/install.sh              build + install cclinux, whisper.cpp, piper, models
+#   scripts/install.sh              build + install cclinux, whisper.cpp, piper, speech and memory models
 #   scripts/install.sh --autostart  also start hidden at login
-#   scripts/install.sh --no-voice   skip whisper.cpp / piper / models
+#   scripts/install.sh --no-voice   skip whisper.cpp / piper / all models (memory then matches exact words only)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 AUTOSTART=0; VOICE=1
@@ -70,6 +70,6 @@ Installed. Next:
   cclinux doctor --screenshot --input
   cclinux                        # or open "Computer Control" from the app grid
   cclinux wakeword setup         # hands-free: record your wake phrase
-Edit $CONF to enable screen context, actions and the wake word.
+Edit $CONF to enable screen context, actions, the wake word and memory (learn = true).
 Log out and back in once so GNOME loads the overlay extension.
 MSG

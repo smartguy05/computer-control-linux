@@ -1,6 +1,6 @@
 # voice-pipeline: Todos
 
-> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice.rs.
+> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice/.
 
 - [ ] Test on real hardware: mic capture, VAD thresholds, whisper latency with ggml-base.en
 - [ ] Barge-in: interrupt TTS when the VAD hears speech during playback (the Speaker::interrupt hook exists)

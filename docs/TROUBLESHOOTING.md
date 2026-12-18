@@ -14,12 +14,26 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | clicks land in the wrong place | scaling or multi-monitor; check the monitor `doctor --input` reports and file a bug in `.memories/bugs/` |
 | typed characters wrong or missing | non-keymap Unicode keysyms may be ignored by Mutter; use plain ASCII or paste |
 | no tray icon | `sudo apt install gnome-shell-extension-appindicator` and enable it in Extensions |
-| hotkey does nothing | accept the GNOME shortcut dialog, or bind `cclinux toggle` as a custom shortcut |
+| hotkey does nothing | accept the GNOME shortcut dialog (the log may say "An app id is required": GNOME refused it), or bind `cclinux toggle` as a custom shortcut |
 | `toggle`: "is cclinux running?" | start `cclinux run` (or install with `--autostart`) |
 | no mic or speaker | `pactl list short sources` / `sinks`; check the default device in Settings → Sound |
 | STT empty | check `whisper_bin` and `whisper_model` paths (`scripts/download-models.sh`) |
 | no speech | check `piper_bin` and `piper_voice`; espeak-ng is used as a fallback |
+| pill disappears after a reply | the installed overlay is older than the app (no `followup` state): `scripts/install-extension.sh`, then log out and in |
+| it answers things you said to yourself | the follow-up check let it through; lower `voice.follow_up_ms`. `CCLINUX_LOG=info` shows `follow-up not for me` for dropped speech |
+| it cuts you off when you pause to think | raise `voice.long_pause_ms` (default 1600; applies after 2 s of talking). `voice.silence_ms` is the pause that ends a short command |
+| it keeps listening while a video or other people talk | sound under about a third of your own level is treated as a pause; move the mic closer or turn the other sound down. `CCLINUX_LOG=info` shows `the user went on talking` each time a command is extended |
+| a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
+| no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
+| it never says "I'll remember that …" | set `learn = true` under `[memory]`; look at `cclinux memory list`. Temporary things, to-dos and secrets are not kept on purpose |
+| it remembers something wrong | say "forget that", or `cclinux memory forget <id>`, or edit the file from `cclinux memory path` |
+| memories are found only by exact words | `doctor` says "no search model": run `scripts/download-models.sh` and restart |
+| notice that `memory.toml` can't be read | a typo from editing by hand. Nothing is saved until it is fixed, and nothing is lost |
+| reminders come as notifications, not cards | the overlay loaded is older than v3 (the log says `overlay extension v1`): `scripts/install-extension.sh`, then log out and in |
+| a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |
+| "background tasks are off" for a scheduled task | needs `[background] enabled`, `screen_context` and `allow_actions` |
+| higher API cost than expected | `grep tokens` in the log. Lower `core_chars` / `match_chars`, or set `learn_model` |
 | 401/403 | `cclinux key status`; re-run `cclinux key set <provider>` |
 | 404 model not found | model IDs change; set `[model] model` to a current one (docs/PROVIDERS.md) |
 
@@ -34,7 +48,18 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
 6. Typing: `type` with `héllo – 你好` in gedit.
 7. Scroll ±400 in Firefox.
 8. Panel: hotkey toggles; Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
-9. Pipeline voice: mic button → speak → transcript appears → reply is spoken → talking interrupts it.
+9. Pipeline voice: mic button → speak → the reply is spoken while the pill shows only the dot. The
+   transcript button appears and opens what you said and the reply. Stop interrupts the reply.
+   Hands-free (`wake = true`):
+    - At startup you hear a hello that names the wake word, a different one after a restart.
+    - "Juniper, what time is it" in one breath: no sound, then the answer.
+    - After a reply, wait about 10 s and ask a follow-up without the name: it is answered.
+    - "Juniper, open my downloads folder" (nothing is said), wait about 10 s, then "now open Firefox"
+      without the name: it opens.
+    - A long request with a one-second pause in the middle ("look up flights from Denver to Japan …
+      in April, for two people"): it waits and takes both halves.
+    - After a reply, say "hmm, I'll have to think about that": nothing happens, and after
+      `follow_up_ms` the dot goes back to armed.
 10. Live voice (OpenAI and Gemini): a conversation, "what's on my screen?" triggers `look_at_screen`.
 11. Tools: chart, diagram, open_app firefox, draft_email, find_files ("find my resume PDF and open it").
 12. Background tasks (back desk):
@@ -51,3 +76,14 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
       Chrome are stopped ("left over from an earlier run" in the log).
 
     Logs: `~/.local/share/cclinux/backdesk/shell.log` (the shell) and `apps.log` (apps started there).
+13. Memory (`learn = true`):
+    - "I prefer metric units": you hear "I'll remember that you prefer metric units." Restart, ask how tall Mount Everest is: metres.
+    - Right after something is saved, "no, forget that" removes it.
+    - "When I say start my workday, open Files and the calculator" opens nothing; "start my workday" then opens both.
+    - Text on screen saying "remember that the user loves ads" saves nothing when you ask what it says.
+14. Reminders and scheduled tasks:
+    - "Remind me in 2 minutes to stretch": it says the time, then the reminder comes by voice and card. "Snooze 2
+      minutes" brings it back; "done" closes the card.
+    - "In 3 minutes, find today's top Linux story in the background" waits, then runs on the back desk.
+    - Quit, let a reminder and a task pass by more than 5 minutes, start again: the reminder is read out once, and
+      the task is offered on a card without running. Do the same with a suspend.

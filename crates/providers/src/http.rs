@@ -75,6 +75,18 @@ fn redact(text: &str) -> String {
     }
 }
 
+/// Note what a call used, to see what prompts cost and whether caching works.
+pub fn log_tokens(model: &str, input: &Value, cached: &Value, output: &Value) {
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    if let Some(input) = input.as_u64() {
+        tracing::info!(
+            "tokens ({model}): {input} in, {} of them cached, {} out",
+            n(cached),
+            n(output)
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -53,9 +53,47 @@ fn is_question(text: &str) -> bool {
     QUESTION_WORDS.iter().any(|w| first.eq_ignore_ascii_case(w))
 }
 
+/// "Every morning at eight, …", "in 20 minutes, …", "remind me …": something to
+/// schedule, even if it mentions the background. Only the primary assistant can.
+fn is_for_later(text: &str) -> bool {
+    const EVERY: [&str; 16] = [
+        "day",
+        "morning",
+        "afternoon",
+        "evening",
+        "night",
+        "weekday",
+        "week",
+        "month",
+        "hour",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    let clean: String = text
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let words: Vec<&str> = clean.split_whitespace().collect();
+    let unit = |w: &str| matches!(w, "minute" | "minutes" | "min" | "mins" | "hour" | "hours");
+    words.windows(2).any(|w| {
+        w[0] == "every" && EVERY.contains(&w[1].trim_end_matches('s')) || w == ["remind", "me"]
+    }) || words
+        .windows(3)
+        .any(|w| (w[0] == "in" || w[0] == "every") && unit(w[2]) || w == ["half", "an", "hour"])
+}
+
 /// Route a request by its leading (or trailing) words, case-insensitive.
 pub fn route(request: &str) -> Route {
     let trimmed = request.trim();
+    if is_for_later(trimmed) {
+        return Route::Primary(trimmed.to_string());
+    }
     for prefix in PREFIXES {
         if let Some(rest) = strip_prefix_ci(trimmed, prefix) {
             return Route::Background(rest.trim_start_matches(SEPARATORS).to_string());
@@ -95,6 +133,22 @@ mod tests {
             route("  what time is it "),
             Route::Primary("what time is it".into())
         );
+    }
+
+    #[test]
+    fn requests_for_later_go_to_the_assistant_that_can_schedule() {
+        for r in [
+            "Every weekday at 8, summarize the Linux news in the background",
+            "in the background, check the build every hour",
+            "in 20 minutes, look up flights in the background",
+            "meanwhile remind me at three to call Sam",
+        ] {
+            assert_eq!(route(r), Route::Primary(r.into()));
+        }
+        assert!(matches!(
+            route("in the background, find every mention of GNOME"),
+            Route::Background(_)
+        ));
     }
 
     #[test]

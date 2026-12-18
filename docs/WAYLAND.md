@@ -5,7 +5,8 @@ portals** (`xdg-desktop-portal-gnome`), called with [ashpd](https://crates.io/cr
 
 | need | portal | code | consent |
 |---|---|---|---|
-| screenshot | `org.freedesktop.portal.Screenshot` (non-interactive) | `desktop/src/portal/screenshot.rs` | GNOME asks once ("Allow cclinux to take screenshots?"), then remembers it in the permission store |
+| screenshot | the `ScreenCast` streams of the session below, read from PipeWire (silent) | `desktop/src/capture/` | same dialog as mouse and keyboard |
+| screenshot, fallback | `org.freedesktop.portal.Screenshot` (non-interactive; flashes and plays a sound) | `desktop/src/portal/screenshot.rs` | GNOME asks once ("Allow cclinux to take screenshots?"), then remembers it in the permission store |
 | mouse and keyboard | `RemoteDesktop` + `ScreenCast` (for absolute pointer coordinates) | `desktop/src/portal/remote_desktop.rs` | dialog once; a restore token in `~/.local/share/cclinux/remote-desktop.token` (PersistMode `ExplicitlyRevoked`) skips it later |
 | global hotkeys | `GlobalShortcuts` (GNOME 48+) | `desktop/src/portal/global_shortcuts.rs` | GNOME shows a dialog to confirm or rebind the shortcuts |
 | monitor layout | `org.gnome.Mutter.DisplayConfig.GetCurrentState` (D-Bus) | `desktop/src/display.rs` | none |
@@ -28,8 +29,10 @@ coordinates (`layout.rs`). A point on a gap or on an unshared monitor is refused
 To change which monitors are shared, delete the restore token and run `cclinux doctor --input`.
 
 ## GNOME limits (by design, not bugs)
-- **No always-on-top or overlay windows** for normal clients, so there is no on-screen pointer or
-  highlight. The panel shows them on its screenshot preview, and the real pointer moves.
+- **No always-on-top or overlay windows** for normal clients. The pill, highlights and cards are therefore drawn
+  by a GNOME Shell extension (`extension/`). Without it, the panel shows highlights on its screenshot preview,
+  and results and reminders come as notifications.
+- A new or updated extension loads only after you **log out and back in**.
 - **Focus-stealing prevention** may stop `toggle` from raising the panel. GNOME then shows an
   "is ready" notification.
 - The panel itself appears in screenshots. Hide it or move it to another monitor for clean captures.

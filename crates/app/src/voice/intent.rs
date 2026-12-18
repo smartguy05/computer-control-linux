@@ -20,7 +20,9 @@ pub fn request(last_request: &str, last_reply: &str, heard: &str) -> StepRequest
          Then the microphone heard: {heard:?}\nWas that meant for the assistant?"
     );
     let mut r = StepRequest::text(SYSTEM, user);
-    r.max_tokens = 20;
+    // Room for a reasoning model's hidden thinking: at 20 the reply came back empty
+    // or as an error, and the check then let everything through.
+    r.max_tokens = 300;
     r
 }
 

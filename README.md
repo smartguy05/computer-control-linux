@@ -2,7 +2,8 @@
 
 A voice and vision assistant for **Ubuntu 26.04 (GNOME on Wayland)**. It can talk to you, look at your
 screen and, when you allow it, click, type, scroll and press keys for you, one confirmed step at a time.
-It can also draw charts and diagrams, do maths, open apps and files, and write email drafts.
+It can also remember your preferences, remind you of things, run tasks in the background or on a schedule, draw
+charts and diagrams, do maths, open apps and files, and write email drafts.
 
 It is a from-scratch Rust rewrite inspired by [airglide](https://github.com/castor639/airglide) (macOS).
 None of airglide's code is used. Only the ideas carried over: the JSON action protocol, pacing, parallel
@@ -12,7 +13,7 @@ assistants and the tools.
 - **Models**: Anthropic Claude, any OpenAI-compatible server (OpenAI, Ollama, LM Studio, vLLM…),
   Google Gemini, plus an offline `--demo` model.
 - **Voice**:
-  - `pipeline`: local whisper.cpp, then any model, then piper. Works with Claude.
+  - `pipeline`: local whisper.cpp, then any model, then piper (or OpenAI's natural voice). Works with Claude.
   - `live`: OpenAI Realtime or Gemini Live, speech to speech, with tool calls for screen and actions.
 - **Wayland-native**: uses XDG desktop portals (Screenshot, RemoteDesktop+ScreenCast,
   GlobalShortcuts). GNOME asks once and remembers.
@@ -30,8 +31,8 @@ scripts/install.sh --autostart
 ```
 
 The script installs apt dependencies, Rust (if missing), the `cclinux` binary in `~/.local/bin`, a
-desktop entry, whisper.cpp, piper and the default speech models. Use `--no-voice` to skip the speech
-tools.
+desktop entry, whisper.cpp, piper, and the default speech and memory search models. Use `--no-voice` to skip the
+speech tools and all models (memory then finds things by exact words only).
 
 ```bash
 cclinux key set anthropic      # paste the key, then Ctrl-D (stored in the GNOME keyring)
@@ -54,13 +55,15 @@ consent dialogs.
 |---|---|
 | Show/hide the panel | `Super+Alt+Space` (GlobalShortcuts portal) or `cclinux toggle` |
 | Stop everything | `Super+Alt+Escape` or `cclinux stop` |
-| Talk | mic button in the panel, or `cclinux talk` |
+| Talk | the mic button on the pill or in the panel, `cclinux talk`, or say your wake word |
 | One-off question in a terminal | `cclinux ask "what is 17% of 2300?"` |
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |
 | Background task | "In the background, find …" or "… in the background" (also "meanwhile …"); runs on a hidden desktop |
 | See a background task | click the pill's "1 background task" chip, or Peek on its card |
+| Remember something | "I prefer metric units", "remember this is my budget" (needs `learn = true`, see below) |
+| Reminder or scheduled task | "Remind me at three to …", "every weekday at eight, …" |
 | Hands-free | `cclinux wakeword setup` once (say your phrase 6 times), then `wake = true` under `[voice]` |
 | Try the reply voice | `cclinux say --engine openai --voice cedar "Hello there"` |
 | Stop the agent | the pill's stop button, or press `Esc` twice while it works |
@@ -85,6 +88,26 @@ It needs `screen_context` and `allow_actions` on. Try it with `cclinux doctor --
 No VM is involved: it is a second `gnome-shell --headless` under your user, on its own D-Bus session and
 runtime folder, so it shares your files and apps but never your screen or settings.
 
+### Memory
+With `learn = true` under `[memory]`, Juniper remembers lasting things you say and tells you when it does:
+- "I prefer metric units", "remember this is my budget", "forget that".
+- Routines: "when I say start my workday, open Slack and my calendar", then "start my workday".
+- It counts the files, apps and sites it opens for you (and, with `gnome_recents = true`, GNOME's recent
+  files), so "open my budget" finds the right one. After longer tasks it keeps a short note on what worked.
+
+Everything is in `~/.local/share/cclinux/memory/`. `memory.toml` can be edited by hand, and
+`cclinux memory list | forget <id> | clear` work too. Memories are found by meaning with a small model that
+runs on your computer (`scripts/download-models.sh`). Details: [docs/MEMORY.md](docs/MEMORY.md).
+
+### Reminders and scheduled tasks
+- "Remind me at three to call the dentist", "in 20 minutes …", "every weekday at eight …". It repeats the
+  time back, then speaks up and shows a card when it is due. Answer "snooze 20 minutes" or "done".
+- "Every morning at eight, summarize the Linux news" runs as a background task and hands you the result.
+  Risky steps still wait for your approval.
+- If the computer was off or asleep, missed reminders come when it is back, and missed tasks are offered on a
+  card instead of run. The assistant has to be running (`--autostart`); it does not wake the computer.
+- `cclinux schedule list | cancel <id>`, or just ask.
+
 ### Overlay
 With the GNOME Shell extension installed (`scripts/install-extension.sh`, then log out and back in), the
 assistant appears as a small pill at the top of the screen instead of a window. The pill shows its
@@ -105,7 +128,8 @@ from the tray.
   keeps only the answers.
 - At startup it says a short hello that names the wake word, a new one each time (`voice.greet = false`
   turns it off).
-- After a reply it keeps listening for `voice.follow_up_ms` (30 s) without the wake word; the dot
+- After a reply, or after doing something silently (opening a file), it keeps listening for
+  `voice.follow_up_ms` (30 s) without the wake word; the dot
   breathes softly in blue meanwhile. Each thing it hears is checked first ("was that said to me?"), so
   "hmm, I'll have to think about that" does nothing and the window keeps running. A follow-up that
   starts with the name is always taken. If the check takes longer than `voice.follow_up_check_ms` it
@@ -116,7 +140,14 @@ from the tray.
 ### Privacy and cost
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
 transcribed request goes to the model. `voice.tts = "openai"` sends reply text to OpenAI for a natural
-voice, at a small cost per reply. `piper` is the free, offline alternative.
+voice, at a small cost per reply. `piper` is the free, offline alternative. With hands-free on, the
+startup hello and the follow-up check ("was that said to me?") are two more short model calls. The
+check sends the transcript of what was heard in the follow-up window, together with the last exchange.
+
+Memory is stored on your computer, but the parts that fit a request go to the model with it, including names
+of files you use often. By default that is at most about 2,500 characters of memories per step. Learning (off by default) makes
+one short extra call when something you said sounds worth keeping, decided locally, and one after tasks of
+four or more steps. Passwords, keys and card numbers are never saved.
 
 Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to create one, and see
 [`packaging/config.example.toml`](packaging/config.example.toml) for every option.
@@ -126,6 +157,7 @@ Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to cre
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crates, data flow, voice modes
 - [docs/ACTIONS.md](docs/ACTIONS.md): the JSON action protocol the model speaks
 - [docs/PROVIDERS.md](docs/PROVIDERS.md): models, endpoints, keys, local servers
+- [docs/MEMORY.md](docs/MEMORY.md): what is remembered, how it is found, and the schedule
 - [docs/WAYLAND.md](docs/WAYLAND.md): portals, permissions, GNOME limits
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): problems and a manual test checklist
 - [docs/adr/](docs/adr/): design decisions

@@ -2,11 +2,15 @@
 
 Implements `cc_core::traits::Desktop` for GNOME on Wayland (`WaylandDesktop`). See `docs/WAYLAND.md`.
 
-- `portal/screenshot.rs`: Screenshot portal. The temp file is deleted after reading.
+- `capture/`: silent screenshots from the ScreenCast session's PipeWire streams (`stream.rs`), put together
+  from all monitors (`frame.rs`).
+- `portal/screenshot.rs`: Screenshot portal, the fallback (it flashes). The temp file is deleted after reading.
 - `portal/remote_desktop.rs`: `InputSession` (RemoteDesktop + ScreenCast): pointer, buttons, scroll, keysyms.
 - `portal/global_shortcuts.rs`: toggle (`<Super><Alt>space`) and stop (`<Super><Alt>Escape`).
 - `portal/tokens.rs`: restore token persistence.
-- `display.rs`: Mutter DisplayConfig monitor layout and crop selection.
+- `shell/`: D-Bus client for the overlay extension (`overlay.rs`) and bringing apps forward (`focus.rs`).
+- `backdesk/`: the hidden headless desktop for background tasks (`BackDesk`, `BackDesktop`).
+- `layout.rs`: which monitor a point is on. `display.rs`: Mutter DisplayConfig monitor layout and crop selection.
 - `geometry.rs`: fraction ↔ pixel mapping, crop, resize and JPEG encoding.
 - `input/keysym.rs`: `Key`/`Modifier`/char → X keysym, buttons → evdev codes.
 - `apps/`: `.desktop` entry parsing, fuzzy app matching, `gio launch` / `gio open`.

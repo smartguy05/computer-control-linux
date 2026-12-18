@@ -45,7 +45,14 @@ Override with `live_model` and `live_voice`. Claude has no speech-to-speech API,
 - The screenshot is sent as JPEG: image first, then text for Anthropic; `image_url` data URL for
   OpenAI; `inlineData` for Gemini.
 - JSON mode is requested where supported (`response_format`, `responseMimeType`).
+- Each call logs its tokens: `tokens (openai/…): 1197 in, 1160 of them cached, 35 out`.
+- The system prompt stays the same between requests, and the time, matching memories and screenshot come after
+  it, so OpenAI caches it by itself (prompts over 1,024 tokens). Anthropic needs `cache_control`, which is not sent yet.
 - Error bodies are shortened and `key=` query values are redacted before logging.
+
+## Other models in use
+- `[memory] learn_model`: a cheaper model of the same provider for learning ([MEMORY.md](MEMORY.md)).
+- Memory search uses a small local model (`crates/embed`), not a provider.
 
 ## Adding a provider
 1. Create `crates/providers/src/<name>/{mod,request,response}.rs` implementing `cc_core::traits::ChatModel`.

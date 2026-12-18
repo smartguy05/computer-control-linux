@@ -8,7 +8,9 @@
 use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::ipc::{self, Request};
+use crate::memory::{Learner, TurnLog};
 use crate::overlay;
+use crate::schedule::Reminders;
 use crate::voice::Voice;
 use crate::wiring::Parts;
 use cc_core::AgentEvent;
@@ -108,14 +110,40 @@ async fn background(
         background_factory,
         events_tx.clone(),
     ));
+    let voice = Voice::new(&cfg, ui.clone());
+    let reminders = parts.schedule.clone().map(|schedule| {
+        Reminders::new(
+            schedule,
+            cfg.schedule.clone(),
+            ui.clone(),
+            voice.clone(),
+            coordinator.clone(),
+            hub.clone(),
+            cards,
+        )
+    });
     if let Some(hub) = &hub {
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
         hub.desk.reap_leftovers().await;
         hub.desk.watch_idle();
-        let (weak, cmds, confirm) = (Arc::downgrade(hub), cmd_tx.clone(), confirmer.clone());
+    }
+    {
+        let (weak, cmds, confirm) = (
+            hub.as_ref().map(Arc::downgrade),
+            cmd_tx.clone(),
+            confirmer.clone(),
+        );
+        // Weak: the reminders hold the coordinator, which holds this.
+        let reminders = reminders.as_ref().map(Arc::downgrade);
         coordinator.set_interceptor(Arc::new(move |text: &str| {
-            let Some(hub) = weak.upgrade() else {
+            // "Snooze" / "done" answers the reminder just heard.
+            if let Some(r) = reminders.as_ref().and_then(|r| r.upgrade())
+                && r.intercept(text)
+            {
+                return true;
+            }
+            let Some(hub) = weak.as_ref().and_then(|w| w.upgrade()) else {
                 return false;
             };
             // "Yes" / "no" answers the background step that asked aloud.
@@ -142,7 +170,6 @@ async fn background(
             }
         }));
     }
-    let voice = Voice::new(&cfg, ui.clone());
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
     {
         let (voice, model) = (voice.clone(), parts.model.clone());
@@ -169,6 +196,27 @@ async fn background(
         });
     }
 
+    if let Some(r) = &reminders {
+        r.start_runner();
+    }
+    let learner = parts.memory.clone().map(|memory| {
+        // Load the search model now, so the first request does not wait for it.
+        let m = memory.clone();
+        tokio::task::spawn_blocking(move || m.warm_up());
+        if let Some(problem) = memory.take_problem() {
+            let _ = ui.try_send(UiEvent::Notice(problem));
+        }
+        let model = crate::memory::learning_model(&cfg, &parts.model);
+        Arc::new(Learner::new(memory, model))
+    });
+    let learner = learner.filter(|_| cfg.memory.learn);
+    if let Some(learner) = &learner {
+        let (learner, ui, v) = (learner.clone(), ui.clone(), voice.clone());
+        voice.on_live_speech(Arc::new(move |said: String| {
+            tokio::spawn(learn(learner.clone(), ui.clone(), v.clone(), said, vec![]));
+        }));
+    }
+
     // Fan agent events out to the panel and the speaker.
     {
         let (ui, voice, hub, announce) = (
@@ -179,11 +227,26 @@ async fn background(
         );
         tokio::spawn(async move {
             let mut narrator = crate::narrate::Narrator::default();
+            let mut turns = TurnLog::default();
             while let Some(event) = events_rx.recv().await {
                 if let Some(hub) = &hub {
                     hub.on_event(&event).await;
                 }
                 let quiet = cc_core::workers::is_background(event.worker()) && !announce;
+                if let Some(line) = crate::narrate::scheduled(&event) {
+                    let voice = voice.clone();
+                    tokio::spawn(async move { voice.speak(&line).await });
+                }
+                if let Some(turn) = turns.on_event(&event)
+                    && let Some(learner) = &learner
+                {
+                    let (learner, ui, voice) = (learner.clone(), ui.clone(), voice.clone());
+                    tokio::spawn(async move {
+                        let (said, opened) = (turn.request.clone(), turn.opened.clone());
+                        learn(learner.clone(), ui, voice, said, opened).await;
+                        learner.note(&turn).await;
+                    });
+                }
                 if let Some(line) = narrator.line(&event)
                     && !quiet
                 {
@@ -194,7 +257,16 @@ async fn background(
                     && !quiet
                 {
                     let (voice, text) = (voice.clone(), text.clone());
-                    tokio::spawn(async move { voice.speak(&text).await });
+                    // Only what the user is waiting for keeps the microphone open
+                    // without a word; a background result must be spoken to do so.
+                    let background = cc_core::workers::is_background(event.worker());
+                    tokio::spawn(async move {
+                        if background {
+                            voice.speak(&text).await;
+                        } else {
+                            voice.finish(&text).await;
+                        }
+                    });
                 }
                 if ui.send(UiEvent::Agent(event)).await.is_err() {
                     break;
@@ -264,6 +336,11 @@ async fn background(
                 let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
             }
             UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),
+            UiCommand::Card { id, button } if Reminders::owns(id) => {
+                if let Some(r) = reminders.clone() {
+                    tokio::spawn(async move { r.card(id, &button).await });
+                }
+            }
             UiCommand::Card { id, button } => match &hub {
                 Some(hub) if Hub::is_handoff(id) => {
                     let hub = hub.clone();
@@ -314,4 +391,21 @@ async fn background(
         }
     }
     Ok(())
+}
+
+/// Learn from something the user said, and tell them what was kept.
+async fn learn(
+    learner: Arc<Learner>,
+    ui: async_channel::Sender<UiEvent>,
+    voice: Arc<Voice>,
+    said: String,
+    opened: Vec<String>,
+) {
+    if let Some(learned) = learner.heard(&said, &opened).await {
+        if !learned.detail.is_empty() {
+            let _ = ui.send(UiEvent::Notice(learned.detail)).await;
+        }
+        // Like a reply, so "no, forget that" works right after.
+        voice.speak(&learned.line).await;
+    }
 }

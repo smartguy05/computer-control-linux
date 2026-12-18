@@ -5,7 +5,9 @@ Implements `ChatModel` and `RealtimeModel` from cc-core.
 - `chat_model(&ModelConfig, key)` returns Anthropic, OpenAI-compatible, Gemini or Demo.
 - `realtime_model(&VoiceConfig, key)` returns OpenAI Realtime or Gemini Live (WebSocket, `realtime/socket.rs`).
 - `init_tls()` must be called once at startup because both rustls crypto backends are linked.
-- `http.rs`: shared reqwest client, one retry, error shortening and key redaction.
+- `http.rs`: shared reqwest client, one retry, error shortening, key redaction, and `log_tokens` (input, cached
+  and output tokens of each call).
+- `openai/search.rs`: the `web_search` tool. `realtime/openai/tts.rs`: the natural reply voice.
 - `catalog.rs`: vision support guessed from the model name.
 - Each provider folder has `request.rs` (build JSON), `response.rs` (parse) and `mod.rs` (the trait impl).
 

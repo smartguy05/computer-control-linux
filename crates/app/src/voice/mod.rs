@@ -25,7 +25,7 @@ use cc_core::workers::Coordinator;
 use cc_providers::realtime::openai::RealtimeTts;
 use cc_ui::{UiEvent, VoiceState};
 use std::sync::atomic::{AtomicBool, AtomicU64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
@@ -53,7 +53,9 @@ pub struct Voice {
     follow_up_until: Mutex<Option<Instant>>,
     /// The enrolled wake phrase ("juniper"), when hands-free is on.
     wake_phrase: Option<String>,
-    /// The last request submitted and the last reply spoken, for the follow-up check.
+    /// The state last shown, so a quiet finish never hides a recording in progress.
+    shown: Mutex<VoiceState>,
+    /// The last request submitted and the last reply given, for the follow-up check.
     last_exchange: Mutex<(String, String)>,
     /// Bumped to cancel the reply being spoken (see `speak.rs`).
     speech: AtomicU64,
@@ -61,6 +63,8 @@ pub struct Voice {
     talking: AtomicBool,
     /// Spoken lines wait here for the one before to finish.
     queue: tokio::sync::Mutex<()>,
+    /// Told what the user says in a live session (other requests show up as turns).
+    on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
 }
 
 /// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
@@ -126,14 +130,22 @@ impl Voice {
             hands_free: Mutex::new(None),
             follow_up_until: Mutex::new(None),
             wake_phrase,
+            shown: Mutex::new(VoiceState::Idle),
             last_exchange: Mutex::new(Default::default()),
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
             queue: tokio::sync::Mutex::new(()),
+            on_live_speech: OnceLock::new(),
         })
     }
 
+    /// Run `f` on everything the user says in a live session.
+    pub fn on_live_speech(&self, f: Arc<dyn Fn(String) + Send + Sync>) {
+        let _ = self.on_live_speech.set(f);
+    }
+
     fn state(&self, s: VoiceState) {
+        *self.shown.lock().unwrap() = s;
         let _ = self.ui.try_send(UiEvent::Voice(s));
     }
 

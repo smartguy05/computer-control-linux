@@ -4,6 +4,7 @@
 //! words inside files come from GNOME's index (`localsearch`) when it is available.
 
 pub mod index;
+pub mod recents;
 pub mod search;
 
 use async_trait::async_trait;

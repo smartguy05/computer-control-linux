@@ -38,6 +38,7 @@ fn agent(
         confirmer,
         settings: s,
         history: Default::default(),
+        context: None,
     }
 }
 
@@ -382,4 +383,39 @@ async fn a_spoken_line_rides_on_the_planned_step_and_empty_replies_are_emitted()
             .iter()
             .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text.is_empty()))
     );
+}
+
+struct Remembers;
+
+#[async_trait::async_trait]
+impl cc_core::traits::TurnContext for Remembers {
+    async fn render(&self, request: &str) -> cc_core::traits::ContextParts {
+        cc_core::traits::ContextParts {
+            core: "Prefers tea".into(),
+            matches: format!("- fits {request}\n"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn memory_and_the_time_reach_the_model() {
+    let model = Arc::new(MockModel::new([
+        r#"{"action":"tool","name":"echo","args":{"text":"x"}}"#,
+        r#"{"action":"done","message":"ok"}"#,
+    ]));
+    let mut a = agent(
+        model.clone(),
+        Arc::new(MockDesktop::default()),
+        Arc::new(AutoConfirm),
+        settings(false),
+    );
+    a.context = Some(Arc::new(Remembers));
+    run(&mut a, "dinner").await.0.unwrap();
+    let requests = model.requests.lock().unwrap();
+    assert!(requests[0].system.ends_with("Prefers tea"));
+    assert_eq!(requests[0].system, requests[1].system, "cacheable");
+    for r in requests.iter() {
+        assert!(r.user.starts_with("Now: "), "{}", r.user);
+        assert!(r.user.contains("- fits dinner"));
+    }
 }

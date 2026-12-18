@@ -17,7 +17,7 @@
 use cc_core::CoreError;
 use cc_core::action::{Action, ActionKind};
 use cc_core::event::{AgentEvent, WorkerId};
-use cc_core::workers::is_background;
+use cc_core::workers::{is_background, is_scheduled};
 use std::collections::{HashMap, HashSet};
 
 /// Longest search query read out, in words.
@@ -46,7 +46,8 @@ impl Narrator {
         match event {
             AgentEvent::Started { .. } => {
                 self.turns.insert(worker, TurnState::default());
-                is_background(worker)
+                // A scheduled task starts by itself: only its result is news.
+                (is_background(worker) && !is_scheduled(worker))
                     .then(|| "Okay, I'm working on that in the background.".to_string())
             }
             AgentEvent::Finished { .. } => {
@@ -105,7 +106,7 @@ impl Narrator {
 /// screen at once, or that finish too fast to need it.
 fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     Some(match tool {
-        "calculator" | "open" | "open_app" | "hand_off" => return None,
+        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" => return None,
         "web_search" => match args
             .and_then(|a| a["query"].as_str())
             .map(|q| words(q, QUERY_WORDS))
@@ -119,6 +120,19 @@ fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
         "diagram" => "Drawing the diagram.".into(),
         _ => "Working on it.".into(),
     })
+}
+
+/// What was just scheduled, with its time in words. Always said aloud, by the app
+/// and not the model, so a misheard time is noticed.
+pub fn scheduled(event: &AgentEvent) -> Option<String> {
+    match event {
+        AgentEvent::ToolOutput { name, message, .. }
+            if name == "schedule" && message.starts_with("I'll ") =>
+        {
+            Some(message.clone())
+        }
+        _ => None,
+    }
 }
 
 /// The first sentence of an error, short enough to say.
@@ -145,6 +159,25 @@ mod tests {
     use super::*;
     use cc_core::workers::BACKGROUND_BASE;
     use serde_json::json;
+
+    #[test]
+    fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
+        let out = |message: &str| AgentEvent::ToolOutput {
+            worker: 0,
+            name: "schedule".into(),
+            message: message.into(),
+            files: vec![],
+        };
+        assert!(scheduled(&out("I'll remind you today at 3 PM: call")).is_some());
+        assert!(scheduled(&out("Nothing is scheduled.")).is_none());
+        let started = |worker| AgentEvent::Started {
+            worker,
+            prompt: "x".into(),
+        };
+        let mut n = Narrator::default();
+        assert!(n.line(&started(BACKGROUND_BASE)).is_some());
+        assert!(n.line(&started(cc_core::workers::SCHEDULED_BASE)).is_none());
+    }
 
     fn tool(worker: WorkerId, name: &str, args: serde_json::Value) -> AgentEvent {
         AgentEvent::Planned {

@@ -18,11 +18,14 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace
-  traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel
+  traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext
   session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge
-  workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …")
+  workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths
+  memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
+  schedule/         reminders and scheduled tasks: jobs, next times, times in words
+  store_file.rs     locked, atomic, hand-editable data files
   testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
 crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP) + realtime/{openai,gemini} (WebSocket)
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
@@ -31,9 +34,12 @@ crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,globa
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
                                 tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
-                                handoff/ (background result + report page), svg → png (resvg)
+                                handoff/ (background result + report page), memory/ (recall, usage counting),
+                                schedule/, svg → png (resvg)
+crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray, messages
-crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate}, overlay/ (bridge),
+crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate,cue,follow_up,intent,greet}, overlay/ (bridge),
+                                memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards
 ```
@@ -60,10 +66,20 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   pill (`overlay/bridge.rs`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
-  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`), then a follow-up window.
+  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
+  (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
+  first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). The
+  startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → espeak)`. `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
   `/v1/audio/speech` models shut down on 2027-01-06.
+
+- **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the
+  end of the system prompt and must not depend on the request (prompt caching); matches go in the user
+  message. **Never give the main model a way to save memories**: it reads untrusted pages. Saving happens in
+  `app/src/memory/learn.rs` from the user's words only. See `docs/MEMORY.md`. (`.memories/` is for developers.)
+- **Schedule**: the `schedule` tool writes `schedule.json`; `app/src/schedule/runner.rs` polls it and delivers by
+  voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
 ## Commands
 ```bash
@@ -75,6 +91,8 @@ cargo run -p cclinux -- doctor [--screenshot] [--input] [--background]  # --scre
 cargo run -p cclinux -- back shot /tmp/d.jpg --url https://example.com   # start the back desk, open a page, capture, stop
 cargo run -p cclinux -- ask --background "find X"                       # one background task in the terminal
 cargo run -p cclinux -- say --engine openai --voice cedar "hello"   # try the reply voice
+cargo test --release -p cc-embed -- --ignored --nocapture           # memory search quality (needs the model)
+cargo run -p cclinux -- memory list                                 # what is remembered; also `schedule list`
 cargo run -p cclinux -- wakeword setup --phrase "juniper"          # record a wake word (needs a mic)
 scripts/install-extension.sh         # pack + install the overlay; GNOME loads it after log out/in
 ```
@@ -94,7 +112,8 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Never put them in config, logs, errors or tests.
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
-  `voice.wake=false`, `voice.tts=piper`. Only a user's own config turns them on.
+  `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
+  `memory.gnome_recents=false`. Only a user's own config turns them on.
   The model never types passwords (prompt rule), and window titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
   (`ProviderKind::default_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).

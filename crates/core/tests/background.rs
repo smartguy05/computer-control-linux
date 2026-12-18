@@ -5,7 +5,9 @@ use cc_core::event::WorkerId;
 use cc_core::session::{Agent, AgentSettings, Confirmer, Decision, ToolBox};
 use cc_core::testing::{MockDesktop, MockModel};
 use cc_core::traits::Desktop;
-use cc_core::workers::{AgentFactory, BACKGROUND_BASE, Coordinator, is_background};
+use cc_core::workers::{
+    AgentFactory, BACKGROUND_BASE, Coordinator, SCHEDULED_BASE, is_background, is_scheduled,
+};
 use cc_core::{Action, AgentEvent};
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,6 +38,7 @@ fn factory(replies: &'static [&'static str]) -> AgentFactory {
             ..AgentSettings::default()
         },
         history: Default::default(),
+        context: None,
     })
 }
 
@@ -172,4 +175,28 @@ async fn the_interceptor_sees_requests_first() {
     assert_eq!(coord.try_submit("what time is it"), Some(0));
     until_finished(&mut rx, 1).await;
     assert_eq!(*seen.lock().unwrap(), ["Show me", "what time is it"]);
+}
+
+#[tokio::test]
+async fn scheduled_tasks_share_the_queue_under_their_own_ids() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let c = Coordinator::with_background(
+        factory(CLICK_THEN_DONE),
+        Some(factory(CLICK_THEN_DONE)),
+        tx.clone(),
+    );
+    let asked = c.submit("in the background, find a page");
+    let scheduled = c.submit_scheduled("summarize the news").unwrap();
+    assert_eq!((asked, scheduled), (BACKGROUND_BASE, SCHEDULED_BASE));
+    assert!(is_scheduled(scheduled) && is_background(scheduled));
+    assert!(!is_scheduled(asked));
+    assert_eq!(c.background_pending(), 2);
+    let events = until_finished(&mut rx, 2).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        AgentEvent::Started { worker, prompt }
+            if *worker == scheduled && prompt == "summarize the news"
+    )));
+    let without = Coordinator::new(factory(CLICK_THEN_DONE), tx);
+    assert!(without.submit_scheduled("x").is_none());
 }

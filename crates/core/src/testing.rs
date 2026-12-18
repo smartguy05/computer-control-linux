@@ -146,3 +146,51 @@ impl Tool for EchoTool {
         })
     }
 }
+
+/// Embeds by topic: texts that mention words of the same topic point the same way.
+/// Counts the texts it was given.
+#[derive(Default)]
+pub struct MockEmbedder {
+    count: std::sync::atomic::AtomicUsize,
+}
+
+impl MockEmbedder {
+    const TOPICS: [&'static [&'static str]; 5] = [
+        &["dinner", "vegetarian", "recipe", "restaurant"],
+        &["car", "subaru", "tires", "drive"],
+        &["i hate", "i don't like", "i can't stand", "allergic"],
+        &["budget", "spend", "money"],
+        &["work", "slack"],
+    ];
+
+    /// Texts embedded so far.
+    pub fn count(&self) -> usize {
+        self.count.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl crate::traits::Embedder for MockEmbedder {
+    fn id(&self) -> &str {
+        "mock"
+    }
+    fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        self.count
+            .fetch_add(texts.len(), std::sync::atomic::Ordering::SeqCst);
+        Ok(texts
+            .iter()
+            .map(|t| {
+                let t = t.to_lowercase();
+                let mut v: Vec<f32> = Self::TOPICS
+                    .iter()
+                    .map(|words| f32::from(u8::from(words.iter().any(|w| t.contains(w)))))
+                    .collect();
+                let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+                // Off topic: all zeros, similar to nothing.
+                if len > 0.0 {
+                    v.iter_mut().for_each(|x| *x /= len);
+                }
+                v
+            })
+            .collect())
+    }
+}

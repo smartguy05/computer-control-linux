@@ -1,6 +1,6 @@
 # voice-pipeline: Gotchas
 
-> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice.rs.
+> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice/.
 
 - cpal streams are not Send, so they live on dedicated threads and only channels cross into Tokio.
 - whisper.cpp renamed `main` to `whisper-cli`. Older builds have a different binary name (config: whisper_bin).
@@ -16,3 +16,5 @@
 - Unprompted whisper on a 1.6 s clip mishears names badly ("Jennifer", "Thank you.", "(indistinct chatter)"). Keep the wake verifier lenient; a strict edit distance of 2 rejected real wakes.
 - 2026-12-17 **unverified on real hardware**: the 30 s follow-up window and the intent check (false accepts of TV/room talk, latency of the check), and the startup greeting (does the realtime TTS connect in time at login autostart?).
 - A follow-up that whisper hears as noise is silent now (no "didn't catch that"); only wake-word commands say that.
+- 2026-12-17 **not yet tried by voice**: the window after a silent action (unit-tested only).
+- 2026-12-17 **not confirmed by voice**: longer thinking pauses, talking on during transcription, and the loudness rule that keeps background voices out (synthetic audio in tests only; the first version failed in a noisy room).
