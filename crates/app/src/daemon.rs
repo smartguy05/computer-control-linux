@@ -22,6 +22,9 @@ use cc_ui::{UiCommand, UiEvent};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
+/// How long to wait at startup for an installed overlay extension.
+const OVERLAY_WAIT_SECS: u64 = 10;
+
 pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -33,8 +36,16 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
     rt.block_on(ipc::serve(req_tx))?;
+    // At login we start in the same second as the shell, before it has loaded its
+    // extensions, so an installed overlay is given time to appear.
+    let wait = std::time::Duration::from_secs(if Overlay::installed() {
+        OVERLAY_WAIT_SECS
+    } else {
+        0
+    });
     let overlay = rt.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_millis(1500), Overlay::connect())
+        let patience = wait + std::time::Duration::from_millis(1500);
+        tokio::time::timeout(patience, Overlay::connect_within(wait))
             .await
             .ok()
             .flatten()
@@ -77,7 +88,8 @@ async fn background(
     mut req_rx: mpsc::UnboundedReceiver<Request>,
 ) -> anyhow::Result<()> {
     if cfg.ui.tray {
-        cc_ui::tray::spawn(cmd_tx.clone()).await;
+        // Not awaited: at login the tray host may take a while to appear.
+        tokio::spawn(cc_ui::tray::spawn(cmd_tx.clone()));
     }
     let confirmer = Arc::new(UiConfirmer::new(ui.clone(), cfg.control.review_seconds));
     let (events_tx, mut events_rx) = mpsc::unbounded_channel::<AgentEvent>();

@@ -13,6 +13,7 @@ pub mod event;
 pub mod memory;
 pub mod privacy;
 pub mod prompt;
+pub mod retry;
 pub mod schedule;
 pub mod session;
 pub mod store_file;

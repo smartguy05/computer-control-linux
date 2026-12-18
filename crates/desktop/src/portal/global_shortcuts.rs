@@ -2,9 +2,12 @@
 
 use super::err;
 use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
-use cc_core::Result;
+use cc_core::{Result, retry};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
+
+const PORTAL_TRIES: u32 = 4;
+const PORTAL_PAUSE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Shortcut ids we register.
 pub const TOGGLE: &str = "toggle";
@@ -13,7 +16,8 @@ pub const STOP: &str = "stop";
 /// Bind shortcuts and forward activations (by id) to the returned channel.
 /// GNOME shows a dialog where the user confirms or changes the keys.
 pub async fn listen(toggle_trigger: &str) -> Result<mpsc::UnboundedReceiver<String>> {
-    let portal = GlobalShortcuts::new()
+    // Right after login the portal service can take minutes to come up.
+    let portal = retry::until_ok(PORTAL_TRIES, PORTAL_PAUSE, GlobalShortcuts::new)
         .await
         .map_err(|e| err("GlobalShortcuts portal unavailable", e))?;
     let session = portal
