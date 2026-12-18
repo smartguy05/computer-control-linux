@@ -237,7 +237,9 @@ pub async fn run(
             cc_core::config::ConfirmPolicy::Never => "NEVER".to_string(),
         }
     );
-    let desktop = WaylandDesktop::new(WaylandOptions::default());
+    let privacy = crate::privacy::open(cfg);
+    hidden_apps(&mut r, &privacy).await;
+    let desktop = WaylandDesktop::new(WaylandOptions::default(), Some(privacy));
     if screenshot {
         // Like the running assistant: start the screen stream first, then capture.
         if desktop.warm_up().await.is_ok() {
@@ -288,6 +290,34 @@ pub async fn run(
 }
 
 /// Background tasks: whether they can run, and (`--background`) a real start.
+/// Hidden apps need the overlay extension to know where their windows are.
+async fn hidden_apps(r: &mut Report, privacy: &cc_core::privacy::Policy) {
+    let apps = privacy.sensitive();
+    if apps.is_empty() {
+        println!("    hidden apps: none (mark some under [privacy] or from the pill's shield)");
+        return;
+    }
+    let version = match cc_desktop::shell::overlay::Overlay::connect().await {
+        Some(o) => o.version,
+        None => 0,
+    };
+    if version >= cc_desktop::shell::overlay::PRIVACY_VERSION {
+        r.ok(
+            "hidden apps",
+            &format!("{} (blurred, no input)", apps.join(", ")),
+        );
+    } else {
+        r.warn(
+            &format!(
+                "hidden apps ({}) cannot be hidden: the overlay extension is {}",
+                apps.join(", "),
+                if version == 0 { "not running".to_string() } else { format!("version {version}, needs 5") }
+            ),
+            "run scripts/install-extension.sh and log out and in; until then no screenshot is taken",
+        );
+    }
+}
+
 async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
     println!("Background tasks (back desk)");
     if !cfg.background.enabled {

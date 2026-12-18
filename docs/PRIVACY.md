@@ -1,0 +1,64 @@
+# Hidden apps
+
+Every screenshot goes to your model provider. Mark an app as **hidden** (sensitive) and its windows
+are blurred in what the model sees, labelled "Hidden: <app>", and the assistant cannot click, scroll
+or type in it. Only you can show a hidden app again. The model has no action, tool or phrase for it,
+because it reads pages and documents that could ask it to.
+
+## Marking apps
+- **Config**: desktop IDs, with or without `.desktop`, case ignored.
+  ```toml
+  [privacy]
+  sensitive_apps = ["org.signal.Signal", "org.keepassxc.KeePassXC"]
+  allow_minutes = 5      # how long "Allow once" lasts in live voice
+  ```
+  Find an ID with `ls /usr/share/applications ~/.local/share/applications | grep -i signal`.
+- **Pill**: the shield button lists the apps that are open. **Hide** marks one; **Unhide** unmarks it.
+  These are kept in `~/.local/share/cclinux/privacy.toml`. Apps from `config.toml` show "config" and
+  are changed there.
+
+The list is empty by default, and then nothing changes.
+
+## Showing one for a while
+- **Card**: when a step lands on a hidden app, or your request names one that is on screen ("reply in
+  Signal"), a card asks "Signal is hidden … Show it until the request is done?" **Allow once** lasts
+  for that request. You are asked at most once per app per request. In live voice there is no single
+  request, so it lasts `allow_minutes`.
+- **Pill menu**: **5 min**, **30 min** or **Until I hide it**, with a countdown and **Hide again**.
+  The shield becomes an eye, and the pill stays on screen, while anything is shown.
+- Every allow ends when cclinux restarts.
+
+## How it works
+| step | where |
+|---|---|
+| what is hidden, what is allowed | `core/src/privacy/policy.rs` (`Policy`) |
+| windows → areas to blur (what a window on top covers stays readable) | `core/src/privacy/regions.rs` |
+| window list from the shell (`Windows`, top-most first) | `extension/.../privacy.js`, `desktop/src/shell/shield.rs` |
+| blur and label, before scaling and JPEG | `desktop/src/capture/redact.rs`, called from `desktop/src/wayland.rs` |
+| input refused (`CoreError::Hidden`) | `desktop/src/wayland.rs` (`guard_point`, `guard_keys`) |
+| asking you, telling the model | `core/src/session/hide.rs`, `Confirmer::reveal`, `app/src/confirm.rs` |
+| pill menu | `extension/.../privacy.js`, `app/src/privacy.rs` |
+
+The window list is read before and after the frame is grabbed and both are blurred, so a window that
+moves in between is covered in both places. The panel preview, hand-off reports and
+`cclinux doctor --screenshot` show the same blurred picture the model gets.
+
+**It fails closed.** Only the shell knows where windows are, so hiding needs the overlay extension,
+version 5 or newer. While any app is marked and the extension is missing, old or not answering, no
+screenshot is taken at all and input is refused. `cclinux doctor` says which it is.
+
+Background tasks run on the back desk, which has no extension: hidden apps are never launched there.
+
+## Limits
+- **Notifications**: a banner from a hidden app ("Sam: see you at 8") is drawn by the shell, not by the
+  app's window, and is not blurred. Turn off previews for such apps in Settings › Notifications.
+- **Overview and Alt+Tab** show small live pictures of every window. Not blurred.
+- **Workspace switches and window animations**: for a fraction of a second a window is drawn where the
+  shell's list does not say it is.
+- **Whole apps only.** A bank's site in a normal browser window is not hidden; use a separate browser
+  (or profile with its own desktop file) for that and mark it.
+- **See-through windows**: a translucent terminal on top of a hidden app shows it through.
+- A blur still shows how big the window is and its main colours.
+- This is about the screen. The clipboard, files and memory are separate (see the README).
+- Not yet checked on a real desktop: fractional scaling, and menus or popups of hidden apps
+  (`.memories/features/privacy/gotchas.md`).

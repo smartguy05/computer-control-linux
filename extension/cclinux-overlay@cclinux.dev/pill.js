@@ -7,6 +7,8 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {PrivacyMenu} from './privacy.js';
+
 const STATES = ['idle', 'armed', 'followup', 'listening', 'thinking', 'speaking', 'acting', 'live'];
 const PULSING = new Set(['listening', 'thinking', 'acting', 'live']);
 /** At rest: waiting for the wake word, or for a follow-up after a reply. */
@@ -31,6 +33,9 @@ const MAX_TRANSCRIPT = 1500;
 /** The pointer must travel this far with the button down before the pill moves,
  * so a click on the caption still opens the text box. */
 const DRAG_THRESHOLD = 6;
+/** The hidden-apps button: a shield, or an eye while one of them is shown. */
+const SHIELD = 'security-high-symbolic';
+const EYE = 'view-reveal-symbolic';
 
 /** Where the pill was dragged to: the middle of its top edge, in stage pixels. */
 function anchorFile() {
@@ -46,7 +51,7 @@ export function placeAt(cx, y, w, h, sw, sh) {
 }
 
 export class Pill {
-    constructor({onStop, onTalk, onSubmit, onHistory, onBackground}) {
+    constructor({onStop, onTalk, onSubmit, onHistory, onBackground, onPrivacy}) {
         this.state = 'idle';
         this._background = 0;
         this._transcript = {user: '', assistant: ''};
@@ -99,7 +104,14 @@ export class Pill {
         this._history = this._button('view-list-symbolic', 'History', () => this._callbacks.onHistory());
         this._stop = this._button('media-playback-stop-symbolic', 'Stop (Esc Esc)', () => this._callbacks.onStop());
         this._stop.add_style_class_name('cclinux-stop');
+        // Apps hidden from the assistant: mark them, or show one for a while.
+        this._privacy = new PrivacyMenu({onChange: onPrivacy});
+        this._shield = this._button(SHIELD, 'Hidden apps', () => {
+            this._privacy.toggle();
+            this._refresh();
+        });
         row.add_child(this._mic);
+        row.add_child(this._shield);
         row.add_child(this._transcriptBtn);
         row.add_child(this._history);
 
@@ -128,6 +140,8 @@ export class Pill {
             return Clutter.EVENT_PROPAGATE;
         });
         this.actor.add_child(this._entry);
+
+        this.actor.add_child(this._privacy.actor);
 
         /** Extra content (review cards) shown under the row. */
         this.cards = new St.BoxLayout({vertical: true, style_class: 'cclinux-cards'});
@@ -360,12 +374,13 @@ export class Pill {
         const busy = !['idle'].includes(this.state);
         const show = busy || !!this._captionText || this._entry.visible ||
             this.cards.get_n_children() > 0 || this._background > 0 ||
-            this._transcriptBtn.visible;
+            this._transcriptBtn.visible || this._privacy.actor.visible ||
+            this._privacy.anyAllowed;
         // Waiting with nothing to say: shrink to a quiet dot (and buttons).
         const compact = (this.state === 'armed' || this.state === 'followup') &&
             !this._entry.visible && !this._transcriptLabel.visible &&
             this.cards.get_n_children() === 0 && this._captionRole === 'state' &&
-            this._background === 0;
+            this._background === 0 && !this._privacy.actor.visible;
         this._caption.visible = !compact && !!this._caption.text;
         if (compact)
             this.actor.add_style_class_name('cclinux-compact');
@@ -392,6 +407,28 @@ export class Pill {
         this._background = count;
         this._chip.label = text || (count === 1 ? '1 background task' : `${count} background tasks`);
         this._chip.visible = count > 0;
+        this._refresh();
+    }
+
+    /** v5: the sensitive apps (`[{app, name, locked, allowed, seconds}]`). The
+     * shield turns into an eye while the assistant can see one of them. */
+    setPrivacy(apps) {
+        this._privacy.setApps(apps);
+        const open = this._privacy.anyAllowed;
+        this._shield.child.icon_name = open ? EYE : SHIELD;
+        if (open)
+            this._shield.add_style_class_name('cclinux-shield-open');
+        else
+            this._shield.remove_style_class_name('cclinux-shield-open');
+        this._refresh();
+    }
+
+    get privacyVisible() {
+        return this._privacy.actor.visible;
+    }
+
+    hidePrivacy() {
+        this._privacy.hide();
         this._refresh();
     }
 

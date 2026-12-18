@@ -19,7 +19,8 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext
-  session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge
+  session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge, hide (hidden apps)
+  privacy/          hidden ("sensitive") apps: Policy (marked, allowed), regions (windows → areas to blur)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths
@@ -42,14 +43,15 @@ crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,s
                                 memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
-                                        arrows and labels (annotations.js), floating pictures (image_card.js)
+                                        arrows and labels (annotations.js), floating pictures (image_card.js),
+                                        window list and hidden-apps menu (privacy.js)
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
 together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
 - **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
-  overlay extension (D-Bus `dev.cclinux.Overlay1` v4, XML in `extension/.../dbus.js`) and to the GTK panel.
+  overlay extension (D-Bus `dev.cclinux.Overlay1` v5, XML in `extension/.../dbus.js`) and to the GTK panel.
   `Bridge::map` is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
@@ -81,6 +83,12 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   end of the system prompt and must not depend on the request (prompt caching); matches go in the user
   message. **Never give the main model a way to save memories**: it reads untrusted pages. Saving happens in
   `app/src/memory/learn.rs` from the user's words only. See `docs/MEMORY.md`. (`.memories/` is for developers.)
+- **Hidden apps**: `core/src/privacy` decides, `desktop/src/shell/shield.rs` asks the extension where the
+  windows are, `desktop/src/capture/redact.rs` blurs them inside `WaylandDesktop` before the image is
+  scaled, and input there fails with `CoreError::Hidden`. It fails closed (no window list, no
+  screenshot). **Never give the model a way to show a hidden app**: only `Confirmer::reveal` (a card)
+  and the pill menu (`app/src/privacy.rs`) do. Anything new that shows the screen or window titles to a
+  model must go through `Desktop`. See `docs/PRIVACY.md`.
 - **Schedule**: the `schedule` tool writes `schedule.json`; `app/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
@@ -116,7 +124,7 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
   `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
-  `memory.gnome_recents=false`. Only a user's own config turns them on.
+  `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`. Only a user's own config turns them on.
   The model never types passwords (prompt rule), and window titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
   (`ProviderKind::default_model`, `default_image_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
@@ -124,7 +132,8 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 - The action protocol is a public contract. If you change it, update `prompt/templates/*.md`,
   `docs/ACTIONS.md`, `core/src/session/live.rs` (the live tool schema) and the parser tests together.
 - The overlay D-Bus interface is a contract too. Change `extension/.../dbus.js` (XML), its handler in
-  `extension.js` and `desktop/src/shell/overlay.rs` together.
+  `extension.js` and `desktop/src/shell/overlay.rs` together. A new `.js` file must be added to
+  `scripts/install-extension.sh` (`--extra-source`).
 - `Cargo.lock` pins `half` to 2.4.1: rustpotter's old candle-core does not build with newer `half`.
 
 ## Things that cannot be tested in CI or containers

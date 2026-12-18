@@ -131,7 +131,7 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 ## Overlay (GNOME Shell extension)
 `extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,
 the cards and floating pictures, since a Wayland app cannot draw over other windows. The app talks to it
-over D-Bus (`dev.cclinux.Overlay1` v4, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
+over D-Bus (`dev.cclinux.Overlay1` v5, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
 `app/src/overlay/bridge/` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, `Annotate`,
 `ShowImage`, …); an older extension gets what it understands (one highlight per shape, no picture cards).
 - `annotations.js`: a full-screen layer that takes no input. `Annotate` takes the shapes of an `annotate`

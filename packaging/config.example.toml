@@ -71,6 +71,13 @@ core_chars = 1500               # most memory in every prompt (it is sent again 
 match_chars = 1000              # most added to a request it fits
 learn_model = ""                # a cheaper model of the same provider for learning; empty = the main model
 
+[privacy]
+# Apps the model must never see: blurred in every screenshot, and no clicks or typing in them.
+# Needs the overlay extension (no screenshot is taken without it while any app is listed).
+# You can also mark apps, and show one for a while, from the shield button on the pill.
+sensitive_apps = []             # desktop IDs, e.g. ["org.signal.Signal", "org.keepassxc.KeePassXC"]
+allow_minutes = 5               # how long "Allow once" lasts in live voice (elsewhere: that request)
+
 [schedule]
 # "Remind me at three to …", "every weekday at eight, summarize …" (tasks need [background])
 enabled = true

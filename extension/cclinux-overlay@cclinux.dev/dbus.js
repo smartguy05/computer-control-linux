@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 
 export const BUS_NAME = 'dev.cclinux.Overlay';
 export const OBJECT_PATH = '/dev/cclinux/Overlay';
-export const VERSION = 4;
+export const VERSION = 5;
 
 const XML = `
 <node>
@@ -51,6 +51,8 @@ const XML = `
       <arg type="t" name="id" direction="in"/><arg type="s" name="path" direction="in"/>
       <arg type="s" name="title" direction="in"/>
     </method>
+    <method name="Windows"><arg type="s" name="windows_json" direction="out"/></method>
+    <method name="SetPrivacy"><arg type="s" name="apps_json" direction="in"/></method>
     <signal name="Stop"/>
     <signal name="Talk"/>
     <signal name="Decided"><arg type="t" name="id"/><arg type="s" name="decision"/></signal>
@@ -58,6 +60,9 @@ const XML = `
     <signal name="OpenHistory"/>
     <signal name="CardResult"><arg type="t" name="id"/><arg type="s" name="button"/></signal>
     <signal name="BackgroundClicked"/>
+    <signal name="PrivacyChanged">
+      <arg type="s" name="app"/><arg type="s" name="action"/><arg type="u" name="seconds"/>
+    </signal>
   </interface>
 </node>`;
 
@@ -88,6 +93,8 @@ export class OverlayService {
     SetBackground(count, text) { this._handler.setBackground(count, text); }
     Annotate(shapes) { this._handler.annotate(shapes); }
     ShowImage(id, path, title) { this._handler.showImage(id, path, title); }
+    Windows() { return this._handler.windows(); }
+    SetPrivacy(apps) { this._handler.setPrivacy(apps); }
 
     emit(name, signature = null, args = null) {
         const params = signature ? new GLib.Variant(signature, args) : null;

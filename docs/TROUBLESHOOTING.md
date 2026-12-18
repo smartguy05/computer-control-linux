@@ -98,3 +98,19 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - "Draw a bar chart of 3, 5, 8": the chart floats in the same kind of card.
     - Drag the pill by its dot, caption or edge: it follows, stays there, and is in the same place after
       logging out and in. A plain click on the caption still opens the text box, and the buttons still work.
+
+### Hidden apps (needs the overlay extension v5: reinstall it, log out and in)
+See `docs/PRIVACY.md`. Record results in `.memories/features/privacy/`.
+1. Add an open app to `[privacy] sensitive_apps`, restart cclinux, run `cclinux doctor --screenshot`:
+   "hidden apps" is OK, and in `$TMPDIR/cclinux-doctor.jpg` the app is blurred and labelled. Put
+   another window half over it: that window is sharp, the rest of the app is still blurred.
+2. Two monitors, the app on the second, then "look at monitor 2": the blur is on the app.
+3. Try it at 100 %, 200 % and a fractional scale, and open one of the app's menus before the shot.
+4. `--screen --act "click in <the app>"`: the step is refused, a card asks, **Keep hidden** leaves it
+   blurred, **Allow once** runs the step, and the next request is blurred again.
+5. "What does <the app> say?" asks before the first screenshot.
+6. Pill shield: **Hide** another open app, **5 min** shows the countdown and the eye, **Hide again**,
+   **Unhide**. A `config.toml` app shows "config" and cannot be unhidden there.
+7. `gnome-extensions disable cclinux-overlay@cclinux.dev`: `cclinux ask --screen …` fails with the
+   "needs the cclinux overlay extension" notice and sends nothing. Enable it again.
+8. "In the background, open <the app>": refused.

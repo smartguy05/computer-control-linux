@@ -62,17 +62,25 @@ pub struct Agent {
     pub history: History,
     /// What is remembered about the user.
     pub context: Option<Arc<dyn TurnContext>>,
+    /// The apps the user has hidden. With it, the user can be asked to show one
+    /// for a request; the desktop does the hiding either way.
+    pub privacy: Option<Arc<crate::privacy::Policy>>,
 }
 
 /// Per-turn state passed around the loop.
 pub(super) struct Turn<'a> {
     pub(super) worker: WorkerId,
-    request: &'a str,
+    pub(super) request: &'a str,
     events: &'a UnboundedSender<AgentEvent>,
     cancel: &'a CancelFlag,
     steps: Vec<StepRecord>,
     /// The monitor `look` chose; `None` shows all of them.
     pub(super) view: Option<usize>,
+    /// Hidden apps the user was already asked about this turn (by name).
+    pub(super) asked: Vec<String>,
+    /// A whole request (`run_turn`), so an allow ends with it; a lone step
+    /// (`perform`, live voice) has no such end.
+    pub(super) whole_request: bool,
 }
 
 impl Turn<'_> {
@@ -80,7 +88,7 @@ impl Turn<'_> {
         // A closed receiver just means nobody is listening; the turn still completes.
         let _ = self.events.send(event);
     }
-    fn status(&self, text: &str) {
+    pub(super) fn status(&self, text: &str) {
         self.emit(AgentEvent::Status {
             worker: self.worker,
             text: text.into(),
@@ -128,12 +136,19 @@ impl Agent {
             cancel,
             steps: Vec::new(),
             view: None,
+            asked: Vec::new(),
+            whole_request: true,
         };
         turn.emit(AgentEvent::Started {
             worker,
             prompt: request.into(),
         });
+        self.reveal_named(&mut turn).await;
         let result = self.drive(&mut turn).await;
+        // Whatever was shown for this request is hidden again, however it ended.
+        if let Some(policy) = &self.privacy {
+            policy.end_request(worker);
+        }
         match &result {
             Ok(answer) => {
                 self.history.push(request, answer);
@@ -169,6 +184,8 @@ impl Agent {
             cancel,
             steps: Vec::new(),
             view: None,
+            asked: Vec::new(),
+            whole_request: false,
         };
         turn.emit(AgentEvent::Planned {
             worker,
@@ -223,6 +240,7 @@ impl Agent {
                     now: Some(crate::schedule::now_line(&jiff::ZonedDateTime::now())),
                     memory: &matches,
                     monitors,
+                    hidden: super::hide::hidden_line(&self.hidden().await),
                 }
                 .render(),
                 image,
@@ -387,7 +405,13 @@ impl Agent {
             return Err(CoreError::Cancelled);
         }
         tokio::time::sleep(self.settings.pace.before_input()).await;
-        let outcome = execute(desktop.as_ref(), &action).await;
+        let mut outcome = execute(desktop.as_ref(), &action).await;
+        // A hidden app: only the user can show it. If they do, the step runs.
+        if let Err(CoreError::Hidden(app)) = &outcome
+            && self.reveal(turn, &app.clone()).await
+        {
+            outcome = execute(desktop.as_ref(), &action).await;
+        }
         match outcome {
             Ok(()) => {
                 turn.emit(AgentEvent::Executed {
@@ -397,6 +421,7 @@ impl Agent {
                 tokio::time::sleep(self.settings.pace.settle(&action)).await;
                 turn.record(action, "ok");
             }
+            Err(CoreError::Hidden(app)) => turn.record(action, super::hide::blocked(&app)),
             Err(e) => turn.record(action, format!("failed: {e}")),
         }
         Ok(())

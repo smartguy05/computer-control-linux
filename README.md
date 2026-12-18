@@ -146,6 +146,14 @@ with Open, Show in Files and Close. They are also saved in `~/Pictures/cclinux`.
 - A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
   use the card), says if it fails, and reads its summary when it is done.
 
+### Hidden apps
+Mark apps the model must never see, in `[privacy] sensitive_apps` or from the shield button on the pill.
+Their windows are blurred in every screenshot and the assistant cannot click or type in them. When a
+request needs one, a card asks you; **Allow once** shows it for that request, and the shield menu can
+show it for 5 or 30 minutes. This needs the overlay extension: without it, no screenshot is taken while
+any app is marked. Notification banners and the Activities overview are not covered. See
+[docs/PRIVACY.md](docs/PRIVACY.md).
+
 ### Privacy and cost
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
 transcribed request goes to the model. Each generated picture is a paid request to OpenAI or Gemini
@@ -169,6 +177,7 @@ Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to cre
 - [docs/PROVIDERS.md](docs/PROVIDERS.md): models, endpoints, keys, local servers
 - [docs/MEMORY.md](docs/MEMORY.md): what is remembered, how it is found, and the schedule
 - [docs/WAYLAND.md](docs/WAYLAND.md): portals, permissions, GNOME limits
+- [docs/PRIVACY.md](docs/PRIVACY.md): hidden apps, how they are blurred, and the limits
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): problems and a manual test checklist
 - [docs/adr/](docs/adr/): design decisions
 - [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md): guide for AI coding agents

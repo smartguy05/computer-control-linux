@@ -50,6 +50,11 @@ pub trait Overlay {
     fn annotate(&self, shapes: &str) -> zbus::Result<()>;
     /// v4: a floating, draggable picture that stays until the user closes it.
     fn show_image(&self, id: u64, path: &str, title: &str) -> zbus::Result<()>;
+    /// v5: the windows on screen, top-most first, as the JSON list that
+    /// `cc_core::privacy::regions::parse` reads.
+    fn windows(&self) -> zbus::Result<String>;
+    /// v5: the sensitive apps and what is allowed now (JSON), for the pill's menu.
+    fn set_privacy(&self, apps: &str) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn stop(&self) -> zbus::Result<()>;
@@ -65,12 +70,17 @@ pub trait Overlay {
     fn card_result(&self, id: u64, button: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn background_clicked(&self) -> zbus::Result<()>;
+    /// v5: the pill's hidden-apps menu. action: mark | unmark | allow | hide.
+    #[zbus(signal)]
+    fn privacy_changed(&self, app: &str, action: &str, seconds: u32) -> zbus::Result<()>;
 }
 
 /// First extension version with `Card` and `SetBackground`.
 pub const CARDS_VERSION: u32 = 3;
 /// First extension version with `Annotate` and `ShowImage`.
 pub const MARKS_VERSION: u32 = 4;
+/// First extension version with `Windows` and `SetPrivacy` (hidden apps).
+pub const PRIVACY_VERSION: u32 = 5;
 
 /// Something the user did in the overlay.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +101,13 @@ pub enum OverlaySignal {
     },
     /// v3: the background-task chip.
     BackgroundClicked,
+    /// v5: the hidden-apps menu (mark | unmark | allow | hide; seconds for allow,
+    /// 0 = until hidden again).
+    Privacy {
+        app: String,
+        action: String,
+        seconds: u32,
+    },
 }
 
 /// A connected overlay. Cheap to clone.
@@ -133,6 +150,7 @@ impl Overlay {
         let mut history = p.receive_open_history().await.map_err(err)?;
         let mut card = p.receive_card_result().await.map_err(err)?;
         let mut chip = p.receive_background_clicked().await.map_err(err)?;
+        let mut privacy = p.receive_privacy_changed().await.map_err(err)?;
         tokio::spawn(async move {
             loop {
                 let s = tokio::select! {
@@ -140,6 +158,14 @@ impl Overlay {
                     Some(_) = talk.next() => OverlaySignal::Talk,
                     Some(_) = history.next() => OverlaySignal::OpenHistory,
                     Some(_) = chip.next() => OverlaySignal::BackgroundClicked,
+                    Some(m) = privacy.next() => match m.args() {
+                        Ok(a) => OverlaySignal::Privacy {
+                            app: a.app.to_string(),
+                            action: a.action.to_string(),
+                            seconds: a.seconds,
+                        },
+                        Err(_) => continue,
+                    },
                     Some(m) = card.next() => match m.args() {
                         Ok(a) => OverlaySignal::CardResult { id: a.id, button: a.button.to_string() },
                         Err(_) => continue,

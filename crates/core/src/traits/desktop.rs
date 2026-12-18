@@ -70,6 +70,12 @@ pub trait Desktop: Send + Sync {
     async fn shown(&self) -> Rect {
         Rect::FULL
     }
+    /// The apps on screen that the user has hidden from the model (they are blurred
+    /// in captures and refuse input with [`crate::CoreError::Hidden`], which carries
+    /// the app's name).
+    async fn hidden(&self) -> Vec<crate::privacy::HiddenApp> {
+        Vec::new()
+    }
     /// Get ready ahead of the first request (e.g. start the screen stream), so the
     /// first screenshot is fast. Optional.
     async fn warm_up(&self) -> Result<()> {

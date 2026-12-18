@@ -62,6 +62,8 @@ pub enum UiEvent {
     Background(usize),
     /// Open the live view of the back desk.
     Peek(crate::peek::PeekLink),
+    /// The sensitive apps and what is allowed now, as JSON for the pill's menu.
+    Privacy(String),
 }
 
 /// Sent from the UI.
@@ -85,5 +87,12 @@ pub enum UiCommand {
     PeekBackground,
     /// Stop the background task (the foreground keeps going).
     StopBackground,
+    /// The pill's hidden-apps menu: `action` is mark | unmark | allow | hide;
+    /// `seconds` is for allow (0 = until hidden again).
+    Privacy {
+        app: String,
+        action: String,
+        seconds: u32,
+    },
     Quit,
 }

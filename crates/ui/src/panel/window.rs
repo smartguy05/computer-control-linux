@@ -65,7 +65,7 @@ impl Panel {
             UiEvent::HandOff { title, summary, .. } => self
                 .transcript
                 .add(Kind::Assistant, &format!("[background] {title}: {summary}")),
-            UiEvent::DismissCard(_) => {}
+            UiEvent::DismissCard(_) | UiEvent::Privacy(_) => {}
             UiEvent::Background(n) => {
                 if n > 0 {
                     self.status

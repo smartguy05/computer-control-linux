@@ -11,6 +11,7 @@ pub mod config;
 pub mod error;
 pub mod event;
 pub mod memory;
+pub mod privacy;
 pub mod prompt;
 pub mod schedule;
 pub mod session;

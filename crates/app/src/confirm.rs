@@ -144,6 +144,38 @@ impl Confirmer for UiConfirmer {
         })
         .await
     }
+
+    /// A card with "Allow once" and "Keep hidden". Its buttons come back like a
+    /// background approval card's (`approve` / `skip`); Stop keeps the app hidden.
+    async fn reveal(&self, worker: WorkerId, app: &str) -> bool {
+        let mut card = 0;
+        let decision = self
+            .ask(worker, |id| {
+                card = id;
+                let (title, summary) = reveal_card(app);
+                UiEvent::HandOff {
+                    id,
+                    title,
+                    summary,
+                    buttons: REVEAL_BUTTONS.iter().map(|b| b.to_string()).collect(),
+                }
+            })
+            .await;
+        // Answered some other way (Stop): take the card down.
+        let _ = self.ui.send(UiEvent::DismissCard(card)).await;
+        decision == Decision::Run
+    }
+}
+
+/// Buttons on the "show this hidden app?" card.
+pub const REVEAL_BUTTONS: [&str; 2] = ["approve=Allow once", "skip=Keep hidden"];
+
+/// Title and text of the "show this hidden app?" card.
+pub fn reveal_card(app: &str) -> (String, String) {
+    (
+        format!("{app} is hidden"),
+        format!("The assistant needs {app} for this request. Show it until the request is done?"),
+    )
 }
 
 /// `[r]un / [s]kip / s[t]op` prompt on the terminal.
@@ -169,6 +201,20 @@ impl Confirmer for TerminalConfirmer {
         })
         .await
         .unwrap_or(Decision::Stop)
+    }
+
+    async fn reveal(&self, _: WorkerId, app: &str) -> bool {
+        let app = app.to_string();
+        tokio::task::spawn_blocking(move || {
+            use std::io::Write;
+            eprint!("{app} is hidden. Show it to the assistant for this request?  [y/N] ");
+            let _ = std::io::stderr().flush();
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).is_ok()
+                && matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+        })
+        .await
+        .unwrap_or(false)
     }
 }
 
@@ -214,6 +260,33 @@ mod tests {
         );
         c.stop_background();
         assert_eq!(bg.await.unwrap(), Decision::Stop);
+    }
+
+    #[tokio::test]
+    async fn a_hidden_app_is_shown_only_on_allow_once() {
+        for (answer, shown) in [
+            (Decision::Run, true),
+            (Decision::Skip, false),
+            (Decision::Stop, false),
+        ] {
+            let (tx, rx) = async_channel::unbounded();
+            let c = Arc::new(UiConfirmer::new(tx, 3));
+            let asking = {
+                let c = c.clone();
+                tokio::spawn(async move { c.reveal(0, "Signal").await })
+            };
+            let UiEvent::HandOff {
+                id, title, buttons, ..
+            } = rx.recv().await.unwrap()
+            else {
+                panic!("expected a card");
+            };
+            assert_eq!(title, "Signal is hidden");
+            assert_eq!(buttons, REVEAL_BUTTONS);
+            c.answer(id, answer);
+            assert_eq!(asking.await.unwrap(), shown, "{answer:?}");
+            assert!(matches!(rx.recv().await.unwrap(), UiEvent::DismissCard(i) if i == id));
+        }
     }
 
     #[tokio::test]

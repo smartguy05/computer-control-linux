@@ -199,6 +199,8 @@ async fn background(
     if let Some(r) = &reminders {
         r.start_runner();
     }
+    // The pill's hidden-apps menu follows the policy.
+    crate::privacy::watch(parts.privacy.clone(), ui.clone());
     let learner = parts.memory.clone().map(|memory| {
         // Load the search model now, so the first request does not wait for it.
         let m = memory.clone();
@@ -373,6 +375,18 @@ async fn background(
                 confirmer.stop_background();
                 let _ = ui
                     .send(UiEvent::Notice("Stopped the background task.".into()))
+                    .await;
+            }
+            UiCommand::Privacy {
+                app,
+                action,
+                seconds,
+            } => {
+                if let Some(note) = crate::privacy::apply(&parts.privacy, &app, &action, seconds) {
+                    let _ = ui.send(UiEvent::Notice(note)).await;
+                }
+                let _ = ui
+                    .send(UiEvent::Privacy(crate::privacy::snapshot(&parts.privacy)))
                     .await;
             }
             UiCommand::ShowPanel => {
