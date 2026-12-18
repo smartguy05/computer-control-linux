@@ -38,6 +38,10 @@
 }
 .cclinux-button:hover { background-color: rgba(255, 255, 255, 0.12); }
 .cclinux-stop:hover { background-color: rgba(255, 77, 94, 0.35); }
+.cclinux-tooltip {
+  background-color: rgba(24, 24, 28, 0.94); color: #f2f2f2; font-size: 9.5pt;
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 4px 9px;
+}
 
 .cclinux-entry {
   margin-top: 6px; min-width: 420px; border-radius: 12px;
@@ -98,3 +102,18 @@
 }
 .cclinux-image-bar { spacing: 6px; }
 .cclinux-image-title { font-size: 10pt; color: #c8c8cc; padding-left: 4px; }
+
+/* Hidden apps menu (v5) */
+.cclinux-shield-open { color: #ffb84d; }
+.cclinux-privacy { margin-top: 8px; spacing: 4px; min-width: 420px; }
+.cclinux-privacy-title { font-weight: bold; font-size: 9.5pt; color: #c8c8cc; }
+.cclinux-privacy-row { spacing: 6px; }
+.cclinux-privacy-name { color: #f2f2f2; }
+.cclinux-privacy-name-hidden { color: #ffb84d; }
+.cclinux-privacy-shown { color: #ffb84d; font-size: 9.5pt; }
+.cclinux-privacy-note { color: #9a9aa0; font-size: 9pt; }
+.cclinux-privacy-btn {
+  padding: 2px 9px; border-radius: 9px; font-size: 9.5pt; color: #f2f2f2;
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.cclinux-privacy-btn:hover { background-color: rgba(255, 255, 255, 0.20); }

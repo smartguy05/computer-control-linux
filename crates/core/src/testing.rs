@@ -4,11 +4,12 @@ use crate::action::keys::Chord;
 use crate::action::{Action, Button, Point, Rect};
 use crate::error::{CoreError, Result};
 use crate::event::WorkerId;
+use crate::privacy::{HiddenApp, Policy};
 use crate::session::{Confirmer, Decision};
 use crate::traits::{ChatModel, Desktop, MonitorInfo, Screenshot, StepRequest, Tool, ToolOutput};
 use async_trait::async_trait;
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// A model that returns scripted replies in order and records every request.
 pub struct MockModel {
@@ -74,6 +75,8 @@ pub struct MockDesktop {
     /// Monitors side by side, each an equal slice of the desktop's width.
     pub monitors: usize,
     last: Mutex<Option<usize>>,
+    /// An app the user has hidden: see [`MockDesktop::with_hidden`].
+    hidden: Option<(Arc<Policy>, HiddenApp)>,
 }
 
 impl MockDesktop {
@@ -82,6 +85,33 @@ impl MockDesktop {
         Self {
             monitors: n,
             ..Self::default()
+        }
+    }
+    /// A desktop where the app `id` (called `name`) covers the left half of the
+    /// screen and has the keyboard. While `policy` hides it, clicks and scrolls
+    /// there, and all typing and keys, fail with [`CoreError::Hidden`].
+    pub fn with_hidden(policy: Arc<Policy>, id: &str, name: &str) -> Self {
+        Self {
+            hidden: Some((
+                policy,
+                HiddenApp {
+                    app: id.into(),
+                    name: name.into(),
+                },
+            )),
+            ..Self::default()
+        }
+    }
+    fn hidden_now(&self) -> Option<&HiddenApp> {
+        let (policy, app) = self.hidden.as_ref()?;
+        policy
+            .is_hidden(&app.app, std::time::Instant::now())
+            .then_some(app)
+    }
+    fn guard(&self, at: Option<Point>) -> Result<()> {
+        match self.hidden_now() {
+            Some(app) if at.is_none_or(|p| p.x < 0.5) => Err(CoreError::Hidden(app.name.clone())),
+            _ => Ok(()),
         }
     }
     pub fn calls(&self) -> Vec<DesktopCall> {
@@ -139,23 +169,31 @@ impl Desktop for MockDesktop {
             _ => Rect::FULL,
         }
     }
+    async fn hidden(&self) -> Vec<HiddenApp> {
+        self.hidden_now().cloned().into_iter().collect()
+    }
     async fn move_pointer(&self, to: Point) -> Result<()> {
+        self.guard(Some(to))?;
         self.log(DesktopCall::Move(to));
         Ok(())
     }
     async fn click(&self, at: Point, button: Button, double: bool) -> Result<()> {
+        self.guard(Some(at))?;
         self.log(DesktopCall::Click(at, button, double));
         Ok(())
     }
     async fn scroll(&self, at: Point, pixels: i32) -> Result<()> {
+        self.guard(Some(at))?;
         self.log(DesktopCall::Scroll(at, pixels));
         Ok(())
     }
     async fn type_text(&self, text: &str) -> Result<()> {
+        self.guard(None)?;
         self.log(DesktopCall::Type(text.into()));
         Ok(())
     }
     async fn key(&self, chord: &Chord) -> Result<()> {
+        self.guard(None)?;
         self.log(DesktopCall::Key(chord.clone()));
         Ok(())
     }
@@ -163,6 +201,25 @@ impl Desktop for MockDesktop {
 
 /// Answers confirmations from a script, then `Run`.
 pub struct ScriptedConfirm(pub Mutex<VecDeque<Decision>>);
+
+/// Approves every step and answers "show this hidden app?" with `show`. Counts
+/// how often it was asked.
+#[derive(Default)]
+pub struct RevealConfirm {
+    pub show: bool,
+    pub asked: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl Confirmer for RevealConfirm {
+    async fn confirm(&self, _: WorkerId, _: &Action) -> Decision {
+        Decision::Run
+    }
+    async fn reveal(&self, _: WorkerId, app: &str) -> bool {
+        self.asked.lock().unwrap().push(app.into());
+        self.show
+    }
+}
 
 impl ScriptedConfirm {
     pub fn new(decisions: impl IntoIterator<Item = Decision>) -> Self {

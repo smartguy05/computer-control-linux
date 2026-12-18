@@ -25,6 +25,9 @@ pub struct Parts {
     /// What is remembered about the user (`None` when off, or for the demo model).
     pub memory: Option<Arc<Memory>>,
     pub schedule: Option<Arc<Schedule>>,
+    /// The apps hidden from the model, shared by the desktop, the assistants and
+    /// the pill's menu.
+    pub privacy: Arc<cc_core::privacy::Policy>,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -118,11 +121,15 @@ impl Parts {
         let model = cc_providers::chat_model(&cfg.model, key)?;
         let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
             || std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let privacy = crate::privacy::open(cfg);
         let desktop: Option<Arc<dyn Desktop>> = wayland.then(|| {
-            Arc::new(WaylandDesktop::new(WaylandOptions {
-                max_side: cfg.control.screenshot_max_side,
-                jpeg_quality: cfg.control.jpeg_quality,
-            })) as Arc<dyn Desktop>
+            Arc::new(WaylandDesktop::new(
+                WaylandOptions {
+                    max_side: cfg.control.screenshot_max_side,
+                    jpeg_quality: cfg.control.jpeg_quality,
+                },
+                Some(privacy.clone()),
+            )) as Arc<dyn Desktop>
         });
         if !wayland && cfg.control.screen_context {
             tracing::warn!("not a Wayland session: screen context and input are unavailable");
@@ -149,6 +156,7 @@ impl Parts {
             back,
             memory,
             schedule,
+            privacy,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })
@@ -167,7 +175,12 @@ impl Parts {
         sink: cc_tools::handoff::HandOffSink,
     ) -> Option<Agent> {
         let back = self.back.clone()?;
-        let mut tools = cc_tools::background_tools(&self.output_dir, back.clone(), sink);
+        let mut tools = cc_tools::background_tools(
+            &self.output_dir,
+            back.clone(),
+            sink,
+            Some(self.privacy.clone()),
+        );
         tools.extend(self.web_search.clone());
         // It may look things up, but not save, schedule or count anything.
         if let Some(m) = &self.memory {
@@ -186,6 +199,9 @@ impl Parts {
             settings,
             history: History::default(),
             context: self.context(),
+            // The back desk has no hidden windows to show: sensitive apps are
+            // never opened there.
+            privacy: None,
         })
     }
 
@@ -205,6 +221,7 @@ impl Parts {
             settings: self.settings.clone(),
             history: History::default(),
             context: self.context(),
+            privacy: Some(self.privacy.clone()),
         }
     }
 }

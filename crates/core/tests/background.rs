@@ -39,6 +39,7 @@ fn factory(replies: &'static [&'static str]) -> AgentFactory {
         },
         history: Default::default(),
         context: None,
+        privacy: None,
     })
 }
 

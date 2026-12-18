@@ -190,7 +190,19 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
         cfg.model.provider = ProviderKind::Demo;
     }
     match args.command.unwrap_or(Command::Run { hidden: false }) {
-        Command::Run { hidden } => daemon::run(cfg, !hidden),
+        Command::Run { hidden } => {
+            // Clicking the launcher while it runs shows it instead of failing unseen.
+            let rt = runtime()?;
+            if rt.block_on(crate::ipc::running()) {
+                if let Some(command) = crate::ipc::second_start(hidden) {
+                    rt.block_on(crate::ipc::send(command))?;
+                }
+                println!("cclinux is already running");
+                return Ok(());
+            }
+            drop(rt);
+            daemon::run(cfg, !hidden)
+        }
         Command::Ask {
             text,
             screen,

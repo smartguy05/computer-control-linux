@@ -34,6 +34,17 @@ pub fn parse(line: &str) -> Option<Request> {
     })
 }
 
+/// Another instance is listening on the socket.
+pub async fn running() -> bool {
+    UnixStream::connect(socket_path()).await.is_ok()
+}
+
+/// What a second `cclinux run` sends to the one already running: a click on the
+/// launcher shows it, a hidden start (autostart) leaves it alone.
+pub fn second_start(hidden: bool) -> Option<&'static str> {
+    (!hidden).then_some("show")
+}
+
 /// Listen for clients; returns an error if another instance owns the socket.
 pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<()> {
     let path = socket_path();
@@ -88,5 +99,12 @@ mod tests {
             Some(Request::Command(UiCommand::Submit("open files".into())))
         );
         assert_eq!(parse("bogus"), None);
+    }
+
+    #[test]
+    fn a_second_start_shows_the_running_one() {
+        let command = second_start(false).expect("a launcher click does something");
+        assert_eq!(parse(command), Some(Request::Command(UiCommand::ShowPanel)));
+        assert_eq!(second_start(true), None);
     }
 }

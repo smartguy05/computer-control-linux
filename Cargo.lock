@@ -789,6 +789,7 @@ dependencies = [
  "futures-util",
  "image",
  "pipewire",
+ "resvg",
  "serde_json",
  "tokio",
  "tracing",

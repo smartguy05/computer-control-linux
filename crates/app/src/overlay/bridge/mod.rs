@@ -30,6 +30,8 @@ pub enum Call {
     Annotate(String),
     /// v4: a floating picture (id, file path, title), kept until the user closes it.
     Image(u64, String, String),
+    /// v5: the sensitive apps (JSON) for the pill's menu.
+    Privacy(String),
 }
 
 /// Buttons on a background task's approval card.
@@ -52,6 +54,8 @@ pub struct Bridge {
     pub marks: bool,
     /// Pictures shown so far (their ids).
     images: u64,
+    /// The extension has `SetPrivacy` (v5).
+    pub privacy: bool,
 }
 
 fn voice_name(v: VoiceState) -> &'static str {
@@ -71,6 +75,7 @@ impl Bridge {
     pub fn new(version: u32) -> Self {
         Self {
             cards: version >= cc_desktop::shell::overlay::CARDS_VERSION,
+            privacy: version >= cc_desktop::shell::overlay::PRIVACY_VERSION,
             marks: version >= cc_desktop::shell::overlay::MARKS_VERSION,
             ..Self::default()
         }
@@ -147,6 +152,8 @@ impl Bridge {
                 }
             }
             UiEvent::DismissCard(id) => vec![Call::Dismiss(*id)],
+            UiEvent::Privacy(json) if self.privacy => vec![Call::Privacy(json.clone())],
+            UiEvent::Privacy(_) => vec![],
             UiEvent::Background(n) => vec![Call::Background(*n as u32)],
             UiEvent::Peek(_) => vec![],
             UiEvent::Confirm { id, action, .. } => vec![Call::Ask(
@@ -168,7 +175,10 @@ impl Bridge {
 
     /// Whether the GTK panel should also get this event when the overlay is up.
     pub fn panel_wants(event: &UiEvent) -> bool {
-        !matches!(event, UiEvent::Confirm { .. } | UiEvent::Review { .. })
+        !matches!(
+            event,
+            UiEvent::Confirm { .. } | UiEvent::Review { .. } | UiEvent::Privacy(_)
+        )
     }
 }
 
@@ -334,6 +344,14 @@ mod tests {
         }
         let mut v2 = Bridge::default();
         assert!(matches!(v2.map(&review).as_slice(), [Call::Ask(9, _, _)]));
+    }
+
+    #[test]
+    fn the_hidden_apps_list_goes_to_overlays_that_know_it() {
+        let e = UiEvent::Privacy("[]".into());
+        assert_eq!(Bridge::new(5).map(&e), vec![Call::Privacy("[]".into())]);
+        assert!(Bridge::new(4).map(&e).is_empty());
+        assert!(!Bridge::panel_wants(&e));
     }
 
     #[test]

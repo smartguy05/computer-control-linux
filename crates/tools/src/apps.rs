@@ -23,6 +23,9 @@ pub enum Target {
 #[derive(Default)]
 pub struct OpenApp {
     pub target: Target,
+    /// The apps the user has hidden from the model. They are never launched on
+    /// the back desk, where nothing could blur them.
+    pub hidden: Option<Arc<cc_core::privacy::Policy>>,
 }
 
 /// Launch `entry` on the back desk. Chrome gets the task's fresh profile.
@@ -81,6 +84,19 @@ impl Tool for OpenApp {
             ));
         };
         if let Target::Back(desk) = &self.target {
+            if self
+                .hidden
+                .as_ref()
+                .is_some_and(|p| p.is_sensitive(&entry.id))
+            {
+                return Err(CoreError::tool(
+                    "open_app",
+                    format!(
+                        "{} is hidden by the user and cannot be used in the background",
+                        entry.name
+                    ),
+                ));
+            }
             launch_back(desk, entry).await?;
             tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
             return Ok(ToolOutput {

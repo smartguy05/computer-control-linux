@@ -4,11 +4,26 @@
 //! captions, highlights over other windows, the agent's cursor halo and the review
 //! card. Coordinates are fractions (0–1) of the whole desktop, like actions.
 
-use cc_core::{CoreError, Result};
+use cc_core::{CoreError, Result, retry};
 use futures_util::StreamExt;
+use std::path::PathBuf;
+use std::time::Duration;
 use tokio::sync::mpsc;
 
 pub const SERVICE: &str = "dev.cclinux.Overlay";
+/// The extension's UUID (its folder name).
+pub const UUID: &str = "cclinux-overlay@cclinux.dev";
+const RETRY_EVERY: Duration = Duration::from_millis(500);
+
+/// The extension is in one of these data directories.
+fn installed_in(data_dirs: impl IntoIterator<Item = PathBuf>) -> bool {
+    data_dirs.into_iter().any(|d| {
+        d.join("gnome-shell/extensions")
+            .join(UUID)
+            .join("metadata.json")
+            .is_file()
+    })
+}
 
 #[zbus::proxy(
     interface = "dev.cclinux.Overlay1",
@@ -50,6 +65,11 @@ pub trait Overlay {
     fn annotate(&self, shapes: &str) -> zbus::Result<()>;
     /// v4: a floating, draggable picture that stays until the user closes it.
     fn show_image(&self, id: u64, path: &str, title: &str) -> zbus::Result<()>;
+    /// v5: the windows on screen, top-most first, as the JSON list that
+    /// `cc_core::privacy::regions::parse` reads.
+    fn windows(&self) -> zbus::Result<String>;
+    /// v5: the sensitive apps and what is allowed now (JSON), for the pill's menu.
+    fn set_privacy(&self, apps: &str) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn stop(&self) -> zbus::Result<()>;
@@ -65,12 +85,17 @@ pub trait Overlay {
     fn card_result(&self, id: u64, button: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn background_clicked(&self) -> zbus::Result<()>;
+    /// v5: the pill's hidden-apps menu. action: mark | unmark | allow | hide.
+    #[zbus(signal)]
+    fn privacy_changed(&self, app: &str, action: &str, seconds: u32) -> zbus::Result<()>;
 }
 
 /// First extension version with `Card` and `SetBackground`.
 pub const CARDS_VERSION: u32 = 3;
 /// First extension version with `Annotate` and `ShowImage`.
 pub const MARKS_VERSION: u32 = 4;
+/// First extension version with `Windows` and `SetPrivacy` (hidden apps).
+pub const PRIVACY_VERSION: u32 = 5;
 
 /// Something the user did in the overlay.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +116,13 @@ pub enum OverlaySignal {
     },
     /// v3: the background-task chip.
     BackgroundClicked,
+    /// v5: the hidden-apps menu (mark | unmark | allow | hide; seconds for allow,
+    /// 0 = until hidden again).
+    Privacy {
+        app: String,
+        action: String,
+        seconds: u32,
+    },
 }
 
 /// A connected overlay. Cheap to clone.
@@ -108,18 +140,39 @@ fn err(e: zbus::Error) -> CoreError {
 impl Overlay {
     /// Connect if the extension is installed and running; `None` otherwise.
     pub async fn connect() -> Option<Self> {
-        let conn = zbus::Connection::session().await.ok()?;
-        let proxy = OverlayProxy::new(&conn).await.ok()?;
-        match proxy.version().await {
-            Ok(v) => {
-                tracing::info!("overlay extension v{v} connected");
-                Some(Self { proxy, version: v })
+        Self::connect_within(Duration::ZERO).await
+    }
+
+    /// Like [`Overlay::connect`], but keep trying for `wait`. At login the assistant
+    /// starts before the shell has loaded its extensions.
+    pub async fn connect_within(wait: Duration) -> Option<Self> {
+        let tries = retry::tries_within(wait, RETRY_EVERY);
+        match retry::until_ok(tries, RETRY_EVERY, Self::try_connect).await {
+            Ok(o) => {
+                tracing::info!("overlay extension v{} connected", o.version);
+                Some(o)
             }
             Err(e) => {
                 tracing::info!("overlay extension not running ({e}); using the panel");
                 None
             }
         }
+    }
+
+    async fn try_connect() -> zbus::Result<Self> {
+        let conn = zbus::Connection::session().await?;
+        let proxy = OverlayProxy::new(&conn).await?;
+        let version = proxy.version().await?;
+        Ok(Self { proxy, version })
+    }
+
+    /// The extension's files are there (for this user or system-wide), so it is
+    /// worth waiting for at startup.
+    pub fn installed() -> bool {
+        let user = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+        installed_in(user.into_iter().chain([PathBuf::from("/usr/share")]))
     }
 
     /// Forward the overlay's signals.
@@ -133,6 +186,7 @@ impl Overlay {
         let mut history = p.receive_open_history().await.map_err(err)?;
         let mut card = p.receive_card_result().await.map_err(err)?;
         let mut chip = p.receive_background_clicked().await.map_err(err)?;
+        let mut privacy = p.receive_privacy_changed().await.map_err(err)?;
         tokio::spawn(async move {
             loop {
                 let s = tokio::select! {
@@ -140,6 +194,14 @@ impl Overlay {
                     Some(_) = talk.next() => OverlaySignal::Talk,
                     Some(_) = history.next() => OverlaySignal::OpenHistory,
                     Some(_) = chip.next() => OverlaySignal::BackgroundClicked,
+                    Some(m) = privacy.next() => match m.args() {
+                        Ok(a) => OverlaySignal::Privacy {
+                            app: a.app.to_string(),
+                            action: a.action.to_string(),
+                            seconds: a.seconds,
+                        },
+                        Err(_) => continue,
+                    },
                     Some(m) = card.next() => match m.args() {
                         Ok(a) => OverlaySignal::CardResult { id: a.id, button: a.button.to_string() },
                         Err(_) => continue,
@@ -160,5 +222,27 @@ impl Overlay {
             }
         });
         Ok(rx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_extension_in_any_data_dir() {
+        let root =
+            std::env::temp_dir().join(format!("cclinux-overlay-test-{}", std::process::id()));
+        let (with, without) = (root.join("with"), root.join("without"));
+        let ext = with.join("gnome-shell/extensions").join(UUID);
+        std::fs::create_dir_all(&ext).unwrap();
+        std::fs::create_dir_all(&without).unwrap();
+        // A folder without its metadata is not an installed extension.
+        assert!(!installed_in([with.clone()]));
+        std::fs::write(ext.join("metadata.json"), "{}").unwrap();
+        assert!(installed_in([without.clone(), with]));
+        assert!(!installed_in([without]));
+        assert!(!installed_in([]));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

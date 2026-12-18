@@ -12,6 +12,7 @@ import {Card} from './card.js';
 import {OverlayService} from './dbus.js';
 import {ImageCard, MAX_IMAGES} from './image_card.js';
 import {Pill} from './pill.js';
+import {listWindows} from './privacy.js';
 
 /** Two Escape presses within this window stop the agent. */
 const DOUBLE_ESC_MS = 600;
@@ -31,6 +32,8 @@ export default class CclinuxOverlay extends Extension {
             onSubmit: text => this._service.emit('TextSubmitted', '(s)', [text]),
             onHistory: () => this._service.emit('OpenHistory'),
             onBackground: () => this._service.emit('BackgroundClicked'),
+            onPrivacy: (app, action, seconds) =>
+                this._service.emit('PrivacyChanged', '(ssu)', [app, action, seconds]),
         });
         this._service = new OverlayService(this);
         this._escAction = 0;
@@ -88,6 +91,10 @@ export default class CclinuxOverlay extends Extension {
         // The text box is open: Esc closes it rather than counting towards a stop.
         if (this._pill.entryVisible) {
             this._pill.hideEntry();
+            return;
+        }
+        if (this._pill.privacyVisible) {
+            this._pill.hidePrivacy();
             return;
         }
         if (this._pill.transcriptExpanded) {
@@ -214,6 +221,25 @@ export default class CclinuxOverlay extends Extension {
      * silent screenshots need one from every monitor). */
     repaint() {
         global.stage.queue_redraw();
+    }
+
+    /** v5: the windows on screen, top-most first, as JSON. The app blurs the ones
+     * the user has hidden before a screenshot goes to the model. */
+    windows() {
+        return JSON.stringify(listWindows());
+    }
+
+    /** v5: the sensitive apps and what is allowed now, for the pill's menu. */
+    setPrivacy(json) {
+        let apps;
+        try {
+            apps = JSON.parse(json);
+        } catch (e) {
+            console.warn(`cclinux: bad privacy list: ${e.message}`);
+            return;
+        }
+        if (Array.isArray(apps))
+            this._pill.setPrivacy(apps);
     }
 
     /** Bring a running app's window to the front. False if it has no window yet,

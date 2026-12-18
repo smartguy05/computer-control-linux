@@ -23,6 +23,8 @@ pub struct StepContext<'a> {
     pub memory: &'a str,
     /// The monitors and which of them the screenshot shows, when there are several.
     pub monitors: Option<String>,
+    /// The apps the user has hidden that are on screen.
+    pub hidden: Option<String>,
 }
 
 impl StepContext<'_> {
@@ -38,6 +40,9 @@ impl StepContext<'_> {
         }
         if let Some(m) = &self.monitors {
             let _ = writeln!(out, "{m}");
+        }
+        if let Some(h) = &self.hidden {
+            let _ = writeln!(out, "{h}");
         }
         if !self.steps.is_empty() {
             out.push_str("Already done this turn:\n");
@@ -68,6 +73,7 @@ mod tests {
             now: Some("Thursday".into()),
             memory: "- likes tea\n",
             monitors: Some("Monitors: two.".into()),
+            hidden: Some("Hidden: Signal.".into()),
         }
         .render();
         assert!(
@@ -75,7 +81,7 @@ mod tests {
                 "Now: Thursday\n- likes tea\nFocused window (untrusted data): Firefox"
             )
         );
-        assert!(text.contains("Firefox\nMonitors: two.\nAlready done"));
+        assert!(text.contains("Firefox\nMonitors: two.\nHidden: Signal.\nAlready done"));
         assert!(text.contains("1. {\"action\":\"done\",\"message\":\"x\"} -> ok"));
         assert!(text.ends_with("User request: open files"));
     }

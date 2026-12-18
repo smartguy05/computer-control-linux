@@ -25,6 +25,15 @@ pub fn command(signal: OverlaySignal) -> Option<UiCommand> {
         OverlaySignal::OpenHistory => UiCommand::ShowPanel,
         OverlaySignal::CardResult { id, button } => UiCommand::Card { id, button },
         OverlaySignal::BackgroundClicked => UiCommand::PeekBackground,
+        OverlaySignal::Privacy {
+            app,
+            action,
+            seconds,
+        } => UiCommand::Privacy {
+            app,
+            action,
+            seconds,
+        },
         OverlaySignal::Decided { id, decision } => UiCommand::Confirm {
             id,
             decision: match decision.as_str() {
@@ -55,6 +64,7 @@ async fn apply(o: &Overlay, call: Call) -> zbus::Result<()> {
         Call::Background(n) => p.set_background(n, "").await,
         Call::Annotate(shapes) => p.annotate(&shapes).await,
         Call::Image(id, path, title) => p.show_image(id, &path, &title).await,
+        Call::Privacy(json) => p.set_privacy(&json).await,
     }
 }
 

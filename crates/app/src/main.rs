@@ -11,6 +11,7 @@ mod ipc;
 mod memory;
 mod narrate;
 mod overlay;
+mod privacy;
 mod schedule;
 mod secrets;
 mod voice;

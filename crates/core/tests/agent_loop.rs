@@ -39,6 +39,7 @@ fn agent(
         settings: s,
         history: Default::default(),
         context: None,
+        privacy: None,
     }
 }
 
@@ -494,4 +495,155 @@ async fn annotate_draws_shapes_and_ends_the_turn() {
     ));
     // Nothing is sent to the desktop.
     assert_eq!(desktop.calls(), [DesktopCall::Screenshot]);
+}
+
+// ---- apps the user has hidden ----
+
+use cc_core::privacy::Policy;
+use cc_core::testing::RevealConfirm;
+
+fn hidden_setup(
+    replies: &[&'static str],
+    show: bool,
+) -> (
+    Agent,
+    Arc<MockModel>,
+    Arc<MockDesktop>,
+    Arc<RevealConfirm>,
+    Arc<Policy>,
+) {
+    let policy = Arc::new(Policy::new(&["org.signal.Signal".into()], None));
+    let model = Arc::new(MockModel::new(replies.iter().copied()));
+    let desktop = Arc::new(MockDesktop::with_hidden(
+        policy.clone(),
+        "org.signal.Signal.desktop",
+        "Signal",
+    ));
+    let confirmer = Arc::new(RevealConfirm {
+        show,
+        ..RevealConfirm::default()
+    });
+    let mut s = settings(true);
+    s.confirm = cc_core::config::ConfirmPolicy::Never;
+    let mut a = agent(model.clone(), desktop.clone(), confirmer.clone(), s);
+    a.privacy = Some(policy.clone());
+    (a, model, desktop, confirmer, policy)
+}
+
+fn clicks(desktop: &MockDesktop) -> usize {
+    desktop
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, DesktopCall::Click(..)))
+        .count()
+}
+
+#[tokio::test]
+async fn a_step_on_a_hidden_app_is_refused_and_the_model_is_told() {
+    let (mut a, model, desktop, confirmer, _) = hidden_setup(
+        &[
+            r#"{"action":"click","x":0.2,"y":0.5}"#,
+            r#"{"action":"type","text":"hi"}"#,
+            r#"{"action":"click","x":0.8,"y":0.5}"#,
+            r#"{"action":"done","message":"ok"}"#,
+        ],
+        false,
+    );
+    let (out, _) = run(&mut a, "tidy my desktop").await;
+    assert_eq!(out.unwrap(), "ok");
+    // Only the click on the visible half went through; nothing was typed.
+    assert_eq!(clicks(&desktop), 1);
+    assert!(
+        !desktop
+            .calls()
+            .iter()
+            .any(|c| matches!(c, DesktopCall::Type(_)))
+    );
+    // The user was asked once, not once per refused step.
+    assert_eq!(*confirmer.asked.lock().unwrap(), ["Signal"]);
+    let requests = model.requests.lock().unwrap();
+    assert!(
+        requests[0].user.contains("Hidden by the user"),
+        "{}",
+        requests[0].user
+    );
+    assert!(requests[0].user.contains("Signal"));
+    assert!(
+        requests[1]
+            .user
+            .contains("blocked: Signal is hidden by the user")
+    );
+    assert!(requests[2].user.matches("blocked: Signal").count() == 2);
+}
+
+#[tokio::test]
+async fn allow_once_runs_the_step_and_ends_with_the_request() {
+    let (mut a, model, desktop, confirmer, policy) = hidden_setup(
+        &[
+            r#"{"action":"click","x":0.2,"y":0.5}"#,
+            r#"{"action":"done","message":"sent"}"#,
+            r#"{"action":"click","x":0.2,"y":0.5}"#,
+            r#"{"action":"done","message":"stuck"}"#,
+        ],
+        true,
+    );
+    let (out, _) = run(&mut a, "tidy my desktop").await;
+    assert_eq!(out.unwrap(), "sent");
+    assert_eq!(clicks(&desktop), 1, "the refused step ran after the allow");
+    assert!(model.requests.lock().unwrap()[1].user.contains("-> ok"));
+    // The request is over: hidden again.
+    assert!(policy.is_hidden("org.signal.Signal", std::time::Instant::now()));
+    // Next request: asked again. This time the answer is no.
+    let (mut b, _, desktop, confirmer_b, _) = hidden_setup(
+        &[
+            r#"{"action":"click","x":0.2,"y":0.5}"#,
+            r#"{"action":"done","message":"stuck"}"#,
+        ],
+        false,
+    );
+    let (out, _) = run(&mut b, "again").await;
+    assert_eq!(out.unwrap(), "stuck");
+    assert_eq!(clicks(&desktop), 0);
+    assert_eq!(confirmer.asked.lock().unwrap().len(), 1);
+    assert_eq!(confirmer_b.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_request_that_names_the_hidden_app_asks_before_the_first_look() {
+    let (mut a, model, _, confirmer, policy) =
+        hidden_setup(&[r#"{"action":"done","message":"read it"}"#], true);
+    let (out, _) = run(&mut a, "what did Sam say in Signal?").await;
+    assert_eq!(out.unwrap(), "read it");
+    assert_eq!(*confirmer.asked.lock().unwrap(), ["Signal"]);
+    // Allowed before the screenshot, so nothing is listed as hidden.
+    assert!(
+        !model.requests.lock().unwrap()[0]
+            .user
+            .contains("Hidden by the user")
+    );
+    assert!(policy.is_hidden("org.signal.Signal", std::time::Instant::now()));
+}
+
+#[tokio::test]
+async fn an_allow_ends_even_when_the_request_fails() {
+    let (mut a, _, _, _, policy) = hidden_setup(&[], true);
+    let (out, _) = run(&mut a, "open signal").await;
+    assert!(out.is_err(), "the mock model has no replies");
+    assert!(policy.is_hidden("org.signal.Signal", std::time::Instant::now()));
+}
+
+#[tokio::test]
+async fn a_lone_step_allow_is_timed() {
+    let (a, _, desktop, _, policy) = hidden_setup(&[], true);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let action = cc_core::action::parse_action(r#"{"action":"click","x":0.2,"y":0.5}"#).unwrap();
+    let out = a.perform(0, action, &tx, &CancelFlag::new()).await.unwrap();
+    assert_eq!(out, "ok");
+    assert_eq!(clicks(&desktop), 1);
+    let now = std::time::Instant::now();
+    assert!(!policy.is_hidden("org.signal.Signal", now));
+    assert!(policy.is_hidden(
+        "org.signal.Signal",
+        now + std::time::Duration::from_secs(301)
+    ));
 }

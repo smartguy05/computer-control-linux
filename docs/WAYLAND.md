@@ -35,6 +35,11 @@ shared ones once input is connected, else all of Mutter's. `cclinux doctor --scr
 Marks drawn by the overlay use fractions of the whole desktop, so `WaylandDesktop::shown` reports which
 part of it the last screenshot showed (`layout::fraction_of`).
 
+## Window positions
+A Wayland client cannot ask where other apps' windows are. Hidden apps (`docs/PRIVACY.md`) therefore
+take the window list from the overlay extension (`Windows`, protocol v5: app ID, name, frame rectangle
+in logical pixels, focus; top-most first), and without it no screenshot is taken while an app is marked.
+
 ## GNOME limits (by design, not bugs)
 - **No always-on-top or overlay windows** for normal clients. The pill, highlights, arrows, labels, cards and floating
   pictures are therefore drawn by a GNOME Shell extension (`extension/`). Without it, the panel shows marks on

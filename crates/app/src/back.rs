@@ -63,6 +63,7 @@ pub async fn shot(
             use cc_core::traits::Tool;
             let tool = cc_tools::apps::OpenApp {
                 target: cc_tools::apps::Target::Back(desk.clone()),
+                hidden: Some(crate::privacy::open(cfg)),
             };
             let out = tool.run(serde_json::json!({ "name": name })).await?;
             eprintln!("{}", out.message);

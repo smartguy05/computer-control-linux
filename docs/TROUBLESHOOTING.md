@@ -30,6 +30,10 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | it remembers something wrong | say "forget that", or `cclinux memory forget <id>`, or edit the file from `cclinux memory path` |
 | memories are found only by exact words | `doctor` says "no search model": run `scripts/download-models.sh` and restart |
 | notice that `memory.toml` can't be read | a typo from editing by hand. Nothing is saved until it is fixed, and nothing is lost |
+| "apps are marked as hidden, and hiding them needs the cclinux overlay extension" and no screenshots | the overlay is not loaded or older than v5: `scripts/install-extension.sh`, then log out and in. `cclinux doctor` shows "hidden apps". To carry on without it, empty `[privacy] sensitive_apps` and `~/.local/share/cclinux/privacy.toml` |
+| a hidden app is not blurred | its ID does not match: compare with the pill's shield menu (**Hide** it there), or look for its `.desktop` file name. Banners, the overview and Alt+Tab are never blurred (docs/PRIVACY.md) |
+| "blocked: … is hidden by the user" | you hid that app; **Allow once** on the card, or show it from the shield menu |
+| no shield button on the pill | the overlay loaded is older than v5; reinstall it and log out and in |
 | no arrows or floating pictures, only single highlights | the overlay loaded is older than v4 (the log says `overlay extension v3`): `scripts/install-extension.sh`, then log out and in |
 | reminders come as notifications, not cards | the overlay loaded is older than v3 (the log says `overlay extension v1`): `scripts/install-extension.sh`, then log out and in |
 | a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |
@@ -98,3 +102,19 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - "Draw a bar chart of 3, 5, 8": the chart floats in the same kind of card.
     - Drag the pill by its dot, caption or edge: it follows, stays there, and is in the same place after
       logging out and in. A plain click on the caption still opens the text box, and the buttons still work.
+
+### Hidden apps (needs the overlay extension v5: reinstall it, log out and in)
+See `docs/PRIVACY.md`. Record results in `.memories/features/privacy/`.
+1. Add an open app to `[privacy] sensitive_apps`, restart cclinux, run `cclinux doctor --screenshot`:
+   "hidden apps" is OK, and in `$TMPDIR/cclinux-doctor.jpg` the app is blurred and labelled. Put
+   another window half over it: that window is sharp, the rest of the app is still blurred.
+2. Two monitors, the app on the second, then "look at monitor 2": the blur is on the app.
+3. Try it at 100 %, 200 % and a fractional scale, and open one of the app's menus before the shot.
+4. `--screen --act "click in <the app>"`: the step is refused, a card asks, **Keep hidden** leaves it
+   blurred, **Allow once** runs the step, and the next request is blurred again.
+5. "What does <the app> say?" asks before the first screenshot.
+6. Pill shield: **Hide** another open app, **5 min** shows the countdown and the eye, **Hide again**,
+   **Unhide**. A `config.toml` app shows "config" and cannot be unhidden there.
+7. `gnome-extensions disable cclinux-overlay@cclinux.dev`: `cclinux ask --screen …` fails with the
+   "needs the cclinux overlay extension" notice and sends nothing. Enable it again.
+8. "In the background, open <the app>": refused.

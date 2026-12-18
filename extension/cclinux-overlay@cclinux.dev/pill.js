@@ -7,6 +7,11 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {placeAt} from './geometry.js';
+import {Drag, OutsideClick} from './pointer.js';
+import {PrivacyMenu} from './privacy.js';
+import {Tooltip} from './tooltip.js';
+
 const STATES = ['idle', 'armed', 'followup', 'listening', 'thinking', 'speaking', 'acting', 'live'];
 const PULSING = new Set(['listening', 'thinking', 'acting', 'live']);
 /** At rest: waiting for the wake word, or for a follow-up after a reply. */
@@ -28,30 +33,23 @@ const MAX_CAPTION = 260;
 const TRANSCRIPT_MS = 30000;
 /** Longer transcripts are cut; the full text is in the history window. */
 const MAX_TRANSCRIPT = 1500;
-/** The pointer must travel this far with the button down before the pill moves,
- * so a click on the caption still opens the text box. */
-const DRAG_THRESHOLD = 6;
+/** The hidden-apps button: a shield, or an eye while one of them is shown. */
+const SHIELD = 'security-high-symbolic';
+const EYE = 'view-reveal-symbolic';
 
 /** Where the pill was dragged to: the middle of its top edge, in stage pixels. */
 function anchorFile() {
     return GLib.build_filenamev([GLib.get_user_state_dir(), 'cclinux', 'pill.json']);
 }
 
-/** Top left corner for a pill `w`×`h` anchored at (cx, y), kept on a stage `sw`×`sh`. */
-export function placeAt(cx, y, w, h, sw, sh) {
-    return [
-        Math.round(Math.max(0, Math.min(cx - w / 2, sw - w))),
-        Math.round(Math.max(0, Math.min(y, sh - h))),
-    ];
-}
-
 export class Pill {
-    constructor({onStop, onTalk, onSubmit, onHistory, onBackground}) {
+    constructor({onStop, onTalk, onSubmit, onHistory, onBackground, onPrivacy}) {
         this.state = 'idle';
         this._background = 0;
         this._transcript = {user: '', assistant: ''};
         this._transcriptHideId = 0;
         this._callbacks = {onStop, onTalk, onSubmit, onHistory, onBackground};
+        this._tips = new Tooltip();
 
         this.actor = new St.BoxLayout({
             style_class: 'cclinux-pill',
@@ -74,7 +72,7 @@ export class Pill {
         this._caption.clutter_text.line_wrap = true;
         this._caption.connect('button-release-event', () => {
             // The end of a drag is not a click.
-            if (this._dragged)
+            if (this._drag.dragged)
                 return Clutter.EVENT_PROPAGATE;
             this.showEntry();
             return Clutter.EVENT_STOP;
@@ -92,14 +90,21 @@ export class Pill {
         this._chip.connect('clicked', () => this._callbacks.onBackground());
         row.add_child(this._chip);
 
-        this._mic = this._button('audio-input-microphone-symbolic', 'Talk', () => this._callbacks.onTalk());
-        this._transcriptBtn = this._button('chat-message-new-symbolic', 'Show transcript',
+        this._mic = this._button('audio-input-microphone-symbolic', 'Talk to the assistant', () => this._callbacks.onTalk());
+        this._transcriptBtn = this._button('chat-message-new-symbolic', 'Show what was said',
             () => this.toggleTranscript());
         this._transcriptBtn.visible = false;
-        this._history = this._button('view-list-symbolic', 'History', () => this._callbacks.onHistory());
-        this._stop = this._button('media-playback-stop-symbolic', 'Stop (Esc Esc)', () => this._callbacks.onStop());
+        this._history = this._button('view-list-symbolic', 'Open the history window', () => this._callbacks.onHistory());
+        this._stop = this._button('media-playback-stop-symbolic', 'Stop (or press Esc twice)', () => this._callbacks.onStop());
         this._stop.add_style_class_name('cclinux-stop');
+        // Apps hidden from the assistant: mark them, or show one for a while.
+        this._privacy = new PrivacyMenu({onChange: onPrivacy});
+        this._shield = this._button(SHIELD, 'Choose apps to hide from the assistant', () => {
+            this._privacy.toggle();
+            this._refresh();
+        });
         row.add_child(this._mic);
+        row.add_child(this._shield);
         row.add_child(this._transcriptBtn);
         row.add_child(this._history);
 
@@ -129,6 +134,8 @@ export class Pill {
         });
         this.actor.add_child(this._entry);
 
+        this.actor.add_child(this._privacy.actor);
+
         /** Extra content (review cards) shown under the row. */
         this.cards = new St.BoxLayout({vertical: true, style_class: 'cclinux-cards'});
         this.actor.add_child(this.cards);
@@ -137,9 +144,22 @@ export class Pill {
         // Drag the pill anywhere (by its dot, caption or edge); it stays there, also
         // after a restart. Buttons and the text box keep their own clicks.
         this._anchor = this._loadAnchor();
-        this.actor.connect('button-press-event', (_a, event) => this._press(event));
-        this.actor.connect('motion-event', (_a, event) => this._motion(event));
-        this.actor.connect('button-release-event', () => this._release());
+        this._drag = new Drag({
+            actor: this.actor,
+            fixed: [this._privacy.actor, this.cards],
+            canStart: () => !this.entryVisible,
+            onMove: (left, top) => {
+                // Anchored by the middle of the top edge, so it stays put as its width changes.
+                this._anchor = {cx: left + this.actor.width / 2, y: top};
+                this._place();
+            },
+            onDone: () => this._saveAnchor(),
+        });
+        // A click anywhere else closes the menu and the text box.
+        this._outside = new OutsideClick(this.actor, () => {
+            if (!this._drag.active)
+                this.collapse();
+        });
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._place());
         this.actor.connect('notify::width', () => this._place());
         this._place();
@@ -154,6 +174,8 @@ export class Pill {
             y_align: Clutter.ActorAlign.CENTER,
         });
         b.connect('clicked', cb);
+        // The tip is the button's name, which changes with what it does.
+        this._tips.attach(b, () => b.accessible_name);
         return b;
     }
 
@@ -193,40 +215,6 @@ export class Pill {
         } catch (e) {
             console.warn(`cclinux: could not save the pill's place: ${e.message}`);
         }
-    }
-
-    _press(event) {
-        this._dragged = false;
-        if (event.get_button() !== 1 || this._drag || this.entryVisible)
-            return Clutter.EVENT_PROPAGATE;
-        const [x, y] = event.get_coords();
-        this._drag = {x, y, dx: x - this.actor.x, dy: y - this.actor.y};
-        this._dragGrab = global.stage.grab(this.actor);
-        return Clutter.EVENT_PROPAGATE;
-    }
-
-    _motion(event) {
-        if (!this._drag)
-            return Clutter.EVENT_PROPAGATE;
-        const [x, y] = event.get_coords();
-        if (!this._dragged && Math.hypot(x - this._drag.x, y - this._drag.y) < DRAG_THRESHOLD)
-            return Clutter.EVENT_PROPAGATE;
-        this._dragged = true;
-        // Anchored by the middle of the top edge, so it stays put as its width changes.
-        this._anchor = {cx: x - this._drag.dx + this.actor.width / 2, y: y - this._drag.dy};
-        this._place();
-        return Clutter.EVENT_STOP;
-    }
-
-    _release() {
-        if (!this._drag)
-            return Clutter.EVENT_PROPAGATE;
-        this._drag = null;
-        this._dragGrab?.dismiss();
-        this._dragGrab = null;
-        if (this._dragged)
-            this._saveAnchor();
-        return Clutter.EVENT_PROPAGATE;
     }
 
     setState(state) {
@@ -306,13 +294,13 @@ export class Pill {
         }
         this._showTranscriptText();
         this._transcriptLabel.show();
-        this._transcriptBtn.accessible_name = 'Hide transcript';
+        this._transcriptBtn.accessible_name = 'Hide what was said';
         this._refresh();
     }
 
     collapseTranscript() {
         this._transcriptLabel.hide();
-        this._transcriptBtn.accessible_name = 'Show transcript';
+        this._transcriptBtn.accessible_name = 'Show what was said';
         this._scheduleTranscriptHide();
         this._refresh();
     }
@@ -360,12 +348,13 @@ export class Pill {
         const busy = !['idle'].includes(this.state);
         const show = busy || !!this._captionText || this._entry.visible ||
             this.cards.get_n_children() > 0 || this._background > 0 ||
-            this._transcriptBtn.visible;
+            this._transcriptBtn.visible || this._privacy.actor.visible ||
+            this._privacy.anyAllowed;
         // Waiting with nothing to say: shrink to a quiet dot (and buttons).
         const compact = (this.state === 'armed' || this.state === 'followup') &&
             !this._entry.visible && !this._transcriptLabel.visible &&
             this.cards.get_n_children() === 0 && this._captionRole === 'state' &&
-            this._background === 0;
+            this._background === 0 && !this._privacy.actor.visible;
         this._caption.visible = !compact && !!this._caption.text;
         if (compact)
             this.actor.add_style_class_name('cclinux-compact');
@@ -381,7 +370,20 @@ export class Pill {
                 onComplete: () => this.actor.hide(),
             });
         }
+        if (this._entry.visible || this._privacy.actor.visible)
+            this._outside.start();
+        else
+            this._outside.stop();
         this._place();
+    }
+
+    /** Close what a click opened: the hidden-apps menu and the text box. */
+    collapse() {
+        this._privacy.hide();
+        if (this._entry.visible)
+            this.hideEntry();
+        else
+            this._refresh();
     }
 
     refresh() {
@@ -392,6 +394,28 @@ export class Pill {
         this._background = count;
         this._chip.label = text || (count === 1 ? '1 background task' : `${count} background tasks`);
         this._chip.visible = count > 0;
+        this._refresh();
+    }
+
+    /** v5: the sensitive apps (`[{app, name, locked, allowed, seconds}]`). The
+     * shield turns into an eye while the assistant can see one of them. */
+    setPrivacy(apps) {
+        this._privacy.setApps(apps);
+        const open = this._privacy.anyAllowed;
+        this._shield.child.icon_name = open ? EYE : SHIELD;
+        if (open)
+            this._shield.add_style_class_name('cclinux-shield-open');
+        else
+            this._shield.remove_style_class_name('cclinux-shield-open');
+        this._refresh();
+    }
+
+    get privacyVisible() {
+        return this._privacy.actor.visible;
+    }
+
+    hidePrivacy() {
+        this._privacy.hide();
         this._refresh();
     }
 
@@ -418,8 +442,9 @@ export class Pill {
     }
 
     destroy() {
-        this._dragGrab?.dismiss();
-        this._dragGrab = null;
+        this._drag.end();
+        this._outside.stop();
+        this._tips.destroy();
         this.hideEntry();
         if (this._fadeId)
             GLib.source_remove(this._fadeId);

@@ -5,11 +5,14 @@ use crate::geometry::{self, LogicalRect};
 use crate::layout;
 use crate::portal::remote_desktop::InputSession;
 use crate::portal::screenshot;
+use crate::shell::shield::Shield;
 use async_trait::async_trait;
 use cc_core::Result;
 use cc_core::action::keys::Chord;
 use cc_core::action::{Button, Point, Rect};
+use cc_core::privacy::{Hidden, HiddenApp, Policy, regions};
 use cc_core::traits::{Desktop, MonitorInfo, Screenshot};
+use std::sync::Arc;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard};
 
 /// Screenshot sizing.
@@ -35,14 +38,50 @@ pub struct WaylandDesktop {
     input: Mutex<Option<InputSession>>,
     /// The desktop area the last screenshot showed; fractions are relative to it.
     frame: Mutex<Option<LogicalRect>>,
+    /// The apps the user has hidden: blurred in screenshots, closed to input.
+    shield: Option<Shield>,
+}
+
+/// Add the areas of `more` that `all` does not have yet.
+fn merge(all: &mut Vec<Hidden>, more: Vec<Hidden>) {
+    for h in more {
+        if !all.contains(&h) {
+            all.push(h);
+        }
+    }
 }
 
 impl WaylandDesktop {
-    pub fn new(options: WaylandOptions) -> Self {
+    /// `policy`: the apps to hide from the model (`None` hides nothing).
+    pub fn new(options: WaylandOptions, policy: Option<Arc<Policy>>) -> Self {
         Self {
             options,
             input: Mutex::new(None),
             frame: Mutex::new(None),
+            shield: policy.map(Shield::new),
+        }
+    }
+
+    /// The shield, when at least one app is marked.
+    fn shield(&self) -> Option<&Shield> {
+        self.shield.as_ref().filter(|s| s.is_active())
+    }
+
+    /// Refuse pointer input at a fraction of the last screenshot that is on a
+    /// hidden app.
+    async fn guard_point(&self, s: &InputSession, p: Point) -> Result<()> {
+        let Some(shield) = self.shield() else {
+            return Ok(());
+        };
+        let (x, y) = self.global(s, p).await;
+        shield.check_point(x, y).await
+    }
+
+    /// Refuse typing and keys while a hidden app has the keyboard.
+    async fn guard_keys(&self) -> Result<()> {
+        match self.shield() {
+            Some(shield) => shield.check_keys().await,
+            None => Ok(()),
         }
     }
 
@@ -73,7 +112,8 @@ impl WaylandDesktop {
     /// Drop the session after a failure (it may have been stopped from GNOME's indicator),
     /// so the next action reconnects.
     async fn check<T>(&self, result: Result<T>) -> Result<T> {
-        if result.is_err() {
+        // A step refused for a hidden app says nothing about the session.
+        if matches!(&result, Err(e) if !matches!(e, cc_core::CoreError::Hidden(_))) {
             *self.input.lock().await = None;
         }
         result
@@ -129,18 +169,43 @@ impl WaylandDesktop {
             .capture
             .as_ref()
             .ok_or_else(|| cc_core::CoreError::Desktop("no screen-cast stream".into()))?;
-        let frames = match capture.grab().await {
-            Ok(f) => f,
-            Err(e) => {
-                // A still monitor has sent no frame yet; the overlay extension can
-                // make GNOME repaint it.
-                let Some(o) = crate::shell::overlay::Overlay::connect().await else {
-                    return Err(e);
-                };
-                o.proxy.repaint().await.map_err(|_| e)?;
-                capture.grab().await?
+        // Hidden apps: the window list is read before and after the frame, and both
+        // are blurred, since a window may move in between. If it did, look once more.
+        let mut hidden = Vec::new();
+        let mut frames = None;
+        for _ in 0..2 {
+            let before = match self.shield() {
+                Some(shield) => {
+                    let h = shield.hidden().await?;
+                    shield.repaint().await;
+                    h
+                }
+                None => Vec::new(),
+            };
+            frames = Some(match capture.grab().await {
+                Ok(f) => f,
+                Err(e) => {
+                    // A still monitor has sent no frame yet; the overlay extension can
+                    // make GNOME repaint it.
+                    let Some(o) = crate::shell::overlay::Overlay::connect().await else {
+                        return Err(e);
+                    };
+                    o.proxy.repaint().await.map_err(|_| e)?;
+                    capture.grab().await?
+                }
+            });
+            let after = match self.shield() {
+                Some(shield) => shield.hidden().await?,
+                None => Vec::new(),
+            };
+            let settled = before == after;
+            merge(&mut hidden, before);
+            merge(&mut hidden, after);
+            if settled {
+                break;
             }
-        };
+        }
+        let frames = frames.expect("the loop ran");
         let mut parts: Vec<_> = s
             .streams
             .iter()
@@ -152,10 +217,11 @@ impl WaylandDesktop {
         if let Some(one) = monitor.and_then(|n| layout::pick(&rects, n)) {
             parts.retain(|(r, _)| *r == one);
         }
-        let img = crate::capture::compose(&parts)
+        let mut img = crate::capture::compose(&parts)
             .ok_or_else(|| cc_core::CoreError::Desktop("bad screen-cast frame".into()))?;
         let bounds =
             LogicalRect::union(parts.iter().map(|(r, _)| *r)).unwrap_or_else(|| s.bounds());
+        crate::capture::redact::redact(&mut img, bounds, &hidden);
         drop(s);
         *self.frame.lock().await = Some(bounds);
         geometry::prepare_image(
@@ -179,11 +245,22 @@ impl Desktop for WaylandDesktop {
     }
 
     async fn screenshot_of(&self, monitor: Option<usize>) -> Result<Screenshot> {
+        // Hidden apps that cannot be hidden: no picture at all, by any route.
+        if let Some(shield) = self.shield() {
+            shield.hidden().await?;
+        }
         match self.cast_screenshot(monitor).await {
             Ok(shot) => return Ok(shot),
             Err(e) => tracing::warn!("silent capture failed ({e}); using the screenshot portal"),
         }
+        let mut hidden = match self.shield() {
+            Some(shield) => shield.hidden().await?,
+            None => Vec::new(),
+        };
         let png = screenshot::capture().await?;
+        if let Some(shield) = self.shield() {
+            merge(&mut hidden, shield.hidden().await?);
+        }
         let monitors = display::layout().await.unwrap_or_default();
         let all = display::bounds(&monitors);
         let one = match monitor {
@@ -194,17 +271,30 @@ impl Desktop for WaylandDesktop {
             Some(rect) => Some(rect),
             None => self.target_area(all).await,
         };
+        let mut img = image::load_from_memory(&png)
+            .map_err(|e| cc_core::CoreError::Desktop(format!("bad screenshot: {e}")))?
+            .to_rgb8();
+        if self.shield().is_some() {
+            // The portal's picture is the whole desktop; without its size in
+            // logical pixels the hidden areas cannot be placed on it.
+            let all = all.ok_or_else(|| {
+                cc_core::CoreError::Desktop("hidden apps: the monitor layout is unknown".into())
+            })?;
+            crate::capture::redact::redact(&mut img, all, &hidden);
+        }
         let mut crop = None;
         if monitors.len() > 1
             && let (Some(area), Some(all)) = (frame, all)
         {
-            let width = image::load_from_memory(&png)
-                .map(|i| i.width())
-                .unwrap_or(0);
-            crop = display::crop_for(area, all, width);
+            crop = display::crop_for(area, all, img.width());
         }
         *self.frame.lock().await = frame;
-        geometry::prepare(&png, crop, self.options.max_side, self.options.jpeg_quality)
+        geometry::prepare_image(
+            image::DynamicImage::ImageRgb8(img),
+            crop,
+            self.options.max_side,
+            self.options.jpeg_quality,
+        )
     }
 
     async fn monitors(&self) -> Vec<MonitorInfo> {
@@ -224,6 +314,13 @@ impl Desktop for WaylandDesktop {
         }
     }
 
+    async fn hidden(&self) -> Vec<HiddenApp> {
+        match self.shield() {
+            Some(shield) => regions::apps(&shield.hidden().await.unwrap_or_default()),
+            None => Vec::new(),
+        }
+    }
+
     async fn warm_up(&self) -> Result<()> {
         let r = self.input().await.map(|_| ());
         self.check(r).await
@@ -232,6 +329,7 @@ impl Desktop for WaylandDesktop {
     async fn move_pointer(&self, to: Point) -> Result<()> {
         let r = async {
             let s = self.input().await?;
+            self.guard_point(&s, to).await?;
             self.move_in(&s, to).await
         }
         .await;
@@ -241,6 +339,7 @@ impl Desktop for WaylandDesktop {
     async fn click(&self, at: Point, button: Button, double: bool) -> Result<()> {
         let r = async {
             let s = self.input().await?;
+            self.guard_point(&s, at).await?;
             self.move_in(&s, at).await?;
             tokio::time::sleep(std::time::Duration::from_millis(40)).await;
             for _ in 0..if double { 2 } else { 1 } {
@@ -257,6 +356,7 @@ impl Desktop for WaylandDesktop {
     async fn scroll(&self, at: Point, pixels: i32) -> Result<()> {
         let r = async {
             let s = self.input().await?;
+            self.guard_point(&s, at).await?;
             self.move_in(&s, at).await?;
             s.scroll(pixels).await
         }
@@ -265,11 +365,13 @@ impl Desktop for WaylandDesktop {
     }
 
     async fn type_text(&self, text: &str) -> Result<()> {
+        self.guard_keys().await?;
         let r = self.input().await?.type_text(text).await;
         self.check(r).await
     }
 
     async fn key(&self, chord: &Chord) -> Result<()> {
+        self.guard_keys().await?;
         let r = self.input().await?.chord(chord).await;
         self.check(r).await
     }

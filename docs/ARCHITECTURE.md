@@ -4,7 +4,7 @@
 ```
                  ┌────────────────────── crates/app (cclinux) ──────────────────────┐
                  │ cli · daemon · wiring · voice · overlay · background · memory ·  │
-                 │ schedule · narrate · ipc · confirm · secrets · doctor            │
+                 │ schedule · privacy · narrate · ipc · confirm · secrets · doctor  │
                  └───────┬──────────────┬──────────────┬──────────────┬─────────────┘
                          │              │              │              │
    crates/ui (GTK4) ◄────┘   crates/providers   crates/desktop   crates/audio   crates/tools
@@ -131,13 +131,27 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 ## Overlay (GNOME Shell extension)
 `extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,
 the cards and floating pictures, since a Wayland app cannot draw over other windows. The app talks to it
-over D-Bus (`dev.cclinux.Overlay1` v4, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
+over D-Bus (`dev.cclinux.Overlay1` v5, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
 `app/src/overlay/bridge/` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, `Annotate`,
 `ShowImage`, …); an older extension gets what it understands (one highlight per shape, no picture cards).
 - `annotations.js`: a full-screen layer that takes no input. `Annotate` takes the shapes of an `annotate`
   action as JSON, in fractions of the whole desktop. Marks stay until the next request or a minute.
 - `image_card.js`: `ShowImage(id, path, title)`, a draggable card kept until closed (six at most).
 - The pill can be dragged; its place is kept in `~/.local/state/cclinux/pill.json`.
+- `privacy.js`: `Windows()` lists the windows on screen (top-most first) for hidden apps, and the pill's
+  shield menu marks apps and shows one for a while (`SetPrivacy` in, `PrivacyChanged` out).
+
+## Hidden apps
+```text
+config.toml [privacy] + privacy.toml ─► privacy::Policy ◄─ pill menu (PrivacyChanged) · "Allow once" card
+                                             │
+ screenshot: Windows() ─► regions::hidden ─► capture::redact (blur + label) ─► scale ─► JPEG ─► model
+ input:      Windows() ─► point on / focus in a hidden app ─► CoreError::Hidden ─► "blocked: …" to the model
+                                                                    └─► Confirmer::reveal (asks the user once)
+```
+All of it sits behind the `Desktop` trait in `WaylandDesktop`, so the agent loop, live voice, the panel
+preview and reports only ever get the blurred picture. Without the extension's window list nothing is
+captured while an app is marked. The model cannot change the policy. Details and limits: `docs/PRIVACY.md`.
 - States: idle, armed, followup, listening, thinking, speaking, acting, live. Armed and followup shrink
   to a quiet dot.
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go

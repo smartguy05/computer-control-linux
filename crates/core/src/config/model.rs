@@ -396,6 +396,7 @@ pub struct Config {
     pub memory: MemoryConfig,
     pub schedule: ScheduleConfig,
     pub image: super::ImageConfig,
+    pub privacy: super::PrivacyConfig,
 }
 
 /// `path` with the home folder written as `~`.

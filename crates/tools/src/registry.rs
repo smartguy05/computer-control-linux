@@ -41,6 +41,7 @@ pub fn background_tools(
     output_dir: &str,
     desk: cc_desktop::backdesk::BackDesktop,
     sink: crate::handoff::HandOffSink,
+    hidden: Option<Arc<cc_core::privacy::Policy>>,
 ) -> Vec<Arc<dyn Tool>> {
     let dir = self::output_dir(output_dir);
     let target = crate::apps::Target::Back(desk.desk().clone());
@@ -50,6 +51,7 @@ pub fn background_tools(
         Arc::new(crate::diagram::DiagramTool { dir }),
         Arc::new(crate::apps::OpenApp {
             target: target.clone(),
+            hidden,
         }),
         Arc::new(crate::apps::Open { target }),
         Arc::new(crate::files::FindFiles::new()),

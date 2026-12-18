@@ -51,10 +51,21 @@ impl ksni::Tray for Tray {
     }
 }
 
+/// The tray host (the AppIndicator extension) loads after the shell starts, which at
+/// login is after us.
+const TRIES: u32 = 6;
+const PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Start the tray on the current Tokio runtime. Failure (no StatusNotifier host) is not fatal.
 pub async fn spawn(commands: UnboundedSender<UiCommand>) {
     use ksni::TrayMethods;
-    match (Tray { commands }).spawn().await {
+    let attempt = || {
+        Tray {
+            commands: commands.clone(),
+        }
+        .spawn()
+    };
+    match cc_core::retry::until_ok(TRIES, PAUSE, attempt).await {
         Ok(handle) => std::mem::forget(handle),
         Err(e) => tracing::warn!("tray icon unavailable (enable the AppIndicator extension): {e}"),
     }

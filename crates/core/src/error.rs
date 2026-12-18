@@ -16,6 +16,9 @@ pub enum CoreError {
     InvalidAction(String),
     #[error("desktop: {0}")]
     Desktop(String),
+    /// Input aimed at an app the user has hidden (its name).
+    #[error("{0} is hidden by the user")]
+    Hidden(String),
     #[error("audio: {0}")]
     Audio(String),
     #[error("tool `{name}` failed: {message}")]

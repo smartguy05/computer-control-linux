@@ -24,6 +24,13 @@ pub trait Confirmer: Send + Sync {
     async fn review(&self, worker: WorkerId, action: &Action, _reason: &str) -> Decision {
         self.confirm(worker, action).await
     }
+
+    /// The assistant needs an app the user has hidden (`app` is its name). True
+    /// shows it for this request. Only the user answers this, never the model; the
+    /// default keeps it hidden.
+    async fn reveal(&self, _worker: WorkerId, _app: &str) -> bool {
+        false
+    }
 }
 
 /// Approves everything. Only used when `confirm_each_step` is off, and in tests.
