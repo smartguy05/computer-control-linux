@@ -86,7 +86,10 @@ Run `cclinux --demo ask "draw a pie chart"` to see a tool end to end.
 ## Feedback the model receives
 Each step lists what has already happened this turn, for example `clicked (0.52, 0.31)`,
 `rejected: <parse error>`, `skipped by the user`, `not allowed: desktop input is disabled`, or
-`unknown tool; available: …`. The focused window title is labelled *untrusted data*.
+`unknown tool; available: …`, or `blocked: <app> is hidden by the user; …` for a step aimed at an app
+the user has hidden. The focused window title is labelled *untrusted data*.
+While a hidden app is on screen the message also says "Hidden by the user (blurred in the screenshot,
+off limits): <names>". There is no action that shows a hidden app; only the user can (`docs/PRIVACY.md`).
 The same message starts with the date and time ("Now: …") and any memories that fit the request.
 
 ## Pacing (`control.pace`)

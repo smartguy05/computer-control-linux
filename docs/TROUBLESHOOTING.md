@@ -30,6 +30,10 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | it remembers something wrong | say "forget that", or `cclinux memory forget <id>`, or edit the file from `cclinux memory path` |
 | memories are found only by exact words | `doctor` says "no search model": run `scripts/download-models.sh` and restart |
 | notice that `memory.toml` can't be read | a typo from editing by hand. Nothing is saved until it is fixed, and nothing is lost |
+| "apps are marked as hidden, and hiding them needs the cclinux overlay extension" and no screenshots | the overlay is not loaded or older than v5: `scripts/install-extension.sh`, then log out and in. `cclinux doctor` shows "hidden apps". To carry on without it, empty `[privacy] sensitive_apps` and `~/.local/share/cclinux/privacy.toml` |
+| a hidden app is not blurred | its ID does not match: compare with the pill's shield menu (**Hide** it there), or look for its `.desktop` file name. Banners, the overview and Alt+Tab are never blurred (docs/PRIVACY.md) |
+| "blocked: … is hidden by the user" | you hid that app; **Allow once** on the card, or show it from the shield menu |
+| no shield button on the pill | the overlay loaded is older than v5; reinstall it and log out and in |
 | no arrows or floating pictures, only single highlights | the overlay loaded is older than v4 (the log says `overlay extension v3`): `scripts/install-extension.sh`, then log out and in |
 | reminders come as notifications, not cards | the overlay loaded is older than v3 (the log says `overlay extension v1`): `scripts/install-extension.sh`, then log out and in |
 | a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |

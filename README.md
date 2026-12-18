@@ -121,7 +121,8 @@ and labels over other apps, the agent's cursor,
 and a review card that counts down before any step that sends, deletes or buys
 (`control.confirm = "risky"`). What you said and what it answered are not shown as it talks: a small
 speech-bubble button appears instead, which opens the transcript in the pill (click again or `Esc` to
-close). It goes away about 30 s after things go quiet. The panel is still available as a history window
+close). It goes away about 30 s after things go quiet. The shield button lists the apps hidden from the
+assistant (see Hidden apps below). The panel is still available as a history window
 from the tray.
 
 Pictures the assistant makes (generated images, charts, diagrams) float in a card you can drag anywhere,

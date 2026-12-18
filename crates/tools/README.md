@@ -9,7 +9,7 @@ Tools the model can call with `{"action":"tool","name":…,"args":{…}}`. Each 
 | `calculator.rs` | `calculator`: a recursive-descent parser (no eval) |
 | `chart/` | `chart`: bar, line or pie as SVG, rendered to PNG with resvg (Okabe–Ito palette) |
 | `diagram/` | `diagram`: layered layout (back edges broken by DFS), boxes and arrows |
-| `apps.rs` | `open_app` (best-matching .desktop entry) and `open` (http(s), `/`, `~/` only) |
+| `apps.rs` | `open_app` (best-matching .desktop entry; never a hidden app on the back desk) and `open` (http(s), `/`, `~/` only) |
 | `drafts/` | `draft_email`: an `.eml` with `X-Unsent: 1`, header injection stripped, RFC 2047 subject |
 | `files/` | `find_files`: read-only search in the home folder. `recents.rs` reads GNOME's recent files for memory |
 | `handoff/` | `hand_off`: ends a background task with its result and report page |

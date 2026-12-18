@@ -6,7 +6,8 @@ Wiring and the command line. This is the only crate that depends on every other 
   config`, plus global `--demo` and `-v`.
 - `daemon.rs`: GTK on the main thread and Tokio in the background. Handles tray, hotkeys, IPC, the event
   fan-out (UI + TTS) and the command loop.
-- `wiring.rs`: builds `Parts` (model, desktop, tools, settings, memory, schedule, back desk) from config, and
+- `wiring.rs`: builds `Parts` (model, desktop, tools, settings, memory, schedule, back desk) from config, the hidden-apps policy
+  shared by the desktop and the assistants, and
   adds `web_search` and `generate_image` when their keys exist. The
   desktop exists only on Wayland. The demo model gets no memory or schedule.
 - `voice/`: the hands-free loop (`listen`), follow-ups (`follow_up`, `intent`), replies (`speak`), cues, the
@@ -19,7 +20,9 @@ Wiring and the command line. This is the only crate that depends on every other 
 - `schedule/`: finds what is due (`runner`), delivers it (`deliver`) and understands "snooze" / "done" (`phrases`).
 - `narrate.rs`: spoken progress lines, and the confirmation of what was scheduled.
 - `wakeword.rs`: recording and testing the wake word.
-- `confirm.rs`: `UiConfirmer` (overlay cards or panel) and `TerminalConfirmer` (`ask --act`).
+- `confirm.rs`: `UiConfirmer` (overlay cards or panel) and `TerminalConfirmer` (`ask --act`). Both also
+  ask "show this hidden app?" (`reveal`).
+- `privacy.rs`: opens the hidden-apps `Policy`, applies the pill menu's choices and keeps the menu in step.
 - `ipc.rs`: Unix socket `$XDG_RUNTIME_DIR/cclinux.sock`, one line per command.
 - `secrets.rs`: keyring service `cclinux`. `key set` reads the key from stdin.
 - `doctor.rs`: environment checks.
