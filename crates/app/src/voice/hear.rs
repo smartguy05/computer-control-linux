@@ -1,0 +1,225 @@
+//! Turning a recording into text, and deciding when the user has finished: they may
+//! go on talking while it is transcribed, or pause to think (see `turn.rs`).
+
+use super::{Voice, gate, turn};
+use cc_audio::{Vad, record_more, record_utterance};
+use cc_core::traits::AudioClip;
+use cc_ui::VoiceState;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Most times a command is extended because the user went on talking.
+const MAX_EXTRA: usize = 3;
+
+/// Most transcriptions of one command (going on talking and thinking pauses).
+const MAX_ROUNDS: usize = 8;
+
+/// Going on talking must be at least this loud, compared with the command so far:
+/// the user at the microphone, not a video or people elsewhere in the room.
+const SAME_SPEAKER: f32 = 0.5;
+
+impl Voice {
+    /// Turn a recording into text. Transcribing takes a moment, and the audio keeps
+    /// queueing meanwhile: if the user went on talking ("…to Japan. Oh, and in
+    /// April"), that is recorded too and the whole thing is transcribed again. If
+    /// they stopped mid-thought ("open my email and…"), it waits
+    /// `voice.thinking_pause_ms` longer for the rest.
+    pub(super) async fn hear(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        mut clip: AudioClip,
+    ) -> cc_core::Result<String> {
+        let mut vad = self.vad_config();
+        let level = Vad::speech_level(&clip.samples, clip.sample_rate);
+        vad.min_rms = vad.min_rms.max(level * SAME_SPEAKER);
+        let longest = self.cfg.voice.max_command_secs as f32;
+        let mut extra = 0;
+        for round in 1.. {
+            self.state(VoiceState::Thinking);
+            let text = self.stt.transcribe(&clip).await?;
+            if round == MAX_ROUNDS || clip.seconds() >= longest {
+                return Ok(text);
+            }
+            if extra < MAX_EXTRA {
+                let resumed = || self.state(VoiceState::Listening);
+                if let Some(more) = record_more(rx, vad, resumed).await {
+                    tracing::info!("hands-free: the user went on talking");
+                    extra += 1;
+                    clip.samples.extend(more);
+                    continue;
+                }
+            }
+            if !self.mid_thought(&text).await {
+                return Ok(text);
+            }
+            tracing::info!("hands-free: that sounds unfinished; still listening");
+            self.state(VoiceState::Listening);
+            let wait = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());
+            match record_utterance(rx, vad, wait).await {
+                Ok(more) => clip.samples.extend(more.samples),
+                Err(_) => return Ok(text),
+            }
+        }
+        unreachable!("the loop returns")
+    }
+
+    /// Whether `text` stops mid-thought, by the turn check (false without one).
+    async fn mid_thought(&self, text: &str) -> bool {
+        let Some(judge) = &self.judge else {
+            return false;
+        };
+        if gate::is_noise(text) {
+            return false;
+        }
+        let started = Instant::now();
+        let done = turn::finished(judge.as_ref(), text, turn::TIMEOUT).await;
+        tracing::info!(
+            "voice timing: turn check {} ms",
+            started.elapsed().as_millis()
+        );
+        !done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::config::{Config, VoiceMode};
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    /// Hands-free voice without a speaker, so nothing plays and no device is needed.
+    fn voice(change: impl FnOnce(&mut Config)) -> Arc<Voice> {
+        let mut cfg = Config::default();
+        cfg.voice.mode = VoiceMode::Pipeline;
+        cfg.voice.wake = true;
+        cfg.voice.output_device = "no such speaker (test)".into();
+        change(&mut cfg);
+        Voice::new(&cfg, async_channel::unbounded().0)
+    }
+
+    /// Hears one more word in every recording it is given: "one", "one two", …
+    struct Counting(std::sync::atomic::AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl cc_core::traits::SpeechToText for Counting {
+        async fn transcribe(&self, clip: &AudioClip) -> cc_core::Result<String> {
+            let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(format!("pass {n}, {:.1} s", clip.seconds()))
+        }
+    }
+
+    #[tokio::test]
+    async fn talking_on_during_transcription_is_part_of_the_command() {
+        let mut v = voice(|_| {});
+        Arc::get_mut(&mut v).unwrap().stt = Arc::new(Counting(Default::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let loud: Vec<i16> = (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect();
+        // Queued while the first part was transcribed: a pause, a second of speech, quiet.
+        for chunk in vec![vec![0; 320]; 10] {
+            tx.send(chunk).unwrap();
+        }
+        for _ in 0..50 {
+            tx.send(loud.clone()).unwrap();
+        }
+        for chunk in vec![vec![0; 320]; 100] {
+            tx.send(chunk).unwrap();
+        }
+        let first = AudioClip {
+            samples: loud.repeat(50),
+            sample_rate: 16_000,
+        };
+        let text = v.hear(&mut rx, first).await.unwrap();
+        // Transcribed twice, the second time with both parts (1 s + over 2 s).
+        assert!(text.starts_with("pass 2"), "{text}");
+        let secs: f32 = text
+            .split(", ")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches(" s")
+            .parse()
+            .unwrap();
+        assert!(secs > 2.5, "{text}");
+    }
+
+    #[tokio::test]
+    async fn quieter_talk_in_the_room_is_not_the_user_going_on() {
+        let mut v = voice(|_| {});
+        Arc::get_mut(&mut v).unwrap().stt = Arc::new(Counting(Default::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let at = |amp: i16| -> Vec<i16> {
+            (0..320)
+                .map(|i| if i % 2 == 0 { amp } else { -amp })
+                .collect()
+        };
+        // A video a third as loud as the user, talking without a break.
+        for _ in 0..200 {
+            tx.send(at(3000)).unwrap();
+        }
+        let first = AudioClip {
+            samples: at(9000).repeat(50),
+            sample_rate: 16_000,
+        };
+        let text = v.hear(&mut rx, first).await.unwrap();
+        assert!(text.starts_with("pass 1"), "{text}");
+    }
+
+    fn loud() -> Vec<i16> {
+        (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect()
+    }
+
+    /// A command, then (after `delay_ms`, as if after a thinking pause) a second of
+    /// speech and quiet. Returns what was heard with the judge's answer `finished`.
+    async fn after_a_pause(finished: Option<Option<f32>>, delay_ms: u64) -> String {
+        let mut v = voice(|c| c.voice.thinking_pause_ms = 1000);
+        let me = Arc::get_mut(&mut v).unwrap();
+        me.stt = Arc::new(Counting(Default::default()));
+        me.judge = Some(Arc::new(turn::tests::Fixed(finished)));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            for _ in 0..50 {
+                let _ = tx.send(loud());
+            }
+            for chunk in vec![vec![0; 320]; 100] {
+                let _ = tx.send(chunk);
+            }
+            // Keep the microphone open until the test is over.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let first = AudioClip {
+            samples: loud().repeat(50),
+            sample_rate: 16_000,
+        };
+        v.hear(&mut rx, first).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_unfinished_thought_waits_for_the_rest() {
+        let text = after_a_pause(Some(Some(0.1)), 300).await;
+        assert!(text.starts_with("pass 2"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_finished_request_is_taken_at_once() {
+        let text = after_a_pause(Some(Some(0.9)), 300).await;
+        assert!(text.starts_with("pass 1"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_failing_check_falls_back_to_the_pause_rule() {
+        let text = after_a_pause(None, 300).await;
+        assert!(text.starts_with("pass 1"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_thinking_pause_still_ends() {
+        // Nothing more within `thinking_pause_ms` (1 s): what was said is taken.
+        let text = after_a_pause(Some(Some(0.1)), 3000).await;
+        assert!(text.starts_with("pass 1"), "{text}");
+    }
+}

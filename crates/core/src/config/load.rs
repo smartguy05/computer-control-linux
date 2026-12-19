@@ -75,6 +75,11 @@ mod tests {
     fn longest_spoken_command_is_configurable() {
         let c: Config = toml::from_str("[voice]\nsilence_ms = 900\n").unwrap();
         assert_eq!(c.voice.max_command_secs, 120);
+        assert!(
+            !c.voice.turn_check,
+            "sends words to OpenAI: off unless chosen"
+        );
+        assert_eq!(c.voice.thinking_pause_ms, 4000);
         let c: Config = toml::from_str("[voice]\nmax_command_secs = 300\n").unwrap();
         assert_eq!(c.voice.max_command_secs, 300);
     }

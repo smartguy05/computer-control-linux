@@ -1,11 +1,13 @@
 //! OpenAI Chat Completions, also used for OpenAI-compatible servers
 //! (Ollama, LM Studio, vLLM, llama.cpp server, OpenRouter…) via `endpoint`.
 
+mod decisions;
 mod request;
 mod response;
 mod search;
 mod stream;
 
+pub use decisions::Decisions;
 pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
 pub use search::WebSearch;

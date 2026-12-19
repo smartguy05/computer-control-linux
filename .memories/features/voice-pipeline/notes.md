@@ -77,3 +77,9 @@
 - Fix: `voice.max_command_secs` (default 120) → `max_ms`; `follow_up.rs` uses the same limit (was
   `MAX_COMMAND_SECS`). VAD default raised to 120 s. Test: `vad::tests::a_long_request_is_not_capped_at_30s`.
 - Voice input is not streamed (only replies are): record until silence, then one whisper pass.
+
+## Done, or thinking? (2026-12-18)
+- User: long thinking pauses ended commands. `voice.turn_check`: after a pause, `hear()` (`voice/hear.rs`) asks
+  OpenAI's Decisions API (`POST /v1/decisions`, one `predicate`, model in `default_decision_model`) whether the
+  words so far are finished; under 0.5 it waits `thinking_pause_ms` (4000) for more. Fails to "finished" after 2 s.
+- `traits::Judge` is the seam; `providers/src/openai/decisions.rs` implements it. Off by default (sends words to OpenAI).

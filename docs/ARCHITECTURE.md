@@ -112,7 +112,7 @@ audio streams down to the speaker. The model gets three function tools (`core/sr
 OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 kHz out.
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
-Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop) → WAV → `whisper-cli` →
+Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → WAV → `whisper-cli` →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` →
 speaker. Stop, `Esc Esc` or the wake word interrupt it at once.
 

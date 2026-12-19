@@ -25,6 +25,8 @@ live_voice = ""
 silence_ms = 900                # this much quiet ends a short command
 long_pause_ms = 1600            # once you have talked for 2 s, pauses up to this long are fine (thinking)
 max_command_secs = 120          # longest one spoken command may run; normally it ends when you stop talking
+turn_check = false              # on a pause, ask OpenAI's Decisions API if you sound finished (sends the words; needs an OpenAI key)
+thinking_pause_ms = 4000        #   if you sound unfinished ("open my email and…"), wait this much longer
 input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
 output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
 tts = "piper"                  # piper (local, free) | openai (natural voice, tiny cost per reply)
