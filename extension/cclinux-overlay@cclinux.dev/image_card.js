@@ -8,6 +8,8 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {Drag} from './pointer.js';
+
 /** Largest share of the monitor a picture may take. */
 const MAX_SHARE = 0.4;
 /** Open cards; the oldest is closed beyond this. */
@@ -69,39 +71,17 @@ export class ImageCard {
             Math.round(m.y + 72 + step));
         this.actor.ease({opacity: 255, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
 
-        this.actor.connect('button-press-event', (_a, event) => this._press(event));
-        this.actor.connect('motion-event', (_a, event) => this._motion(event));
-        this.actor.connect('button-release-event', () => this._release());
-    }
-
-    // ---- dragging ----
-
-    _press(event) {
-        if (event.get_button() !== 1 || this._grab)
-            return Clutter.EVENT_PROPAGATE;
-        const [x, y] = event.get_coords();
-        this._offset = [x - this.actor.x, y - this.actor.y];
-        this._grab = global.stage.grab(this.actor);
-        return Clutter.EVENT_STOP;
-    }
-
-    _motion(event) {
-        if (!this._grab)
-            return Clutter.EVENT_PROPAGATE;
-        const [x, y] = event.get_coords();
-        // Keep a corner of the card reachable.
-        this.actor.set_position(
-            Math.round(Math.max(40 - this.actor.width, Math.min(x - this._offset[0], global.stage.width - 40))),
-            Math.round(Math.max(0, Math.min(y - this._offset[1], global.stage.height - 40))));
-        return Clutter.EVENT_STOP;
-    }
-
-    _release() {
-        if (!this._grab)
-            return Clutter.EVENT_PROPAGATE;
-        this._grab.dismiss();
-        this._grab = null;
-        return Clutter.EVENT_STOP;
+        // Dragged by the picture or the title; the buttons keep their own clicks.
+        // (A drag started on any press used to grab the pointer and swallow the
+        // buttons' releases: Open and Show in Files did nothing.)
+        this._drag = new Drag({
+            actor: this.actor,
+            // Keep a corner of the card reachable.
+            onMove: (left, top) => this.actor.set_position(
+                Math.round(Math.max(40 - this.actor.width, Math.min(left, global.stage.width - 40))),
+                Math.round(Math.max(0, Math.min(top, global.stage.height - 40)))),
+            onDone: () => {},
+        });
     }
 
     // ---- buttons ----
@@ -129,8 +109,7 @@ export class ImageCard {
     }
 
     destroy() {
-        this._grab?.dismiss();
-        this._grab = null;
+        this._drag.end();
         Main.layoutManager.removeChrome(this.actor);
         this.actor.destroy();
     }

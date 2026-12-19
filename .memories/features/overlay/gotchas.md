@@ -14,3 +14,5 @@
   Verified capped: text restore, two begins, 5 s self-restore, 7 B and 1 MB `image/png` restore, RSS flat.
   **Always run harness shells capped**: `systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=0 ./harness.sh`,
   use `gdbus call -t 10` (`timeout` cannot run a shell function, so `timeout 10 ev …` silently does nothing).
+- 2026-12-18: the picture card dragged on any press and swallowed its buttons' clicks; now uses `Drag` (see ../../bugs/image-card-buttons/).
+- Harness: set the XDG_* env **inside** the capped scope (`systemd-run --user --scope … env XDG_RUNTIME_DIR=… dbus-run-session -- ./run.sh`). Exporting a private XDG_RUNTIME_DIR before `systemd-run --user` makes it fail ("Failed to connect to user scope bus").

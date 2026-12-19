@@ -334,11 +334,13 @@ export class Pill {
         this._fadeId = 0;
         if (text && role !== 'state') {
             this._fadeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CAPTION_MS, () => {
+                // Still busy (listening, thinking): look again later. Giving up here
+                // left "Thinking…" on the pill for good once it went quiet.
+                if (!RESTING.has(this.state) && this.state !== 'speaking')
+                    return GLib.SOURCE_CONTINUE;
                 this._fadeId = 0;
-                if (RESTING.has(this.state) || this.state === 'speaking') {
-                    this._setCaption('state', LABELS[this.state] ?? '');
-                    this._refresh();
-                }
+                this._setCaption('state', LABELS[this.state] ?? '');
+                this._refresh();
                 return GLib.SOURCE_REMOVE;
             });
         }
