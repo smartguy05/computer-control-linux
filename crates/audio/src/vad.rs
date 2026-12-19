@@ -14,7 +14,7 @@ pub struct VadConfig {
     pub long_after_ms: u32,
     /// Speech needed before we consider the user to be talking.
     pub min_speech_ms: u32,
-    /// Hard cap on an utterance.
+    /// Safety cap on an utterance (pauses count). Normally trailing silence ends it.
     pub max_ms: u32,
     /// Speech must be this many times louder than the noise floor.
     pub ratio: f32,
@@ -30,7 +30,7 @@ impl Default for VadConfig {
             long_silence_ms: 0,
             long_after_ms: 2000,
             min_speech_ms: 200,
-            max_ms: 30_000,
+            max_ms: 120_000,
             ratio: 3.0,
             min_rms: 0.012,
         }
@@ -226,6 +226,43 @@ mod tests {
         assert!(survives(4000, 1400));
         // ...but not an endless one.
         assert!(!survives(4000, 1700));
+    }
+
+    /// Frames of the default config until `SpeechEnd`, for `speech_ms` of talking in
+    /// 4 s stretches with 500 ms breaths between them.
+    fn frames_until_end(cfg: VadConfig, speech_ms: u32) -> Option<u32> {
+        let mut vad = Vad::new(cfg);
+        let mut frame = 0;
+        let mut talked = 0;
+        while talked < speech_ms {
+            for _ in 0..200 {
+                frame += 1;
+                talked += 20;
+                if vad.push(&tone(20, 0.3)) == VadEvent::SpeechEnd {
+                    return Some(frame);
+                }
+            }
+            for _ in 0..25 {
+                frame += 1;
+                if vad.push(&tone(20, 0.001)) == VadEvent::SpeechEnd {
+                    return Some(frame);
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_long_request_is_not_capped_at_30s() {
+        // A minute of talking with short breaths: still listening.
+        assert_eq!(frames_until_end(VadConfig::default(), 60_000), None);
+        // An explicit cap still ends it (5 s = 250 frames, minus the start-up).
+        let capped = VadConfig {
+            max_ms: 5_000,
+            ..Default::default()
+        };
+        let end = frames_until_end(capped, 60_000).expect("capped");
+        assert!((240..=280).contains(&end), "{end}");
     }
 
     #[test]

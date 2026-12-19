@@ -72,6 +72,14 @@ mod tests {
     }
 
     #[test]
+    fn longest_spoken_command_is_configurable() {
+        let c: Config = toml::from_str("[voice]\nsilence_ms = 900\n").unwrap();
+        assert_eq!(c.voice.max_command_secs, 120);
+        let c: Config = toml::from_str("[voice]\nmax_command_secs = 300\n").unwrap();
+        assert_eq!(c.voice.max_command_secs, 300);
+    }
+
+    #[test]
     fn partial_file_and_roundtrip() {
         let dir = std::env::temp_dir().join(format!("cclinux-test-{}", std::process::id()));
         let path = dir.join("config.toml");

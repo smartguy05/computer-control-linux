@@ -22,3 +22,4 @@
   `voice timing: speech end to transcript`, `wake word check`, `follow-up check`; core logs `step N timing`.
 - 2026-12-18: Replies are spoken while the model writes them (`voice/stream.rs`, `audio/tts/sentences.rs`,
   `core/action/stream.rs` + `session/ask.rs`). See notes.
+- 2026-12-18: Spoken commands are no longer capped at 30 s: `voice.max_command_secs` (120) is the safety stop; trailing silence ends a command.

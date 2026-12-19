@@ -24,6 +24,7 @@ live_model = ""                 # empty = provider default
 live_voice = ""
 silence_ms = 900                # this much quiet ends a short command
 long_pause_ms = 1600            # once you have talked for 2 s, pauses up to this long are fine (thinking)
+max_command_secs = 120          # longest one spoken command may run; normally it ends when you stop talking
 input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
 output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
 tts = "piper"                  # piper (local, free) | openai (natural voice, tiny cost per reply)

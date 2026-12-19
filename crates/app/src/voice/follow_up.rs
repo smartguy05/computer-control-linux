@@ -11,9 +11,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// Longest command taken in one go, in seconds.
-const MAX_COMMAND_SECS: f32 = 120.0;
-
 /// Most times a command is extended because the user went on talking.
 const MAX_EXTRA: usize = 3;
 
@@ -76,7 +73,7 @@ impl Voice {
         for extra in 0.. {
             self.state(VoiceState::Thinking);
             let text = self.stt.transcribe(&clip).await?;
-            if extra == MAX_EXTRA || clip.seconds() >= MAX_COMMAND_SECS {
+            if extra == MAX_EXTRA || clip.seconds() >= self.cfg.voice.max_command_secs as f32 {
                 return Ok(text);
             }
             let resumed = || self.state(VoiceState::Listening);

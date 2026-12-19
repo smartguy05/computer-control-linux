@@ -168,6 +168,9 @@ pub struct VoiceConfig {
     /// After a few seconds of talking, allow pauses up to this long (to think)
     /// before the command is taken as finished.
     pub long_pause_ms: u32,
+    /// Longest a single spoken command may run (seconds, pauses count). A safety
+    /// stop: a command normally ends when you stop talking.
+    pub max_command_secs: u32,
     /// Microphone: part of the device name (empty = system default). Pick a
     /// webcam/USB/built-in mic so a Bluetooth headset is not forced into call mode.
     pub input_device: String,
@@ -217,6 +220,7 @@ impl Default for VoiceConfig {
             live_voice: String::new(),
             silence_ms: 900,
             long_pause_ms: 1600,
+            max_command_secs: 120,
             input_device: String::new(),
             output_device: String::new(),
             tts: TtsEngine::Piper,
