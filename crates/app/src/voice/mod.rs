@@ -7,11 +7,13 @@ mod cue;
 mod follow_up;
 pub(crate) mod gate;
 mod greet;
+mod hear;
 mod intent;
 mod listen;
 mod live;
 mod speak;
 mod stream;
+mod turn;
 
 use crate::wiring::Parts;
 use cc_audio::MicHub;
@@ -21,8 +23,9 @@ use cc_audio::tts::{Espeak, Fallback, Piper};
 use cc_core::AgentEvent;
 use cc_core::config::{Config, ProviderKind, TtsEngine, VoiceMode, expand_home};
 use cc_core::session::Confirmer;
-use cc_core::traits::{SpeechToText, TextToSpeech};
+use cc_core::traits::{Judge, SpeechToText, TextToSpeech};
 use cc_core::workers::Coordinator;
+use cc_providers::openai::Decisions;
 use cc_providers::realtime::openai::RealtimeTts;
 use cc_ui::{UiEvent, VoiceState};
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -46,6 +49,8 @@ pub struct Voice {
     /// Unprompted whisper used to double-check wake word detections.
     verifier: Option<Arc<dyn SpeechToText>>,
     tts: Arc<dyn TextToSpeech>,
+    /// Decides whether a pause means the user is done (`voice.turn_check`).
+    judge: Option<Arc<dyn Judge>>,
     task: Mutex<Task>,
     hub: Mutex<Option<MicHub>>,
     /// Hands-free loop, when the wake word is on.
@@ -97,6 +102,19 @@ fn tts_engines(cfg: &Config) -> Vec<Box<dyn TextToSpeech>> {
     engines
 }
 
+/// The turn check, when it is on and an OpenAI key exists.
+fn turn_judge(cfg: &Config) -> Option<Arc<dyn Judge>> {
+    if !cfg.voice.turn_check {
+        return None;
+    }
+    let Some(key) = crate::secrets::get(ProviderKind::OpenAi) else {
+        tracing::warn!("voice.turn_check needs `cclinux key set openai`; pauses end commands");
+        return None;
+    };
+    let model = ProviderKind::OpenAi.default_decision_model()?.to_string();
+    Some(Arc::new(Decisions::new(key, model, None)))
+}
+
 impl Voice {
     pub fn new(cfg: &Config, ui: async_channel::Sender<UiEvent>) -> Arc<Self> {
         let speaker = Speaker::open_on(&cfg.voice.output_device)
@@ -128,6 +146,7 @@ impl Voice {
                 )) as Arc<dyn SpeechToText>
             }),
             tts: Arc::new(Fallback(tts_engines(cfg))),
+            judge: turn_judge(cfg),
             task: Mutex::new(Task::Idle),
             hub: Mutex::new(None),
             hands_free: Mutex::new(None),

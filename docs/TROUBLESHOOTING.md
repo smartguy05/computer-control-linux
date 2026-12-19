@@ -22,6 +22,8 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | pill disappears after a reply | the installed overlay is older than the app (no `followup` state): `scripts/install-extension.sh`, then log out and in |
 | it answers things you said to yourself | the follow-up check let it through; lower `voice.follow_up_ms`. `CCLINUX_LOG=info` shows `follow-up not for me` for dropped speech |
 | it cuts you off when you pause to think | raise `voice.long_pause_ms` (default 1600; applies after 2 s of talking). `voice.silence_ms` is the pause that ends a short command |
+| it submits while you are still thinking | turn on `voice.turn_check`: on a pause it asks whether you sound finished and, if not, waits `voice.thinking_pause_ms` (4000) more. `turn check: 0.xx finished` in the log shows each verdict |
+| a long request is cut off mid-sentence | it ran past `voice.max_command_secs` (default 120, pauses count); raise it |
 | it keeps listening while a video or other people talk | sound under about a third of your own level is treated as a pause; move the mic closer or turn the other sound down. `CCLINUX_LOG=info` shows `the user went on talking` each time a command is extended |
 | a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
 | a reply sounds choppy, or speaking starts late | replies are spoken as the model writes them: `CCLINUX_LOG=info` shows `answer began N ms into the model call` and `voice timing: first audio N ms …`. `stream_replies = false` under `[voice]` waits for the whole reply again |

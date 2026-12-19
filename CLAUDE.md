@@ -74,8 +74,9 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
   `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
   (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
-  first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). The
-  startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
+  first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). With
+  `voice.turn_check`, a pause that sounds unfinished keeps recording (`voice/hear.rs`, `voice/turn.rs`:
+  OpenAI's Decisions API behind `traits::Judge`, fails to "finished"). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → espeak)`. `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
   `/v1/audio/speech` models shut down on 2027-01-06.
@@ -128,7 +129,7 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`. Only a user's own config turns them on.
   The model never types passwords (prompt rule), and window titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
-  (`ProviderKind::default_model`, `default_image_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
+  (`ProviderKind::default_model`, `default_image_model`, `default_decision_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
   They go stale fast, so check them against the provider docs.
 - The action protocol is a public contract. If you change it, update `prompt/templates/*.md`,
   `docs/ACTIONS.md`, `core/src/session/live.rs` (the live tool schema) and the parser tests together.

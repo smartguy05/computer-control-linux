@@ -27,6 +27,7 @@ impl Voice {
         VadConfig {
             silence_ms: self.cfg.voice.silence_ms,
             long_silence_ms: self.cfg.voice.long_pause_ms,
+            max_ms: self.cfg.voice.max_command_secs.saturating_mul(1000),
             ..VadConfig::default()
         }
     }

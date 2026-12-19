@@ -47,6 +47,14 @@ impl ProviderKind {
         }
     }
 
+    /// Model for quick yes/no judgements (OpenAI's Decisions API), if the provider has one.
+    pub fn default_decision_model(self) -> Option<&'static str> {
+        match self {
+            Self::OpenAi => Some("gpt-6-luna"),
+            Self::Gemini | Self::Demo | Self::Anthropic => None,
+        }
+    }
+
     /// The default model for making pictures, for providers that can.
     pub fn default_image_model(self) -> Option<&'static str> {
         match self {
@@ -168,6 +176,14 @@ pub struct VoiceConfig {
     /// After a few seconds of talking, allow pauses up to this long (to think)
     /// before the command is taken as finished.
     pub long_pause_ms: u32,
+    /// Longest a single spoken command may run (seconds, pauses count). A safety
+    /// stop: a command normally ends when you stop talking.
+    pub max_command_secs: u32,
+    /// When you pause, ask OpenAI's Decisions API whether you sound finished, and keep
+    /// listening if not (needs an OpenAI key; sends the words heard so far).
+    pub turn_check: bool,
+    /// After a pause that sounds unfinished, wait this much longer for you to go on.
+    pub thinking_pause_ms: u32,
     /// Microphone: part of the device name (empty = system default). Pick a
     /// webcam/USB/built-in mic so a Bluetooth headset is not forced into call mode.
     pub input_device: String,
@@ -217,6 +233,9 @@ impl Default for VoiceConfig {
             live_voice: String::new(),
             silence_ms: 900,
             long_pause_ms: 1600,
+            max_command_secs: 120,
+            turn_check: false,
+            thinking_pause_ms: 4000,
             input_device: String::new(),
             output_device: String::new(),
             tts: TtsEngine::Piper,

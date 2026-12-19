@@ -70,3 +70,16 @@
   arrived meanwhile in one call. A Realtime response cannot take more text once started, so "one response fed
   as text arrives" is impossible; per-sentence calls would pay the round trip (or piper's startup) each time.
 - Logs: `answer began N ms into the model call` (core) and `voice timing: first audio N ms after the line was ready`.
+
+## Long requests were cut off at 30 s (2026-12-18)
+- Cause: `VadConfig::default().max_ms = 30_000` (from speech start, pauses count) and `Voice::vad_config`
+  never overrode it. `hear()`'s `record_more` could resume only after transcribing, so it felt like a cut-off.
+- Fix: `voice.max_command_secs` (default 120) → `max_ms`; `follow_up.rs` uses the same limit (was
+  `MAX_COMMAND_SECS`). VAD default raised to 120 s. Test: `vad::tests::a_long_request_is_not_capped_at_30s`.
+- Voice input is not streamed (only replies are): record until silence, then one whisper pass.
+
+## Done, or thinking? (2026-12-18)
+- User: long thinking pauses ended commands. `voice.turn_check`: after a pause, `hear()` (`voice/hear.rs`) asks
+  OpenAI's Decisions API (`POST /v1/decisions`, one `predicate`, model in `default_decision_model`) whether the
+  words so far are finished; under 0.5 it waits `thinking_pause_ms` (4000) for more. Fails to "finished" after 2 s.
+- `traits::Judge` is the seam; `providers/src/openai/decisions.rs` implements it. Off by default (sends words to OpenAI).

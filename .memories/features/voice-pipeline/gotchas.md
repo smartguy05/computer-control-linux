@@ -18,3 +18,4 @@
 - A follow-up that whisper hears as noise is silent now (no "didn't catch that"); only wake-word commands say that.
 - 2026-12-17 **not yet tried by voice**: the window after a silent action (unit-tested only).
 - 2026-12-17 **not confirmed by voice**: longer thinking pauses, talking on during transcription, and the loudness rule that keeps background voices out (synthetic audio in tests only; the first version failed in a noisy room).
+- 2026-12-18 **unverified by voice**: turn check latency (Decisions API) and its verdicts on real transcripts; watch `turn check:` lines in run.log.
