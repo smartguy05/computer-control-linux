@@ -1,5 +1,6 @@
 //! One assistant's conversation: the observe → plan → confirm → act loop.
 
+mod ask;
 mod cancel;
 mod confirm;
 mod guide;

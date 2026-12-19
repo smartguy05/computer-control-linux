@@ -62,6 +62,7 @@ consent dialogs.
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
 | Be shown how | "Show me how to change the wallpaper": arrows, boxes and labels over the screen (needs the overlay) |
 | Enter long text | "Paste this paragraph into my email": long, multi-line or non-ASCII text is pasted through the clipboard (needs the overlay), and what you had copied is put back |
+| Hear the answer sooner | on by default: the reply is spoken from its first sentence and the caption grows while the model writes; `[voice] stream_replies = false` waits for the whole reply |
 | Make it quicker | `[model] effort = "low"` (less thinking, cheaper) and `priority = true` (costs more); `journalctl --user -b -t cclinux \| grep timing` shows where the time goes |
 | Read one monitor closely | "Read the small text on my right monitor": it looks at that monitor alone, at full detail |
 | Make a picture | "Make a picture of a red fox in snow" (needs an OpenAI or Gemini key; `[image]` in the config) |

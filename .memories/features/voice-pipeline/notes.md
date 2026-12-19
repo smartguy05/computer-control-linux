@@ -56,3 +56,17 @@
   a pause (`BACKGROUND`); `hear` only extends on sound at least half as loud as the command (`SAME_SPEAKER`),
   at most `MAX_EXTRA` (3) times.
 - Limit: a second person as loud and as close as the user still counts as the user.
+
+## Speaking while the model writes (2026-12-18)
+- Asked for so speech starts before the whole reply arrives. The user's choices: only `done` messages stream (not
+  point/highlight/annotate or `say`); a reply that fails to parse after speaking started is accepted (it is cut off
+  and the retry is spoken); captions grow live; on by default (`voice.stream_replies`).
+- Core: `action::DoneMessage` reads the `"message"` of a partial JSON action once `"action":"done"` was seen (holds
+  it if written first). `session/ask.rs` emits `AgentEvent::ReplyDelta` for **worker 0 only** (extra assistants 1–2
+  are not "background" ids and would mix into one voice line), `ReplyAbandoned` when the step is not a valid done.
+- App: `Voice::reply_delta` opens one line fed by a channel (`streaming` slot); `Reply` calls `end_stream` and is not
+  spoken again; `Finished{0}` also closes it. `say` now goes through the same `speak_from`.
+- Batching for speed (`stream::synthesize`): the first whole sentence goes to the voice alone, then everything that
+  arrived meanwhile in one call. A Realtime response cannot take more text once started, so "one response fed
+  as text arrives" is impossible; per-sentence calls would pay the round trip (or piper's startup) each time.
+- Logs: `answer began N ms into the model call` (core) and `voice timing: first audio N ms after the line was ready`.

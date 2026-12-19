@@ -20,3 +20,5 @@
 - 2026-12-18: Talk key is tap-to-talk: Super+Alt+Space starts `listen_once` with a soft tock; the wake loop is
   already paused while it records (`button_listening`); a second press cancels. Timing lines added:
   `voice timing: speech end to transcript`, `wake word check`, `follow-up check`; core logs `step N timing`.
+- 2026-12-18: Replies are spoken while the model writes them (`voice/stream.rs`, `audio/tts/sentences.rs`,
+  `core/action/stream.rs` + `session/ask.rs`). See notes.

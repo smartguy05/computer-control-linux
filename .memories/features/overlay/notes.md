@@ -17,3 +17,6 @@
 - 2026-12-18: v6 adds `PasteBegin(s)` (async: saves the clipboard, sets the text) and `PasteEnd()` (restores; also
   by itself after 5 s) in `clipboard.js`. The app checks `CLIPBOARD_VERSION` (6) and otherwise types the text.
   Verified only in the headless harness (capped); see gotchas for the OOM it caused before the fix.
+- 2026-12-18: streamed replies need no D-Bus change: the pill's transcript holds one exchange and every
+  `Caption("assistant", text)` replaces the reply, so the bridge sends the growing text (`ReplyDelta`) and `""` on
+  `ReplyAbandoned`. The panel reuses `Transcript::append_partial` (+ `discard_partial`).

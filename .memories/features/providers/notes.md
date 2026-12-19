@@ -13,3 +13,9 @@
   OpenAI `reasoning_effort` + `service_tier:"priority"` (official API only); Anthropic `output_config.effort` +
   `speed:"fast"` (refused on models without fast mode → resent once without it, then never asked again);
   Gemini `thinkingConfig.thinkingLevel`, no priority. Field names checked against the docs on 2026-12-18.
+- 2026-12-18: **Streaming** (`voice.stream_replies`, default on). `ChatModel::complete_streaming(req, on_text)`;
+  the default sends the whole reply once (mock, other models). Anthropic `"stream": true` (text_delta; the
+  fast-mode fallback only retries before any text arrived), OpenAI chat `"stream": true` + `stream_options.include_usage`
+  (official API only; compatible servers may reject it), Gemini `:streamGenerateContent?alt=sse`. `http::send` retries
+  429/5xx/connect once, but only before the reply starts. Event shapes came from memory of the docs, **not checked
+  against the live APIs** yet. The demo model streams 6 characters at a time.

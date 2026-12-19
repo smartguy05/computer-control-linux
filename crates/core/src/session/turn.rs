@@ -31,6 +31,8 @@ pub struct AgentSettings {
     pub max_tokens: u32,
     /// A background task on the back desk (adds its prompt rules).
     pub background: bool,
+    /// Stream `done` answers as they are written (`AgentEvent::ReplyDelta`).
+    pub stream: bool,
 }
 
 impl Default for AgentSettings {
@@ -49,6 +51,7 @@ impl From<&Config> for AgentSettings {
             max_steps: c.control.max_steps.max(1),
             max_tokens: c.model.max_tokens,
             background: false,
+            stream: c.voice.stream_replies,
         }
     }
 }
@@ -72,7 +75,7 @@ pub struct Agent {
 pub(super) struct Turn<'a> {
     pub(super) worker: WorkerId,
     pub(super) request: &'a str,
-    events: &'a UnboundedSender<AgentEvent>,
+    pub(super) events: &'a UnboundedSender<AgentEvent>,
     cancel: &'a CancelFlag,
     steps: Vec<StepRecord>,
     /// The monitor `look` chose; `None` shows all of them.
@@ -254,12 +257,32 @@ impl Agent {
             };
             turn.status("Thinking…");
             timing.mark("prepare");
-            let raw = self.model.complete(&request).await?;
+            let asked = self.ask(turn, &request).await;
             timing.mark("model");
+            // What streamed is dropped unless it turns out to be this turn's answer.
+            let abandon = |turn: &Turn<'_>| {
+                if asked.streamed {
+                    turn.emit(AgentEvent::ReplyAbandoned {
+                        worker: turn.worker,
+                    });
+                }
+            };
+            let raw = match asked.raw {
+                Ok(raw) => raw,
+                Err(e) => {
+                    abandon(turn);
+                    return Err(e);
+                }
+            };
             if turn.cancel.is_cancelled() {
+                abandon(turn);
                 return Err(CoreError::Cancelled);
             }
-            let action = match parse_action(&raw) {
+            let parsed = parse_action(&raw);
+            if !matches!(&parsed, Ok(a) if a.action == ActionKind::Done) {
+                abandon(turn);
+            }
+            let action = match parsed {
                 Ok(a) => {
                     parse_failures = 0;
                     a

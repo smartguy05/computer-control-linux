@@ -31,15 +31,31 @@ impl Voice {
     }
 
     async fn say(&self, text: &str, follow_up: bool) {
-        let Some(speaker) = &self.speaker else { return };
-        if !self.speaks() || self.live_active() || text.trim().is_empty() {
+        if text.trim().is_empty() {
             return;
         }
-        let text = cc_audio::tts::speakable(text);
-        // Stop (button, Esc, wake word) bumps this; a reply that sees it change stops
-        // playing at once and abandons its synthesis instead of draining it. It is
-        // read before queueing, so a stop also drops lines still waiting their turn.
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = tx.send(text.to_string());
+        drop(tx);
+        // Read before queueing, so a stop also drops lines still waiting their turn.
         let generation = self.speech.load(Ordering::SeqCst);
+        self.speak_from(rx, follow_up, generation).await;
+    }
+
+    /// Speak the text arriving on `text` (all at once, or as the model writes it).
+    /// `generation` is the value of `speech` when the line was asked for.
+    pub(super) async fn speak_from(
+        &self,
+        text: tokio::sync::mpsc::UnboundedReceiver<String>,
+        follow_up: bool,
+        generation: u64,
+    ) {
+        let Some(speaker) = &self.speaker else { return };
+        if !self.speaks() || self.live_active() {
+            return;
+        }
+        // Stop (button, Esc, wake word) bumps this; a reply that sees it change stops
+        // playing at once and abandons its synthesis instead of draining it.
         let current = || self.speech.load(Ordering::SeqCst) == generation;
         // One line at a time: a narration finishes before the reply starts.
         let _turn = self.queue.lock().await;
@@ -47,6 +63,7 @@ impl Voice {
             return;
         }
         self.talking.store(true, Ordering::SeqCst);
+        let asked = std::time::Instant::now();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let play = async {
             let mut started = false;
@@ -55,6 +72,10 @@ impl Voice {
                     break;
                 }
                 if !started {
+                    tracing::info!(
+                        "voice timing: first audio {} ms after the line was ready to speak",
+                        asked.elapsed().as_millis()
+                    );
                     self.state(VoiceState::Speaking);
                     started = true;
                 }
@@ -67,20 +88,18 @@ impl Voice {
                 tokio::time::sleep(Duration::from_millis(30)).await;
             }
         };
-        let started = tokio::select! {
-            (result, started) = async { tokio::join!(self.tts.stream(&text, tx), play) } => {
-                if let Err(e) = result {
-                    tracing::warn!("text to speech failed: {e}");
-                }
+        let synth = super::stream::synthesize(self.tts.as_ref(), text, tx);
+        let (heard, started) = tokio::select! {
+            (heard, started) = async { tokio::join!(synth, play) } => {
                 if started {
                     tokio::select! {
                         () = speaker.wait() => {}
                         () = cancelled() => {}
                     }
                 }
-                started
+                (heard, started)
             }
-            () = cancelled() => false,
+            () = cancelled() => (String::new(), false),
         };
         self.talking.store(false, Ordering::SeqCst);
         if !current() {
@@ -88,7 +107,7 @@ impl Voice {
             return;
         }
         if follow_up {
-            self.last_exchange.lock().unwrap().1 = text.clone();
+            self.last_exchange.lock().unwrap().1 = cc_audio::tts::speakable(&heard);
             self.open_follow_up();
         }
         if started {

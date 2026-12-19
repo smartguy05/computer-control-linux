@@ -53,6 +53,12 @@ pub enum AgentEvent {
         message: String,
         files: Vec<PathBuf>,
     },
+    /// More of the final answer while the model is still writing it (the primary
+    /// assistant, with `voice.stream_replies`). The `Reply` that follows holds all of it.
+    ReplyDelta { worker: WorkerId, text: String },
+    /// The answer streamed so far was not a valid reply after all: drop it. The
+    /// model is asked again, and its answer comes as usual.
+    ReplyAbandoned { worker: WorkerId },
     /// Final answer of the turn; also spoken when voice output is on.
     Reply { worker: WorkerId, text: String },
     /// The turn failed.
@@ -74,6 +80,8 @@ impl AgentEvent {
             | Self::Highlight { worker, .. }
             | Self::Annotate { worker, .. }
             | Self::ToolOutput { worker, .. }
+            | Self::ReplyDelta { worker, .. }
+            | Self::ReplyAbandoned { worker }
             | Self::Reply { worker, .. }
             | Self::Error { worker, .. }
             | Self::Finished { worker } => *worker,

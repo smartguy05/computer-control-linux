@@ -278,8 +278,20 @@ async fn background(
                     let voice = voice.clone();
                     tokio::spawn(async move { voice.narrate(&line).await });
                 }
+                // A foreground answer is spoken as the model writes it; its `Reply`
+                // then only ends that line.
+                match &event {
+                    AgentEvent::ReplyDelta { text, .. } => voice.reply_delta(text),
+                    AgentEvent::ReplyAbandoned { .. } => voice.reply_abandoned(),
+                    // However the turn ended, its line takes no more text.
+                    AgentEvent::Finished { worker: 0 } => {
+                        voice.end_stream();
+                    }
+                    _ => {}
+                }
                 if let AgentEvent::Reply { text, .. } = &event
                     && !quiet
+                    && !voice.end_stream()
                 {
                     let (voice, text) = (voice.clone(), text.clone());
                     // Only what the user is waiting for keeps the microphone open
