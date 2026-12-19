@@ -157,7 +157,7 @@ impl Desktop for BackDesktop {
 
     async fn type_text(&self, text: &str) -> Result<()> {
         let s = self.desk.session().await?;
-        input::type_text(&*s, text).await
+        input::enter_without_clipboard(&*s, text).await
     }
 
     async fn key(&self, chord: &Chord) -> Result<()> {

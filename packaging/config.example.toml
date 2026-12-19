@@ -6,6 +6,9 @@ provider = "anthropic"          # demo | anthropic | openai | gemini
 model = ""                      # empty = provider default (see docs/PROVIDERS.md)
 endpoint = ""                   # e.g. "http://localhost:11434/v1" for Ollama (provider = "openai")
 max_tokens = 1024
+effort = ""                     # how much it thinks: "" (provider default) | none | minimal | low | medium | high | xhigh | max
+                                #   lower = faster and cheaper; may misread hard screens more often
+priority = false                # pay more for faster processing (OpenAI priority tier, Anthropic fast mode)
 
 [voice]
 mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | live (speech-to-speech API)

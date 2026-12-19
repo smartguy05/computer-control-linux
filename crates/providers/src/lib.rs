@@ -35,10 +35,11 @@ pub fn chat_model(config: &ModelConfig, api_key: Option<String>) -> Result<Arc<d
     };
     let model = config.model_id().to_string();
     let endpoint = (!config.endpoint.is_empty()).then(|| config.endpoint.clone());
+    let tuning = config.tuning();
     Ok(match config.provider {
         ProviderKind::Demo => Arc::new(demo::DemoModel),
         ProviderKind::Anthropic => {
-            Arc::new(anthropic::Anthropic::new(need_key()?, model, endpoint))
+            Arc::new(anthropic::Anthropic::new(need_key()?, model, endpoint).with_tuning(tuning))
         }
         // Local OpenAI-compatible servers often need no key.
         ProviderKind::OpenAi => {
@@ -47,9 +48,11 @@ pub fn chat_model(config: &ModelConfig, api_key: Option<String>) -> Result<Arc<d
             } else {
                 need_key()?
             };
-            Arc::new(openai::OpenAi::new(key, model, endpoint))
+            Arc::new(openai::OpenAi::new(key, model, endpoint).with_tuning(tuning))
         }
-        ProviderKind::Gemini => Arc::new(gemini::Gemini::new(need_key()?, model, endpoint)),
+        ProviderKind::Gemini => {
+            Arc::new(gemini::Gemini::new(need_key()?, model, endpoint).with_tuning(tuning))
+        }
     })
 }
 

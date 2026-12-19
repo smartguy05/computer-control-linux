@@ -40,6 +40,9 @@ impl Voice {
                 return;
             }
         };
+        // Talk button or key: a soft tock says it is listening, so the user need not
+        // look at the pill. It is quiet and short; whisper ignores it.
+        self.chime(tones::listening());
         self.command(
             &mut rx,
             Vec::new(),
@@ -79,6 +82,7 @@ impl Voice {
                     }
                 };
                 let mut clip = record_utterance_with(rx, vad, wait, on_frame).await?;
+                let speech_end = Instant::now();
                 if let Some(mut samples) = prefix.take().filter(|p| !p.is_empty()) {
                     samples.extend(clip.samples);
                     clip = AudioClip {
@@ -86,7 +90,12 @@ impl Voice {
                         sample_rate: clip.sample_rate,
                     };
                 }
-                self.hear(rx, clip).await
+                let text = self.hear(rx, clip).await;
+                tracing::info!(
+                    "voice timing: speech end to transcript {} ms",
+                    speech_end.elapsed().as_millis()
+                );
+                text
             }
             .await;
             self.state(self.rest_state());
@@ -121,7 +130,13 @@ impl Voice {
         if gate::confident(score, self.cfg.voice.wake_threshold) {
             return true;
         }
-        match verifier.transcribe(heard).await {
+        let started = Instant::now();
+        let checked = verifier.transcribe(heard).await;
+        tracing::info!(
+            "voice timing: wake word check {} ms",
+            started.elapsed().as_millis()
+        );
+        match checked {
             Ok(t) if gate::heard_phrase(&t, phrase) => true,
             Ok(t) => {
                 tracing::info!(

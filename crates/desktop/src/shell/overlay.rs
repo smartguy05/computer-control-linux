@@ -70,6 +70,11 @@ pub trait Overlay {
     fn windows(&self) -> zbus::Result<String>;
     /// v5: the sensitive apps and what is allowed now (JSON), for the pill's menu.
     fn set_privacy(&self, apps: &str) -> zbus::Result<()>;
+    /// v6: save what is on the clipboard and put `text` there, for a paste. The
+    /// saved content comes back with `PasteEnd` (or by itself after a few seconds).
+    fn paste_begin(&self, text: &str) -> zbus::Result<()>;
+    /// v6: put back what `PasteBegin` saved.
+    fn paste_end(&self) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn stop(&self) -> zbus::Result<()>;
@@ -96,6 +101,8 @@ pub const CARDS_VERSION: u32 = 3;
 pub const MARKS_VERSION: u32 = 4;
 /// First extension version with `Windows` and `SetPrivacy` (hidden apps).
 pub const PRIVACY_VERSION: u32 = 5;
+/// First extension version with `PasteBegin` and `PasteEnd` (the clipboard).
+pub const CLIPBOARD_VERSION: u32 = 6;
 
 /// Something the user did in the overlay.
 #[derive(Debug, Clone, PartialEq)]

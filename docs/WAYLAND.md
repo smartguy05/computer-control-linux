@@ -57,5 +57,11 @@ The portal identifies host apps by their systemd scope or `.desktop` file. That 
 systemd unit.
 
 ## Fallback hotkey
+The talk key is Super+Alt+Space (`[ui] hotkey`; the GNOME dialog can change it). A press starts
+listening with a soft tock, the recording ends when you go quiet, and a second press cancels. The
+wake word is not needed and is paused meanwhile. GlobalShortcuts needs an app ID: the daemon registers
+as `dev.cclinux.Assistant` (`portal::register_app`) before any portal call, so this also works when
+`cclinux run` is started from a terminal. The journal says `global shortcut ready` when it is bound.
+
 If GlobalShortcuts is not available, add a GNOME custom shortcut (Settings → Keyboard → Custom
-Shortcuts) that runs `cclinux toggle`.
+Shortcuts) that runs `cclinux talk` (talk) or `cclinux toggle` (show or hide the panel).

@@ -7,3 +7,10 @@
 - The picture card is chrome (`addTopChrome`, reactive) and is dragged with `global.stage.grab(actor)`; dragging cannot be tried in the headless harness. **Unverified** on a real session.
 - 2026-12-18: a click on the shield button left the pill following the pointer. The pill started a drag on any press and waited for a bubbling `button-release-event`, which a button (or the caption) keeps to itself. `Drag` in `pointer.js` now never starts on a button, entry, the menu or cards, ends on the release in the capture phase, and ends on any motion with no button held. **Unverified** with a real pointer (the headless harness has none); the same goes for `OutsideClick` and `Tooltip`.
 - The shell gets no event for a click on a client window, so `OutsideClick` reads `global.get_pointer()` every 60 ms while the menu or text box is open. A click shorter than that can be missed.
+- 2026-12-18: **the OOM that killed the user's session came from `clipboard.js`** (v6 paste restore). Keeping
+  the `GLib.Bytes` from `St.Clipboard.get_content`'s callback and passing it to `set_content` later made
+  gnome-shell allocate without bound (2 GB in ~3 s, reproduced under a cap). Fix: copy it in the callback
+  (`Uint8Array.from(bytes.toArray())`) and restore with `new GLib.Bytes(copy)`; saved content capped at 64 MB.
+  Verified capped: text restore, two begins, 5 s self-restore, 7 B and 1 MB `image/png` restore, RSS flat.
+  **Always run harness shells capped**: `systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=0 ./harness.sh`,
+  use `gdbus call -t 10` (`timeout` cannot run a shell function, so `timeout 10 ev …` silently does nothing).

@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 
 export const BUS_NAME = 'dev.cclinux.Overlay';
 export const OBJECT_PATH = '/dev/cclinux/Overlay';
-export const VERSION = 5;
+export const VERSION = 6;
 
 const XML = `
 <node>
@@ -53,6 +53,8 @@ const XML = `
     </method>
     <method name="Windows"><arg type="s" name="windows_json" direction="out"/></method>
     <method name="SetPrivacy"><arg type="s" name="apps_json" direction="in"/></method>
+    <method name="PasteBegin"><arg type="s" name="text" direction="in"/></method>
+    <method name="PasteEnd"/>
     <signal name="Stop"/>
     <signal name="Talk"/>
     <signal name="Decided"><arg type="t" name="id"/><arg type="s" name="decision"/></signal>
@@ -95,6 +97,13 @@ export class OverlayService {
     ShowImage(id, path, title) { this._handler.showImage(id, path, title); }
     Windows() { return this._handler.windows(); }
     SetPrivacy(apps) { this._handler.setPrivacy(apps); }
+    // Answered once the clipboard holds the text, so the app's paste key finds it.
+    PasteBeginAsync([text], invocation) {
+        this._handler.pasteBegin(text).then(
+            () => invocation.return_value(null),
+            e => invocation.return_dbus_error('dev.cclinux.Overlay1.Error', `${e}`));
+    }
+    PasteEnd() { this._handler.pasteEnd(); }
 
     emit(name, signature = null, args = null) {
         const params = signature ? new GLib.Variant(signature, args) : null;

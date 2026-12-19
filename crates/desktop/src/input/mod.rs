@@ -1,6 +1,7 @@
 //! Input injection helpers, shared by the portal session (the user's desktop) and
 //! the back desk (Mutter's own RemoteDesktop API).
 
+pub mod entry;
 pub mod keysym;
 
 use cc_core::Result;
@@ -47,6 +48,28 @@ pub async fn type_text(k: &(impl Keys + Sync), text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Type `text` line by line, with Shift+Enter between lines, so a chat box or a
+/// form is not submitted halfway (used where the clipboard is not available).
+pub async fn type_lines(k: &(impl Keys + Sync), text: &str) -> Result<()> {
+    let newline = cc_core::action::keys::parse_chord("shift+return").expect("a valid chord");
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            chord(k, &newline).await?;
+        }
+        type_text(k, line).await?;
+    }
+    Ok(())
+}
+
+/// Enter `text` without the clipboard: line by line when it has line breaks.
+pub async fn enter_without_clipboard(k: &(impl Keys + Sync), text: &str) -> Result<()> {
+    let text = entry::normalize(text);
+    match entry::plan_entry(&text, false) {
+        entry::Entry::Lines => type_lines(k, &text).await,
+        _ => type_text(k, &text).await,
+    }
+}
+
 /// Wheel steps for a scroll of `pixels` (positive scrolls up, ≈ 100 px per step).
 pub fn scroll_steps(pixels: i32) -> i32 {
     -(pixels.signum() * ((pixels.abs() + 50) / 100).max(1))
@@ -85,6 +108,24 @@ mod tests {
         let log = Log::default();
         type_text(&log, "ab").await.unwrap();
         assert_eq!(log.0.lock().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn lines_are_joined_with_shift_enter() {
+        let log = Log::default();
+        enter_without_clipboard(&log, "a\r\nb").await.unwrap();
+        let ev = log.0.lock().unwrap().clone();
+        let ret = keysym::char_keysym('\n');
+        // a, shift down, return down/up, shift up, b: no bare Return.
+        assert_eq!(ev.len(), 2 + 4 + 2);
+        assert_eq!(ev.iter().filter(|(s, p)| *s == ret && *p).count(), 1);
+        assert_eq!(
+            ev[2],
+            (
+                keysym::modifier(cc_core::action::keys::Modifier::Shift),
+                true
+            )
+        );
     }
 
     #[test]

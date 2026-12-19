@@ -14,7 +14,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | clicks land in the wrong place | scaling or multi-monitor; check the monitor `doctor --input` reports and file a bug in `.memories/bugs/` |
 | typed characters wrong or missing | non-keymap Unicode keysyms may be ignored by Mutter; use plain ASCII or paste |
 | no tray icon | `sudo apt install gnome-shell-extension-appindicator` and enable it in Extensions |
-| hotkey does nothing | accept the GNOME shortcut dialog (the log may say "An app id is required": GNOME refused it), or bind `cclinux toggle` as a custom shortcut |
+| hotkey does nothing | look for `global shortcut ready` or `portals:` in `journalctl --user -b \| grep cclinux`; accept the GNOME shortcut dialog. "An app id is required" means the app id registration failed (is `dev.cclinux.Assistant.desktop` installed?). Otherwise bind `cclinux talk` as a custom shortcut |
 | `toggle`: "is cclinux running?" | start `cclinux run` (or install with `--autostart`) |
 | no mic or speaker | `pactl list short sources` / `sinks`; check the default device in Settings → Sound |
 | STT empty | check `whisper_bin` and `whisper_model` paths (`scripts/download-models.sh`) |
@@ -38,6 +38,8 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | reminders come as notifications, not cards | the overlay loaded is older than v3 (the log says `overlay extension v1`): `scripts/install-extension.sh`, then log out and in |
 | a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |
 | "background tasks are off" for a scheduled task | needs `[background] enabled`, `screen_context` and `allow_actions` |
+| slow to start after you speak | `journalctl --user -b -t cclinux \| grep timing`: `voice timing` is the transcript and checks, `step 1 timing` the screenshot and model. A slow model: `[model] effort = "low"` (or `priority = true`, which costs more) |
+| pasted text appears typed instead | the overlay is older than v6: reinstall it and log out and in |
 | higher API cost than expected | `grep tokens` in the log. Lower `core_chars` / `match_chars`, or set `learn_model` |
 | 401/403 | `cclinux key status`; re-run `cclinux key set <provider>` |
 | 404 model not found | model IDs change; set `[model] model` to a current one (docs/PROVIDERS.md) |
@@ -50,9 +52,12 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
 4. `cclinux ask --screen --act "open the Activities overview"` proposes `key super`; confirm it and the
    overview opens.
 5. Click accuracy: ask it to click a named button on 100 % and 200 % scaling, and on a second monitor.
-6. Typing: `type` with `héllo – 你好` in gedit.
+6. Typing: `type` with `héllo – 你好` in gedit (pasted). Paste: copy something, then "paste a three-line
+   note into Text Editor" and the same in Ptyxis (Ctrl+Shift+V); afterwards your copied text, or a copied
+   screenshot, is still on the clipboard.
 7. Scroll ±400 in Firefox.
-8. Panel: hotkey toggles; Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
+8. Talk key: Super+Alt+Space plays a tock, you speak, the command runs; a second press cancels; the
+   journal says `global shortcut ready`. Panel: Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
 9. Pipeline voice: mic button → speak → the reply is spoken while the pill shows only the dot. The
    transcript button appears and opens what you said and the reply. Stop interrupts the reply.
    Hands-free (`wake = true`):

@@ -5,8 +5,10 @@ mod image;
 mod load;
 mod model;
 mod privacy;
+mod tuning;
 
 pub use image::{ImageConfig, ImageProvider};
 pub use load::{config_dir, config_path, data_dir, load, load_from, save_to};
 pub use model::*;
 pub use privacy::PrivacyConfig;
+pub use tuning::{Effort, Tuning};

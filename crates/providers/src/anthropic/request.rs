@@ -32,6 +32,26 @@ pub fn build_body(model: &str, req: &StepRequest) -> Value {
     })
 }
 
+/// Add the speed settings: `output_config.effort`, and `speed: "fast"` (fast mode,
+/// premium price; only some models have it, see `Anthropic::complete`).
+pub fn apply_tuning(body: &mut Value, t: cc_core::config::Tuning) {
+    use cc_core::config::Effort;
+    let effort = match t.effort {
+        Effort::Default => None,
+        Effort::None | Effort::Minimal | Effort::Low => Some("low"),
+        Effort::Medium => Some("medium"),
+        Effort::High => Some("high"),
+        Effort::Xhigh => Some("xhigh"),
+        Effort::Max => Some("max"),
+    };
+    if let Some(e) = effort {
+        body["output_config"] = json!({"effort": e});
+    }
+    if t.priority {
+        body["speed"] = json!("fast");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +81,23 @@ mod tests {
         let last = &body["messages"][2]["content"];
         assert_eq!(last[0]["source"]["data"], "AQID");
         assert_eq!(last[1]["text"], "now");
+    }
+
+    #[test]
+    fn tuning_sets_effort_and_fast_mode() {
+        use cc_core::config::{Effort, Tuning};
+        let req = StepRequest::text("sys", "hi");
+        let mut b = build_body("m", &req);
+        apply_tuning(&mut b, Tuning::default());
+        assert!(b.get("output_config").is_none() && b.get("speed").is_none());
+        apply_tuning(
+            &mut b,
+            Tuning {
+                effort: Effort::Minimal,
+                priority: true,
+            },
+        );
+        assert_eq!(b["output_config"]["effort"], "low");
+        assert_eq!(b["speed"], "fast");
     }
 }

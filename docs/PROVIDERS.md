@@ -50,6 +50,23 @@ Override with `live_model` and `live_voice`. Claude has no speech-to-speech API,
   it, so OpenAI caches it by itself (prompts over 1,024 tokens). Anthropic needs `cache_control`, which is not sent yet.
 - Error bodies are shortened and `key=` query values are redacted before logging.
 
+## Speed (`[model] effort`, `priority`)
+`core/src/config/tuning.rs`; each provider maps them in its `request.rs` (`apply_tuning`):
+
+- `effort` (empty = the provider's default):
+  - OpenAI: `reasoning_effort` (`max` is sent as `xhigh`), official API only.
+  - Anthropic: `output_config.effort` (`none` and `minimal` are sent as `low`).
+  - Gemini: `generationConfig.thinkingConfig.thinkingLevel` (`MINIMAL`…`HIGH`; `xhigh` and `max` are sent as `HIGH`).
+    Gemini 2.5 models take a token budget instead and may reject it.
+- `priority = true` costs more:
+  - OpenAI: `service_tier: "priority"`, official API only.
+  - Anthropic: `speed: "fast"` (fast mode, only some models). If it is refused, that request is sent again at
+    standard speed, and fast mode is not asked for again until restart.
+  - Gemini: no such option; a log line says so.
+- Each step logs where its time went: `step 1 timing: context …, screenshot …, model …, act … (total …)`, and
+  the voice side `voice timing: speech end to transcript …`, `wake word check …`, `follow-up check …`.
+  Compare them with `journalctl --user -b | grep timing`.
+
 ## Pictures (`generate_image`)
 | `[image] provider` | Default model | API |
 |---|---|---|

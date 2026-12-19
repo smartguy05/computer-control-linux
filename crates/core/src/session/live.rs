@@ -74,7 +74,7 @@ pub fn declarations(tool_names: &[&str]) -> Vec<Value> {
                    "action": {"type": "string", "enum": ["point","highlight","annotate","click","scroll","type","key"]},
                    "x": {"type": "number"}, "y": {"type": "number"},
                    "width": {"type": "number"}, "height": {"type": "number"},
-                   "text": {"type": "string", "description": "text to type, or a key chord like ctrl+l"},
+                   "text": {"type": "string", "description": "text to type (up to 4000 characters, \\n for new lines; long text is pasted), or a key chord like ctrl+l"},
                    "pixels": {"type": "integer", "description": "scroll amount, positive is up"},
                    "button": {"type": "string", "enum": ["left","right","middle"]},
                    "double": {"type": "boolean"},

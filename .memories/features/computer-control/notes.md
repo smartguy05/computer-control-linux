@@ -18,3 +18,6 @@
 - Background: start + failure + hand-off spoken; a review step is asked aloud (`say` as a yes/no
   question, fallback in `confirm.rs` `review_question`) and a short "yes"/"no"
   (`background::approval`) answers it when exactly one background review waits.
+
+- 2026-12-18: no review card for long/multi-line `type` (planned, dropped): under `risky` it would add the
+  countdown to every paste, against the speed goal. Enter after typing is still reviewed.

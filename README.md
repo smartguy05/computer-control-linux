@@ -54,13 +54,15 @@ consent dialogs.
 
 | What | How |
 |---|---|
-| Show/hide the panel | `Super+Alt+Space` (GlobalShortcuts portal) or `cclinux toggle` |
+| Show/hide the panel | `cclinux toggle` (or `Super+Alt+Space` when voice is off) |
 | Stop everything | `Super+Alt+Escape` or `cclinux stop` |
-| Talk | the mic button on the pill or in the panel, `cclinux talk`, or say your wake word |
+| Talk | `Super+Alt+Space` (a soft tock, then speak; it ends when you go quiet, press again to cancel), the mic button on the pill or in the panel, `cclinux talk`, or say your wake word |
 | One-off question in a terminal | `cclinux ask "what is 17% of 2300?"` |
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
 | Let it act (confirmed per step) | `cclinux ask --screen --act "open a new tab in Firefox"` |
 | Be shown how | "Show me how to change the wallpaper": arrows, boxes and labels over the screen (needs the overlay) |
+| Enter long text | "Paste this paragraph into my email": long, multi-line or non-ASCII text is pasted through the clipboard (needs the overlay), and what you had copied is put back |
+| Make it quicker | `[model] effort = "low"` (less thinking, cheaper) and `priority = true` (costs more); `journalctl --user -b -t cclinux \| grep timing` shows where the time goes |
 | Read one monitor closely | "Read the small text on my right monitor": it looks at that monitor alone, at full detail |
 | Make a picture | "Make a picture of a red fox in snow" (needs an OpenAI or Gemini key; `[image]` in the config) |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |

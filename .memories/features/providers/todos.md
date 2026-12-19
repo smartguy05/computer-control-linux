@@ -6,3 +6,5 @@
 - [ ] Streaming responses (SSE) so `done` messages can start TTS earlier
 - [ ] Native tool calling instead of the JSON-in-text action protocol (optional, per provider)
 - [ ] Prompt caching for the static system prompt on Anthropic
+- [ ] Try `[model] effort = "low"` and `priority = true` on real requests; compare the `step N timing` model times
+      and screen accuracy, then decide whether a lower default belongs in the user's config.

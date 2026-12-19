@@ -67,6 +67,10 @@ pub struct ModelConfig {
     /// Override the API base URL (e.g. a local OpenAI-compatible server).
     pub endpoint: String,
     pub max_tokens: u32,
+    /// How much the model thinks; empty = the provider's default.
+    pub effort: super::Effort,
+    /// Pay for faster processing (OpenAI priority, Anthropic fast mode).
+    pub priority: bool,
 }
 
 impl Default for ModelConfig {
@@ -76,11 +80,21 @@ impl Default for ModelConfig {
             model: String::new(),
             endpoint: String::new(),
             max_tokens: 1024,
+            effort: super::Effort::Default,
+            priority: false,
         }
     }
 }
 
 impl ModelConfig {
+    /// The speed settings for the provider.
+    pub fn tuning(&self) -> super::Tuning {
+        super::Tuning {
+            effort: self.effort,
+            priority: self.priority,
+        }
+    }
+
     /// The model id to use.
     pub fn model_id(&self) -> &str {
         if self.model.is_empty() {
