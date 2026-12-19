@@ -16,6 +16,7 @@ mod http;
 pub mod image;
 pub mod openai;
 pub mod realtime;
+mod sse;
 
 use cc_core::config::{LiveProvider, ModelConfig, ProviderKind, VoiceConfig};
 use cc_core::traits::{ChatModel, RealtimeModel};

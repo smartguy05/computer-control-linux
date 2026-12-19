@@ -24,6 +24,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | it cuts you off when you pause to think | raise `voice.long_pause_ms` (default 1600; applies after 2 s of talking). `voice.silence_ms` is the pause that ends a short command |
 | it keeps listening while a video or other people talk | sound under about a third of your own level is treated as a pause; move the mic closer or turn the other sound down. `CCLINUX_LOG=info` shows `the user went on talking` each time a command is extended |
 | a real follow-up was ignored | say the name first ("Juniper, …"), which skips the check |
+| a reply sounds choppy, or speaking starts late | replies are spoken as the model writes them: `CCLINUX_LOG=info` shows `answer began N ms into the model call` and `voice timing: first audio N ms …`. `stream_replies = false` under `[voice]` waits for the whole reply again |
 | no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
 | it never says "I'll remember that …" | set `learn = true` under `[memory]`; look at `cclinux memory list`. Temporary things, to-dos and secrets are not kept on purpose |
@@ -34,6 +35,8 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | a hidden app is not blurred | its ID does not match: compare with the pill's shield menu (**Hide** it there), or look for its `.desktop` file name. Banners, the overview and Alt+Tab are never blurred (docs/PRIVACY.md) |
 | "blocked: … is hidden by the user" | you hid that app; **Allow once** on the card, or show it from the shield menu |
 | no shield button on the pill | the overlay loaded is older than v5; reinstall it and log out and in |
+| a picture card's buttons do nothing, or clicks stop working after a picture appears | the overlay loaded predates the fix (2026-12-18): `scripts/install-extension.sh`, then log out and in. Until then, click once on the picture itself to let go of the pointer |
+| the pill keeps saying "Thinking…" after a request finished | same: an older overlay left the last status caption up; reinstall it and log out and in |
 | no arrows or floating pictures, only single highlights | the overlay loaded is older than v4 (the log says `overlay extension v3`): `scripts/install-extension.sh`, then log out and in |
 | reminders come as notifications, not cards | the overlay loaded is older than v3 (the log says `overlay extension v1`): `scripts/install-extension.sh`, then log out and in |
 | a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |

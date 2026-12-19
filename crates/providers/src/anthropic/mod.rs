@@ -2,6 +2,7 @@
 
 mod request;
 mod response;
+mod stream;
 
 pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
@@ -11,6 +12,7 @@ use async_trait::async_trait;
 use cc_core::Result;
 use cc_core::config::ProviderKind;
 use cc_core::traits::{ChatModel, StepRequest};
+use std::sync::atomic::Ordering;
 
 pub const DEFAULT_BASE: &str = "https://api.anthropic.com";
 pub const API_VERSION: &str = "2023-06-01";
@@ -47,11 +49,60 @@ impl Anthropic {
     }
 
     async fn post(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
-        let headers = [
+        http::post_json(&format!("{}/v1/messages", self.base), &self.headers(), body).await
+    }
+
+    fn headers(&self) -> [(&'static str, String); 2] {
+        [
             ("x-api-key", self.key.clone()),
             ("anthropic-version", API_VERSION.to_string()),
-        ];
-        http::post_json(&format!("{}/v1/messages", self.base), &headers, body).await
+        ]
+    }
+
+    /// The request body and the speed settings it asks for.
+    fn body(&self, request: &StepRequest) -> (serde_json::Value, cc_core::config::Tuning) {
+        let mut body = build_body(&self.model, request);
+        let mut tuning = self.tuning;
+        tuning.priority &= !self.fast_refused.load(Ordering::Relaxed);
+        apply_tuning(&mut body, tuning);
+        (body, tuning)
+    }
+
+    /// Fast mode was refused: stop asking for it, here and from now on.
+    fn refuse_fast(&self, body: &mut serde_json::Value, e: &cc_core::CoreError) {
+        tracing::warn!("fast mode refused ({e}); using standard speed from now on");
+        self.fast_refused.store(true, Ordering::Relaxed);
+        if let Some(b) = body.as_object_mut() {
+            b.remove("speed");
+        }
+    }
+
+    async fn post_stream(
+        &self,
+        body: &serde_json::Value,
+        reply: &mut stream::Reply,
+        on_text: &mut (dyn for<'s> FnMut(&'s str) + Send),
+    ) -> Result<()> {
+        let url = format!("{}/v1/messages", self.base);
+        http::post_sse(&url, &self.headers(), body, &mut |event| {
+            if let Some(text) = reply.on_event(event)? {
+                on_text(&text);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    fn log_usage(&self, u: &serde_json::Value) {
+        http::log_tokens(
+            &self.name(),
+            // Counted apart from the cached ones, unlike elsewhere.
+            &(u["input_tokens"].as_u64().unwrap_or(0)
+                + u["cache_read_input_tokens"].as_u64().unwrap_or(0))
+            .into(),
+            &u["cache_read_input_tokens"],
+            &u["output_tokens"],
+        );
     }
 }
 
@@ -64,34 +115,38 @@ impl ChatModel for Anthropic {
         catalog::supports_vision(ProviderKind::Anthropic, &self.model)
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
-        use std::sync::atomic::Ordering;
-        let mut body = build_body(&self.model, request);
-        let mut tuning = self.tuning;
-        tuning.priority &= !self.fast_refused.load(Ordering::Relaxed);
-        apply_tuning(&mut body, tuning);
+        let (mut body, tuning) = self.body(request);
         let reply = match self.post(&body).await {
             // Only some models have fast mode, and its capacity is separate: on a
             // refusal, ask again at standard speed and stop asking for it.
             Err(e) if tuning.priority => {
-                tracing::warn!("fast mode refused ({e}); using standard speed from now on");
-                self.fast_refused.store(true, Ordering::Relaxed);
-                if let Some(b) = body.as_object_mut() {
-                    b.remove("speed");
-                }
+                self.refuse_fast(&mut body, &e);
                 self.post(&body).await?
             }
             r => r?,
         };
-        let u = &reply["usage"];
-        http::log_tokens(
-            &self.name(),
-            // Counted apart from the cached ones, unlike elsewhere.
-            &(u["input_tokens"].as_u64().unwrap_or(0)
-                + u["cache_read_input_tokens"].as_u64().unwrap_or(0))
-            .into(),
-            &u["cache_read_input_tokens"],
-            &u["output_tokens"],
-        );
+        self.log_usage(&reply["usage"]);
         extract_text(&reply)
+    }
+
+    async fn complete_streaming(
+        &self,
+        request: &StepRequest,
+        on_text: &mut (dyn for<'s> FnMut(&'s str) + Send),
+    ) -> Result<String> {
+        let (mut body, tuning) = self.body(request);
+        body["stream"] = true.into();
+        let mut reply = stream::Reply::default();
+        match self.post_stream(&body, &mut reply, on_text).await {
+            // As in `complete`, but only if nothing was handed out yet.
+            Err(e) if tuning.priority && reply.text.is_empty() => {
+                self.refuse_fast(&mut body, &e);
+                reply = stream::Reply::default();
+                self.post_stream(&body, &mut reply, on_text).await?;
+            }
+            r => r?,
+        }
+        self.log_usage(&reply.usage);
+        reply.finish()
     }
 }

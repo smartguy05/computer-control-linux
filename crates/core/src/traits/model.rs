@@ -65,4 +65,17 @@ pub trait ChatModel: Send + Sync {
     fn supports_vision(&self) -> bool;
     /// Run one step and return the raw reply text.
     async fn complete(&self, request: &StepRequest) -> Result<String>;
+
+    /// Run one step, handing each piece of the reply to `on_text` as it arrives,
+    /// and return the whole reply. Providers that cannot stream use the default:
+    /// the whole reply as one piece.
+    async fn complete_streaming(
+        &self,
+        request: &StepRequest,
+        on_text: &mut (dyn for<'s> FnMut(&'s str) + Send),
+    ) -> Result<String> {
+        let reply = self.complete(request).await?;
+        on_text(&reply);
+        Ok(reply)
+    }
 }

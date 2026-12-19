@@ -2,9 +2,11 @@
 
 mod espeak;
 mod piper;
+mod sentences;
 
 pub use espeak::Espeak;
 pub use piper::Piper;
+pub use sentences::Sentences;
 
 use async_trait::async_trait;
 use cc_core::Result;

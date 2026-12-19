@@ -231,12 +231,27 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
     let parts = Parts::new(&cfg)?;
     let mut agent = parts.agent(Arc::new(TerminalConfirmer));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    // In a terminal the answer appears as it is written; piped, it comes whole.
+    let live = std::io::IsTerminal::is_terminal(&std::io::stdout());
     let printer = tokio::spawn(async move {
         let mut turns = crate::memory::TurnLog::default();
         let mut turn = None;
+        let mut streamed = false;
         while let Some(e) = rx.recv().await {
             turn = turns.on_event(&e).or(turn);
             match e {
+                AgentEvent::ReplyDelta { text, .. } if live => {
+                    use std::io::Write;
+                    print!("{text}");
+                    let _ = std::io::stdout().flush();
+                    streamed = true;
+                }
+                AgentEvent::ReplyAbandoned { .. } if streamed => {
+                    println!();
+                    eprintln!("(that answer was rejected; asking again)");
+                    streamed = false;
+                }
+                AgentEvent::Reply { .. } if streamed => println!(),
                 AgentEvent::Status { text, .. } => eprintln!("… {text}"),
                 AgentEvent::Executed { action, .. } => eprintln!("✓ {}", action.label()),
                 AgentEvent::Skipped { action, .. } => eprintln!("skipped {}", action.label()),
@@ -254,12 +269,15 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
                 _ => {}
             }
         }
-        turn
+        (turn, streamed)
     });
     let result = agent.run_turn(0, text, &tx, &CancelFlag::new()).await;
     drop(tx);
-    let turn = printer.await.ok().flatten();
-    println!("{}", result?);
+    let (turn, streamed) = printer.await.unwrap_or_default();
+    let answer = result?;
+    if !streamed {
+        println!("{answer}");
+    }
     if let (Some(memory), Some(turn), true) = (parts.memory, turn, cfg.memory.learn) {
         let model = crate::memory::learning_model(&cfg, &parts.model);
         let learner = crate::memory::Learner::new(memory, model);

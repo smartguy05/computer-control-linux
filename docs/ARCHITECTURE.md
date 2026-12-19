@@ -116,13 +116,24 @@ Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance, `l
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` →
 speaker. Stop, `Esc Esc` or the wake word interrupt it at once.
 
+With `voice.stream_replies` (default on) the answer starts before the model has finished writing it:
+```text
+provider SSE ─► ChatModel::complete_streaming ─► action::DoneMessage (the "message" of a done, decoded)
+  ─► AgentEvent::ReplyDelta ─┬─ Voice::reply_delta ─► voice/stream.rs: first sentence alone, then the
+                             │                        rest in batches ─► TextToSpeech::stream ─► speaker
+                             └─ pill caption and panel row grow in place
+```
+Only the primary assistant's `done` answers stream (extra and background assistants answer whole). A reply that then fails to parse sends `ReplyAbandoned`: speech
+stops and the caption is cleared, and the retry's answer comes as usual. The `Reply` that ends a
+streamed answer is not spoken a second time.
+
 The microphone is one long-lived `MicHub` (`audio/io/hub.rs`), so Bluetooth headsets are not switched
 into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 - `listen.rs`: the hands-free loop. rustpotter hears the wake word, unprompted whisper double-checks
   look-alikes (`gate::heard_phrase`), and recording starts at once with 800 ms of pre-roll, so
   "Juniper, open my email" works in one breath. `gate::strip_wake` removes the name. `cue.rs` plays a
   soft tock only if the user pauses after the name.
-- `speak.rs`: replies and narration share one queue.
+- `speak.rs`: replies and narration share one queue. `stream.rs` feeds it a reply as it is written.
 - `follow_up.rs`: `Voice::finish` ends a request. It speaks the reply, if any, and then opens the
   **follow-up window** for `follow_up_ms` (default 30 s), also when nothing was said (a file opened). The voice state is `FollowUp` meanwhile, so no wake word is needed.
 - `Voice::hear` (`follow_up.rs`) transcribes a recording. If the user went on talking meanwhile

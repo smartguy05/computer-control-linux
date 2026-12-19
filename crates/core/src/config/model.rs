@@ -146,6 +146,9 @@ pub struct VoiceConfig {
     pub mode: VoiceMode,
     /// Speak replies aloud.
     pub speak_replies: bool,
+    /// Ask the model to stream its reply, so a spoken answer starts with its first
+    /// sentence and the caption grows as it is written.
+    pub stream_replies: bool,
     /// Also say what is happening out of sight ("Searching the web for …",
     /// "Working on that in the background").
     pub narrate: bool,
@@ -203,6 +206,7 @@ impl Default for VoiceConfig {
         Self {
             mode: VoiceMode::Pipeline,
             speak_replies: true,
+            stream_replies: true,
             narrate: true,
             whisper_bin: "whisper-cli".into(),
             whisper_model: "~/.local/share/cclinux/models/ggml-base.en.bin".into(),

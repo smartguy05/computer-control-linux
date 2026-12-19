@@ -81,7 +81,20 @@ impl Bridge {
                 message.clone(),
             )],
             AgentEvent::Skipped { .. } => vec![Call::Caption("status", "Skipped.".into())],
-            AgentEvent::Reply { text, .. } => vec![Call::Caption("assistant", text.clone())],
+            // The pill keeps one reply and each caption replaces it, so a reply
+            // still being written grows in place.
+            AgentEvent::ReplyDelta { text, .. } => {
+                self.partial.push_str(text);
+                vec![Call::Caption("assistant", self.partial.clone())]
+            }
+            AgentEvent::ReplyAbandoned { .. } => {
+                self.partial.clear();
+                vec![Call::Caption("assistant", String::new())]
+            }
+            AgentEvent::Reply { text, .. } => {
+                self.partial.clear();
+                vec![Call::Caption("assistant", text.clone())]
+            }
             AgentEvent::Error { message, .. } => vec![Call::Caption("notice", message.clone())],
             AgentEvent::Finished { .. } => {
                 self.busy = self.busy.saturating_sub(1);
@@ -192,5 +205,39 @@ mod tests {
             vec![]
         );
         assert_eq!(Bridge::new(3).map(&out(0, &["/p/a.png"])).len(), 1);
+    }
+
+    fn delta(text: &str) -> AgentEvent {
+        AgentEvent::ReplyDelta {
+            worker: 0,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_streamed_reply_grows_then_is_replaced_by_the_answer() {
+        let mut b = Bridge::default();
+        b.agent(&delta("It is "));
+        assert_eq!(
+            b.agent(&delta("sunny.")),
+            vec![Call::Caption("assistant", "It is sunny.".into())]
+        );
+        assert_eq!(
+            b.agent(&AgentEvent::ReplyAbandoned { worker: 0 }),
+            vec![Call::Caption("assistant", String::new())]
+        );
+        assert_eq!(
+            b.agent(&delta("Rain.")),
+            vec![Call::Caption("assistant", "Rain.".into())]
+        );
+        b.agent(&AgentEvent::Reply {
+            worker: 0,
+            text: "Rain.".into(),
+        });
+        // The next reply starts from nothing.
+        assert_eq!(
+            b.agent(&delta("Next")),
+            vec![Call::Caption("assistant", "Next".into())]
+        );
     }
 }

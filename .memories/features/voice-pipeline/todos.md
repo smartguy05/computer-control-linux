@@ -14,3 +14,5 @@
       tap on 2026-12-18, so this is low priority. GlobalShortcuts has Activated/Deactivated for it.
 - [ ] Verify by voice: the Super+Alt+Space tock, tap to talk with the wake loop paused, a second press cancels,
       and the follow-up window still opens after the reply.
+- [ ] Verify streamed replies by voice (2026-12-18): first-audio time with RealtimeTts vs piper, gaps between
+      batches, Stop mid-stream, and the follow-up window after a streamed reply. Compare with `stream_replies = false`.

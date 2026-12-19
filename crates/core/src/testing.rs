@@ -16,6 +16,8 @@ pub struct MockModel {
     replies: Mutex<VecDeque<String>>,
     pub requests: Mutex<Vec<StepRequest>>,
     pub vision: bool,
+    /// Characters per piece when streaming (0: the whole reply at once).
+    pub chunk: usize,
 }
 
 impl MockModel {
@@ -28,7 +30,14 @@ impl MockModel {
             replies: Mutex::new(replies.into_iter().map(Into::into).collect()),
             requests: Mutex::new(Vec::new()),
             vision: true,
+            chunk: 0,
         }
+    }
+
+    /// Stream replies in pieces of `chars` characters.
+    pub fn streaming(mut self, chars: usize) -> Self {
+        self.chunk = chars;
+        self
     }
 
     /// Number of requests made so far.
@@ -52,6 +61,22 @@ impl ChatModel for MockModel {
             .unwrap()
             .pop_front()
             .ok_or_else(|| CoreError::Model("mock ran out of replies".into()))
+    }
+    async fn complete_streaming(
+        &self,
+        request: &StepRequest,
+        on_text: &mut (dyn for<'s> FnMut(&'s str) + Send),
+    ) -> Result<String> {
+        let reply = self.complete(request).await?;
+        let chars: Vec<char> = reply.chars().collect();
+        let size = match self.chunk {
+            0 => chars.len().max(1),
+            n => n,
+        };
+        for piece in chars.chunks(size) {
+            on_text(&piece.iter().collect::<String>());
+        }
+        Ok(reply)
     }
 }
 

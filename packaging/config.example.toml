@@ -13,6 +13,7 @@ priority = false                # pay more for faster processing (OpenAI priorit
 [voice]
 mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | live (speech-to-speech API)
 speak_replies = true
+stream_replies = true           # start speaking (and show the caption) while the model is still writing
 narrate = true                  # say what happens out of sight ("Searching the web for …")
 whisper_bin = "whisper-cli"
 whisper_model = "~/.local/share/cclinux/models/ggml-base.en.bin"

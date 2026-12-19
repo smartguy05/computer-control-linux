@@ -1,7 +1,8 @@
-//! Google Gemini `generateContent`.
+//! Google Gemini `generateContent` (and `streamGenerateContent` for streamed replies).
 
 mod request;
 mod response;
+mod stream;
 
 pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
@@ -56,16 +57,50 @@ impl ChatModel for Gemini {
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
         let url = format!("{}/models/{}:generateContent", self.base, self.model);
+        let reply = http::post_json(&url, &self.headers(), &self.body(request)).await?;
+        self.log_usage(&reply["usageMetadata"]);
+        extract_text(&reply)
+    }
+
+    async fn complete_streaming(
+        &self,
+        request: &StepRequest,
+        on_text: &mut (dyn for<'s> FnMut(&'s str) + Send),
+    ) -> Result<String> {
+        let url = format!(
+            "{}/models/{}:streamGenerateContent?alt=sse",
+            self.base, self.model
+        );
+        let mut reply = stream::Reply::default();
+        http::post_sse(&url, &self.headers(), &self.body(request), &mut |event| {
+            if let Some(text) = reply.on_event(event)? {
+                on_text(&text);
+            }
+            Ok(())
+        })
+        .await?;
+        self.log_usage(&reply.usage);
+        Ok(reply.text)
+    }
+}
+
+impl Gemini {
+    fn headers(&self) -> [(&'static str, String); 1] {
+        [("x-goog-api-key", self.key.clone())]
+    }
+
+    fn body(&self, request: &StepRequest) -> serde_json::Value {
         let mut body = build_body(request);
         apply_tuning(&mut body, self.tuning);
-        let reply = http::post_json(&url, &[("x-goog-api-key", self.key.clone())], &body).await?;
-        let u = &reply["usageMetadata"];
+        body
+    }
+
+    fn log_usage(&self, u: &serde_json::Value) {
         http::log_tokens(
             &self.name(),
             &u["promptTokenCount"],
             &u["cachedContentTokenCount"],
             &u["candidatesTokenCount"],
         );
-        extract_text(&reply)
     }
 }

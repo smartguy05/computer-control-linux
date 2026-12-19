@@ -62,6 +62,20 @@ impl ChatModel for DemoModel {
     async fn complete(&self, request: &StepRequest) -> Result<String> {
         Ok(reply(request).to_string())
     }
+    /// A few characters at a time, like a real model writing.
+    async fn complete_streaming(
+        &self,
+        request: &StepRequest,
+        on_text: &mut (dyn for<'s> FnMut(&'s str) + Send),
+    ) -> Result<String> {
+        let whole = reply(request).to_string();
+        let chars: Vec<char> = whole.chars().collect();
+        for piece in chars.chunks(6) {
+            on_text(&piece.iter().collect::<String>());
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        }
+        Ok(whole)
+    }
 }
 
 #[cfg(test)]

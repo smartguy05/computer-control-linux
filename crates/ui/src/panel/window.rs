@@ -120,6 +120,9 @@ impl Panel {
             } => self
                 .transcript
                 .add(Kind::Step, &format!("{}{message}", tag(worker))),
+            // A reply still being written grows in place; `Reply` then replaces it.
+            AgentEvent::ReplyDelta { text, .. } => self.transcript.append_partial(&text),
+            AgentEvent::ReplyAbandoned { .. } => self.transcript.discard_partial(),
             AgentEvent::Reply { worker, text } => {
                 if !text.is_empty() {
                     self.transcript

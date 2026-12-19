@@ -10,11 +10,13 @@ mod pace;
 pub mod parse;
 pub mod risk;
 pub mod shape;
+pub mod stream;
 
 pub use kind::ActionKind;
 pub use pace::Pace;
 pub use parse::{extract_json_object, parse_action};
 pub use shape::{MonitorPick, Shape};
+pub use stream::DoneMessage;
 
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};

@@ -11,6 +11,7 @@ mod intent;
 mod listen;
 mod live;
 mod speak;
+mod stream;
 
 use crate::wiring::Parts;
 use cc_audio::MicHub;
@@ -63,6 +64,8 @@ pub struct Voice {
     talking: AtomicBool,
     /// Spoken lines wait here for the one before to finish.
     queue: tokio::sync::Mutex<()>,
+    /// Feeds the reply being spoken while the model writes it (see `stream.rs`).
+    streaming: Mutex<Option<UnboundedSender<String>>>,
     /// Told what the user says in a live session (other requests show up as turns).
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
 }
@@ -135,6 +138,7 @@ impl Voice {
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
             queue: tokio::sync::Mutex::new(()),
+            streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
         })
     }

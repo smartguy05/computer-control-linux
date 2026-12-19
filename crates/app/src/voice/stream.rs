@@ -1,0 +1,174 @@
+//! Speaking a reply while the model is still writing it.
+//!
+//! The daemon hands each `ReplyDelta` to [`Voice::reply_delta`]. The first one starts
+//! a spoken line fed by a channel; the `Reply` closes it ([`Voice::end_stream`]) and
+//! `ReplyAbandoned` cuts it off. [`synthesize`] decides what goes to the voice when:
+//! the first sentence as soon as it is complete, then everything that came in
+//! while that one was being made, in one go. Each call to the voice has a fixed
+//! cost (a process for piper, a round trip for the OpenAI voice), so fewer, longer
+//! pieces play sooner and sound more natural than one call per sentence.
+
+use super::Voice;
+use cc_audio::tts::{Sentences, speakable};
+use cc_core::traits::{AudioClip, TextToSpeech};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, error::TryRecvError};
+
+impl Voice {
+    /// More of the reply being written. Starts speaking it if replies are spoken.
+    pub fn reply_delta(self: &Arc<Self>, text: &str) {
+        if !self.speaks() || self.live_active() {
+            return;
+        }
+        let mut open = self.streaming.lock().unwrap();
+        let tx = open.get_or_insert_with(|| {
+            let (tx, rx) = mpsc::unbounded_channel();
+            // Read now, so a Stop pressed before the line starts still counts.
+            let generation = self.speech.load(Ordering::SeqCst);
+            let voice = self.clone();
+            tokio::spawn(async move { voice.speak_from(rx, true, generation).await });
+            tx
+        });
+        let _ = tx.send(text.to_string());
+    }
+
+    /// The reply is complete. Returns whether it was being spoken as it streamed
+    /// (then it finishes by itself and opens the follow-up window).
+    pub fn end_stream(&self) -> bool {
+        self.streaming.lock().unwrap().take().is_some()
+    }
+
+    /// What was streamed is not the answer after all: stop saying it.
+    pub fn reply_abandoned(&self) {
+        if self.streaming.lock().unwrap().take().is_some() {
+            self.interrupt_speech();
+        }
+    }
+}
+
+/// Synthesize the text arriving on `text` into `audio`, see the module docs.
+/// Returns all the text received.
+pub(super) async fn synthesize(
+    tts: &dyn TextToSpeech,
+    mut text: UnboundedReceiver<String>,
+    audio: UnboundedSender<AudioClip>,
+) -> String {
+    let mut sentences = Sentences::new();
+    let mut ready: Vec<String> = Vec::new();
+    let mut heard = String::new();
+    let mut open = true;
+    loop {
+        // Wait for a whole sentence (or the end), then take whatever else is there.
+        while open && ready.is_empty() {
+            match text.recv().await {
+                Some(piece) => {
+                    heard.push_str(&piece);
+                    ready.extend(sentences.push(&piece));
+                }
+                None => open = false,
+            }
+        }
+        while open {
+            match text.try_recv() {
+                Ok(piece) => {
+                    heard.push_str(&piece);
+                    ready.extend(sentences.push(&piece));
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => open = false,
+            }
+        }
+        if !open {
+            ready.extend(sentences.rest());
+        }
+        if ready.is_empty() {
+            break;
+        }
+        let batch = speakable(&std::mem::take(&mut ready).join(" "));
+        if let Err(e) = tts.stream(&batch, audio.clone()).await {
+            tracing::warn!("text to speech failed: {e}");
+        }
+        if !open {
+            break;
+        }
+    }
+    heard
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use std::sync::Mutex;
+    use tokio::sync::Notify;
+
+    /// Records what it is asked to say; each call takes a moment.
+    #[derive(Default)]
+    struct Recorder {
+        said: Mutex<Vec<String>>,
+        called: Notify,
+    }
+
+    #[async_trait]
+    impl TextToSpeech for Recorder {
+        async fn synthesize(&self, text: &str) -> cc_core::Result<AudioClip> {
+            self.said.lock().unwrap().push(text.to_string());
+            self.called.notify_one();
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            Ok(AudioClip {
+                samples: vec![1; 8],
+                sample_rate: 16_000,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_whole_text_is_said_in_one_go() {
+        let tts = Recorder::default();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (audio, mut clips) = mpsc::unbounded_channel();
+        tx.send("One. Two! **Three**".to_string()).unwrap();
+        drop(tx);
+        let heard = synthesize(&tts, rx, audio).await;
+        assert_eq!(heard, "One. Two! **Three**");
+        assert_eq!(*tts.said.lock().unwrap(), ["One. Two! Three"]);
+        assert!(clips.recv().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn the_first_sentence_goes_alone_and_the_rest_is_batched() {
+        let tts = Arc::new(Recorder::default());
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (audio, _clips) = mpsc::unbounded_channel();
+        let speaking = {
+            let tts = tts.clone();
+            tokio::spawn(async move { synthesize(tts.as_ref(), rx, audio).await })
+        };
+        for piece in ["It is ", "sunny", ". Highs ", "of 21."] {
+            tx.send(piece.to_string()).unwrap();
+        }
+        // The first sentence is being said; the rest arrives meanwhile.
+        tts.called.notified().await;
+        for piece in [" Lows of 9.", " Bring a hat"] {
+            tx.send(piece.to_string()).unwrap();
+        }
+        drop(tx);
+        let heard = speaking.await.unwrap();
+        assert_eq!(heard, "It is sunny. Highs of 21. Lows of 9. Bring a hat");
+        assert_eq!(
+            *tts.said.lock().unwrap(),
+            ["It is sunny.", "Highs of 21. Lows of 9. Bring a hat"]
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_is_said_for_no_text() {
+        let tts = Recorder::default();
+        let (tx, rx) = mpsc::unbounded_channel::<String>();
+        let (audio, _clips) = mpsc::unbounded_channel();
+        drop(tx);
+        assert_eq!(synthesize(&tts, rx, audio).await, "");
+        assert!(tts.said.lock().unwrap().is_empty());
+    }
+}

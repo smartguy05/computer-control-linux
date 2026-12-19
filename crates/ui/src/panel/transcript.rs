@@ -75,7 +75,7 @@ impl Transcript {
         }
     }
 
-    /// Append streaming assistant text (live voice).
+    /// Append streaming assistant text (live voice, or a reply still being written).
     pub fn append_partial(&self, delta: &str) {
         let mut partial = self.partial.borrow_mut();
         match partial.as_ref() {
@@ -93,6 +93,15 @@ impl Transcript {
     /// End the current partial so the next one starts a new bubble.
     pub fn finish_partial(&self) {
         self.partial.borrow_mut().take();
+    }
+
+    /// Remove the current partial (a streamed reply that was not the answer).
+    pub fn discard_partial(&self) {
+        if let Some(label) = self.partial.borrow_mut().take()
+            && let Some(row) = label.parent()
+        {
+            self.list.remove(&row);
+        }
     }
 
     fn scroll_to_end(&self) {
