@@ -9,6 +9,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Annotations} from './annotations.js';
 import {Card} from './card.js';
+import {PasteClipboard} from './clipboard.js';
 import {OverlayService} from './dbus.js';
 import {ImageCard, MAX_IMAGES} from './image_card.js';
 import {Pill} from './pill.js';
@@ -25,6 +26,7 @@ export default class CclinuxOverlay extends Extension {
     enable() {
         this._cards = new Map();
         this._images = new Map();
+        this._clipboard = new PasteClipboard();
         this._annotations = new Annotations();
         this._pill = new Pill({
             onStop: () => this._service.emit('Stop'),
@@ -64,7 +66,8 @@ export default class CclinuxOverlay extends Extension {
         this._service.destroy();
         this._pill.destroy();
         this._annotations.destroy();
-        this._service = this._pill = this._annotations = null;
+        this._clipboard.destroy();
+        this._service = this._pill = this._annotations = this._clipboard = null;
     }
 
     // ---- Esc Esc to stop (only while the agent is working) ----
@@ -227,6 +230,16 @@ export default class CclinuxOverlay extends Extension {
      * the user has hidden before a screenshot goes to the model. */
     windows() {
         return JSON.stringify(listWindows());
+    }
+
+    /** v6: save the clipboard and put `text` on it; the app then presses the paste key. */
+    pasteBegin(text) {
+        return this._clipboard.begin(text);
+    }
+
+    /** v6: put back what `pasteBegin` saved. */
+    pasteEnd() {
+        this._clipboard.end();
     }
 
     /** v5: the sensitive apps and what is allowed now, for the pill's menu. */

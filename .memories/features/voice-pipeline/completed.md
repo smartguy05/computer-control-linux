@@ -16,3 +16,7 @@
 - 2026-12-16: Wake check loosened after real misses ("Jennifer go ahead and" was the user saying Juniper): words or two joined words within ~a third of the letters (same first letter, similar length) pass; detections scoring ≥ max(threshold+0.2, 0.6) skip the whisper check. Scores are now logged for tuning.
 - 2026-12-17: Startup greeting (`voice/greet.rs`): the model writes one line naming the wake word (random mood, time of day from `date +%H`), 4 s timeout, stock lines as the fallback; `voice.greet`. Spawned from `daemon.rs` after `start_hands_free`; says it with `say(_, false)` (no follow-up window).
 - 2026-12-17: Follow-up window is 30 s by default (`voice.follow_up_ms`) and each utterance is judged first (`voice/intent.rs`, `voice/follow_up.rs`): noise and "not for me" are dropped silently and the window stays open (not extended); one starting with the name (`gate::addressed_by_name`) skips the check; the check fails open after `voice.follow_up_check_ms` (3 s). New `VoiceState::FollowUp` ("followup"); `rest_state()` returns it while the window is open, and the loop sends the rest state when it runs out.
+
+- 2026-12-18: Talk key is tap-to-talk: Super+Alt+Space starts `listen_once` with a soft tock; the wake loop is
+  already paused while it records (`button_listening`); a second press cancels. Timing lines added:
+  `voice timing: speech end to transcript`, `wake word check`, `follow-up check`; core logs `step N timing`.

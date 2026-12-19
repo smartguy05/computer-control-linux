@@ -3,7 +3,7 @@
 mod request;
 mod response;
 
-pub use request::build_body;
+pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
 
 use crate::{catalog, http};
@@ -20,6 +20,9 @@ pub struct Anthropic {
     key: String,
     model: String,
     base: String,
+    tuning: cc_core::config::Tuning,
+    /// Fast mode was refused once (the model does not have it): stop asking.
+    fast_refused: std::sync::atomic::AtomicBool,
 }
 
 impl Anthropic {
@@ -28,7 +31,27 @@ impl Anthropic {
             .unwrap_or_else(|| DEFAULT_BASE.into())
             .trim_end_matches('/')
             .to_string();
-        Self { key, model, base }
+        Self {
+            key,
+            model,
+            base,
+            tuning: Default::default(),
+            fast_refused: Default::default(),
+        }
+    }
+
+    /// Use these speed settings (effort, fast mode).
+    pub fn with_tuning(mut self, tuning: cc_core::config::Tuning) -> Self {
+        self.tuning = tuning;
+        self
+    }
+
+    async fn post(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
+        let headers = [
+            ("x-api-key", self.key.clone()),
+            ("anthropic-version", API_VERSION.to_string()),
+        ];
+        http::post_json(&format!("{}/v1/messages", self.base), &headers, body).await
     }
 }
 
@@ -41,12 +64,24 @@ impl ChatModel for Anthropic {
         catalog::supports_vision(ProviderKind::Anthropic, &self.model)
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
-        let body = build_body(&self.model, request);
-        let headers = [
-            ("x-api-key", self.key.clone()),
-            ("anthropic-version", API_VERSION.to_string()),
-        ];
-        let reply = http::post_json(&format!("{}/v1/messages", self.base), &headers, &body).await?;
+        use std::sync::atomic::Ordering;
+        let mut body = build_body(&self.model, request);
+        let mut tuning = self.tuning;
+        tuning.priority &= !self.fast_refused.load(Ordering::Relaxed);
+        apply_tuning(&mut body, tuning);
+        let reply = match self.post(&body).await {
+            // Only some models have fast mode, and its capacity is separate: on a
+            // refusal, ask again at standard speed and stop asking for it.
+            Err(e) if tuning.priority => {
+                tracing::warn!("fast mode refused ({e}); using standard speed from now on");
+                self.fast_refused.store(true, Ordering::Relaxed);
+                if let Some(b) = body.as_object_mut() {
+                    b.remove("speed");
+                }
+                self.post(&body).await?
+            }
+            r => r?,
+        };
         let u = &reply["usage"];
         http::log_tokens(
             &self.name(),

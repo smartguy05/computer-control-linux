@@ -19,8 +19,9 @@ pub use shape::{MonitorPick, Shape};
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 
-/// Longest `type` text accepted in one step (matches airglide's 240 UTF-16 units).
-pub const MAX_TYPE_CHARS: usize = 240;
+/// Longest `type` text accepted in one step. Long or multi-line text is pasted
+/// through the clipboard by the desktop, not typed key by key.
+pub const MAX_TYPE_CHARS: usize = 4000;
 /// Largest scroll magnitude per step, in pixels.
 pub const MAX_SCROLL: i32 = 1200;
 /// Longest message accepted from the model.
@@ -231,8 +232,10 @@ impl Action {
                 Some(t)
                     if !t.is_empty()
                         && t.chars().count() <= MAX_TYPE_CHARS
-                        && !t.chars().any(char::is_control) => {}
-                _ => return bad("type text must be one line of 1-240 characters"),
+                        && !t
+                            .chars()
+                            .any(|c| c.is_control() && !matches!(c, '\n' | '\t')) => {}
+                _ => return bad("type text must be 1-4000 characters (newlines and tabs allowed)"),
             },
             ActionKind::Key => {
                 let Some(chord) = self.text.as_deref() else {
@@ -318,13 +321,25 @@ mod tests {
     }
 
     #[test]
+    fn type_takes_long_and_multi_line_text() {
+        let lines = act(r#"{"action":"type","text":"Dear Sam,\n\n\tThanks!"}"#).unwrap();
+        assert_eq!(lines.text.as_deref(), Some("Dear Sam,\n\n\tThanks!"));
+        let most = "x".repeat(MAX_TYPE_CHARS);
+        let ok = format!(r#"{{"action":"type","text":"{most}"}}"#);
+        assert!(act(&ok).is_ok());
+        let over = format!(r#"{{"action":"type","text":"{most}y"}}"#);
+        assert!(act(&over).is_err());
+    }
+
+    #[test]
     fn invalid_actions() {
         assert!(act(r#"{"action":"click","x":0.5}"#).is_err());
         assert!(
             act(r#"{"action":"highlight","x":0.9,"y":0.2,"width":0.2,"height":0.05}"#).is_err()
         );
         assert!(act(r#"{"action":"scroll","x":0.5,"y":0.5,"pixels":0}"#).is_err());
-        assert!(act(r#"{"action":"type","text":"a\nb"}"#).is_err());
+        assert!(act(r#"{"action":"type","text":"a\u0007b"}"#).is_err());
+        assert!(act(r#"{"action":"type","text":""}"#).is_err());
         assert!(act(r#"{"action":"key","text":"ctrl+nope"}"#).is_err());
         assert!(act(r#"{"action":"tool"}"#).is_err());
         assert!(act(r#"{"action":"annotate"}"#).is_err());

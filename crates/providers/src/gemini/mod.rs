@@ -3,7 +3,7 @@
 mod request;
 mod response;
 
-pub use request::build_body;
+pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
 
 use crate::{catalog, http};
@@ -19,6 +19,7 @@ pub struct Gemini {
     key: String,
     model: String,
     base: String,
+    tuning: cc_core::config::Tuning,
 }
 
 impl Gemini {
@@ -27,7 +28,21 @@ impl Gemini {
             .unwrap_or_else(|| DEFAULT_BASE.into())
             .trim_end_matches('/')
             .to_string();
-        Self { key, model, base }
+        Self {
+            key,
+            model,
+            base,
+            tuning: Default::default(),
+        }
+    }
+
+    /// Use these speed settings (thinking level; Gemini has no priority option).
+    pub fn with_tuning(mut self, tuning: cc_core::config::Tuning) -> Self {
+        if tuning.priority {
+            tracing::info!("model.priority has no effect with Gemini");
+        }
+        self.tuning = tuning;
+        self
     }
 }
 
@@ -41,7 +56,8 @@ impl ChatModel for Gemini {
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
         let url = format!("{}/models/{}:generateContent", self.base, self.model);
-        let body = build_body(request);
+        let mut body = build_body(request);
+        apply_tuning(&mut body, self.tuning);
         let reply = http::post_json(&url, &[("x-goog-api-key", self.key.clone())], &body).await?;
         let u = &reply["usageMetadata"];
         http::log_tokens(

@@ -60,5 +60,9 @@ Background tasks run on the back desk, which has no extension: hidden apps are n
 - **See-through windows**: a translucent terminal on top of a hidden app shows it through.
 - A blur still shows how big the window is and its main colours.
 - This is about the screen. The clipboard, files and memory are separate (see the README).
+- **Paste** (long `type` text): the text is on the clipboard for about 0.4 s, then what was there comes
+  back. The model never reads the clipboard, and nothing of what you had copied leaves the shell. A
+  clipboard history extension may still record the pasted text. A paste into a hidden app is refused
+  like any typing there.
 - Not yet checked on a real desktop: fractional scaling, and menus or popups of hidden apps
   (`.memories/features/privacy/gotchas.md`).

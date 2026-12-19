@@ -146,7 +146,13 @@ impl Voice {
             None => {
                 let last = self.last_exchange.lock().unwrap().clone();
                 let wait = Duration::from_millis(self.cfg.voice.follow_up_check_ms.into());
-                if !intent::addressed(model, &last, &heard, wait).await {
+                let started = std::time::Instant::now();
+                let addressed = intent::addressed(model, &last, &heard, wait).await;
+                tracing::info!(
+                    "voice timing: follow-up check {} ms",
+                    started.elapsed().as_millis()
+                );
+                if !addressed {
                     tracing::info!("hands-free: follow-up not for me: {:?}", heard.trim());
                     self.state(self.rest_state());
                     return;

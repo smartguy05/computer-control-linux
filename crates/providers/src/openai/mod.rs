@@ -5,7 +5,7 @@ mod request;
 mod response;
 mod search;
 
-pub use request::build_body;
+pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
 pub use search::WebSearch;
 
@@ -24,6 +24,7 @@ pub struct OpenAi {
     base: String,
     /// `response_format: json_object` is skipped for servers that reject it.
     official: bool,
+    tuning: cc_core::config::Tuning,
 }
 
 impl OpenAi {
@@ -40,7 +41,14 @@ impl OpenAi {
             model,
             base,
             official,
+            tuning: Default::default(),
         }
+    }
+
+    /// Use these speed settings (reasoning effort, priority processing).
+    pub fn with_tuning(mut self, tuning: cc_core::config::Tuning) -> Self {
+        self.tuning = tuning;
+        self
     }
 }
 
@@ -53,7 +61,8 @@ impl ChatModel for OpenAi {
         catalog::supports_vision(ProviderKind::OpenAi, &self.model)
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
-        let body = build_body(&self.model, request, self.official);
+        let mut body = build_body(&self.model, request, self.official);
+        apply_tuning(&mut body, self.tuning, self.official);
         let mut headers = Vec::new();
         if !self.key.is_empty() {
             headers.push(("authorization", format!("Bearer {}", self.key)));

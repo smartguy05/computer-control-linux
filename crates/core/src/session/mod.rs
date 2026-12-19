@@ -6,6 +6,7 @@ mod guide;
 mod hide;
 mod history;
 pub mod live;
+mod timing;
 mod toolbox;
 mod turn;
 

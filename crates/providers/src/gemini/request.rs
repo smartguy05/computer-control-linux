@@ -35,6 +35,22 @@ pub fn build_body(req: &StepRequest) -> Value {
     })
 }
 
+/// Add the speed settings: `thinkingConfig.thinkingLevel`. Gemini has no
+/// priority option, so `priority` does nothing here.
+pub fn apply_tuning(body: &mut Value, t: cc_core::config::Tuning) {
+    use cc_core::config::Effort;
+    let level = match t.effort {
+        Effort::Default => None,
+        Effort::None | Effort::Minimal => Some("MINIMAL"),
+        Effort::Low => Some("LOW"),
+        Effort::Medium => Some("MEDIUM"),
+        Effort::High | Effort::Xhigh | Effort::Max => Some("HIGH"),
+    };
+    if let Some(l) = level {
+        body["generationConfig"]["thinkingConfig"] = json!({"thinkingLevel": l});
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,5 +76,32 @@ mod tests {
             b["generationConfig"]["responseMimeType"],
             "application/json"
         );
+    }
+
+    #[test]
+    fn tuning_sets_the_thinking_level() {
+        use cc_core::config::{Effort, Tuning};
+        let req = StepRequest::text("sys", "hi");
+        let mut b = build_body(&req);
+        apply_tuning(
+            &mut b,
+            Tuning {
+                effort: Effort::Default,
+                priority: true,
+            },
+        );
+        assert!(b["generationConfig"].get("thinkingConfig").is_none());
+        apply_tuning(
+            &mut b,
+            Tuning {
+                effort: Effort::Low,
+                priority: false,
+            },
+        );
+        assert_eq!(
+            b["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+            "LOW"
+        );
+        assert_eq!(b["generationConfig"]["maxOutputTokens"], 1024);
     }
 }

@@ -6,6 +6,7 @@
 //!                 └──────────── record outcome ◄──────────┴─ input ─► confirm ─► execute
 //! ```
 
+use super::timing::StepTiming;
 use super::{CancelFlag, Confirmer, Decision, History, ToolBox};
 use crate::action::{Action, ActionKind, Pace, keys, parse_action};
 use crate::config::{Config, ConfirmPolicy};
@@ -208,13 +209,15 @@ impl Agent {
     }
 
     async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
+        let mut timing = StepTiming::start();
         let ContextParts { core, matches } = match &self.context {
             Some(c) => c.render(turn.request).await,
             None => ContextParts::default(),
         };
         let system = self.system_prompt(core);
         let mut parse_failures = 0;
-        for _ in 0..self.settings.max_steps {
+        timing.mark("context");
+        for step in 1..=self.settings.max_steps {
             if turn.cancel.wait_while_paused().await {
                 turn.record(
                     Action::done("(paused)"),
@@ -225,7 +228,9 @@ impl Agent {
             if turn.cancel.is_cancelled() {
                 return Err(CoreError::Cancelled);
             }
+            timing.mark("wait");
             let image = self.capture(turn).await?;
+            timing.mark("screenshot");
             let monitors = match (&self.desktop, image.is_some()) {
                 (Some(d), true) => super::guide::monitors_line(&d.monitors().await, turn.view),
                 _ => None,
@@ -248,7 +253,9 @@ impl Agent {
                 max_tokens: self.settings.max_tokens,
             };
             turn.status("Thinking…");
+            timing.mark("prepare");
             let raw = self.model.complete(&request).await?;
+            timing.mark("model");
             if turn.cancel.is_cancelled() {
                 return Err(CoreError::Cancelled);
             }
@@ -258,6 +265,8 @@ impl Agent {
                     a
                 }
                 Err(e) if parse_failures < MAX_PARSE_RETRIES => {
+                    tracing::info!("{}", timing.line(step));
+                    timing = StepTiming::start();
                     parse_failures += 1;
                     tracing::warn!("model reply rejected: {e}");
                     turn.record(
@@ -274,7 +283,11 @@ impl Agent {
                 action: action.clone(),
                 at: self.desktop_point(&action).await,
             });
-            if let Some(answer) = self.apply(turn, action).await? {
+            let applied = self.apply(turn, action).await;
+            timing.mark("act (with any review)");
+            tracing::info!("{}", timing.line(step));
+            timing = StepTiming::start();
+            if let Some(answer) = applied? {
                 return Ok(answer);
             }
         }

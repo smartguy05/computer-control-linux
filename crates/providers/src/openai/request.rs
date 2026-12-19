@@ -32,6 +32,30 @@ pub fn build_body(model: &str, req: &StepRequest, official: bool) -> Value {
     body
 }
 
+/// Add the speed settings (`reasoning_effort`, `service_tier`). Only for OpenAI's
+/// own API: compatible servers may reject unknown fields.
+pub fn apply_tuning(body: &mut Value, t: cc_core::config::Tuning, official: bool) {
+    use cc_core::config::Effort;
+    if !official {
+        return;
+    }
+    let effort = match t.effort {
+        Effort::Default => None,
+        Effort::None => Some("none"),
+        Effort::Minimal => Some("minimal"),
+        Effort::Low => Some("low"),
+        Effort::Medium => Some("medium"),
+        Effort::High => Some("high"),
+        Effort::Xhigh | Effort::Max => Some("xhigh"),
+    };
+    if let Some(e) = effort {
+        body["reasoning_effort"] = json!(e);
+    }
+    if t.priority {
+        body["service_tier"] = json!("priority");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +80,34 @@ mod tests {
         let local = build_body("llava", &req, false);
         assert_eq!(local["max_tokens"], 1024);
         assert!(local.get("max_completion_tokens").is_none());
+    }
+
+    #[test]
+    fn tuning_sets_effort_and_tier_on_openai_only() {
+        use cc_core::config::{Effort, Tuning};
+        let req = StepRequest::text("sys", "hi");
+        let mut b = build_body("m", &req, true);
+        apply_tuning(&mut b, Tuning::default(), true);
+        assert!(b.get("reasoning_effort").is_none() && b.get("service_tier").is_none());
+        let fast = Tuning {
+            effort: Effort::Low,
+            priority: true,
+        };
+        apply_tuning(&mut b, fast, true);
+        assert_eq!(b["reasoning_effort"], "low");
+        assert_eq!(b["service_tier"], "priority");
+        let mut local = build_body("m", &req, false);
+        apply_tuning(&mut local, fast, false);
+        assert!(local.get("reasoning_effort").is_none());
+        let mut max = build_body("m", &req, true);
+        apply_tuning(
+            &mut max,
+            Tuning {
+                effort: Effort::Max,
+                priority: false,
+            },
+            true,
+        );
+        assert_eq!(max["reasoning_effort"], "xhigh");
     }
 }

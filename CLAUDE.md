@@ -19,18 +19,19 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext
-  session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge, hide (hidden apps)
+  session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge, hide (hidden apps), timing
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed), regions (windows → areas to blur)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
-  config/           Config (serde, TOML), XDG paths
+  config/           Config (serde, TOML), XDG paths, tuning (model effort, priority)
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
   store_file.rs     locked, atomic, hand-editable data files
   testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
 crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket)
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
-                                shell/overlay (D-Bus client for the extension), display (Mutter), input/ (keysym, chords),
+                                shell/overlay (D-Bus client for the extension), shell/clipboard (paste), display (Mutter),
+                                input/ (keysym, chords, entry: type or paste),
                                 apps/, backdesk/ (hidden headless desktop for background tasks)
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
                                 tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
@@ -44,14 +45,14 @@ crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,s
                                 background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
                                         arrows and labels (annotations.js), floating pictures (image_card.js),
-                                        window list and hidden-apps menu (privacy.js)
+                                        window list and hidden-apps menu (privacy.js), paste (clipboard.js)
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
 together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
 - **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
-  overlay extension (D-Bus `dev.cclinux.Overlay1` v5, XML in `extension/.../dbus.js`) and to the GTK panel.
+  overlay extension (D-Bus `dev.cclinux.Overlay1` v6, XML in `extension/.../dbus.js`) and to the GTK panel.
   `Bridge::map` is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`

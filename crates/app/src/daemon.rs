@@ -36,6 +36,17 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
     rt.block_on(ipc::serve(req_tx))?;
+    // Before any portal request (GlobalShortcuts needs an app id). At login the portal
+    // may still be starting; the login scope gives the id then anyway.
+    rt.block_on(async {
+        let wait = std::time::Duration::from_secs(5);
+        if tokio::time::timeout(wait, cc_desktop::portal::register_app())
+            .await
+            .is_err()
+        {
+            tracing::info!("portals: app id registration timed out");
+        }
+    });
     // At login we start in the same second as the shell, before it has loaded its
     // extensions, so an installed overlay is given time to appear.
     let wait = std::time::Duration::from_secs(if Overlay::installed() {
@@ -301,6 +312,7 @@ async fn background(
         tokio::spawn(async move {
             match cc_desktop::portal::global_shortcuts::listen(&hotkey).await {
                 Ok(mut rx) => {
+                    tracing::info!("global shortcut ready (talk: {hotkey})");
                     while let Some(id) = rx.recv().await {
                         if id == cc_desktop::portal::global_shortcuts::STOP {
                             let _ = cmds.send(UiCommand::StopAll);

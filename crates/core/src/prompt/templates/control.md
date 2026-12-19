@@ -1,7 +1,7 @@
 You may also act on the desktop, one step per reply. After each step you get a new screenshot.
 {"action":"click","x":0.5,"y":0.3}            optional "button":"right"|"middle", "double":true
 {"action":"scroll","x":0.5,"y":0.5,"pixels":-400}   positive scrolls up, max magnitude 1200
-{"action":"type","text":"single line, up to 240 characters"}
+{"action":"type","text":"up to 4000 characters; \n starts a new line and never submits"}
 {"action":"key","text":"ctrl+l"}              names: return tab escape backspace delete space up down left right home end pageup pagedown f1-f12, letters, modifiers ctrl alt shift super
 Add "review":true to any step that sends, submits, posts, deletes, buys, pays, shares or is otherwise hard to undo; the user gets a few seconds to cancel it.
 Every step should include a short "message" saying what it does, e.g. "Click Send".

@@ -70,7 +70,14 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
 4. **Confirm**: for input actions (click, scroll, type, key), `Confirmer::confirm` returns Run, Skip or
    Stop. The panel shows the action and highlights the target on the screenshot preview.
 5. **Act**: `execute(desktop, action)` maps the 0..1 fractions to the monitor and injects input through
-   the RemoteDesktop portal, then waits `Pace::settle`.
+   the RemoteDesktop portal, then waits `Pace::settle`. `type` text is typed key by key when it is short
+   plain ASCII, and otherwise pasted (`desktop/src/input/entry.rs`, `shell/clipboard.rs`): the overlay
+   saves the clipboard, sets the text, the desktop presses Ctrl+V (Ctrl+Shift+V in a terminal), and the
+   overlay puts the old clipboard back. Without the overlay, lines are typed with Shift+Enter between them.
+Each step logs `step N timing: context …, screenshot …, prepare …, model …, act … (total …)`
+(`core/src/session/timing.rs`); the voice side logs `voice timing: …` for the transcript, the wake word
+check and the follow-up check. `[model] effort` and `priority` (`config/tuning.rs`) are sent by each
+provider's `apply_tuning` (docs/PROVIDERS.md).
 6. Repeat until a terminal action (`done`, `point`, `highlight` or `annotate`), `max_steps` (→ `StepLimit`), or
    cancel.
 
@@ -131,13 +138,15 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 ## Overlay (GNOME Shell extension)
 `extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,
 the cards and floating pictures, since a Wayland app cannot draw over other windows. The app talks to it
-over D-Bus (`dev.cclinux.Overlay1` v5, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
+over D-Bus (`dev.cclinux.Overlay1` v6, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
 `app/src/overlay/bridge/` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, `Annotate`,
 `ShowImage`, …); an older extension gets what it understands (one highlight per shape, no picture cards).
 - `annotations.js`: a full-screen layer that takes no input. `Annotate` takes the shapes of an `annotate`
   action as JSON, in fractions of the whole desktop. Marks stay until the next request or a minute.
 - `image_card.js`: `ShowImage(id, path, title)`, a draggable card kept until closed (six at most).
 - The pill can be dragged; its place is kept in `~/.local/state/cclinux/pill.json`.
+- `clipboard.js` (v6): `PasteBegin(text)` saves the clipboard (text, or one other type's bytes up to 64 MB)
+  and sets the text; `PasteEnd()` puts it back, and it also does so by itself after 5 s.
 - `privacy.js`: `Windows()` lists the windows on screen (top-most first) for hidden apps, and the pill's
   shield menu marks apps and shows one for a while (`SetPrivacy` in, `PrivacyChanged` out).
 
@@ -159,7 +168,8 @@ captured while an app is marked. The model cannot change the policy. Details and
   after things go quiet. The GTK history window keeps the full conversation.
 
 ## Process entry points
-- `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`).
+- `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`). Before any portal
+  call it registers as `dev.cclinux.Assistant` (`desktop/src/portal/mod.rs`), which GlobalShortcuts needs.
 - `cclinux toggle|talk|stop`: send one line over IPC to the running daemon.
 - `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon. It learns too.
 - `cclinux memory` / `cclinux schedule`: read and change the data files directly; a running daemon notices.

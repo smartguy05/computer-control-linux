@@ -19,7 +19,7 @@ fractions of the whole desktop first (`Desktop::shown`).
 | `look` | `monitor`: a number from 1 (leftmost), or `"all"` | the following screenshots of this turn show only that monitor, at full detail; the turn goes on. Each request starts with all monitors | no |
 | `click` | `x`,`y`, optional `button`: left/right/middle, `double` | move and click | yes |
 | `scroll` | `x`,`y`,`pixels` (positive = up, \|p\| ≤ 1200) | move and scroll (~100 px per wheel step) | yes |
-| `type` | `text` (≤ 240 chars, single line) | type Unicode text | yes |
+| `type` | `text` (≤ 4000 chars; `\n` and tabs allowed) | enter Unicode text: short plain text is typed, long, multi-line or non-ASCII text is pasted (see below) | yes |
 | `key` | `text`: chord like `ctrl+l`, `super`, `alt+f4`, `shift+tab` | press a key chord | yes |
 | `tool` | `name`, `args` (object) | run a tool; its output goes back to the model | no |
 
@@ -51,8 +51,15 @@ As a backstop, `core/src/action/risk.rs` also reviews Enter right after typing, 
 Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buying and so on.
 `confirm = "every"` (the default) asks before every input step, and `"never"` never asks.
 
-Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=240`, `MAX_SCROLL=1200`,
+Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=4000`, `MAX_SCROLL=1200`,
 `MAX_MESSAGE_CHARS=4096`.
+
+How `type` enters text (`desktop/src/input/entry.rs`): plain ASCII text up to 60 characters on one
+line is typed key by key. Anything else is pasted: the overlay extension (v6) saves the clipboard,
+puts the text on it, the desktop presses Ctrl+V (Ctrl+Shift+V in a terminal), and the old clipboard
+is put back a moment later. Without the overlay (and on the back desk) the text is typed line by
+line, with Shift+Enter between lines so a chat box is not submitted halfway. The model never reads
+the clipboard.
 
 Key names: `return/enter tab escape backspace delete space up down left right home end pageup
 pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift super`

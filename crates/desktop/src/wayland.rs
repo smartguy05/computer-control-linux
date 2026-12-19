@@ -2,9 +2,11 @@
 
 use crate::display;
 use crate::geometry::{self, LogicalRect};
+use crate::input::entry::{self, Entry};
 use crate::layout;
 use crate::portal::remote_desktop::InputSession;
 use crate::portal::screenshot;
+use crate::shell::clipboard::Clipboard;
 use crate::shell::shield::Shield;
 use async_trait::async_trait;
 use cc_core::Result;
@@ -40,6 +42,8 @@ pub struct WaylandDesktop {
     frame: Mutex<Option<LogicalRect>>,
     /// The apps the user has hidden: blurred in screenshots, closed to input.
     shield: Option<Shield>,
+    /// For pasting long or multi-line text (through the overlay extension).
+    clipboard: Clipboard,
 }
 
 /// Add the areas of `more` that `all` does not have yet.
@@ -59,6 +63,7 @@ impl WaylandDesktop {
             input: Mutex::new(None),
             frame: Mutex::new(None),
             shield: policy.map(Shield::new),
+            clipboard: Clipboard::new(),
         }
     }
 
@@ -366,7 +371,17 @@ impl Desktop for WaylandDesktop {
 
     async fn type_text(&self, text: &str) -> Result<()> {
         self.guard_keys().await?;
-        let r = self.input().await?.type_text(text).await;
+        let text = entry::normalize(text);
+        let plan = match entry::plan_entry(&text, true) {
+            Entry::Type => Entry::Type,
+            _ if self.clipboard.available().await => Entry::Paste,
+            _ => entry::plan_entry(&text, false),
+        };
+        let r = match plan {
+            Entry::Paste => self.clipboard.paste(&*self.input().await?, &text).await,
+            Entry::Lines => crate::input::type_lines(&*self.input().await?, &text).await,
+            Entry::Type => self.input().await?.type_text(&text).await,
+        };
         self.check(r).await
     }
 
