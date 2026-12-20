@@ -18,6 +18,10 @@
 `cc-core` has no platform code. Everything outside it is an adapter. That keeps the agent loop fully
 testable with `cc_core::testing` mocks.
 
+`cc-core`, `cc-audio` and `cc-embed` also build on Windows (the `windows` CI job), for a Windows binary
+that shares them. Shared code names things after `cc_core::app::current()` (cclinux unless a binary
+chooses another) and finds the home folder through `cc_core::home`, never `$HOME`.
+
 ## Threads and runtimes (`crates/app/src/daemon.rs`)
 - **Main thread**: the GTK4 main loop (`cc_ui::panel::run`).
 - **Background Tokio runtime**: providers, desktop portals, IPC socket, global shortcuts, voice.
@@ -187,6 +191,8 @@ captured while an app is marked. The model cannot change the policy. Details and
 - `cclinux doctor`: environment checks.
 
 ## Files on disk
+`cclinux` below is `cc_core::app::name()`; another binary gets its own folders.
+
 | Path | What |
 |---|---|
 | `~/.config/cclinux/config.toml` | settings (no secrets) |

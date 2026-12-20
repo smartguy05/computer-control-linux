@@ -16,3 +16,16 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+  windows:
+    # The shared crates that build on Windows so far. Add a crate here once it does.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p cc-core -p cc-audio -p cc-embed --all-targets -- -D warnings
+      - run: cargo test -p cc-core
+      - run: cargo test -p cc-audio
+      - run: cargo test -p cc-embed

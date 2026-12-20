@@ -10,12 +10,12 @@ fn dirs() -> Result<directories::ProjectDirs> {
         .ok_or_else(|| CoreError::Config("cannot find the home directory".into()))
 }
 
-/// `~/.config/<app>` (Windows: `%APPDATA%\\<app>\\config`)
+/// `~/.config/<app>` (Windows: `%APPDATA%\<app>\config`)
 pub fn config_dir() -> Result<PathBuf> {
     Ok(dirs()?.config_dir().to_path_buf())
 }
 
-/// `~/.local/share/<app>` (Windows: `%LOCALAPPDATA%\\<app>\\data`, which is not
+/// `~/.local/share/<app>` (Windows: `%LOCALAPPDATA%\<app>\data`, which is not
 /// copied between computers: models and caches are large).
 pub fn data_dir() -> Result<PathBuf> {
     Ok(dirs()?.data_local_dir().to_path_buf())
@@ -123,6 +123,14 @@ mod tests {
             "{}",
             path.display()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn data_is_kept_in_local_app_data_on_windows() {
+        // Models and caches are large: they must not roam between computers.
+        let local = directories::ProjectDirs::from("", "", "cclinux").unwrap();
+        assert_eq!(data_dir().unwrap(), local.data_local_dir());
     }
 
     #[cfg(unix)]

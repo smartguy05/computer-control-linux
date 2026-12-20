@@ -19,11 +19,21 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
   See `docs/PRIVACY.md`.
 - `schedule/`: `Schedule` (saved jobs), `Repeat::next_after`, times in words. Takes the time as an argument.
 - `store_file.rs`: `StoreFile`, small data files that are locked, replaced in one step and safe to edit by hand.
+  Modes 0600/0700 on unix only; the lock is std's `File::lock`, so it works on Windows too.
+- `app.rs`: `AppId` and `app::set`/`current`/`name`. The binary sets it once at startup; until then it is
+  `cclinux`. Folders (`ProjectDirs`), `Pictures/<app>`, temp files, thread names, the user agent and hints
+  ("run `cclinux key set …`") come from it.
+- `home.rs`: `home_dir` (the `directories` crate: `$HOME` on Linux, the profile folder on Windows),
+  `expand_home`/`expand_home_in` (`~/`, plus `~\` on Windows) and `collapse_home`.
 - `prompt/`: `SystemPrompt`, `StepContext`, `templates/*.md`.
-- `config/`: `Config` (TOML, serde defaults), `load`/`save_to`, XDG paths. `image.rs`: who makes pictures. `privacy.rs`: `[privacy]`.
+- `config/`: `Config` (TOML, serde defaults), `load`/`save_to`, XDG paths (`data_dir` is the local data
+  folder: the same on Linux, `%LOCALAPPDATA%\<app>\data` on Windows), `default_data_file` (default model
+  paths, `~/.local/share/<app>/…` on unix). `image.rs`: who makes pictures. `privacy.rs`: `[privacy]`.
 - `event.rs`: `AgentEvent`, the stream the UI and TTS consume. `error.rs`: `CoreError`.
 - `testing.rs`: `MockModel`, `MockDesktop` (`with_hidden` for a hidden app), `ScriptedConfirm`, `RevealConfirm`,
   `EchoTool`, `MockEmbedder`.
+
+Builds on Windows too: `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc`.
 
 Test: `cargo test -p cc-core`. `tests/agent_loop.rs` drives full turns against the mocks, and
 `tests/background.rs` the background queue.

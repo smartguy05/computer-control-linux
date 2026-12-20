@@ -24,6 +24,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths, tuning (model effort, priority)
+  app.rs            AppId (cclinux by default): folder, temp file, thread and command names; set once in main
+  home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
   store_file.rs     locked, atomic, hand-editable data files
@@ -136,6 +138,10 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 - The overlay D-Bus interface is a contract too. Change `extension/.../dbus.js` (XML), its handler in
   `extension.js` and `desktop/src/shell/overlay.rs` together. A new `.js` file must be added to
   `scripts/install-extension.sh` (`--extra-source`).
+- **Portable shared crates**: `cc-core`, `cc-audio` and `cc-embed` must also build on Windows (CI job
+  `windows`). Never read `$HOME` (use `cc_core::home`) or write `cclinux` in shared code (use
+  `cc_core::app::current()`); put unix-only calls behind `cfg(unix)`. Check with
+  `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
 - `Cargo.lock` pins `half` to 2.4.1: rustpotter's old candle-core does not build with newer `half`.
 
 ## Things that cannot be tested in CI or containers
