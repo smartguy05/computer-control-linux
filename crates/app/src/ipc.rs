@@ -7,12 +7,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc::UnboundedSender;
 
-/// What a client asked for.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Request {
-    Toggle,
-    Command(UiCommand),
-}
+/// What a client asked for (the global shortcuts send these too).
+pub use cc_assistant::Request;
 
 pub fn socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
