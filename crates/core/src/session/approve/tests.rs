@@ -1,11 +1,24 @@
 //! Table tests for [`super::interpret`] (SPEC §4.6). Each table is one rule.
 
-use super::{Answer, interpret, needs_explicit_yes, without_wake};
+use super::{
+    Answer, interpret, interpret_for, needs_explicit_yes, needs_explicit_yes_for, without_wake,
+};
 use crate::action::risk::Risk;
 
 fn check(level: Risk, want: Answer, cases: &[&str]) {
     for t in cases {
         assert_eq!(interpret(t, level), want, "{t:?} at {level:?}");
+    }
+}
+
+/// As [`check`], for a step whose action words are `verbs`.
+fn check_for(level: Risk, verbs: &[&str], want: Answer, cases: &[&str]) {
+    for t in cases {
+        assert_eq!(
+            interpret_for(t, level, verbs),
+            want,
+            "{t:?} at {level:?} for {verbs:?}"
+        );
     }
 }
 
@@ -33,7 +46,6 @@ fn yes_words_run_a_normal_step() {
             "go ahead",
             "do it",
             "please do",
-            "send it",
             "that's right",
             "that’s right",
             "that is right",
@@ -41,8 +53,14 @@ fn yes_words_run_a_normal_step() {
             "go on",
             "yes yes",
             "okay okay",
-            "yes, send the email",
         ],
+    );
+    // An action word counts when it is the step's own.
+    check_for(
+        Risk::Normal,
+        &["send"],
+        Answer::Run,
+        &["send it", "yes, send the email"],
     );
 }
 
@@ -238,27 +256,25 @@ fn things_that_sound_like_yes_are_not_run() {
 
 #[test]
 fn high_risk_needs_yes_plus_the_action_word() {
-    check(
-        Risk::High,
-        Answer::Run,
-        &[
-            "yes, send it",
-            "yeah send it",
-            "yes, buy it",
-            "Yes, buy it.",
-            "okay, buy it",
-            "yes go ahead and pay",
-            "yes, pay it",
-            "yes, delete it",
-            "yes, install it",
-            "yes, send the email",
-            "um, yes, buy it",
-        ],
-    );
+    for (verb, t) in [
+        ("send", "yes, send it"),
+        ("send", "yeah send it"),
+        ("buy", "yes, buy it"),
+        ("buy", "Yes, buy it."),
+        ("buy", "okay, buy it"),
+        ("pay", "yes go ahead and pay"),
+        ("pay", "yes, pay it"),
+        ("delete", "yes, delete it"),
+        ("install", "yes, install it"),
+        ("buy", "um, yes, buy it"),
+    ] {
+        check_for(Risk::High, &[verb], Answer::Run, &[t]);
+    }
 }
 
 #[test]
 fn a_bare_yes_at_high_risk_gets_one_more_question() {
+    let verbs = &["buy", "send"];
     let bare = [
         "yes",
         "yeah",
@@ -273,13 +289,15 @@ fn a_bare_yes_at_high_risk_gets_one_more_question() {
         "buy it",
         "that's right",
     ];
-    check(Risk::High, Answer::Unclear, &bare);
+    check_for(Risk::High, verbs, Answer::Unclear, &bare);
     for t in bare {
-        assert!(needs_explicit_yes(t, Risk::High), "{t:?}");
+        assert!(needs_explicit_yes_for(t, Risk::High, verbs), "{t:?}");
         // The same words run a normal step, and never need the extra question.
-        assert_eq!(interpret(t, Risk::Normal), Answer::Run, "{t:?}");
-        assert!(!needs_explicit_yes(t, Risk::Normal), "{t:?}");
+        assert_eq!(interpret_for(t, Risk::Normal, verbs), Answer::Run, "{t:?}");
+        assert!(!needs_explicit_yes_for(t, Risk::Normal, verbs), "{t:?}");
     }
+    // Without the step, a bare yes still gets the extra question.
+    assert!(needs_explicit_yes("yeah", Risk::High));
 }
 
 #[test]
@@ -311,7 +329,7 @@ fn the_wake_word_is_removed_by_the_caller() {
     );
     assert_eq!(interpret(&heard("Juniper, no"), Risk::Normal), Answer::Skip);
     assert_eq!(
-        interpret(&heard("yes, Juniper, buy it"), Risk::High),
+        interpret_for(&heard("yes, Juniper, buy it"), Risk::High, &["buy"]),
         Answer::Run
     );
     assert_eq!(interpret(&heard("Juniper"), Risk::Normal), Answer::Unclear);

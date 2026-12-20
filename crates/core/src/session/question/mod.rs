@@ -14,7 +14,8 @@ mod describe;
 #[cfg(test)]
 mod tests;
 
-use describe::{describe, is_submit_after_typing};
+use describe::describe;
+pub(crate) use describe::is_submit_after_typing;
 
 /// Said when an answer was not understood, before asking again.
 pub const NOT_CAUGHT: &str = "Sorry, I didn't catch that. Please say yes or no.";
@@ -70,9 +71,10 @@ pub fn explicit_question(action: &Action, previous: Option<&Action>) -> String {
     format!("To be sure: should I {verb} it? Say 'yes, {verb} it'.")
 }
 
-/// The action word for a step, as said in [`explicit_question`] and accepted by
-/// [`super::approve::interpret`] at High risk: "buy", "pay", "send", "delete",
-/// "install", "allow", or "continue" when the wording names none of them.
+/// The action word for a step, as said in [`explicit_question`]: "buy", "pay",
+/// "send", "delete", "install", "allow", or "continue" when the wording names
+/// none of them. It is always one of [`super::approve::step_verbs`], so
+/// [`super::approve::interpret_for`] accepts "yes, buy it" at High risk.
 pub fn step_verb(action: &Action, previous: Option<&Action>) -> &'static str {
     danger(action, previous).map_or("continue", Danger::verb)
 }

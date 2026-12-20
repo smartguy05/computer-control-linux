@@ -14,7 +14,7 @@ mod timing;
 mod toolbox;
 mod turn;
 
-pub use approve::{Answer, interpret};
+pub use approve::{Answer, interpret, interpret_for, step_verbs};
 pub use cancel::CancelFlag;
 pub use confirm::{AutoConfirm, Confirmer, Decision};
 pub use history::History;

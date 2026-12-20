@@ -1,7 +1,7 @@
 //! Tests for the spoken question builders.
 
 use super::*;
-use crate::session::approve::{Answer, interpret};
+use crate::session::approve::{Answer, interpret_for, step_verbs};
 
 fn a(json: &str) -> Action {
     serde_json::from_str(json).unwrap()
@@ -194,10 +194,22 @@ fn the_extra_question_names_the_verb() {
 
 #[test]
 fn the_phrase_it_asks_for_is_accepted_at_high_risk() {
-    for verb in [
-        "buy", "pay", "send", "delete", "install", "allow", "continue",
+    for m in [
+        "Place order",
+        "Pay £42.50 to Tesco",
+        "Send £50 to Bob",
+        "Empty the trash",
+        "Install AnyDesk",
+        "Allow remote access",
+        "Click the blue button",
     ] {
-        let phrase = format!("yes, {verb} it");
-        assert_eq!(interpret(&phrase, Risk::High), Answer::Run, "{phrase}");
+        let step = click(m);
+        let phrase = format!("yes, {} it", step_verb(&step, None));
+        let verbs = step_verbs(&step, None);
+        assert_eq!(
+            interpret_for(&phrase, Risk::High, &verbs),
+            Answer::Run,
+            "{phrase}"
+        );
     }
 }

@@ -7,7 +7,7 @@ use crate::memory::guard;
 
 /// Whether `action` presses Enter (or Ctrl+Enter) right after a `type` step,
 /// so it submits what was typed.
-pub(super) fn is_submit_after_typing(action: &Action, previous: Option<&Action>) -> bool {
+pub(crate) fn is_submit_after_typing(action: &Action, previous: Option<&Action>) -> bool {
     action.action == ActionKind::Key
         && previous.is_some_and(|p| p.action == ActionKind::Type)
         && action

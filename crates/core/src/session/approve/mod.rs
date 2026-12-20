@@ -20,19 +20,26 @@
 //! 4. Explain and Repeat phrases count only when they are the whole answer,
 //!    perhaps after "sorry", "can you" or "please".
 //! 5. [`Answer::Run`] only when the **whole** utterance is made of affirmative
-//!    phrases (yes-words, "go ahead", "do it", "that's right", an action word with
+//!    phrases (yes-words, "go ahead", "do it", "that's fine", an action word with
 //!    a short object such as "send it" or "send the email") and a few glue words
-//!    ("and", "then", "please", "now", "thanks"). One unknown word ("sir", "hey",
-//!    a misheard wake word, a TV sentence) and it is not Run. This is a grammar,
-//!    not a substring search, so a yes buried in other speech never counts.
-//!    A transcript with a question mark ("yes?", "send it?") is never Run, and
-//!    neither is one longer than [`MAX_WORDS`] words.
-//! 6. At [`Risk::High`], Run also needs an explicit yes-word **and** an action
-//!    word ("yes, buy it", "okay, send it", "yes go ahead and pay"). A clear yes
-//!    without both is Unclear, and [`needs_explicit_yes`] tells the caller to ask
-//!    once more. The action word is not matched to the step: `interpret` only
-//!    knows the level, so "yes, send it" also approves a purchase.
-//! 7. Anything else is [`Answer::Unclear`].
+//!    ("and", "please", "now", "thanks", "sir"). One unknown word ("hey", a
+//!    misheard wake word, a TV sentence, "the cheaper one") and it is not Run.
+//!    This is a grammar, not a substring search, so a yes buried in other speech
+//!    never counts. A transcript with a question mark ("yes?", "send it?") is
+//!    never Run, and neither is one longer than [`MAX_WORDS`] words, nor one that
+//!    ends on a joining word ("yes and…", "okay then"): it was cut off.
+//! 6. An action word counts only when it is the step's own ([`step_verbs`],
+//!    passed to [`interpret_for`]) or names no other action ("continue",
+//!    "confirm", "approve"). "Yes, delete it" or "show it" for a purchase is
+//!    not a yes. [`interpret`] does not know the step, so only those neutral
+//!    words count there. After the verb comes "it", "them" or "that" ("them
+//!    all", "pay for it"); at Normal risk also a determiner and one known noun
+//!    ("send the email"), never an adjective or other noun.
+//! 7. At [`Risk::High`], Run also needs an explicit yes-word **and** the step's
+//!    action word ("yes, buy it", "okay, send it", "yes go ahead and pay"). A
+//!    clear yes without both is Unclear, and [`needs_explicit_yes_for`] tells
+//!    the caller to ask once more.
+//! 8. Anything else is [`Answer::Unclear`].
 //!
 //! Hook for later: a model check (`traits::Judge`, like the follow-up intent
 //! check) may look at Unclear answers, but it must fail closed: a timeout, an
@@ -43,11 +50,18 @@ use crate::action::risk::Risk;
 
 #[cfg(test)]
 mod fuzz_tests;
+mod step;
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod tests;
 mod words;
 
-use words::{AGREE, ASKING, DETERMINERS, EXPLAIN, GLUE, NO, OBJECTS, REPEAT, STOP, VERBS, YES};
+pub use step::step_verbs;
+use words::{
+    AGREE, ASKING, DETERMINERS, EXPLAIN, GLUE, HIGH_OBJECTS, JOIN, NEUTRAL, NO, NOUNS, OBJECTS,
+    REPEAT, STOP, VERBS, YES,
+};
 
 /// Longest answer (in words, after filler) that can still be Run.
 pub const MAX_WORDS: usize = 12;
@@ -69,9 +83,18 @@ pub enum Answer {
     Unclear,
 }
 
-/// What `transcript` means as an answer to a step of risk `level`. Total and
-/// panic-free on any text.
+/// What `transcript` means as an answer to a step of risk `level` whose action
+/// words are not known: only "continue", "confirm" and "approve" count as one.
+/// Total and panic-free on any text. Prefer [`interpret_for`] with the step's
+/// [`step_verbs`].
 pub fn interpret(transcript: &str, level: Risk) -> Answer {
+    interpret_for(transcript, level, &[])
+}
+
+/// What `transcript` means as an answer to a step of risk `level` whose own
+/// action words are `verbs` (from [`step_verbs`]; "show" for showing a hidden
+/// app). Total and panic-free on any text.
+pub fn interpret_for(transcript: &str, level: Risk, verbs: &[&str]) -> Answer {
     let w = words::words(transcript);
     if w.is_empty() {
         return Answer::Unclear;
@@ -89,7 +112,7 @@ pub fn interpret(transcript: &str, level: Risk) -> Answer {
         return Answer::Repeat;
     }
     let questioning = transcript.contains(['?', '¿', '？']);
-    match affirmative(&w) {
+    match affirmative(&w, level, verbs) {
         Some(yes) if !questioning && w.len() <= MAX_WORDS => {
             if level == Risk::High && !(yes.yes_word && yes.action) {
                 Answer::Unclear
@@ -101,14 +124,19 @@ pub fn interpret(transcript: &str, level: Risk) -> Answer {
     }
 }
 
-/// The answer was a clear yes, but `level` is High and it lacked the action word
-/// ("yeah", "go ahead", "send it"): the caller asks once more, "To be sure: should
-/// I buy it? Say 'yes, buy it'." Always false at Normal risk, and false for
-/// anything that is not a clear yes.
+/// [`needs_explicit_yes_for`] for a step whose action words are not known.
 pub fn needs_explicit_yes(transcript: &str, level: Risk) -> bool {
+    needs_explicit_yes_for(transcript, level, &[])
+}
+
+/// The answer was a clear yes, but `level` is High and it lacked the step's
+/// action word ("yeah", "go ahead", "buy it"): the caller asks once more, "To be
+/// sure: should I buy it? Say 'yes, buy it'." Always false at Normal risk, and
+/// false for anything that is not a clear yes for this step.
+pub fn needs_explicit_yes_for(transcript: &str, level: Risk, verbs: &[&str]) -> bool {
     level == Risk::High
-        && interpret(transcript, Risk::Normal) == Answer::Run
-        && interpret(transcript, Risk::High) != Answer::Run
+        && interpret_for(transcript, Risk::Normal, verbs) == Answer::Run
+        && interpret_for(transcript, Risk::High, verbs) != Answer::Run
 }
 
 /// `transcript` without the wake phrase's words, wherever they appear as a whole
@@ -193,10 +221,13 @@ fn phrase_at(words: &[String], phrases: &[&[&str]]) -> Option<usize> {
 }
 
 /// `Some` when the whole of `words` is affirmative phrases and glue, with at
-/// least one phrase; `None` otherwise.
-fn affirmative(words: &[String]) -> Option<Yes> {
+/// least one phrase and not ending on a joining word; `None` otherwise. An
+/// action word must be one of `verbs` or [`NEUTRAL`].
+fn affirmative(words: &[String], level: Risk, verbs: &[&str]) -> Option<Yes> {
     let mut found = Yes::default();
     let mut agreed = false;
+    // A joining word ("and", "then") waits for more of the answer.
+    let mut waiting = false;
     let mut i = 0;
     while i < words.len() {
         let rest = &words[i..];
@@ -207,31 +238,53 @@ fn affirmative(words: &[String]) -> Option<Yes> {
             agreed = true;
             i += n;
         } else if VERBS.contains(&rest[0].as_str()) {
+            let verb = rest[0].as_str();
+            if !verbs.contains(&verb) && !NEUTRAL.contains(&verb) {
+                // An action word for some other action: not a yes for this step.
+                return None;
+            }
             found.action = true;
-            i += 1 + object_len(&words[i + 1..]);
+            i += 1 + object_len(verb, &words[i + 1..], level);
+        } else if let Some(n) = phrase_at(rest, JOIN) {
+            waiting = true;
+            i += n;
+            continue;
         } else {
             // Anything that is not a known phrase or glue: not a yes.
             i += phrase_at(rest, GLUE)?;
+            continue;
         }
+        waiting = false;
     }
-    (found.yes_word || found.action || agreed).then_some(found)
+    (!waiting && (found.yes_word || found.action || agreed)).then_some(found)
 }
 
-/// How many words after an action word are its object: "it", "them", or a
-/// determiner and up to two words ("the email", "my tickets"). Glue ends it.
-fn object_len(words: &[String]) -> usize {
-    let Some(first) = words.first() else {
+/// How many words after the action word `verb` are its object: "it", "them" or
+/// "that", perhaps with "all" ("them all") or, after "pay", "for" ("pay for
+/// it"). At Normal risk also a determiner and one of [`NOUNS`] ("the email").
+/// Anything else is not part of the object, and so ends the yes.
+fn object_len(verb: &str, words: &[String], level: Risk) -> usize {
+    let lead = usize::from(verb == "pay" && words.first().is_some_and(|w| w == "for"));
+    let Some(first) = words.get(lead).map(String::as_str) else {
         return 0;
     };
-    if DETERMINERS.contains(&first.as_str()) {
-        let tail = words[1..]
-            .iter()
-            .take(2)
-            .take_while(|w| phrase_at(std::slice::from_ref(w), GLUE).is_none())
-            .count();
-        if tail > 0 {
-            return 1 + tail;
-        }
-    }
-    usize::from(OBJECTS.contains(&first.as_str()))
+    let pronouns = if level == Risk::High {
+        HIGH_OBJECTS
+    } else {
+        OBJECTS
+    };
+    let len = if level == Risk::Normal
+        && DETERMINERS.contains(&first)
+        && words
+            .get(lead + 1)
+            .is_some_and(|n| NOUNS.contains(&n.as_str()))
+    {
+        2
+    } else if pronouns.contains(&first) {
+        1 + usize::from(words.get(lead + 1).is_some_and(|w| w == "all"))
+    } else {
+        // "pay for" with nothing after it is not an object.
+        return 0;
+    };
+    lead + len
 }

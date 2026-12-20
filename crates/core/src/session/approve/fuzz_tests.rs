@@ -2,7 +2,10 @@
 //! it never panics, a standalone no- or stop-word never gives Run, and High risk
 //! is never easier to approve than Normal.
 
-use super::{Answer, interpret, needs_explicit_yes, without_wake};
+use super::words::VERBS;
+use super::{
+    Answer, interpret, interpret_for, needs_explicit_yes, needs_explicit_yes_for, without_wake,
+};
 use crate::action::risk::Risk;
 
 /// A small xorshift generator, so the cases are the same on every run.
@@ -60,11 +63,21 @@ const YES: &[&str] = &[
     "knot",
     "stopwatch",
     "canceled",
+    "show",
+    "delete",
+    "and",
+    "then",
+    "fine",
+    "them",
+    "all",
+    "for",
+    "mm",
+    "huh",
 ];
 /// Words that must keep any utterance from being Run.
 const NO: &[&str] = &[
     "no", "No", "NO", "nope", "nah", "don't", "dont", "don’t", "not", "skip", "wait", "never",
-    "cancel", "stop", "Stop", "quit", "maybe",
+    "cancel", "stop", "Stop", "quit", "maybe", "cant", "nay", "pause",
 ];
 const SEPS: &[&str] = &[" ", ", ", "... ", "! ", " - ", "? ", "\n", "\t", " , "];
 
@@ -112,6 +125,16 @@ fn a_no_or_stop_word_never_runs() {
         for level in [Risk::Normal, Risk::High] {
             assert_ne!(interpret(&s, level), Answer::Run, "{s:?} at {level:?}");
             assert!(!needs_explicit_yes(&s, level), "{s:?} at {level:?}");
+            // Not even when every action word is the step's own.
+            assert_ne!(
+                interpret_for(&s, level, VERBS),
+                Answer::Run,
+                "{s:?} at {level:?}"
+            );
+            assert!(
+                !needs_explicit_yes_for(&s, level, VERBS),
+                "{s:?} at {level:?}"
+            );
         }
     }
 }
@@ -123,6 +146,9 @@ fn high_is_never_easier_than_normal() {
         let s = sentence(&mut rng, false);
         if interpret(&s, Risk::High) == Answer::Run {
             assert_eq!(interpret(&s, Risk::Normal), Answer::Run, "{s:?}");
+        }
+        if interpret_for(&s, Risk::High, VERBS) == Answer::Run {
+            assert_eq!(interpret_for(&s, Risk::Normal, VERBS), Answer::Run, "{s:?}");
         }
         if needs_explicit_yes(&s, Risk::High) {
             assert_eq!(interpret(&s, Risk::High), Answer::Unclear, "{s:?}");
