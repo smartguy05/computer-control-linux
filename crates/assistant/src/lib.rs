@@ -20,6 +20,7 @@ pub mod peek;
 pub mod privacy;
 pub mod schedule;
 pub mod secrets;
+pub mod session;
 pub mod voice;
 pub mod wiring;
 
@@ -30,4 +31,5 @@ pub use host::{BackDeskLife, BackHost, Host, Notifier};
 pub use overlay::{OverlayCaps, OverlaySink};
 pub use peek::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
 pub use secrets::{NoSecrets, Secrets};
+pub use session::{Channels, Request, Shell};
 pub use wiring::{Parts, ask_once, back_desk_wanted};
