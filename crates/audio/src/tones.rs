@@ -41,29 +41,89 @@ pub fn done() -> AudioClip {
 // the others and from `listening`/`done` in its pitch contour or rhythm, so the
 // state can be told by ear alone. Not played by the app yet.
 
-/// "Heard you": the end of the user's speech was caught.
+/// "Heard you": two quick rising notes (E5 → A5), bright and short.
 pub fn heard() -> AudioClip {
-    todo!("tones::heard")
+    clip(&[
+        Part::Note(659.0, 659.0, 70, 7.0),
+        Part::Rest(30),
+        Part::Note(880.0, 880.0, 70, 7.0),
+    ])
 }
 
-/// "Working on it": a request is being carried out.
+/// "Working on it": three soft, even pulses on one low note.
 pub fn working() -> AudioClip {
-    todo!("tones::working")
+    clip(&[
+        Part::Note(523.0, 523.0, 60, 10.0),
+        Part::Rest(70),
+        Part::Note(523.0, 523.0, 60, 10.0),
+        Part::Rest(70),
+        Part::Note(523.0, 523.0, 60, 10.0),
+    ])
 }
 
-/// "Waiting for your answer": an approval question is open.
+/// "Waiting for your answer": one long note that glides up, like a question.
 pub fn waiting() -> AudioClip {
-    todo!("tones::waiting")
+    clip(&[Part::Note(440.0, 660.0, 280, 4.0)])
 }
 
-/// "Couldn't do it": the request failed.
+/// "Couldn't do it": a short note, then a longer lower one (B4 → F#4).
 pub fn failed() -> AudioClip {
-    todo!("tones::failed")
+    clip(&[
+        Part::Note(494.0, 494.0, 90, 8.0),
+        Part::Rest(40),
+        Part::Note(370.0, 370.0, 160, 6.0),
+    ])
 }
 
-/// "Stopped": the user stopped the assistant.
+/// "Stopped": one note that falls an octave (C5 → C4).
 pub fn stopped() -> AudioClip {
-    todo!("tones::stopped")
+    clip(&[Part::Note(523.0, 262.0, 200, 6.0)])
+}
+
+/// A piece of a state sound.
+enum Part {
+    /// From `.0` Hz gliding to `.1` Hz over `.2` ms, decaying at rate `.3` per second.
+    Note(f32, f32, u32, f32),
+    /// `.0` ms of silence.
+    Rest(u32),
+}
+
+/// Loudness of the state sounds (a little under `listening`).
+const STATE_GAIN: f32 = 0.06;
+
+fn clip(parts: &[Part]) -> AudioClip {
+    let mut samples = Vec::new();
+    for part in parts {
+        match *part {
+            Part::Note(from, to, ms, decay) => samples.extend(glide(from, to, ms, decay)),
+            Part::Rest(ms) => samples.extend(std::iter::repeat_n(0, (RATE * ms / 1000) as usize)),
+        }
+    }
+    AudioClip {
+        samples,
+        sample_rate: RATE,
+    }
+}
+
+/// Like [`tock`], but the pitch can glide and the end fades out over 15 ms, so a
+/// note followed by silence never clicks.
+fn glide(from: f32, to: f32, ms: u32, decay: f32) -> Vec<i16> {
+    let n = (RATE * ms / 1000) as usize;
+    let dur = n as f32 / RATE as f32;
+    let tau = std::f32::consts::TAU;
+    let mut phase = 0.0f32;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let freq = from + (to - from) * (t / dur);
+            phase = (phase + tau * freq / RATE as f32) % tau;
+            let attack = (t / 0.012).min(1.0);
+            let release = ((dur - t) / 0.015).clamp(0.0, 1.0);
+            let env = attack * attack * release * release * (-t * decay).exp();
+            let wave = phase.sin() + 0.18 * (2.0 * phase).sin();
+            (wave / 1.18 * env * STATE_GAIN * 32767.0) as i16
+        })
+        .collect()
 }
 
 /// `clip` at `volume` (0 = silent, 1 = as made).
