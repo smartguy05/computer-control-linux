@@ -6,15 +6,13 @@
 //! Communications category, asks for the OS echo canceller, starts, and then waits
 //! on the engine's event, turning each packet into one PCM16 chunk.
 
-use super::format::{capture_format, packet_pcm16};
+use super::format::capture_format;
+use super::pump::pump;
 use super::sys::{self, Capture, Com, Endpoint};
 use crate::io::device::choose;
 use crate::io::source::{Chunks, MicSource, MicStatus, Ready};
 use cc_core::Result;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// How long one wait for the engine's event may take before `stop` is checked.
-const WAIT_MS: u32 = 100;
+use std::sync::atomic::AtomicBool;
 
 /// The WASAPI backend (stateless; everything lives on the microphone thread).
 pub(crate) struct Wasapi;
@@ -30,20 +28,9 @@ impl MicSource for Wasapi {
             }
         };
         let _ = ready.send(Ok(status));
-        while !stop.load(Ordering::SeqCst) {
-            if !capture.wait(WAIT_MS) {
-                continue;
-            }
-            let drained = capture.drain(|bytes, frames, flags| {
-                let chunk = packet_pcm16(bytes, frames, flags);
-                if !chunk.is_empty() {
-                    let _ = chunks.send(chunk);
-                }
-            });
-            if let Err(e) = drained {
-                tracing::warn!("microphone stopped: {e}");
-                return;
-            }
+        if let Err(e) = pump(&capture, &chunks, stop) {
+            // Returning drops `chunks`, which closes the channel for listeners.
+            tracing::warn!("microphone stopped: {e}");
         }
         // `capture` stops and closes before `_com` uninitialises (reverse order).
     }
@@ -55,6 +42,8 @@ fn open(device: &str, rate: u32) -> Result<(Capture, MicStatus)> {
     let endpoint = endpoint(device)?;
     tracing::info!("microphone: {}", endpoint.name);
     let capture = Capture::open(&endpoint, &format)?;
+    // The reference is the default speaker even if `Speaker` was opened on another
+    // device; `MicStatus::os_echo_cancel_for` answers false for that case.
     let reference = sys::default_render_id()
         .inspect_err(|e| {
             tracing::info!("microphone: no default speaker for echo cancellation: {e}")

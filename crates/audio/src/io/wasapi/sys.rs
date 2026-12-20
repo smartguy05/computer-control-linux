@@ -11,7 +11,9 @@
 
 use super::echo::EchoCancel;
 use super::format::{BUFFER_HNS, STREAM_FLAGS, WaveFormat};
+use super::pump::Packets;
 use cc_core::{CoreError, Result};
+use std::marker::PhantomData;
 use windows::Win32::Foundation::{
     CloseHandle, HANDLE, PROPERTYKEY, RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
 };
@@ -44,32 +46,53 @@ fn audio_err(what: &str, e: &windows::core::Error) -> CoreError {
     ))
 }
 
-/// COM initialised (multithreaded) on this thread for as long as it lives.
+/// COM initialised (multithreaded) on this thread for as long as it lives. Not
+/// `Send` or `Sync`, so its `Drop` runs on the thread whose apartment it opened.
 pub(crate) struct Com {
     owned: bool,
+    _this_thread: PhantomData<*const ()>,
 }
 
 impl Com {
+    fn new(owned: bool) -> Self {
+        Self {
+            owned,
+            _this_thread: PhantomData,
+        }
+    }
+
     pub(crate) fn init() -> Result<Self> {
         // SAFETY: called with no reserved pointer; balanced by `CoUninitialize` in
         // `Drop` only when this call succeeded (S_OK or S_FALSE), as COM requires.
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr.is_ok() {
-            Ok(Self { owned: true })
+            Ok(Self::new(true))
         } else if hr == RPC_E_CHANGED_MODE {
             // The thread is already in an apartment: usable, but not ours to close.
-            Ok(Self { owned: false })
+            Ok(Self::new(false))
         } else {
             Err(audio_err("CoInitializeEx", &hr.into()))
         }
     }
 }
 
+/// Compile-time proof that [`Com`] is not `Send`: if it were, both impls below
+/// would apply and the call would be ambiguous, so the crate would not build.
+const _: fn() = || {
+    trait AmbiguousIfSend<A> {
+        fn check() {}
+    }
+    impl<T: ?Sized> AmbiguousIfSend<()> for T {}
+    impl<T: ?Sized + Send> AmbiguousIfSend<u8> for T {}
+    <Com as AmbiguousIfSend<_>>::check();
+};
+
 impl Drop for Com {
     fn drop(&mut self) {
         if self.owned {
             // SAFETY: matches the successful `CoInitializeEx` in `init` on this thread
-            // (the type is not `Send`, so it is dropped where it was made).
+            // (the `PhantomData<*const ()>` makes the type `!Send`, checked at compile
+            // time above, so it is dropped where it was made).
             unsafe { CoUninitialize() };
         }
     }
@@ -154,7 +177,8 @@ pub(crate) fn default_capture() -> Result<Endpoint> {
     })
 }
 
-/// The id of the default speaker (console role), the one `Speaker` plays on.
+/// The id of the default speaker (console role): the one `Speaker` plays on when
+/// `voice.output_device` is empty, and the echo canceller's reference.
 pub(crate) fn default_render_id() -> Result<String> {
     id(&default_endpoint(false, eConsole)?)
 }
@@ -252,15 +276,18 @@ impl Capture {
         // SAFETY: plain call on an initialised client.
         unsafe { self.client.Start() }.map_err(|e| audio_err("starting the microphone", &e))
     }
+}
 
+impl Packets for Capture {
     /// Wait up to `ms` for the engine to signal that packets are ready.
-    pub(crate) fn wait(&self, ms: u32) -> bool {
+    fn wait(&self, ms: u32) -> bool {
         // SAFETY: `event` is a valid handle owned by `self` until `Drop`.
         unsafe { WaitForSingleObject(self.event, ms) == WAIT_OBJECT_0 }
     }
 
     /// Hand every waiting packet to `f` as (bytes, frames, flags), then release it.
-    pub(crate) fn drain(&self, mut f: impl FnMut(&[u8], usize, u32)) -> Result<()> {
+    /// Fails (AUDCLNT_E_DEVICE_INVALIDATED) once the endpoint is gone.
+    fn drain(&self, mut f: impl FnMut(&[u8], usize, u32)) -> Result<()> {
         loop {
             // SAFETY: plain call on a live capture client.
             let next = unsafe { self.capture.GetNextPacketSize() }

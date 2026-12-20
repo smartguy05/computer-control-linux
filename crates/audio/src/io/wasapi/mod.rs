@@ -9,6 +9,7 @@
 
 pub(crate) mod echo;
 pub(crate) mod format;
+pub(crate) mod pump;
 #[cfg(windows)]
 mod source;
 #[cfg(windows)]
