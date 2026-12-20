@@ -57,12 +57,12 @@ fn background_finished(e: &UiEvent) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_all_stops_the_foreground_but_a_background_review_keeps_waiting() {
     let s = start(Setup {
-        replies: vec![RISKY, CLICK],
+        replies: vec![RISKY, CLICK, SENT],
         control: true,
         back: true,
         ..Setup::default()
     });
-    background_review(&s).await;
+    let review = background_review(&s).await;
     foreground_confirm(&s).await;
 
     s.send(UiCommand::StopAll);
@@ -79,6 +79,37 @@ async fn stop_all_stops_the_foreground_but_a_background_review_keeps_waiting() {
         "the foreground step never ran"
     );
 
+    // The background task was not stopped: approving its card still runs the step.
+    s.send(UiCommand::Confirm {
+        id: review,
+        decision: Decision::Run,
+    });
+    s.agent(
+        "the approved background step ran",
+        |e| matches!(e, AgentEvent::Executed { worker, .. } if is_background(*worker)),
+    )
+    .await;
+    assert!(clicked(&s.back.screen.calls()), "the background step ran");
+    s.until("the background task ending", background_finished)
+        .await;
+    s.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_stop_all_stop_background_answers_the_waiting_review() {
+    let s = start(Setup {
+        replies: vec![RISKY, CLICK],
+        control: true,
+        back: true,
+        ..Setup::default()
+    });
+    background_review(&s).await;
+    foreground_confirm(&s).await;
+    s.send(UiCommand::StopAll);
+    s.agent("the foreground turn ending", |e| {
+        matches!(e, AgentEvent::Finished { worker: 0 })
+    })
+    .await;
     s.send(UiCommand::StopBackground);
     s.until("the background task ending", background_finished)
         .await;

@@ -315,6 +315,33 @@ mod tests {
         let _ = fg.await;
     }
 
+    #[tokio::test]
+    async fn with_two_background_reviews_waiting_neither_is_the_only_one() {
+        use cc_core::workers::SCHEDULED_BASE;
+        let (tx, rx) = async_channel::unbounded();
+        let c = Arc::new(UiConfirmer::new(tx, 3));
+        let first = review(&c, BACKGROUND_BASE).await;
+        let first_id = match rx.recv().await.unwrap() {
+            UiEvent::Review { id, .. } => id,
+            _ => unreachable!(),
+        };
+        let second = review(&c, SCHEDULED_BASE).await;
+        let second_id = match rx.recv().await.unwrap() {
+            UiEvent::Review { id, .. } => id,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            c.only_background_review(),
+            None,
+            "a \"yes\" could mean either"
+        );
+        c.answer(first_id, Decision::Skip);
+        assert_eq!(first.await.unwrap(), Decision::Skip);
+        assert_eq!(c.only_background_review(), Some(second_id));
+        c.stop_background();
+        assert_eq!(second.await.unwrap(), Decision::Stop);
+    }
+
     #[test]
     fn questions_prefer_the_models_words() {
         let mut a = Action::done("Click Submit.");
