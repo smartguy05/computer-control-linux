@@ -1,5 +1,6 @@
 //! Configuration data model. Every field has a default so partial files work.
 
+use super::default_data_file;
 use crate::action::Pace;
 use serde::{Deserialize, Serialize};
 
@@ -219,15 +220,16 @@ pub struct VoiceConfig {
 
 impl Default for VoiceConfig {
     fn default() -> Self {
+        let app = crate::app::current();
         Self {
             mode: VoiceMode::Pipeline,
             speak_replies: true,
             stream_replies: true,
             narrate: true,
             whisper_bin: "whisper-cli".into(),
-            whisper_model: "~/.local/share/cclinux/models/ggml-base.en.bin".into(),
+            whisper_model: default_data_file(app, "models/ggml-base.en.bin"),
             piper_bin: "piper".into(),
-            piper_voice: "~/.local/share/cclinux/voices/en_US-lessac-medium.onnx".into(),
+            piper_voice: default_data_file(app, "voices/en_US-lessac-medium.onnx"),
             live_provider: LiveProvider::OpenAi,
             live_model: String::new(),
             live_voice: String::new(),
@@ -434,20 +436,4 @@ pub struct Config {
     pub schedule: ScheduleConfig,
     pub image: super::ImageConfig,
     pub privacy: super::PrivacyConfig,
-}
-
-/// `path` with the home folder written as `~`.
-pub fn collapse_home(path: &std::path::Path, home: &std::path::Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    }
-}
-
-/// Expand a leading `~/` using `$HOME`.
-pub fn expand_home(path: &str) -> std::path::PathBuf {
-    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
-        _ => std::path::PathBuf::from(path),
-    }
 }

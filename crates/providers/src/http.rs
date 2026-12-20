@@ -14,7 +14,7 @@ pub fn client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(90))
             .connect_timeout(Duration::from_secs(10))
-            .user_agent(concat!("cclinux/", env!("CARGO_PKG_VERSION")))
+            .user_agent(cc_core::app::current().user_agent(env!("CARGO_PKG_VERSION")))
             .build()
             .expect("HTTP client")
     })

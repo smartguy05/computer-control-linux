@@ -8,6 +8,7 @@ use crate::error::{CoreError, Result};
 use serde::{Serialize, de::DeserializeOwned};
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -30,7 +31,8 @@ struct Cached<T> {
     problem: Option<String>,
 }
 
-/// One value kept in one file, private to the user (0600).
+/// One value kept in one file, private to the user (0600 on unix; on Windows the
+/// profile folder it lives in is already private).
 pub struct StoreFile<T> {
     path: PathBuf,
     format: Format,
@@ -48,23 +50,33 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         make_dir(dir)?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut f = private_file().truncate(true).open(&tmp)?;
     f.write_all(data)?;
     f.sync_all()?;
-    fs::rename(&tmp, path)?;
+    drop(f); // Windows cannot rename a file that is still open.
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     Ok(())
 }
 
+/// Options for a new file only the user can read (0600 on unix).
+fn private_file() -> fs::OpenOptions {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    o
+}
+
+/// Create `dir` and its parents, only the user's (0700 on unix).
 fn make_dir(dir: &Path) -> Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    b.mode(0o700);
+    b.create(dir)?;
     Ok(())
 }
 
@@ -130,11 +142,8 @@ impl<T: Clone + Default + Serialize + DeserializeOwned> StoreFile<T> {
         if let Some(dir) = self.path.parent() {
             make_dir(dir)?;
         }
-        let lock = fs::OpenOptions::new()
-            .create(true)
+        let lock = private_file()
             .truncate(false)
-            .write(true)
-            .mode(0o600)
             .open(self.path.with_extension("lock"))?;
         lock.lock()?;
         let mut value = self.read()?;

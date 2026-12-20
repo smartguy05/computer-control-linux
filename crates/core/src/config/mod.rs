@@ -7,6 +7,7 @@ mod model;
 mod privacy;
 mod tuning;
 
+pub use crate::home::{collapse_home, expand_home};
 pub use image::{ImageConfig, ImageProvider};
 pub use load::{config_dir, config_path, data_dir, default_data_file, load, load_from, save_to};
 pub use model::*;

@@ -12,8 +12,16 @@ use std::path::{Path, PathBuf};
 
 /// The user's home folder, if the system has one.
 pub fn home_dir() -> Option<PathBuf> {
-    todo!("home::home_dir")
+    directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
 }
+
+/// The prefixes that mean "in the home folder". A backslash is an ordinary file
+/// name character on unix, so `~\` only counts on Windows.
+const PREFIXES: &[&str] = if cfg!(windows) {
+    &["~/", "~\\"]
+} else {
+    &["~/"]
+};
 
 /// Expand a leading `~/` (and on Windows also `~\`) using [`home_dir`].
 pub fn expand_home(path: &str) -> PathBuf {
@@ -23,15 +31,20 @@ pub fn expand_home(path: &str) -> PathBuf {
 /// Expand a leading `~/` (and on Windows also `~\`) to `home`. Anything else, or
 /// any path when there is no home folder, is returned as it is.
 pub fn expand_home_in(path: &str, home: Option<&Path>) -> PathBuf {
-    let _ = (path, home);
-    todo!("home::expand_home_in")
+    let rest = PREFIXES.iter().find_map(|p| path.strip_prefix(p));
+    match (rest, home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(path),
+    }
 }
 
 /// `path` with the home folder written as `~` (and the platform's separator after
 /// it); a path outside `home` is returned in full.
 pub fn collapse_home(path: &Path, home: &Path) -> String {
-    let _ = (path, home);
-    todo!("home::collapse_home")
+    match path.strip_prefix(home) {
+        Ok(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        Err(_) => path.display().to_string(),
+    }
 }
 
 #[cfg(test)]

@@ -32,8 +32,9 @@ impl WakeDetector {
     pub fn load(path: &Path, threshold: f32) -> Result<Self> {
         let wakeword = WakewordRef::load_from_file(&path.to_string_lossy()).map_err(|e| {
             CoreError::Audio(format!(
-                "could not load wake word {}: {e} (run `cclinux wakeword setup`)",
-                path.display()
+                "could not load wake word {}: {e} (run `{}`)",
+                path.display(),
+                cc_core::app::current().command("wakeword setup")
             ))
         })?;
         Self::new(wakeword, threshold)

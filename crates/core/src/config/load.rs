@@ -1,23 +1,24 @@
-//! Reading and writing the config file under XDG directories.
+//! Reading and writing the config file in the app's folders (XDG on Linux).
 
 use super::Config;
-use crate::app::AppId;
+use crate::app::{self, AppId};
 use crate::error::{CoreError, Result};
 use std::path::{Path, PathBuf};
 
 fn dirs() -> Result<directories::ProjectDirs> {
-    directories::ProjectDirs::from("", "", "cclinux")
+    directories::ProjectDirs::from("", "", app::name())
         .ok_or_else(|| CoreError::Config("cannot find the home directory".into()))
 }
 
-/// `~/.config/cclinux`
+/// `~/.config/<app>` (Windows: `%APPDATA%\\<app>\\config`)
 pub fn config_dir() -> Result<PathBuf> {
     Ok(dirs()?.config_dir().to_path_buf())
 }
 
-/// `~/.local/share/cclinux`
+/// `~/.local/share/<app>` (Windows: `%LOCALAPPDATA%\\<app>\\data`, which is not
+/// copied between computers: models and caches are large).
 pub fn data_dir() -> Result<PathBuf> {
-    Ok(dirs()?.data_dir().to_path_buf())
+    Ok(dirs()?.data_local_dir().to_path_buf())
 }
 
 /// How the config file names a file the app keeps in its data folder by default,
@@ -29,11 +30,17 @@ pub fn data_dir() -> Result<PathBuf> {
 /// `%LOCALAPPDATA%\<app>\data\<rel>`). Either way [`super::expand_home`] turns it
 /// into the file to open.
 pub fn default_data_file(app: AppId, rel: &str) -> String {
-    let _ = (app, rel);
-    todo!("config::default_data_file")
+    #[cfg(windows)]
+    if let Some(dirs) = directories::ProjectDirs::from("", "", app.name) {
+        let path = rel
+            .split('/')
+            .fold(dirs.data_local_dir().to_path_buf(), |p, part| p.join(part));
+        return path.display().to_string();
+    }
+    format!("~/.local/share/{}/{rel}", app.name)
 }
 
-/// `~/.config/cclinux/config.toml`
+/// `~/.config/<app>/config.toml`
 pub fn config_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("config.toml"))
 }

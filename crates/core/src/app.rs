@@ -6,7 +6,7 @@
 //! at startup. Until then (and in every test that does not set it) the app is
 //! [`AppId::CCLINUX`], so Linux behaviour does not depend on anyone calling it.
 
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -28,32 +28,27 @@ impl AppId {
 
     /// `CCLINUX_LOG` for `"LOG"`.
     pub fn env_var(&self, suffix: &str) -> String {
-        let _ = suffix;
-        todo!("AppId::env_var")
+        format!("{}_{suffix}", self.env_prefix)
     }
 
     /// The command line a user should type: `cclinux key set openai` for `"key set openai"`.
     pub fn command(&self, args: &str) -> String {
-        let _ = args;
-        todo!("AppId::command")
+        format!("{} {args}", self.name)
     }
 
     /// A per-process temp file: `$TMPDIR/cclinux-stt-<pid>.wav` for `("stt", "wav")`.
     pub fn temp_path(&self, stem: &str, ext: &str) -> PathBuf {
-        let _ = (stem, ext);
-        todo!("AppId::temp_path")
+        std::env::temp_dir().join(format!("{}-{stem}-{}.{ext}", self.name, std::process::id()))
     }
 
     /// A thread name: `cclinux-mic` for `"mic"`.
     pub fn thread_name(&self, role: &str) -> String {
-        let _ = role;
-        todo!("AppId::thread_name")
+        format!("{}-{role}", self.name)
     }
 
     /// The HTTP user agent: `cclinux/0.1.0` for `"0.1.0"`.
     pub fn user_agent(&self, version: &str) -> String {
-        let _ = version;
-        todo!("AppId::user_agent")
+        format!("{}/{version}", self.name)
     }
 }
 
@@ -70,14 +65,20 @@ impl Slot {
     /// Choose the app. Choosing the same one again is fine; a different one is an
     /// error and changes nothing (folders and names already handed out stay right).
     pub fn set(&self, id: AppId) -> Result<()> {
-        let _ = id;
-        todo!("Slot::set")
+        let chosen = *self.0.get_or_init(|| id);
+        if chosen == id {
+            Ok(())
+        } else {
+            Err(CoreError::Config(format!(
+                "the app is already {}; it cannot become {}",
+                chosen.name, id.name
+            )))
+        }
     }
 
     /// The chosen app, or [`AppId::CCLINUX`] when none was.
     pub fn get(&self) -> AppId {
-        let _ = &self.0;
-        todo!("Slot::get")
+        self.0.get().copied().unwrap_or(AppId::CCLINUX)
     }
 }
 
@@ -101,7 +102,6 @@ pub fn name() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CoreError;
 
     const CCWIN: AppId = AppId {
         name: "ccwin",

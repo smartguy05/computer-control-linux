@@ -4,20 +4,19 @@ use cc_core::traits::Tool;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Where tools save files when the config does not say: `~/Pictures/cclinux`.
+/// Where tools save files when the config does not say: `~/Pictures/<app>`.
 pub fn default_output_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    home.join("Pictures").join("cclinux")
+    default_output_dir_in(cc_core::home::home_dir().as_deref())
 }
 
 /// [`default_output_dir`] for a given home folder: `<home>/Pictures/<app>`, or
 /// `<temp>/Pictures/<app>` when there is no home folder. `<app>` is
 /// [`cc_core::app::name`].
 pub fn default_output_dir_in(home: Option<&Path>) -> PathBuf {
-    let _ = home;
-    todo!("registry::default_output_dir_in")
+    home.map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Pictures")
+        .join(cc_core::app::name())
 }
 
 /// `output_dir` from the config, or [`default_output_dir`] when empty.

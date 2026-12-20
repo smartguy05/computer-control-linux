@@ -32,7 +32,7 @@ impl Speaker {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32>>();
         let (q, flag) = (queue.clone(), stop.clone());
         std::thread::Builder::new()
-            .name("cclinux-speaker".into())
+            .name(cc_core::app::current().thread_name("speaker"))
             .spawn(move || match open(&device, q) {
                 Ok((stream, rate)) => {
                     let _ = ready_tx.send(Ok(rate));

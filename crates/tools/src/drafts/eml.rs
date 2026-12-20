@@ -62,7 +62,7 @@ fn mime_for(name: &str) -> &'static str {
 
 /// Build the message. `attachments` are (file name, bytes).
 pub fn build_eml(to: &str, subject: &str, body: &str, attachments: &[(String, Vec<u8>)]) -> String {
-    let boundary = "cclinux-boundary-7f3a";
+    let boundary = format!("{}-boundary-7f3a", cc_core::app::name());
     let mut s = format!(
         "X-Unsent: 1\r\nTo: {}\r\nSubject: {}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n",
         header(to),

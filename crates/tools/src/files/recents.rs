@@ -44,9 +44,7 @@ pub fn parse(xml: &str, home: &Path, keep: impl Fn(&Path) -> bool) -> Vec<Used> 
 
 /// Reads the list again only when it changed.
 pub fn reader() -> Recents {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = cc_core::home::home_dir().unwrap_or_default();
     let path = home.join(".local/share/recently-used.xbel");
     let cache: Mutex<(Option<SystemTime>, Vec<Used>)> = Mutex::default();
     Box::new(move || {

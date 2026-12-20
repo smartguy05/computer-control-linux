@@ -26,9 +26,7 @@ pub struct FindFiles {
 
 impl FindFiles {
     pub fn new() -> Self {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let home = cc_core::home::home_dir().unwrap_or_default();
         Self {
             home,
             use_index: true,
