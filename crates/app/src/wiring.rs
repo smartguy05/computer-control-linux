@@ -1,7 +1,7 @@
 //! Build the model, desktop, tools and agents from the config.
 
-use crate::confirm::TerminalConfirmer;
 use crate::secrets;
+use cc_assistant::confirm::TerminalConfirmer;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, ProviderKind};
 use cc_core::memory::Memory;
@@ -132,7 +132,7 @@ impl Parts {
         let model = cc_providers::chat_model(&cfg.model, key)?;
         let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
             || std::env::var_os("WAYLAND_DISPLAY").is_some();
-        let privacy = crate::privacy::open(cfg);
+        let privacy = cc_assistant::privacy::open(cfg);
         let desktop: Option<Arc<dyn Desktop>> = wayland.then(|| {
             Arc::new(WaylandDesktop::new(
                 WaylandOptions {

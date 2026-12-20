@@ -6,13 +6,13 @@
 //! ```
 
 use crate::background::{Hub, Intercepted};
-use crate::confirm::UiConfirmer;
 use crate::ipc::{self, Request};
 use crate::memory::{Learner, TurnLog};
 use crate::overlay;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
 use crate::wiring::Parts;
+use cc_assistant::confirm::UiConfirmer;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::session::{Confirmer, Decision};
@@ -203,7 +203,10 @@ async fn background(
     if hub.is_some() && cfg.background.announce {
         let voice = voice.clone();
         confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
-            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+            let (voice, question) = (
+                voice.clone(),
+                cc_assistant::confirm::review_question(action),
+            );
             tokio::spawn(async move { voice.speak(&question).await });
         }));
     }
@@ -223,7 +226,7 @@ async fn background(
         r.start_runner();
     }
     // The pill's hidden-apps menu follows the policy.
-    crate::privacy::watch(parts.privacy.clone(), ui.clone());
+    cc_assistant::privacy::watch(parts.privacy.clone(), ui.clone());
     let learner = parts.memory.clone().map(|memory| {
         // Load the search model now, so the first request does not wait for it.
         let m = memory.clone();
@@ -251,14 +254,14 @@ async fn background(
             cfg.background.announce,
         );
         tokio::spawn(async move {
-            let mut narrator = crate::narrate::Narrator::default();
+            let mut narrator = cc_assistant::narrate::Narrator::default();
             let mut turns = TurnLog::default();
             while let Some(event) = events_rx.recv().await {
                 if let Some(hub) = &hub {
                     hub.on_event(&event).await;
                 }
                 let quiet = cc_core::workers::is_background(event.worker()) && !announce;
-                if let Some(line) = crate::narrate::scheduled(&event) {
+                if let Some(line) = cc_assistant::narrate::scheduled(&event) {
                     let voice = voice.clone();
                     tokio::spawn(async move { voice.speak(&line).await });
                 }
@@ -418,11 +421,15 @@ async fn background(
                 action,
                 seconds,
             } => {
-                if let Some(note) = crate::privacy::apply(&parts.privacy, &app, &action, seconds) {
+                if let Some(note) =
+                    cc_assistant::privacy::apply(&parts.privacy, &app, &action, seconds)
+                {
                     let _ = ui.send(UiEvent::Notice(note)).await;
                 }
                 let _ = ui
-                    .send(UiEvent::Privacy(crate::privacy::snapshot(&parts.privacy)))
+                    .send(UiEvent::Privacy(cc_assistant::privacy::snapshot(
+                        &parts.privacy,
+                    )))
                     .await;
             }
             UiCommand::ShowPanel => {

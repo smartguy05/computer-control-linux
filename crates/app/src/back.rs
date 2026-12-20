@@ -64,7 +64,7 @@ pub async fn shot(
             let tool = cc_tools::apps::OpenApp {
                 launcher: Arc::new(cc_desktop::apps::Launcher),
                 target: cc_tools::apps::Target::Back(Arc::new(d.clone())),
-                hidden: Some(crate::privacy::open(cfg)),
+                hidden: Some(cc_assistant::privacy::open(cfg)),
             };
             let out = tool.run(serde_json::json!({ "name": name })).await?;
             eprintln!("{}", out.message);
@@ -97,7 +97,7 @@ pub async fn ask(cfg: Config, text: &str) -> anyhow::Result<()> {
     };
     let mut agent = parts
         .background_agent(
-            Arc::new(crate::confirm::TerminalConfirmer) as Arc<dyn Confirmer>,
+            Arc::new(cc_assistant::confirm::TerminalConfirmer) as Arc<dyn Confirmer>,
             sink,
         )
         .expect("back desk checked above");

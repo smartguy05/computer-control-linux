@@ -1,13 +1,13 @@
 //! Hidden ("sensitive") apps: the one policy the desktop and the assistants share,
 //! and the pill menu that changes it. Nothing here is reachable by the model.
 
+use crate::UiEvent;
 use cc_core::config::Config;
 use cc_core::privacy::Policy;
-use cc_ui::UiEvent;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The policy from `[privacy]` and `~/.local/share/cclinux/privacy.toml`.
+/// The policy from `[privacy]` and `privacy.toml` in the data folder.
 pub fn open(cfg: &Config) -> Arc<Policy> {
     let file = cc_core::config::data_dir()
         .ok()

@@ -9,10 +9,13 @@
 //! cc-desktop, cc-ui, GTK, D-Bus or keyring) and builds on Windows;
 //! `tests/portable.rs` keeps it that way.
 
+pub mod confirm;
 pub mod host;
 mod messages;
+pub mod narrate;
 pub mod overlay;
 pub mod peek;
+pub mod privacy;
 pub mod secrets;
 
 mod pending;

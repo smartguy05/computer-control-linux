@@ -1,11 +1,12 @@
-//! Confirmers: the GTK panel bar, and a terminal prompt for `cclinux ask`.
+//! Confirmers: the panel and overlay (through `UiEvent`s), and a terminal prompt
+//! for `<app> ask`.
 
+use crate::{ConfirmId, UiEvent};
 use async_trait::async_trait;
 use cc_core::Action;
 use cc_core::event::WorkerId;
 use cc_core::session::{Confirmer, Decision};
 use cc_core::workers::is_background;
-use cc_ui::{ConfirmId, UiEvent};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

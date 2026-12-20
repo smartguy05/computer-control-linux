@@ -237,7 +237,7 @@ pub async fn run(
             cc_core::config::ConfirmPolicy::Never => "NEVER".to_string(),
         }
     );
-    let privacy = crate::privacy::open(cfg);
+    let privacy = cc_assistant::privacy::open(cfg);
     hidden_apps(&mut r, &privacy).await;
     let desktop = WaylandDesktop::new(WaylandOptions::default(), Some(privacy));
     if screenshot {
