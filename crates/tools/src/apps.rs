@@ -112,10 +112,21 @@ fn is_web(target: &str) -> bool {
 
 /// Only local paths and web URLs; never `javascript:`, `file:` tricks or custom schemes.
 pub fn allowed_target(target: &str) -> bool {
-    target.starts_with("https://")
-        || target.starts_with("http://")
-        || target.starts_with('/')
-        || target.starts_with("~/")
+    is_web(target) || is_local(target)
+}
+
+/// An absolute path, or one in the home folder (`~/`, and on Windows `~\`, the
+/// prefixes `expand_home` takes). On Windows that is a drive path (`C:\…`):
+/// `\foo` is relative to the current drive, and network shares (`\\server\…`,
+/// also `\\?\` forms) are refused so opening a file never reaches another machine.
+fn is_local(target: &str) -> bool {
+    if target.starts_with("~/") || (cfg!(windows) && target.starts_with("~\\")) {
+        return true;
+    }
+    if cfg!(windows) && (target.starts_with("\\\\") || target.starts_with("//")) {
+        return false;
+    }
+    std::path::Path::new(target).is_absolute()
 }
 
 #[async_trait]
@@ -169,5 +180,33 @@ mod tests {
         assert!(allowed_target("~/Documents"));
         assert!(!allowed_target("javascript:alert(1)"));
         assert!(!allowed_target("ftp://x"));
+        assert!(!allowed_target("file:///etc/passwd"));
+        assert!(!allowed_target("Documents"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_targets_are_absolute_or_tilde_slash() {
+        assert!(allowed_target("/home/u/Report.pdf"));
+        assert!(allowed_target("//srv/x"));
+        // A backslash is a file name character on unix.
+        assert!(!allowed_target("~\\Documents"));
+        assert!(!allowed_target("C:\\Users\\u"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_targets_are_drive_paths_or_tilde() {
+        assert!(allowed_target(r"C:\Users\u\Documents\report.docx"));
+        assert!(allowed_target("C:/Users/u"));
+        assert!(allowed_target(r"~\Documents"));
+        assert!(allowed_target("~/Documents"));
+        // Not absolute: resolved against the current drive or folder.
+        assert!(!allowed_target("/foo"));
+        assert!(!allowed_target(r"C:foo"));
+        // Network shares would reach out to another machine.
+        assert!(!allowed_target(r"\\server\share\x"));
+        assert!(!allowed_target("//server/share/x"));
+        assert!(!allowed_target(r"\\?\C:\x"));
     }
 }
