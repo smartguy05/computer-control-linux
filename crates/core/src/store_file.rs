@@ -54,11 +54,29 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     f.write_all(data)?;
     f.sync_all()?;
     drop(f); // Windows cannot rename a file that is still open.
-    if let Err(e) = fs::rename(&tmp, path) {
+    if let Err(e) = replace(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e.into());
     }
     Ok(())
+}
+
+/// Move `tmp` over `path`. On Windows a virus scanner or the search indexer may hold
+/// `path` open for a moment, which refuses the move, so it is tried a few times.
+fn replace(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    let tries = if cfg!(windows) { 6 } else { 1 };
+    let mut last = Ok(());
+    for attempt in 0..tries {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(25 * attempt));
+        }
+        last = fs::rename(tmp, path);
+        match &last {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => continue,
+            _ => break,
+        }
+    }
+    last
 }
 
 /// Options for a new file only the user can read (0600 on unix).
