@@ -14,6 +14,7 @@ cc-core = { path = "crates/core" }
 cc-providers = { path = "crates/providers" }
 cc-audio = { path = "crates/audio" }
 cc-desktop = { path = "crates/desktop" }
+cc-capture = { path = "crates/capture" }
 cc-tools = { path = "crates/tools" }
 cc-ui = { path = "crates/ui" }
 cc-embed = { path = "crates/embed" }
