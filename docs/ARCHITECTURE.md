@@ -37,7 +37,13 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
 ## Threads and runtimes (`crates/app/src/daemon.rs`)
 - **Main thread**: the GTK4 main loop (`cc_ui::panel::run`).
 - **Background Tokio runtime**: providers, desktop portals, IPC socket, global shortcuts, voice.
-- **Audio threads**: cpal input and output streams run on their own threads and talk through channels.
+- **Audio threads**: the microphone backend and cpal's output stream run on their own threads and talk
+  through channels. `Microphone` runs a `MicSource` (`audio/io/source.rs`) on its thread: cpal on Linux,
+  raw WASAPI on Windows (`audio/io/wasapi/`), which opens a Communications-category stream, asks the
+  engine for mono PCM16 at the pipeline rate, and tries the OS echo canceller
+  (`IAcousticEchoCancellationControl`, reference = the default speaker). Whether it took is
+  `MicHub::os_echo_cancel()` (always false on Linux); when false, talking over the assistant must use
+  the keyword-only fallback. Software echo cancellation would sit in that seam (not built).
 - UI ⇄ runtime: `async_channel` with `UiEvent` (to the UI) and `UiCommand` (from the UI).
 - The tray (ksni) runs on its own D-Bus connection. If no StatusNotifier host exists, the app keeps
   running without it.
@@ -129,7 +135,8 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → WAV → `whisper-cli` →
-text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` →
+text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` (a Windows
+build ends it with `tts::system_voice()`, the OneCore voice, instead of espeak-ng) →
 speaker. Stop, `Esc Esc` or the wake word interrupt it at once.
 
 With `voice.stream_replies` (default on) the answer starts before the model has finished writing it:

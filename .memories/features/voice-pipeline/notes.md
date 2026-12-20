@@ -83,3 +83,9 @@
   OpenAI's Decisions API (`POST /v1/decisions`, one `predicate`, model in `default_decision_model`) whether the
   words so far are finished; under 0.5 it waits `thinking_pause_ms` (4000) for more. Fails to "finished" after 2 s.
 - `traits::Judge` is the seam; `providers/src/openai/decisions.rs` implements it. Off by default (sends words to OpenAI).
+
+## Microphone backends and system voice (2026-12-20, phase C4)
+- `Microphone` now runs a `MicSource` backend (`audio/io/source.rs`); on Linux it is the same cpal code, moved to
+  `io/cpal_mic.rs`. `MicHub::os_echo_cancel()` is always false here. Windows details: `features/audio-windows/`.
+- `tts::system_voice()` is the platform's last voice (espeak-ng here). The app still builds its own chain.
+- State sounds `tones::{heard, working, waiting, failed}` and `stopped` exist but are not played yet.
