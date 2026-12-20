@@ -20,6 +20,18 @@ that way (manifests, followed through the workspace crates, and source).
 - `Notifier` (`host.rs`): notifications with buttons, for hand-offs and reminders when the overlay has
   no cards. "Show me" opens pages through `AppLauncher` (`focus_next`, then `open`).
 
+## Running it
+`session::run(cfg, parts, shell, channels)` is the assistant a binary runs (until `UiCommand::Quit`, which
+stops the agents, the back desk and the voice and closes the UI channel). The binary passes:
+- `Shell`: the overlay (`Option<Arc<dyn OverlaySink>>`), its `OverlayCaps`, and a `Notifier` that is used
+  only when the overlay has no cards.
+- `Channels`: the `UiEvent` sender, a `UiCommand` sender and receiver (spoken shortcuts become commands),
+  and a receiver of `Request`s from its IPC and global shortcuts (`Toggle`, `TalkKey`, `Command`).
+Inside: `session/mod.rs` (building it), `intercept.rs` (reminder answers, "yes"/"no" to the one waiting
+background review, "show me", "stop the background task"), `events.rs` (fan-out to hub, narrator, turn log
+and learner, voice, UI), `commands.rs` (the command loop and the talk key). `background::ask` runs one
+background task in the terminal (`<app> ask --background`).
+
 ## Modules
 - `messages.rs`: `UiEvent`, `UiCommand`, `VoiceState`, `ConfirmId` (cc-ui re-exports them).
 - `peek/`: the peek types (cc-ui re-exports them), `PeekSource` and `stream` (frames at about 5 fps,
@@ -39,4 +51,5 @@ that way (manifests, followed through the workspace crates, and source).
 
 User-facing hints name the running app through `cc_core::app::current()`, never `cclinux`. Errors are
 `cc_core::CoreError`. Test: `cargo test -p cc-assistant` (`tests/turn.rs` runs a demo turn with no
-desktop and a fake key store).
+desktop and a fake key store; `tests/session.rs`, `tests/session_safety.rs` and `tests/ask_background.rs`
+drive the session and `background::ask` with mocks, voice off and no speaker).

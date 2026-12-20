@@ -21,3 +21,8 @@
   through `AppLauncher`, key and wake word hints use `cc_core::app`. All 87 moved/kept tests still pass (81 in
   cc-assistant's lib). Tests: `crates/assistant/tests/{turn,overlay,peek,hub,portable}.rs`, `crates/app/tests/ui_paths.rs`,
   `overlay::tests::the_extension_version_says_what_the_overlay_can_show`. Added to the `windows` CI job.
+- 2026-12-20 (C5b): the daemon's orchestration moved from `crates/app/src/daemon.rs` (472 → 118 lines) into
+  `cc_assistant::session` (mod, intercept, events, commands; bodies moved unchanged). The `HotkeySource`/`IpcServer`
+  seam is a channel of `cc_assistant::Request` (Toggle, TalkKey, Command), no traits; `Shell` carries the overlay sink,
+  caps and notifier. `back::ask` moved to `cc_assistant::background::ask`. Tests: `crates/assistant/tests/{session,
+  session_safety,ask_background}.rs`; green on Linux and on the Windows VM.

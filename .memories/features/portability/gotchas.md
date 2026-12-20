@@ -21,3 +21,6 @@
   must add its own ids (Windows Terminal, conhost, …) before it relies on the paste chord.
 - Paths in tests: on Windows `canonicalize` gives `\\?\C:\…` (verbatim), where `/` is not a separator, so
   `root.join("a/b")` is a different file. Join one part at a time. `collapse_home` writes `~\` on Windows.
+- Windows VM: a tree copied with `git archive` keeps the commit's mtimes, so with a shared `CARGO_TARGET_DIR`
+  (`C:\src\c1\target`) cargo can treat another folder's older cc-assistant build as fresh and fail with
+  "unresolved import". Touch the copied files first (`Get-ChildItem -Recurse -File | % { $_.LastWriteTime = Get-Date }`).
