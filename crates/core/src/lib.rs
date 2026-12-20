@@ -8,6 +8,7 @@
 
 pub mod action;
 pub mod app;
+pub mod app_match;
 pub mod config;
 pub mod error;
 pub mod event;

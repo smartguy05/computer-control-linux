@@ -11,6 +11,9 @@ use async_trait::async_trait;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+mod platform;
+pub use platform::{BackCall, LaunchCall, MockBackDesk, MockFileIndex, MockLauncher, app_entry};
+
 /// A model that returns scripted replies in order and records every request.
 pub struct MockModel {
     replies: Mutex<VecDeque<String>>,
