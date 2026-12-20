@@ -70,14 +70,18 @@ impl PeekSource for NoPeek {
 
 /// An overlay that records the calls it gets, by name.
 #[derive(Default)]
-pub struct Recorder(pub Mutex<Vec<String>>);
+pub struct Recorder {
+    calls: Mutex<Vec<String>>,
+    /// `show_entry` never returns (an overlay that stopped answering).
+    hang_entry: bool,
+}
 
 impl Recorder {
     pub fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
+        self.calls.lock().unwrap().clone()
     }
     fn log(&self, call: &str) -> cc_core::Result<()> {
-        self.0.lock().unwrap().push(call.to_string());
+        self.calls.lock().unwrap().push(call.to_string());
         Ok(())
     }
 }
@@ -109,7 +113,11 @@ impl OverlaySink for Recorder {
         self.log("dismiss")
     }
     async fn show_entry(&self) -> cc_core::Result<()> {
-        self.log("show_entry")
+        self.log("show_entry")?;
+        if self.hang_entry {
+            std::future::pending::<()>().await;
+        }
+        Ok(())
     }
     async fn card(&self, _: u64, _: &str, _: &str, _: &[String]) -> cc_core::Result<()> {
         self.log("card")
@@ -161,6 +169,8 @@ pub struct Setup {
     pub learn: bool,
     /// The overlay shows cards (`OverlayCaps::cards`).
     pub cards: bool,
+    /// The overlay's `show_entry` never returns.
+    pub overlay_hangs: bool,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -224,7 +234,10 @@ pub fn start(setup: Setup) -> Running {
         .learn
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));
     parts.memory = memory.clone();
-    let overlay = Arc::new(Recorder::default());
+    let overlay = Arc::new(Recorder {
+        hang_entry: setup.overlay_hangs,
+        ..Recorder::default()
+    });
     let notes = Arc::new(Notes::default());
     let shell = Shell {
         overlay: setup

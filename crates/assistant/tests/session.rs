@@ -128,6 +128,31 @@ async fn the_talk_key_without_voice_opens_the_overlays_text_box() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_overlay_that_stops_answering_the_talk_key_does_not_hold_up_stop() {
+    let s = start(Setup {
+        overlay: true,
+        overlay_hangs: true,
+        ..Setup::default()
+    });
+    s.request(Request::TalkKey);
+    let overlay = s.overlay.clone();
+    tokio::time::timeout(common::PATIENCE, async {
+        while !overlay.calls().iter().any(|c| c == "show_entry") {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the overlay was asked for its text box");
+    s.send(UiCommand::StopAll);
+    s.until(
+        "the stop notice while the overlay hangs",
+        |e| matches!(e, UiEvent::Notice(n) if n == "Stopped."),
+    )
+    .await;
+    s.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn peeking_without_background_tasks_says_why() {
     let s = start(Setup::default());
     s.send(UiCommand::PeekBackground);
@@ -181,6 +206,20 @@ async fn the_hidden_apps_menu_changes_the_shared_policy_and_sends_its_snapshot()
     )
     .await;
     assert!(!s.privacy.is_sensitive("Firefox"), "unmarked");
+    s.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hidden_apps_menu_sends_its_snapshot_at_once() {
+    // Mark then unmark at once: the policy ends as it began, so the once-a-second
+    // watcher has nothing to send, and only the command loop's own snapshot can
+    // name the app.
+    let s = start(Setup::default());
+    s.send(privacy("Firefox", "mark", 0));
+    s.send(privacy("Firefox", "unmark", 0));
+    s.until("a snapshot naming the app", |e| names(e, "firefox"))
+        .await;
+    assert!(!s.privacy.is_sensitive("Firefox"));
     s.quit().await;
 }
 

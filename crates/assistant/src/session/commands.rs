@@ -167,7 +167,12 @@ async fn talk_key(
         }
         let _ = cmds.send(UiCommand::ToggleVoice);
     } else if let Some(o) = &shell.overlay {
-        let _ = o.show_entry().await;
+        // In a task of its own: an overlay that stops answering must not hold
+        // up Stop, Confirm or Quit behind it.
+        let o = o.clone();
+        tokio::spawn(async move {
+            let _ = o.show_entry().await;
+        });
     } else {
         let _ = ui.send(UiEvent::Toggle).await;
     }
