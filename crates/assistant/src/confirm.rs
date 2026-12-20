@@ -26,18 +26,10 @@ pub struct UiConfirmer {
 pub type ReviewHook = Arc<dyn Fn(&Action) + Send + Sync>;
 
 /// What to ask aloud when a background step waits for approval: the model's own
-/// question (`say`), or one built from the step's description.
+/// question (`say`), or one built from the step's description. The wording lives
+/// in `cc_core::session::question` with the other spoken questions.
 pub fn review_question(action: &Action) -> String {
-    if let Some(q) = &action.say {
-        return q.clone();
-    }
-    match action.message.as_deref().map(str::trim) {
-        Some(m) if !m.is_empty() => {
-            let m = m.trim_end_matches('.');
-            format!("Your background task is ready to go on: {m}. Should I go ahead?")
-        }
-        _ => "Your background task needs your OK for its next step. Should I go ahead?".into(),
-    }
+    cc_core::session::question::background_question(action)
 }
 
 impl UiConfirmer {

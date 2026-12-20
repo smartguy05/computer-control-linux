@@ -3,13 +3,18 @@
 //!
 //! Every question prefers the step's own `say`, is specific enough to act on,
 //! ends with a question mark, never reads out coordinates, and never reads out a
-//! secret value found by [`crate::memory::guard::secret_value`].
+//! secret value found by [`crate::memory::guard::secret_value`] (it says "a
+//! payment card number" instead, see [`crate::memory::guard::redact`]).
 
-use crate::action::Action;
-use crate::action::risk::Risk;
+use crate::action::risk::{Danger, Risk, danger};
+use crate::action::{Action, ActionKind};
+use crate::memory::guard;
 
+mod describe;
 #[cfg(test)]
 mod tests;
+
+use describe::{describe, is_submit_after_typing};
 
 /// Said when an answer was not understood, before asking again.
 pub const NOT_CAUGHT: &str = "Sorry, I didn't catch that. Please say yes or no.";
@@ -17,11 +22,13 @@ pub const NOT_CAUGHT: &str = "Sorry, I didn't catch that. Please say yes or no."
 /// Said when a step is skipped because the answer was no, unclear or missing.
 pub const WONT_DO: &str = "Okay, I won't do that.";
 
+/// Roughly how much typed text is read back before "…and N more words".
+pub const READ_BACK_CHARS: usize = 200;
+
 /// The question for a step under `confirm = "every"`. `previous` is the step
 /// before it: for a submit after a `type`, the typed text is read back.
 pub fn confirm_question(action: &Action, previous: Option<&Action>, risk: Risk) -> String {
-    let _ = (action, previous, risk);
-    todo!("confirm_question")
+    ask(action, previous, None, risk)
 }
 
 /// The question for a step held for review (`confirm = "risky"`), with the
@@ -32,43 +39,157 @@ pub fn review_question(
     reason: &str,
     risk: Risk,
 ) -> String {
-    let _ = (action, previous, reason, risk);
-    todo!("review_question")
+    ask(action, previous, Some(reason), risk)
 }
 
 /// The question for a background task's step that waits for approval. Its
 /// wording is the one cc-assistant has always used.
 pub fn background_question(action: &Action) -> String {
-    let _ = action;
-    todo!("background_question")
+    if let Some(q) = &action.say {
+        return guard::redact(q);
+    }
+    match action.message.as_deref().map(str::trim) {
+        Some(m) if !m.is_empty() => {
+            let m = guard::redact(m.trim_end_matches('.'));
+            format!("Your background task is ready to go on: {m}. Should I go ahead?")
+        }
+        _ => "Your background task needs your OK for its next step. Should I go ahead?".into(),
+    }
 }
 
 /// The question for showing a hidden app: "Signal is hidden. Should I show it
 /// until we're done?"
 pub fn reveal_question(app: &str) -> String {
-    let _ = app;
-    todo!("reveal_question")
+    format!("{app} is hidden. Should I show it until we're done?")
 }
 
 /// The one extra question at High risk after a bare yes: "To be sure: should I
 /// buy it? Say 'yes, buy it'.", with the verb from [`step_verb`].
 pub fn explicit_question(action: &Action, previous: Option<&Action>) -> String {
-    let _ = (action, previous);
-    todo!("explicit_question")
+    let verb = step_verb(action, previous);
+    format!("To be sure: should I {verb} it? Say 'yes, {verb} it'.")
 }
 
 /// The action word for a step, as said in [`explicit_question`] and accepted by
 /// [`super::approve::interpret`] at High risk: "buy", "pay", "send", "delete",
 /// "install", "allow", or "continue" when the wording names none of them.
 pub fn step_verb(action: &Action, previous: Option<&Action>) -> &'static str {
-    let _ = (action, previous);
-    todo!("step_verb")
+    danger(action, previous).map_or("continue", Danger::verb)
 }
 
 /// Typed text as it is read back: whitespace collapsed, up to about 200
 /// characters in whole words, then "…and N more words". A secret value is not
 /// read out at all.
 pub fn read_back(text: &str) -> String {
-    let _ = text;
-    todo!("read_back")
+    let safe = guard::redact(text);
+    let words: Vec<&str> = safe.split_whitespace().collect();
+    let mut head = String::new();
+    let mut said = 0;
+    for w in &words {
+        let len = head.chars().count() + usize::from(!head.is_empty()) + w.chars().count();
+        if len > READ_BACK_CHARS {
+            break;
+        }
+        if !head.is_empty() {
+            head.push(' ');
+        }
+        head.push_str(w);
+        said += 1;
+    }
+    if said == 0 && !words.is_empty() {
+        // One very long word: say its start.
+        head = words[0].chars().take(READ_BACK_CHARS).collect();
+        said = 1;
+    }
+    match words.len() - said {
+        0 => head,
+        1 => format!("{head}…and 1 more word"),
+        n => format!("{head}…and {n} more words"),
+    }
+}
+
+/// Builds every step question: the step's `say` (made a question if it is not
+/// one) or a description, the reason it was held, the typed text read back for
+/// a submit, and for High risk a warning and "Should I buy it?".
+fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: Risk) -> String {
+    let typed = previous
+        .filter(|_| is_submit_after_typing(action, previous))
+        .and_then(|p| p.text.as_deref());
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(t) = typed {
+        parts.push(format!(
+            "I've typed: {}.",
+            read_back(t).trim_end_matches('.')
+        ));
+    }
+    let high = (risk == Risk::High)
+        .then(|| danger(action, previous))
+        .flatten();
+    if let Some(say) = action
+        .say
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let say = guard::redact(say);
+        if say.ends_with('?') && parts.is_empty() {
+            return say;
+        }
+        parts.push(say.clone());
+        if !say.ends_with('?') {
+            parts.push(closing(action, previous, high, risk));
+        }
+        return parts.join(" ");
+    }
+    let what = describe(action);
+    if typed.is_none() || action.message.is_some() {
+        parts.push(format!("Next I'll {what}."));
+    }
+    let reason = reason
+        .map(|r| guard::redact(r.trim()))
+        .filter(|r| !r.is_empty() && !same_words(r, action.message.as_deref().unwrap_or("")));
+    if let Some(r) = reason {
+        parts.push(end_sentence(&r));
+    }
+    if let Some(d) = high
+        && !parts.iter().any(|p| p.contains(d.warning()))
+    {
+        parts.push(d.warning().to_string());
+    }
+    parts.push(closing(action, previous, high, risk));
+    parts.join(" ")
+}
+
+/// The yes/no question that ends a built question.
+fn closing(action: &Action, previous: Option<&Action>, high: Option<Danger>, risk: Risk) -> String {
+    if let Some(d) = high {
+        return format!("Should I {} it?", d.verb());
+    }
+    if risk == Risk::High {
+        return "This may be hard to undo. Should I go ahead?".into();
+    }
+    match action.action {
+        ActionKind::Type => "Should I type it?".into(),
+        _ if is_submit_after_typing(action, previous) => "Should I send it?".into(),
+        _ => "Should I go ahead?".into(),
+    }
+}
+
+fn end_sentence(s: &str) -> String {
+    if s.ends_with(['.', '!', '?']) {
+        s.to_string()
+    } else {
+        format!("{s}.")
+    }
+}
+
+/// Whether two lines say the same words (the reason is often the message).
+fn same_words(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        s.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+    };
+    norm(a) == norm(b)
 }
