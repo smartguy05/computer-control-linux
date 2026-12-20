@@ -9,7 +9,7 @@
 //! sends nothing on its own (the Enter after it is what is judged), and scrolling
 //! changes nothing.
 
-use super::words::{self, any};
+use super::words::{self, any, any_act};
 use crate::action::{Action, ActionKind};
 
 /// How careful the user's answer must be before a step runs.
@@ -75,16 +75,26 @@ fn wording(action: &Action) -> String {
 }
 
 fn danger_in_words(w: &str) -> Option<Danger> {
-    if any(w, words::PURCHASE) {
+    if any_act(w, words::PURCHASE) {
         return Some(Danger::Purchase);
     }
-    if any(w, words::PAYMENT) {
+    if any_act(w, words::PAYMENT) {
         return Some(Danger::Payment);
     }
-    if any(w, words::MONEY_VERBS) && (any(w, words::MONEY) || words::has_amount(w)) {
+    if any(w, words::MONEY_VERBS) && (any(w, words::MONEY) || words::has_amount(w))
+        || any(w, words::TRANSFER) && !any(w, words::NOT_MONEY)
+    {
         return Some(Danger::Money);
     }
-    if any(w, words::EMPTY_BIN) || any(w, words::DELETE_VERBS) && any(w, words::BULK) {
+    if words::has_amount(w) {
+        // A price on a button or key is paying, whatever the verb.
+        return Some(Danger::Payment);
+    }
+    if any(w, words::EMPTY_BIN)
+        || any(w, words::DELETE_VERBS) && any(w, words::BULK)
+        || words::deletes_many(w)
+        || words::has(w, "format") && any(w, words::FORMAT_TARGETS)
+    {
         return Some(Danger::Deletion);
     }
     if any(w, words::SOFTWARE) || words::names_program(w) {
@@ -141,21 +151,27 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     if !matches!(action.action, ActionKind::Click | ActionKind::Key) {
         return None;
     }
+    let typed = previous
+        .filter(|p| p.action == ActionKind::Type)
+        .map(|p| p.text.as_deref().unwrap_or(""));
+    let mut enter = false;
     if action.action == ActionKind::Key {
         let parts = chord(action);
         let has_key = |k: &str| parts.iter().any(|p| p == k);
         if has_key("shift") && (has_key("delete") || has_key("del")) {
             return Some(Danger::Deletion);
         }
-        let enter = has_key("return") || has_key("enter") || has_key("kp_enter");
-        if enter
-            && let Some(p) = previous.filter(|p| p.action == ActionKind::Type)
-            && let Some(d) = danger_in_command(p.text.as_deref().unwrap_or(""))
-        {
+        enter = has_key("return") || has_key("enter") || has_key("kp_enter");
+        if enter && let Some(d) = typed.and_then(danger_in_command) {
             return Some(d);
         }
     }
-    danger_in_words(&wording(action))
+    let w = wording(action);
+    // An amount was just typed: going on sends it ("500", then "Click Send").
+    if typed.is_some_and(words::is_amount) && (enter || any(&w, words::MOVE_ON)) {
+        return Some(Danger::Money);
+    }
+    danger_in_words(&w)
 }
 
 /// How risky `action` is. `previous` is the step before it (Enter after typing a

@@ -213,3 +213,129 @@ fn typed_prose_about_installing_is_not_a_command() {
         "{r}"
     );
 }
+
+#[test]
+fn other_ways_to_spend_money_are_high() {
+    for m in [
+        "Check out",
+        "Click Check out now",
+        "Donate $50",
+        "Make a donation",
+        "Subscribe for £9.99 a month",
+        "Click Subscribe",
+        "Place bid",
+        "Add a tip",
+        "Start free trial",
+        "Start your free trial",
+        "Upgrade to Premium",
+        "Renew now",
+        "Book now",
+        "Reserve the table",
+        "Rent the film",
+        "Click the £4.99 button",
+    ] {
+        assert_eq!(level(m), Risk::High, "{m}");
+        assert!(risky_review(&click(m), None).is_some(), "{m}");
+    }
+}
+
+#[test]
+fn a_typed_amount_makes_the_next_send_or_transfer_high() {
+    let enter = a(r#"{"action":"key","text":"return"}"#);
+    for typed in ["500", "£500", "1,250.00", "$ 20"] {
+        let t = a(&format!(r#"{{"action":"type","text":"{typed}"}}"#));
+        for next in [
+            "Click Transfer",
+            "Click Send",
+            "Confirm transfer",
+            "Click Continue",
+        ] {
+            assert_eq!(
+                risk_level(&click(next), Some(&t)),
+                Risk::High,
+                "{typed} {next}"
+            );
+        }
+        assert_eq!(risk_level(&enter, Some(&t)), Risk::High, "{typed} Enter");
+    }
+    // An amount is not text: an ordinary note before Enter stays Normal.
+    let note = a(r#"{"action":"type","text":"see you at 5"}"#);
+    assert_eq!(risk_level(&enter, Some(&note)), Risk::Normal);
+    // Transfer or wire alone move money; moving files does not.
+    for m in ["Click Transfer", "Confirm transfer", "Wire it"] {
+        assert_eq!(level(m), Risk::High, "{m}");
+    }
+    for m in ["Transfer the photos to the USB stick", "Transfer files"] {
+        assert_eq!(level(m), Risk::Normal, "{m}");
+    }
+}
+
+#[test]
+fn running_downloads_and_handing_over_control_are_high() {
+    for m in [
+        "Click Run anyway",
+        "Click Yes to allow this app to make changes to your device",
+        "Open the file you downloaded",
+        "Open the downloaded file",
+        "Run the program",
+        "Click Give control",
+        "Click Allow control",
+        "Request control",
+        "Share screen with Microsoft Support",
+    ] {
+        assert_eq!(level(m), Risk::High, "{m}");
+        assert!(risky_review(&click(m), None).is_some(), "{m}");
+    }
+}
+
+#[test]
+fn browsing_orders_and_payments_is_not_a_purchase() {
+    for m in [
+        "Open the Payments folder",
+        "Sort by order date",
+        "Change the sort order",
+        "Track your order",
+        "Open order details",
+        "Open Purchase history",
+        "Open Purchases",
+    ] {
+        assert_eq!(level(m), Risk::Normal, "{m}");
+    }
+    for m in [
+        "Place your order",
+        "Complete order",
+        "Submit order",
+        "Confirm order",
+        "Make a payment",
+        "Order it",
+    ] {
+        assert_eq!(level(m), Risk::High, "{m}");
+    }
+}
+
+#[test]
+fn wiping_things_for_good_is_high() {
+    for m in [
+        "Click Reset this PC",
+        "Factory reset",
+        "Format the USB drive",
+        "Format the disk",
+        "Clear browsing data",
+        "Delete account",
+        "Close my account",
+        "Delete 40 photos",
+        "Erase 3 files",
+    ] {
+        assert_eq!(level(m), Risk::High, "{m}");
+        assert!(risky_review(&click(m), None).is_some(), "{m}");
+    }
+    // Formatting text and deleting one thing are not.
+    for m in [
+        "Format the cells",
+        "Format painter",
+        "Delete 1 photo",
+        "Delete the draft",
+    ] {
+        assert_eq!(level(m), Risk::Normal, "{m}");
+    }
+}

@@ -23,19 +23,94 @@ pub(super) fn any(text: &str, phrases: &[&str]) -> bool {
     phrases.iter().any(|p| has(text, p))
 }
 
-/// Buying something.
+/// Whether `phrase` appears in `text` as whole words and is not followed by a
+/// word that makes it a place to look ("purchase history", "payment methods").
+pub(super) fn has_act(text: &str, phrase: &str) -> bool {
+    text.match_indices(phrase).any(|(i, _)| {
+        text[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric())
+            && text[i + phrase.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphanumeric())
+            && text[i + phrase.len()..]
+                .split(|c: char| !c.is_alphanumeric())
+                .find(|w| !w.is_empty())
+                .is_none_or(|next| !LOOKING.contains(&next))
+    })
+}
+
+pub(super) fn any_act(text: &str, phrases: &[&str]) -> bool {
+    phrases.iter().any(|p| has_act(text, p))
+}
+
+/// Words after "purchase" or "payment" that name a page, not an act.
+const LOOKING: &[&str] = &[
+    "history",
+    "details",
+    "date",
+    "status",
+    "settings",
+    "options",
+    "methods",
+    "method",
+    "summary",
+    "records",
+    "list",
+    "page",
+    "folder",
+    "info",
+    "information",
+];
+
+/// Buying something. "order" counts only as a verb ("place order", "order
+/// it"), never as a noun ("sort order", "track your order"); plural nouns
+/// ("purchases", "payments") name pages, not acts.
 pub(super) const PURCHASE: &[&str] = &[
     "buy",
     "buying",
     "purchase",
-    "purchases",
     "purchasing",
     "checkout",
-    "order",
+    "check out",
+    "place order",
+    "place an order",
+    "place your order",
+    "order now",
+    "order it",
+    "order this",
+    "order one",
+    "complete order",
+    "complete your order",
+    "submit order",
+    "submit your order",
+    "confirm order",
+    "confirm your order",
+    "donate",
+    "donating",
+    "donation",
+    "subscribe",
+    "subscribing",
+    "place bid",
+    "place a bid",
+    "bid now",
+    "add a tip",
+    "add tip",
+    "leave a tip",
+    "free trial",
+    "upgrade to",
+    "upgrade now",
+    "upgrade your plan",
+    "renew",
+    "book now",
+    "reserve",
+    "rent",
 ];
 
 /// Paying for something.
-pub(super) const PAYMENT: &[&str] = &["pay", "paying", "payment", "payments", "pay now"];
+pub(super) const PAYMENT: &[&str] = &["pay", "paying", "payment", "pay now", "make a payment"];
 
 /// Verbs that move money when an amount or the word money goes with them.
 pub(super) const MONEY_VERBS: &[&str] = &[
@@ -45,6 +120,33 @@ pub(super) const MONEY_VERBS: &[&str] = &[
     "transferring",
     "wire",
     "wiring",
+];
+
+/// Verbs that move money on their own, unless the wording is about files.
+pub(super) const TRANSFER: &[&str] = &["transfer", "transferring", "wire", "wiring"];
+
+/// Things that are transferred without money moving.
+pub(super) const NOT_MONEY: &[&str] = &[
+    "file",
+    "files",
+    "photo",
+    "photos",
+    "picture",
+    "pictures",
+    "data",
+    "folder",
+    "contacts",
+    "music",
+    "videos",
+    "video",
+    "documents",
+    "call",
+    "phone",
+];
+
+/// Wording that goes on to the next screen, after an amount was typed.
+pub(super) const MOVE_ON: &[&str] = &[
+    "send", "transfer", "confirm", "continue", "next", "submit", "pay", "ok", "okay", "proceed",
 ];
 
 /// Words that name money.
@@ -66,8 +168,39 @@ pub(super) fn has_amount(text: &str) -> bool {
     false
 }
 
+/// Typed text that is only an amount of money: digits with an optional
+/// currency symbol, thousands commas and decimals ("500", "£1,250.00").
+pub(super) fn is_amount(typed: &str) -> bool {
+    let t = typed.trim();
+    let t = t.strip_prefix(CURRENCY).unwrap_or(t).trim_start();
+    t.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && t.chars()
+            .all(|c| c.is_ascii_digit() || c == ',' || c == '.')
+}
+
 /// Deleting more than one thing, or for good.
 pub(super) const DELETE_VERBS: &[&str] = &["delete", "erase", "wipe"];
+
+/// A delete verb followed by a count above one ("delete 40 photos").
+pub(super) fn deletes_many(text: &str) -> bool {
+    let w: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    w.windows(2)
+        .any(|p| DELETE_VERBS.contains(&p[0]) && p[1].parse::<u64>().is_ok_and(|n| n > 1))
+}
+
+/// "format" counts only with a disk to format, not text or cells.
+pub(super) const FORMAT_TARGETS: &[&str] = &[
+    "drive",
+    "disk",
+    "usb",
+    "partition",
+    "volume",
+    "card",
+    "stick",
+];
 pub(super) const BULK: &[&str] = &["all", "everything", "permanently", "forever"];
 pub(super) const EMPTY_BIN: &[&str] = &[
     "empty the trash",
@@ -79,10 +212,33 @@ pub(super) const EMPTY_BIN: &[&str] = &[
     "permanently delete",
     "delete permanently",
     "delete forever",
+    "reset this pc",
+    "factory reset",
+    "clear browsing data",
+    "erase all content",
+    "delete account",
+    "delete my account",
+    "delete your account",
+    "close account",
+    "close my account",
+    "close your account",
 ];
 
 /// Installing or running a program.
-pub(super) const SOFTWARE: &[&str] = &["install", "installs", "installing", "installer"];
+pub(super) const SOFTWARE: &[&str] = &[
+    "install",
+    "installs",
+    "installing",
+    "installer",
+    // Windows SmartScreen and User Account Control.
+    "run anyway",
+    "allow this app",
+    "make changes to your device",
+    "downloaded file",
+    "file you downloaded",
+    "run the program",
+    "run the downloaded",
+];
 
 /// File endings of programs and installers.
 const PROGRAMS: &[&str] = &[
@@ -127,6 +283,14 @@ pub(super) const REMOTE: &[&str] = &[
     "screenconnect",
     "connectwise",
     "supremo",
+    // Handing over a shared screen (Teams, Zoom, Quick Assist).
+    "give control",
+    "allow control",
+    "request control",
+    "take control",
+    "share screen with",
+    "share your screen with",
+    "share my screen with",
 ];
 
 /// Typed commands that install software, delete in bulk or run a downloaded
