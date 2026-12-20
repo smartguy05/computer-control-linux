@@ -1,15 +1,15 @@
 //! RemoteDesktop + ScreenCast session used for pointer and keyboard input.
 
 use super::{err, tokens};
-use crate::geometry::LogicalRect;
 use crate::input::{self, Keys, keysym};
-use crate::layout::{self, SharedStream};
 use ashpd::desktop::PersistMode;
 use ashpd::desktop::Session;
 use ashpd::desktop::remote_desktop::{
     Axis, DeviceType, KeyState, RemoteDesktop, SelectDevicesOptions,
 };
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
+use cc_capture::geometry::LogicalRect;
+use cc_capture::layout::{self, SharedStream};
 use cc_core::Result;
 use cc_core::action::Button;
 use cc_core::action::keys::Chord;

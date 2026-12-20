@@ -65,7 +65,7 @@ impl Clipboard {
             Some(windows) => windows
                 .iter()
                 .find(|w| w.focused)
-                .is_some_and(|w| crate::input::entry::is_terminal(&w.app)),
+                .is_some_and(|w| cc_capture::entry::is_terminal(&w.app)),
             None => false,
         };
         if let Err(e) = o.proxy.paste_begin(text).await {

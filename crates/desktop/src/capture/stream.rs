@@ -5,7 +5,7 @@
 //! dedicated thread. Frames are copied out only when a screenshot is wanted (plus a
 //! slow refresh), so an idle desktop costs next to nothing.
 
-use super::frame::{Frame, PixelFormat};
+use cc_capture::frame::{Frame, PixelFormat};
 use cc_core::{CoreError, Result};
 use pipewire as pw;
 use pw::spa;

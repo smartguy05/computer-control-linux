@@ -1,8 +1,10 @@
 //! Input injection helpers, shared by the portal session (the user's desktop) and
 //! the back desk (Mutter's own RemoteDesktop API).
 
-pub mod entry;
 pub mod keysym;
+
+// Moved to cc-capture; kept here at the old path.
+pub use cc_capture::entry;
 
 use cc_core::Result;
 use cc_core::action::keys::Chord;

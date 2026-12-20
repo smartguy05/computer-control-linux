@@ -3,9 +3,9 @@
 //! The Screenshot portal captures every monitor in one image. We crop it to the
 //! monitors shared for input, so the model's fractions line up with where clicks land.
 
-use crate::geometry::LogicalRect;
 use ashpd::zbus;
 use ashpd::zbus::OwnedVariant as OwnedValue;
+use cc_capture::geometry::LogicalRect;
 use std::collections::HashMap;
 
 type Props = HashMap<String, OwnedValue>;

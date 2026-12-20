@@ -1,14 +1,14 @@
 //! [`Desktop`] for GNOME on Wayland, built from the portal wrappers.
 
 use crate::display;
-use crate::geometry::{self, LogicalRect};
-use crate::input::entry::{self, Entry};
-use crate::layout;
 use crate::portal::remote_desktop::InputSession;
 use crate::portal::screenshot;
 use crate::shell::clipboard::Clipboard;
 use crate::shell::shield::Shield;
 use async_trait::async_trait;
+use cc_capture::entry::{self, Entry};
+use cc_capture::geometry::{self, LogicalRect};
+use cc_capture::layout;
 use cc_core::Result;
 use cc_core::action::keys::Chord;
 use cc_core::action::{Button, Point, Rect};
@@ -226,7 +226,7 @@ impl WaylandDesktop {
             .ok_or_else(|| cc_core::CoreError::Desktop("bad screen-cast frame".into()))?;
         let bounds =
             LogicalRect::union(parts.iter().map(|(r, _)| *r)).unwrap_or_else(|| s.bounds());
-        crate::capture::redact::redact(&mut img, bounds, &hidden);
+        cc_capture::redact::redact(&mut img, bounds, &hidden);
         drop(s);
         *self.frame.lock().await = Some(bounds);
         geometry::prepare_image(
@@ -285,7 +285,7 @@ impl Desktop for WaylandDesktop {
             let all = all.ok_or_else(|| {
                 cc_core::CoreError::Desktop("hidden apps: the monitor layout is unknown".into())
             })?;
-            crate::capture::redact::redact(&mut img, all, &hidden);
+            cc_capture::redact::redact(&mut img, all, &hidden);
         }
         let mut crop = None;
         if monitors.len() > 1
