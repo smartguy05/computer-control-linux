@@ -208,5 +208,8 @@ fn typed_prose_about_installing_is_not_a_command() {
     }
     // The warning explains a High step that review_reason missed.
     let r = risky_review(&click("Install AnyDesk"), None).unwrap();
-    assert!(r.contains("Install AnyDesk") && r.contains("program"), "{r}");
+    assert!(
+        r.contains("Install AnyDesk") && r.contains("program"),
+        "{r}"
+    );
 }
