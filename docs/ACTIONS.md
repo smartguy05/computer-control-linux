@@ -39,7 +39,7 @@ primary); monitor 2 (1920×1080, right). The screenshot shows all of them.`
 
 Any action may carry `"say"`: one short line (≤ 160 characters, longer is cut) spoken as the step
 starts. The model uses it before work the user can't see ("Checking tomorrow's weather.") and as a
-first-person summary on the first step of a multi-step task. `app/src/narrate.rs` speaks it: only the
+first-person summary on the first step of a multi-step task. `assistant/src/narrate.rs` speaks it: only the
 first `say` on an input step per turn, each tool's first one, and a generic line for unseen tools that
 have none. A turn that announced itself and acted but ends with an empty `done` gets "All done.". On a
 background task's `review` step, `say` is the yes/no question asked aloud.

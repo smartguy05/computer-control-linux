@@ -1,6 +1,6 @@
 # scheduling: Gotchas
 
-> crates/core/src/schedule, crates/tools/src/schedule, crates/app/src/schedule.
+> crates/core/src/schedule, crates/tools/src/schedule, crates/assistant/src/schedule.
 
 - A missed task's card is lost if the app quits before it is answered.
 - **Unverified** on the desktop: the reminder card, voice snooze and done, a scheduled background task, missed items after a suspend, and the notify-send fallback.

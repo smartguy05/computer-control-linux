@@ -1,6 +1,6 @@
 # memory: Gotchas
 
-> crates/core/src/memory, crates/embed, crates/app/src/memory, crates/tools/src/memory.
+> crates/core/src/memory, crates/embed, crates/assistant/src/memory, crates/tools/src/memory.
 
 - Cosine scores of wanted and unrelated pairs overlap, so no threshold separates them. `FLOOR` only drops clear misses; the result limit does the rest (about 3 stray lines per unrelated request).
 - bge's recommended query prefix made results worse. Rank fusion with word matches did too; a small word bonus works.

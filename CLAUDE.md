@@ -51,23 +51,32 @@ crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch,
                                 schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
-crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray, messages
-crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate,cue,follow_up,intent,greet}, overlay/ (bridge),
-                                memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, peek streams), back (CLI), wakeword, ipc, confirm, secrets, doctor
+crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
+                                wiring (Parts, agents, ask_once), voice/{listen,speak,live,gate,cue,follow_up,intent,greet,hear,turn},
+                                overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
+                                background/ (hub, hand-offs), peek/ (types, PeekSource, stream), narrate, confirm, privacy (pill menu).
+                                Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
+crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray.
+                                Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
+crates/app        cclinux       the Linux binary: cli, daemon, host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
+                                back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
+                                wakeword, ipc, secrets (KeyStore), doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
                                         arrows and labels (annotations.js), floating pictures (image_card.js),
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
 ```
-Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
-together. `cc-tools` has **no platform dependency**: anything a tool needs from the desktop is a `cc-core`
-trait (`AppLauncher`, `BackDesk`, `FileIndex`) that `cc-desktop` implements and `app/src/wiring.rs` passes in;
+Rule: platform crates implement `cc-core` traits and never depend on each other or on `cc-assistant`. Only `app` wires them
+together: it builds the platform pieces and hands them to `cc-assistant` (`Host`, `OverlaySink`, `Notifier`). `cc-assistant`
+has **no platform dependency** (no cc-desktop, cc-ui, GTK, D-Bus, keyring, `std::os::unix`; `tests/portable.rs`), and
+names the app through `cc_core::app::current()`. `cc-tools` has **no platform dependency**: anything a tool needs from the desktop is a `cc-core`
+trait (`AppLauncher`, `BackDesk`, `FileIndex`) that `cc-desktop` implements, `app/src/host.rs` builds and `assistant/src/wiring.rs` passes in;
 never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`gio`, `localsearch`, …) there. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
-- **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
-  overlay extension (D-Bus `dev.cclinux.Overlay1` v6, XML in `extension/.../dbus.js`) and to the GTK panel.
-  `Bridge::map` is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
+- **UI events**: everything sends `UiEvent`s (`assistant/src/messages.rs`) to one channel. `cc_assistant::overlay::forward`
+  sends them to the overlay through an `OverlaySink` and to the GTK panel; on Linux the sink is
+  `app/src/overlay/mod.rs` (D-Bus `dev.cclinux.Overlay1` v6, XML in `extension/.../dbus.js`), with
+  `OverlayCaps` from the extension's version. `Bridge::map` (`assistant/src/overlay/bridge/`) is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
   maps to it). Under `risky`, `core/src/action/risk.rs` decides which steps get `Confirmer::review`
@@ -81,8 +90,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
 - **Background tasks**: "in the background …" goes to the coordinator's background queue, which runs
   one fresh agent at a time on the **back desk** (`desktop/src/backdesk/`). That is a headless
   gnome-shell in its own `dbus-run-session` and `XDG_RUNTIME_DIR`, driven through Mutter's private
-  RemoteDesktop and ScreenCast APIs (no portal dialog). The agent ends with the `hand_off` tool;
-  `app/src/background/` turns that into a card, speech and a report. Background events never drive the
+  RemoteDesktop and ScreenCast APIs (no portal dialog). cclinux hands it to the assistant as a `BackHost`
+  (`app/src/back/adapters.rs`). The agent ends with the `hand_off` tool;
+  `assistant/src/background/` turns that into a card, speech and a report (a `Notifier` without cards). Background events never drive the
   pill (`overlay/bridge/`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
@@ -98,14 +108,14 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
 - **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the
   end of the system prompt and must not depend on the request (prompt caching); matches go in the user
   message. **Never give the main model a way to save memories**: it reads untrusted pages. Saving happens in
-  `app/src/memory/learn.rs` from the user's words only. See `docs/MEMORY.md`. (`.memories/` is for developers.)
+  `assistant/src/memory/learn.rs` from the user's words only. See `docs/MEMORY.md`. (`.memories/` is for developers.)
 - **Hidden apps**: `core/src/privacy` decides, `desktop/src/shell/shield.rs` asks the extension where the
   windows are, `capture/src/redact.rs` (cc-capture) blurs them inside `WaylandDesktop` before the image is
   scaled, and input there fails with `CoreError::Hidden`. It fails closed (no window list, no
   screenshot). **Never give the model a way to show a hidden app**: only `Confirmer::reveal` (a card)
-  and the pill menu (`app/src/privacy.rs`) do. Anything new that shows the screen or window titles to a
+  and the pill menu (`assistant/src/privacy.rs`) do. Anything new that shows the screen or window titles to a
   model must go through `Desktop`. See `docs/PRIVACY.md`.
-- **Schedule**: the `schedule` tool writes `schedule.json`; `app/src/schedule/runner.rs` polls it and delivers by
+- **Schedule**: the `schedule` tool writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
 ## Commands
@@ -131,12 +141,13 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 ## Conventions
 - **TDD**: write or extend a test first. Core logic is tested against `cc_core::testing` mocks, HTTP
   providers with `wiremock`, renderers with structural asserts. Never hit real APIs in tests.
-- Errors: `cc_core::CoreError` (thiserror) in libraries, `anyhow` only in `crates/app`.
+- Errors: `cc_core::CoreError` (thiserror) in libraries (including `cc-assistant`), `anyhow` only in `crates/app`.
 - One responsibility per file. Keep files under about 400 lines and split into a module folder before
   they grow past that.
 - `unsafe` is forbidden (workspace lint). Clippy warnings are errors in CI.
 - **Secrets**: API keys come only from env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-  `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Never put them in config, logs, errors or tests.
+  `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Shared code asks a `cc_assistant::Secrets` (cclinux:
+  `secrets::KeyStore`). Never put them in config, logs, errors or tests.
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
   `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
@@ -150,10 +161,13 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 - The overlay D-Bus interface is a contract too. Change `extension/.../dbus.js` (XML), its handler in
   `extension.js` and `desktop/src/shell/overlay.rs` together. A new `.js` file must be added to
   `scripts/install-extension.sh` (`--extra-source`).
-- **Portable shared crates**: `cc-core`, `cc-audio`, `cc-embed`, `cc-capture` and `cc-tools` must also build on Windows (CI job
+- **Portable shared crates**: `cc-core`, `cc-audio`, `cc-embed`, `cc-capture`, `cc-tools` and `cc-assistant` must also build on Windows (CI job
   `windows`). Never read `$HOME` (use `cc_core::home`) or write `cclinux` in shared code (use
   `cc_core::app::current()`); put unix-only calls behind `cfg(unix)`. Check with
   `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
+  Crates that use `cc-providers` (`cc-assistant`) stop in the `aws-lc-sys` C build there; skip that build
+  script for a check with `--config 'target.x86_64-pc-windows-msvc.aws_lc_0_48_0.rustc-cfg=["x86_64_pc_windows_msvc"]'
+  --config 'target.x86_64-pc-windows-msvc.aws_lc_0_48_0.include="/nonexistent"'` (check and clippy only, it cannot link).
 - `Cargo.lock` pins `half` to 2.4.1: rustpotter's old candle-core does not build with newer `half`.
 
 ## Things that cannot be tested in CI or containers

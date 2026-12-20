@@ -24,6 +24,13 @@
   `pub use cc_capture::{geometry, layout}` (lib.rs), `{frame, redact}` (capture/mod.rs), `entry` (input/mod.rs).
   Check: `cargo check -p cc-capture --target x86_64-pc-windows-msvc`.
 - cc-tools is platform-neutral (C3): `cc_tools::Platform { launcher, index }` and `Arc<dyn BackDesk>` are
-  built in `app/src/wiring.rs`. `tests/portable.rs` fails if Cargo.toml names cc-desktop or `src/` runs
+  built in `assistant/src/wiring.rs`. `tests/portable.rs` fails if Cargo.toml names cc-desktop or `src/` runs
   gio/localsearch/xdg-open; `tests/contract.rs` pins tool names, order and usage text. Check:
   `cargo check -p cc-tools --target x86_64-pc-windows-msvc`.
+- cc-assistant (C5, crates/assistant): the assistant without a platform. The binary passes `Host { desktop, back:
+  Option<BackHost>, platform, secrets, privacy }` to `Parts::new`, an `OverlaySink` + `OverlayCaps` to
+  `overlay::forward`, a `Notifier` and `AppLauncher` to `Hub::new`, `Secrets` to `Voice::new` and
+  `memory::learning_model`. cc-ui depends on it for `UiEvent` and the peek types (re-exported at the old paths;
+  `crates/app/tests/ui_paths.rs`). `tests/portable.rs` walks the manifests (direct and through workspace crates) and
+  greps `src/` for platform names, Wayland variables, `gio`/`notify-send`/`xdg-open`/`date` and `cclinux`.
+  Cross-check from Linux: see gotchas (aws-lc-sys override).

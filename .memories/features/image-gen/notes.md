@@ -1,6 +1,6 @@
 # image-gen: Notes
 
-> providers/src/image.rs, core/src/config/image.rs, app/src/wiring.rs (image_tool), extension image_card.js
+> providers/src/image.rs, core/src/config/image.rs, assistant/src/wiring.rs (image_tool), extension image_card.js
 
 - `generate_image {prompt,title?,shape?}` → `ImageTool` (OpenAI `/images/generations` or Gemini `generateContent`), saves into the tools' output dir.
 - `ImageConfig::pick(chat, openai_key, gemini_key)`: `auto` = chat provider, then OpenAI, then Gemini. Foreground agents only; not registered for the demo model.

@@ -14,3 +14,10 @@
   `cc_core::app_match` (also trims `.lnk`); `cc_core::uri` has `percent_decode`. cc-desktop implements the traits
   (`apps::Launcher`, `BackDesktop` in `backdesk/tools.rs`, `files::LocalSearch`). cc-tools added to the `windows`
   CI job. Tests: `crates/tools/tests/{open_app,back_desk,handoff,drafts,files_index,contract,portable}.rs`.
+- 2026-12-20 (C5): new shared crate `cc-assistant` (crates/assistant). Moved with git mv from crates/app: narrate,
+  confirm, privacy, memory/, wiring, voice/, background/ (peek stream → peek/stream.rs), schedule/, overlay/bridge/;
+  from cc-ui: messages.rs and the Peek* types. New seams: `Host`/`BackHost`/`BackDeskLife`/`Notifier` (host.rs),
+  `Secrets`, `PeekSource`, `OverlaySink` + `OverlayCaps`. greet reads the hour with jiff (no `date`), "show me" goes
+  through `AppLauncher`, key and wake word hints use `cc_core::app`. All 87 moved/kept tests still pass (81 in
+  cc-assistant's lib). Tests: `crates/assistant/tests/{turn,overlay,peek,hub,portable}.rs`, `crates/app/tests/ui_paths.rs`,
+  `overlay::tests::the_extension_version_says_what_the_overlay_can_show`. Added to the `windows` CI job.

@@ -1,30 +1,26 @@
 # cclinux (binary)
 
-Wiring and the command line. This is the only crate that depends on every other crate.
+The Linux binary: the command line, the daemon and the platform pieces. This is the only crate that
+depends on every other crate. The assistant itself (voice, wiring, background tasks, memory learning,
+the schedule, the overlay mapping) is `cc-assistant` (`crates/assistant`); this crate imports it and
+re-exports nothing.
 
 - `cli.rs`: `run | ask | say | toggle | talk | stop | doctor | wakeword | back | memory | schedule | key |
   config`, plus global `--demo` and `-v`.
 - `daemon.rs`: GTK on the main thread and Tokio in the background. Handles tray, hotkeys, IPC, the event
   fan-out (UI + TTS) and the command loop.
-- `wiring.rs`: builds `Parts` (model, desktop, tools, settings, memory, schedule, back desk) from config, the hidden-apps policy
-  shared by the desktop and the assistants, and
-  adds `web_search` and `generate_image` when their keys exist. The
-  desktop exists only on Wayland. The demo model gets no memory or schedule.
-- `voice/`: the hands-free loop (`listen`), follow-ups (`follow_up`, `intent`), replies (`speak`), cues, the
-  startup hello (`greet`), pure decisions (`gate`) and live sessions (`live`, → cc-core live bridge).
-- `overlay/`: forwards `UiEvent`s to the GNOME Shell overlay. `bridge/` is the pure mapping
-  (`agent.rs`: an agent's events, including shapes and pictures).
-- `background/`: background tasks (`Hub`), hand-off cards and the Peek window's streams. `back.rs` is their CLI.
-- `memory/`: learning from the user's words (`learn`), notes on longer tasks (`howto`), and `turns`, which puts
-  a turn back together from events. See `docs/MEMORY.md`.
-- `schedule/`: finds what is due (`runner`), delivers it (`deliver`) and understands "snooze" / "done" (`phrases`).
-- `narrate.rs`: spoken progress lines, and the confirmation of what was scheduled.
+- `host.rs`: the platform pieces for `cc_assistant::Parts::new`: the Wayland check and `WaylandDesktop`,
+  GNOME's launcher and file index, the keys (`secrets::KeyStore`) and the hidden-apps policy. The desktop
+  exists only on Wayland.
+- `back/`: building the back desk, `back/adapters.rs` (its lifecycle and peek view behind cc-assistant's
+  `BackDeskLife` and `PeekSource`), and the `back` and `ask --background` commands.
+- `overlay/mod.rs`: the GNOME Shell overlay as cc-assistant's `OverlaySink` over D-Bus, `caps(version)`
+  and its signals as commands. The mapping itself is `cc_assistant::overlay`.
+- `notify.rs`: `notify-send` as the `Notifier` when the overlay has no cards.
 - `wakeword.rs`: recording and testing the wake word.
-- `confirm.rs`: `UiConfirmer` (overlay cards or panel) and `TerminalConfirmer` (`ask --act`). Both also
-  ask "show this hidden app?" (`reveal`).
-- `privacy.rs`: opens the hidden-apps `Policy`, applies the pill menu's choices and keeps the menu in step.
 - `ipc.rs`: Unix socket `$XDG_RUNTIME_DIR/cclinux.sock`, one line per command.
-- `secrets.rs`: keyring service `cclinux`. `key set` reads the key from stdin.
+- `secrets.rs`: environment variable, then keyring service `cclinux`; `KeyStore` is the assistant's
+  `Secrets`. `key set` reads the key from stdin.
 - `doctor.rs`: environment checks.
 
 Errors here use `anyhow`.
