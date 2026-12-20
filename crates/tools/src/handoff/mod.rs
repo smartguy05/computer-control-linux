@@ -99,8 +99,18 @@ impl Tool for HandOffTool {
         r#"finish a background task and give the result to the user. args: {"summary":"one or two sentences to say aloud","url":"https://best-page-to-show","title":"short title","findings":[{"text":"…","url":"https://…"}]}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let _ = (parse(args)?, &self.desk, &self.sink);
-        todo!("C3: fill in the URL and screenshot from BackDesk, then call the sink")
+        let mut h = parse(args)?;
+        if h.url.is_none() {
+            h.url = self.desk.current_url().await;
+        }
+        h.screenshot = self.desk.screenshot().await.ok().map(|s| s.jpeg);
+        let summary = h.summary.clone();
+        (self.sink)(h);
+        Ok(ToolOutput {
+            message: summary,
+            files: vec![],
+            finish: true,
+        })
     }
 }
 

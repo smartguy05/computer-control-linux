@@ -36,8 +36,8 @@ fn tool(home: &std::path::Path, index: Option<Arc<MockFileIndex>>) -> FindFiles 
 async fn words_inside_files_come_from_the_index_but_stay_inside_home() {
     let (_dir, root) = home();
     let index = Arc::new(MockFileIndex::with_hits([
-        root.join("Documents/notes.txt"),
-        root.join(".ssh/kernel"),
+        root.join("Documents").join("notes.txt"),
+        root.join(".ssh").join("kernel"),
         PathBuf::from("/etc/hostname"),
     ]));
     let out = tool(&root, Some(index.clone()))
@@ -46,7 +46,15 @@ async fn words_inside_files_come_from_the_index_but_stay_inside_home() {
         .unwrap()
         .message;
     assert!(out.starts_with("1 file(s)"), "{out}");
-    assert!(out.contains(&root.join("Documents/notes.txt").display().to_string()));
+    assert!(
+        out.contains(
+            &root
+                .join("Documents")
+                .join("notes.txt")
+                .display()
+                .to_string()
+        )
+    );
     assert!(!out.contains(".ssh") && !out.contains("/etc/"), "{out}");
     assert_eq!(index.queries(), [vec!["kernel".to_string()]]);
 }
@@ -54,7 +62,9 @@ async fn words_inside_files_come_from_the_index_but_stay_inside_home() {
 #[tokio::test]
 async fn the_index_is_asked_when_no_name_matches() {
     let (_dir, root) = home();
-    let index = Arc::new(MockFileIndex::with_hits([root.join("Documents/notes.txt")]));
+    let index = Arc::new(MockFileIndex::with_hits([root
+        .join("Documents")
+        .join("notes.txt")]));
     let out = tool(&root, Some(index.clone()))
         .run(json!({"query": "kernel"}))
         .await
@@ -67,7 +77,9 @@ async fn the_index_is_asked_when_no_name_matches() {
 #[tokio::test]
 async fn names_that_match_need_no_index() {
     let (_dir, root) = home();
-    let index = Arc::new(MockFileIndex::with_hits([root.join("Documents/notes.txt")]));
+    let index = Arc::new(MockFileIndex::with_hits([root
+        .join("Documents")
+        .join("notes.txt")]));
     let out = tool(&root, Some(index.clone()))
         .run(json!({"query": "budget"}))
         .await

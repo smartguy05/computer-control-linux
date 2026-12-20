@@ -52,11 +52,9 @@ impl Tool for DraftEmail {
         std::fs::create_dir_all(&self.dir)?;
         let path = self.dir.join(format!("{}.eml", file_stem(&get("subject"))));
         std::fs::write(&path, eml)?;
-        let _ = &self.launcher;
-        todo!(
-            "C3: open {} with AppLauncher::open; a failure is only logged",
-            path.display()
-        );
+        if let Err(e) = self.launcher.open(&path).await {
+            tracing::warn!("could not open draft: {e}");
+        }
         Ok(ToolOutput {
             message: format!("Saved an unsent draft at {}", path.display()),
             files: vec![path],

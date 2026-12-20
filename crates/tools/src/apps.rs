@@ -2,9 +2,10 @@
 //! platform comes in as [`AppLauncher`] and [`BackDesk`] trait objects.
 
 use async_trait::async_trait;
-use cc_core::Result;
 use cc_core::traits::{AppLauncher, BackDesk, Tool, ToolOutput};
+use cc_core::{CoreError, Result};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Which desktop apps open on.
 #[derive(Clone, Default)]
@@ -37,8 +38,52 @@ impl Tool for OpenApp {
         r#"launch an installed app by name, or bring it to the front if it is already open (faster and more reliable than clicking). args: {"name":"Calculator"}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let _ = (args, &self.launcher, &self.target, &self.hidden);
-        todo!("C3: find with AppLauncher::find, launch on the back desk or raise/launch here")
+        let name = args["name"]
+            .as_str()
+            .ok_or_else(|| CoreError::tool("open_app", "missing name"))?;
+        let Some(entry) = self.launcher.find(name).await else {
+            return Err(CoreError::tool(
+                "open_app",
+                format!("no installed app matches `{name}`"),
+            ));
+        };
+        if let Target::Back(desk) = &self.target {
+            if self
+                .hidden
+                .as_ref()
+                .is_some_and(|p| p.is_sensitive(&entry.id))
+            {
+                return Err(CoreError::tool(
+                    "open_app",
+                    format!(
+                        "{} is hidden by the user and cannot be used in the background",
+                        entry.name
+                    ),
+                ));
+            }
+            desk.launch(&entry).await?;
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            return Ok(message(format!("Launched {}", entry.name)));
+        }
+        if self.launcher.activate(&entry).await == Some(true) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            return Ok(message(format!(
+                "Switched to {}, which was already open",
+                entry.name
+            )));
+        }
+        let raises = self.launcher.focus_next().await;
+        self.launcher.launch(&entry).await?;
+        // Give the window time to appear before the next screenshot.
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        Ok(message(launched(&entry.name, raises)))
+    }
+}
+
+fn message(message: String) -> ToolOutput {
+    ToolOutput {
+        message,
+        ..Default::default()
     }
 }
 
@@ -61,6 +106,10 @@ pub struct Open {
     pub target: Target,
 }
 
+fn is_web(target: &str) -> bool {
+    target.starts_with("http://") || target.starts_with("https://")
+}
+
 /// Only local paths and web URLs; never `javascript:`, `file:` tricks or custom schemes.
 pub fn allowed_target(target: &str) -> bool {
     target.starts_with("https://")
@@ -78,8 +127,29 @@ impl Tool for Open {
         r#"open a file, folder or web URL with the default app, only when the user asks to open or see it (not to look something up). args: {"target":"https://example.com" | "~/Documents"}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let _ = (args, &self.launcher, &self.target);
-        todo!("C3: web pages to the back desk's browser, the rest through AppLauncher::open")
+        let target = args["target"]
+            .as_str()
+            .ok_or_else(|| CoreError::tool("open", "missing target"))?;
+        if !allowed_target(target) {
+            return Err(CoreError::tool(
+                "open",
+                "only http(s) URLs and absolute or ~/ paths are allowed",
+            ));
+        }
+        if let Target::Back(desk) = &self.target {
+            if is_web(target) {
+                desk.open_browser(Some(target)).await?;
+            } else {
+                desk.open(&cc_core::config::expand_home(target)).await?;
+            }
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            return Ok(message(format!("Opened {target}")));
+        }
+        let path = cc_core::config::expand_home(target);
+        self.launcher.focus_next().await;
+        self.launcher.open(&path).await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        Ok(message(format!("Opened {target}")))
     }
 }
 

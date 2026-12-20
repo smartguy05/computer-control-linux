@@ -1,9 +1,9 @@
 //! `find_files`: find files in the user's home folder by name, kind, age or contents.
 //!
 //! Read-only. Names are matched by walking the folder (hidden and build folders skipped);
-//! words inside files come from GNOME's index (`localsearch`) when it is available.
+//! words inside files come from the desktop's index ([`FileIndex`]; `localsearch` on GNOME)
+//! when there is one.
 
-pub mod index;
 pub mod recents;
 pub mod search;
 
@@ -103,9 +103,7 @@ impl Tool for FindFiles {
         if let Some(index) = &self.index
             && (contents || hits.is_empty())
         {
-            let _ = index;
-            todo!("C3: ask the FileIndex instead of localsearch");
-            for path in index::search(&query.words, 100).await {
+            for path in index.search(&query.words, 100).await {
                 if path.starts_with(&root)
                     && !search::excluded(&path, &root)
                     && query.kind_matches(&path.to_string_lossy())
@@ -203,7 +201,8 @@ mod tests {
         let out = tool.run(json!({"query":"budget"})).await.unwrap().message;
         let root = dir.path().canonicalize().unwrap();
         assert!(out.starts_with("1 file(s)"), "{out}");
-        assert!(out.contains(&format!("{}/Documents/Budget 2026.xlsx", root.display())));
+        let budget = root.join("Documents").join("Budget 2026.xlsx");
+        assert!(out.contains(&budget.display().to_string()), "{out}");
         assert!(!out.contains(".ssh"));
     }
 

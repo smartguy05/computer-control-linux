@@ -3,8 +3,9 @@
 //! Only files that still exist inside the home folder count, and never ones in
 //! hidden folders.
 
-use super::{index::percent_decode, search::excluded};
+use super::search::excluded;
 use cc_core::memory::{Recents, Used, UsedKind};
+use cc_core::uri::percent_decode;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -88,7 +89,9 @@ mod tests {
         let home = Path::new("/home/u");
         let used = parse(&xml, home, |p| !p.ends_with("gone.txt"));
         assert_eq!(used.len(), 1, "{used:?}");
-        assert_eq!(used[0].name, "~/My Docs/budget.xlsx");
+        // `~` and the platform's separator (the list itself is GNOME's).
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(used[0].name, format!("~{sep}My Docs/budget.xlsx"));
         assert_eq!(used[0].score, 2.0);
         assert_eq!(parse(&xml, home, |_| true)[1].score, MAX_COUNT);
         assert!(parse("<broken", home, |_| true).is_empty());

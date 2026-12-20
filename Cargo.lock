@@ -840,7 +840,6 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "cc-core",
- "cc-desktop",
  "jiff",
  "resvg",
  "roxmltree",
