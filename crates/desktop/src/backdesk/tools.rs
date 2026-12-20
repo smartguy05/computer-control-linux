@@ -1,36 +1,66 @@
 //! [`cc_core::traits::BackDesk`] for the back desk, so tools and the
 //! background hub need no platform crate.
 
-use super::BackDesktop;
+use super::{BackDesktop, browser};
 use async_trait::async_trait;
-use cc_core::Result;
 use cc_core::traits::AppEntry;
+use cc_core::{CoreError, Result};
 use std::path::Path;
+
+/// Run `gio launch|open` until it exits (once the app has started). Its output
+/// goes to the back desk's `apps.log`: the app inherits it, so it is never piped.
+async fn gio(mut cmd: tokio::process::Command, what: &str) -> Result<()> {
+    let status = cmd
+        .status()
+        .await
+        .map_err(|e| CoreError::Desktop(format!("could not run gio: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(CoreError::Desktop(format!("could not open {what}")))
+    }
+}
 
 #[async_trait]
 impl cc_core::traits::BackDesk for BackDesktop {
     async fn open_browser(&self, url: Option<&str>) -> Result<()> {
-        let _ = url;
-        todo!("C3: BackDesk::open_browser")
+        self.desk().open_browser(url).await
     }
+
     async fn open(&self, path: &Path) -> Result<()> {
-        let _ = path;
-        todo!("C3: gio open on the back desk")
+        let mut cmd = self.desk().command("gio").await?;
+        cmd.arg("open").arg(path);
+        // Said as the model wrote it: `~/Documents`, not the expanded path.
+        let what = match cc_core::home::home_dir() {
+            Some(home) => cc_core::home::collapse_home(path, &home),
+            None => path.display().to_string(),
+        };
+        gio(cmd, &what).await
     }
+
+    /// Chrome gets the task's fresh profile; other apps go through `gio launch`.
     async fn launch(&self, app: &AppEntry) -> Result<()> {
-        let _ = app;
-        todo!("C3: Chrome with the task's profile, else gio launch on the back desk")
+        if browser::is_chrome(&app.id) || browser::is_chrome(&app.name) {
+            return self.desk().open_browser(None).await;
+        }
+        let mut cmd = self.desk().command("gio").await?;
+        cmd.arg("launch").arg(&app.path);
+        gio(cmd, &app.name).await
     }
+
     async fn current_url(&self) -> Option<String> {
-        todo!("C3: BackDesk::current_url")
+        self.desk().current_url().await
     }
+
     async fn begin_task(&self) {
-        todo!("C3: BackDesk::begin_task")
+        self.desk().begin_task().await
     }
+
     fn finish_task(&self) {
-        todo!("C3: BackDesk::finish_task")
+        self.desk().finish_task()
     }
+
     async fn release_task(&self) {
-        todo!("C3: BackDesk::release_task")
+        self.desk().release_task().await
     }
 }

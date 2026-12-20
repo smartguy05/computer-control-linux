@@ -5,5 +5,5 @@ mod launch;
 mod launcher;
 
 pub use desktop_entry::{DesktopEntry, find_best, installed, parse};
-pub use launch::{launch, open_path};
+pub use launch::{launch, launch_file, open_path};
 pub use launcher::Launcher;

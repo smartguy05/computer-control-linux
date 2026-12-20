@@ -1,5 +1,6 @@
 //! Minimal `.desktop` file parser and app search.
 
+use cc_core::traits::AppEntry;
 use std::path::{Path, PathBuf};
 
 /// The fields we need from a desktop entry.
@@ -109,40 +110,13 @@ pub fn installed() -> Vec<DesktopEntry> {
     out
 }
 
-/// Best match for a spoken app name: exact name, prefix, then keywords.
+/// Best match for a spoken app name, with the shared
+/// [`cc_core::app_match::find_best`] rules (exact name, prefix, then keywords).
 pub fn find_best<'a>(entries: &'a [DesktopEntry], query: &str) -> Option<&'a DesktopEntry> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return None;
-    }
-    let score = |e: &DesktopEntry| -> u8 {
-        let name = e.name.to_lowercase();
-        let generic = e.generic_name.as_deref().unwrap_or("").to_lowercase();
-        if name == q {
-            5
-        } else if generic == q
-            || e.id
-                .to_lowercase()
-                .trim_end_matches(".desktop")
-                .ends_with(&q)
-        {
-            4
-        } else if name.starts_with(&q) {
-            3
-        } else if name.contains(&q) || generic.contains(&q) {
-            2
-        } else if e.keywords.iter().any(|k| k == &q) {
-            1
-        } else {
-            0
-        }
-    };
-    entries
-        .iter()
-        .map(|e| (score(e), e))
-        .filter(|(s, _)| *s > 0)
-        .max_by_key(|(s, _)| *s)
-        .map(|(_, e)| e)
+    let apps: Vec<AppEntry> = entries.iter().map(AppEntry::from).collect();
+    let hit = cc_core::app_match::find_best(&apps, query)?;
+    let i = apps.iter().position(|a| std::ptr::eq(a, hit))?;
+    entries.get(i)
 }
 
 #[cfg(test)]

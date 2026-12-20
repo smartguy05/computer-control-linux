@@ -6,9 +6,14 @@ use std::path::Path;
 
 /// Launch an app through `gio launch`, which honours the entry's Exec and DBusActivatable.
 pub async fn launch(entry: &DesktopEntry) -> Result<()> {
+    launch_file(&entry.path, &entry.name).await
+}
+
+/// [`launch`] for the `.desktop` file at `path`; `name` is for the error.
+pub async fn launch_file(path: &Path, name: &str) -> Result<()> {
     let status = tokio::process::Command::new("gio")
         .arg("launch")
-        .arg(&entry.path)
+        .arg(path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -18,10 +23,7 @@ pub async fn launch(entry: &DesktopEntry) -> Result<()> {
     if status.success() {
         Ok(())
     } else {
-        Err(CoreError::Desktop(format!(
-            "could not launch {}",
-            entry.name
-        )))
+        Err(CoreError::Desktop(format!("could not launch {name}")))
     }
 }
 

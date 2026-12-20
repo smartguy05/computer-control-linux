@@ -2,6 +2,7 @@
 //! overlay extension to raise windows (GNOME's focus-stealing prevention).
 
 use super::DesktopEntry;
+use crate::shell::focus;
 use async_trait::async_trait;
 use cc_core::Result;
 use cc_core::traits::{AppEntry, AppLauncher};
@@ -9,8 +10,13 @@ use std::path::Path;
 
 impl From<&DesktopEntry> for AppEntry {
     fn from(entry: &DesktopEntry) -> Self {
-        let _ = entry;
-        todo!("C3: id, path, name, generic name and keywords of the entry")
+        AppEntry {
+            id: entry.id.clone(),
+            path: entry.path.clone(),
+            name: entry.name.clone(),
+            generic_name: entry.generic_name.clone(),
+            keywords: entry.keywords.clone(),
+        }
     }
 }
 
@@ -22,22 +28,21 @@ pub struct Launcher;
 #[async_trait]
 impl AppLauncher for Launcher {
     async fn installed(&self) -> Vec<AppEntry> {
-        todo!("C3: super::installed() off the async threads, as AppEntry")
+        tokio::task::spawn_blocking(|| super::installed().iter().map(AppEntry::from).collect())
+            .await
+            .unwrap_or_default()
     }
     async fn activate(&self, app: &AppEntry) -> Option<bool> {
-        let _ = app;
-        todo!("C3: shell::focus::activate_app")
+        focus::activate_app(&app.id).await
     }
     async fn focus_next(&self) -> bool {
-        todo!("C3: shell::focus::focus_next")
+        focus::focus_next().await
     }
     async fn launch(&self, app: &AppEntry) -> Result<()> {
-        let _ = app;
-        todo!("C3: gio launch")
+        super::launch_file(&app.path, &app.name).await
     }
     async fn open(&self, target: &Path) -> Result<()> {
-        let _ = target;
-        todo!("C3: gio open")
+        super::open_path(target).await
     }
 }
 
