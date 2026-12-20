@@ -5,13 +5,13 @@
 //!                                                   └──► Voice (listen once / live session)
 //! ```
 
-use crate::background::{Hub, Intercepted};
 use crate::ipc::{self, Request};
 use crate::overlay;
-use crate::schedule::Reminders;
 use cc_assistant::Parts;
+use cc_assistant::background::{Hub, Intercepted};
 use cc_assistant::confirm::UiConfirmer;
 use cc_assistant::memory::{Learner, TurnLog};
+use cc_assistant::schedule::Reminders;
 use cc_assistant::voice::Voice;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
@@ -175,7 +175,7 @@ async fn background(
                 return false;
             };
             // "Yes" / "no" answers the background step that asked aloud.
-            if let Some(yes) = crate::background::approval(text)
+            if let Some(yes) = cc_assistant::background::approval(text)
                 && let Some(id) = confirm.only_background_review()
             {
                 let decision = if yes { Decision::Run } else { Decision::Skip };

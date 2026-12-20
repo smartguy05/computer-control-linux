@@ -1,7 +1,7 @@
 //! Streams for the peek window: frames out at about 5 fps, the user's input in,
 //! and take-over pausing the background task.
 
-use cc_assistant::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
+use super::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
 use cc_core::workers::Coordinator;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,8 +14,10 @@ pub fn pixels(x: f64, y: f64, width: u32, height: u32) -> (f64, f64) {
     (clamp(x, width), clamp(y, height))
 }
 
-/// Start streaming; the window ends it by closing.
-pub fn start(source: Arc<dyn PeekSource>, coordinator: Arc<Coordinator>) -> PeekLink {
+/// Start streaming `source` to a view: frames out at about 5 fps, the view's
+/// input in (fractions turned into the source's pixels), and take-over pausing
+/// the background task on `coordinator`. The view ends it by closing.
+pub fn stream(source: Arc<dyn PeekSource>, coordinator: Arc<Coordinator>) -> PeekLink {
     let (frame_tx, frame_rx) = async_channel::bounded::<PeekFrame>(2);
     let (input_tx, input_rx) = async_channel::unbounded::<PeekInput>();
     let (control_tx, control_rx) = async_channel::unbounded::<PeekControl>();

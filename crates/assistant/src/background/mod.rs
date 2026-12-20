@@ -3,9 +3,8 @@
 //! buttons, "show me" / "stop the background task", and the peek window.
 
 pub mod handoff;
-mod peek;
 
-use cc_assistant::{BackHost, Notifier, UiEvent};
+use crate::{BackHost, Notifier, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::traits::AppLauncher;
 use cc_core::workers::{Coordinator, is_background};
@@ -169,7 +168,7 @@ impl Hub {
     /// Open the live view of the back desk.
     pub async fn peek(&self) {
         let Some(c) = self.coordinator() else { return };
-        let link = peek::start(self.back.peek.clone(), c);
+        let link = crate::peek::stream(self.back.peek.clone(), c);
         let _ = self.ui.send(UiEvent::Peek(link)).await;
     }
 

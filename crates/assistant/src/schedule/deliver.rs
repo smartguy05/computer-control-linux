@@ -4,9 +4,9 @@
 use super::phrases::{self, Answer};
 use super::runner::{Deliver, Runner};
 use crate::background::Hub;
+use crate::voice::Voice;
+use crate::{Notifier, UiEvent};
 use async_trait::async_trait;
-use cc_assistant::voice::Voice;
-use cc_assistant::{Notifier, UiEvent};
 use cc_core::config::ScheduleConfig;
 use cc_core::schedule::{Job, JobKind, NewJob, Schedule};
 use cc_core::workers::Coordinator;

@@ -2,7 +2,6 @@
 //! on Ubuntu (GNOME, Wayland). See `README.md` and `docs/`.
 
 mod back;
-mod background;
 mod cli;
 mod daemon;
 mod doctor;
@@ -10,7 +9,6 @@ mod host;
 mod ipc;
 mod notify;
 mod overlay;
-mod schedule;
 mod secrets;
 mod wakeword;
 

@@ -1,11 +1,14 @@
 //! The live view of the back desk ("peek"): the types the view and the app
-//! exchange, and [`PeekSource`], what the back desk offers the stream.
+//! exchange, [`PeekSource`], what the back desk offers the stream, and
+//! [`stream`], which connects the two.
+
+mod stream;
+
+pub use stream::stream;
 
 use async_trait::async_trait;
 use cc_core::Result;
 use cc_core::action::Button;
-use cc_core::workers::Coordinator;
-use std::sync::Arc;
 
 /// One frame for the view (packed RGB).
 #[derive(Clone)]
@@ -73,12 +76,4 @@ pub trait PeekSource: Send + Sync {
     async fn wheel(&self, steps: i32) -> Result<()>;
     /// An X keysym (what the view sends, see [`PeekInput::Key`]).
     async fn keysym(&self, keysym: u32, pressed: bool) -> Result<()>;
-}
-
-/// Start streaming `source` to a view: frames out at about 5 fps, the view's
-/// input in (fractions turned into the source's pixels), and take-over pausing
-/// the background task on `coordinator`. The view ends it by closing.
-pub fn stream(source: Arc<dyn PeekSource>, coordinator: Arc<Coordinator>) -> PeekLink {
-    let _ = (source, coordinator);
-    todo!("C5: move crates/app/src/background/peek.rs here behind PeekSource")
 }
