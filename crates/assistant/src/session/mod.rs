@@ -9,8 +9,20 @@
 //! send [`Request`]s), and connecting to its overlay ([`Shell`]). Then it calls
 //! [`run`].
 
+mod commands;
+mod events;
+mod intercept;
+
+use crate::background::Hub;
+use crate::confirm::UiConfirmer;
+use crate::memory::Learner;
+use crate::schedule::Reminders;
+use crate::voice::Voice;
 use crate::{Notifier, OverlayCaps, OverlaySink, Parts, UiCommand, UiEvent};
+use cc_core::AgentEvent;
 use cc_core::config::Config;
+use cc_core::session::Confirmer;
+use cc_core::workers::{AgentFactory, Coordinator};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -58,6 +70,147 @@ pub struct Channels {
 /// Run the assistant on `parts` until [`UiCommand::Quit`], which stops the
 /// agents, the back desk and the voice and closes `channels.ui`.
 pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
-    let _ = (cfg, parts, shell, channels);
-    todo!("move daemon::background here")
+    let Channels {
+        ui,
+        commands: cmd_tx,
+        command_rx: cmd_rx,
+        requests: req_rx,
+    } = channels;
+    let confirmer = Arc::new(UiConfirmer::new(ui.clone(), cfg.control.review_seconds));
+    let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();
+    let factory: AgentFactory = {
+        let (parts, confirmer) = (parts.clone(), confirmer.clone());
+        Arc::new(move || parts.agent(confirmer.clone() as Arc<dyn Confirmer>))
+    };
+    // Background tasks run on the back desk, a hidden desktop of their own.
+    let cards = shell.caps.cards;
+    // Without overlay cards, hand-offs and reminders become notifications.
+    let notifier = shell.notifier.clone().filter(|_| !cards);
+    let hub = parts.back.clone().map(|back| {
+        Hub::new(
+            back,
+            parts.platform.launcher.clone(),
+            notifier.clone(),
+            ui.clone(),
+            cc_tools::output_dir(&cfg.ui.output_dir),
+            cards,
+        )
+    });
+    let background_factory: Option<AgentFactory> = hub.clone().map(|hub| {
+        let (parts, confirmer) = (parts.clone(), confirmer.clone());
+        Arc::new(move || {
+            parts
+                .background_agent(confirmer.clone() as Arc<dyn Confirmer>, hub.sink())
+                .expect("the back desk exists when the hub does")
+        }) as AgentFactory
+    });
+    let coordinator = Arc::new(Coordinator::with_background(
+        factory,
+        background_factory,
+        events_tx.clone(),
+    ));
+    let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
+    let reminders = parts.schedule.clone().map(|schedule| {
+        Reminders::new(
+            schedule,
+            cfg.schedule.clone(),
+            ui.clone(),
+            voice.clone(),
+            coordinator.clone(),
+            hub.clone(),
+            notifier.clone(),
+        )
+    });
+    if let Some(hub) = &hub {
+        tracing::info!("background tasks run on the back desk");
+        hub.attach(&coordinator);
+        hub.back.life.reap_leftovers().await;
+        hub.back.life.watch_idle();
+    }
+    coordinator.set_interceptor(intercept::interceptor(
+        hub.as_ref(),
+        reminders.as_ref(),
+        cmd_tx.clone(),
+        confirmer.clone(),
+    ));
+    voice.start_hands_free(coordinator.clone(), parts.model.clone());
+    {
+        let (voice, model) = (voice.clone(), parts.model.clone());
+        tokio::spawn(async move { voice.greet(model).await });
+    }
+    // A background step waiting for approval is asked aloud as well as on its card,
+    // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
+    if hub.is_some() && cfg.background.announce {
+        let voice = voice.clone();
+        confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
+            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+            tokio::spawn(async move { voice.speak(&question).await });
+        }));
+    }
+    // Start the screen stream now (silent once approved), so frames are ready by the
+    // first request and screenshots never need the flashing portal.
+    if cfg.control.screen_context
+        && let Some(desktop) = parts.desktop.clone()
+    {
+        tokio::spawn(async move {
+            if let Err(e) = desktop.warm_up().await {
+                tracing::info!("screen stream not started yet: {e}");
+            }
+        });
+    }
+
+    if let Some(r) = &reminders {
+        r.start_runner();
+    }
+    // The pill's hidden-apps menu follows the policy.
+    crate::privacy::watch(parts.privacy.clone(), ui.clone());
+    let learner = parts.memory.clone().map(|memory| {
+        // Load the search model now, so the first request does not wait for it.
+        let m = memory.clone();
+        tokio::task::spawn_blocking(move || m.warm_up());
+        if let Some(problem) = memory.take_problem() {
+            let _ = ui.try_send(UiEvent::Notice(problem));
+        }
+        let model = crate::memory::learning_model(&cfg, &parts.model, parts.secrets.as_ref());
+        Arc::new(Learner::new(memory, model))
+    });
+    let learner = learner.filter(|_| cfg.memory.learn);
+    if let Some(learner) = &learner {
+        let (learner, ui, v) = (learner.clone(), ui.clone(), voice.clone());
+        voice.on_live_speech(Arc::new(move |said: String| {
+            tokio::spawn(events::learn(
+                learner.clone(),
+                ui.clone(),
+                v.clone(),
+                said,
+                vec![],
+            ));
+        }));
+    }
+
+    // Fan agent events out to the panel and the speaker.
+    tokio::spawn(events::fan_out(
+        events_rx,
+        ui.clone(),
+        voice.clone(),
+        hub.clone(),
+        learner,
+        cfg.background.announce,
+    ));
+
+    commands::Loop {
+        cfg,
+        parts,
+        shell,
+        ui,
+        cmd_tx,
+        events_tx,
+        confirmer,
+        coordinator,
+        voice,
+        hub,
+        reminders,
+    }
+    .run(cmd_rx, req_rx)
+    .await;
 }

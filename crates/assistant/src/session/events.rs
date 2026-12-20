@@ -1,0 +1,97 @@
+//! The fan-out of agent events: to the background hub, the narrator, the turn
+//! log (and from it the learner), the voice and the UI.
+
+use crate::UiEvent;
+use crate::background::Hub;
+use crate::memory::{Learner, TurnLog};
+use crate::voice::Voice;
+use cc_core::AgentEvent;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+/// Carry every agent event to the panel and the speaker, until the UI channel
+/// closes or the agents are gone.
+pub(super) async fn fan_out(
+    mut events_rx: mpsc::UnboundedReceiver<AgentEvent>,
+    ui: async_channel::Sender<UiEvent>,
+    voice: Arc<Voice>,
+    hub: Option<Arc<Hub>>,
+    learner: Option<Arc<Learner>>,
+    announce: bool,
+) {
+    let mut narrator = crate::narrate::Narrator::default();
+    let mut turns = TurnLog::default();
+    while let Some(event) = events_rx.recv().await {
+        if let Some(hub) = &hub {
+            hub.on_event(&event).await;
+        }
+        let quiet = cc_core::workers::is_background(event.worker()) && !announce;
+        if let Some(line) = crate::narrate::scheduled(&event) {
+            let voice = voice.clone();
+            tokio::spawn(async move { voice.speak(&line).await });
+        }
+        if let Some(turn) = turns.on_event(&event)
+            && let Some(learner) = &learner
+        {
+            let (learner, ui, voice) = (learner.clone(), ui.clone(), voice.clone());
+            tokio::spawn(async move {
+                let (said, opened) = (turn.request.clone(), turn.opened.clone());
+                learn(learner.clone(), ui, voice, said, opened).await;
+                learner.note(&turn).await;
+            });
+        }
+        if let Some(line) = narrator.line(&event)
+            && !quiet
+        {
+            let voice = voice.clone();
+            tokio::spawn(async move { voice.narrate(&line).await });
+        }
+        // A foreground answer is spoken as the model writes it; its `Reply`
+        // then only ends that line.
+        match &event {
+            AgentEvent::ReplyDelta { text, .. } => voice.reply_delta(text),
+            AgentEvent::ReplyAbandoned { .. } => voice.reply_abandoned(),
+            // However the turn ended, its line takes no more text.
+            AgentEvent::Finished { worker: 0 } => {
+                voice.end_stream();
+            }
+            _ => {}
+        }
+        if let AgentEvent::Reply { text, .. } = &event
+            && !quiet
+            && !voice.end_stream()
+        {
+            let (voice, text) = (voice.clone(), text.clone());
+            // Only what the user is waiting for keeps the microphone open
+            // without a word; a background result must be spoken to do so.
+            let background = cc_core::workers::is_background(event.worker());
+            tokio::spawn(async move {
+                if background {
+                    voice.speak(&text).await;
+                } else {
+                    voice.finish(&text).await;
+                }
+            });
+        }
+        if ui.send(UiEvent::Agent(event)).await.is_err() {
+            break;
+        }
+    }
+}
+
+/// Learn from something the user said, and tell them what was kept.
+pub(super) async fn learn(
+    learner: Arc<Learner>,
+    ui: async_channel::Sender<UiEvent>,
+    voice: Arc<Voice>,
+    said: String,
+    opened: Vec<String>,
+) {
+    if let Some(learned) = learner.heard(&said, &opened).await {
+        if !learned.detail.is_empty() {
+            let _ = ui.send(UiEvent::Notice(learned.detail)).await;
+        }
+        // Like a reply, so "no, forget that" works right after.
+        voice.speak(&learned.line).await;
+    }
+}
