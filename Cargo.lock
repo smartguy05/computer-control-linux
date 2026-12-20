@@ -755,10 +755,12 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "async-trait",
+ "cc-audio",
  "cc-core",
  "cc-embed",
  "cc-providers",
  "cc-tools",
+ "jiff",
  "serde",
  "serde_json",
  "tempfile",

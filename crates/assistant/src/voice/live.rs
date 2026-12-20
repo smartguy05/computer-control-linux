@@ -1,13 +1,13 @@
 //! Live speech-to-speech sessions (OpenAI Realtime / Gemini Live).
 
 use super::Voice;
+use crate::{UiEvent, VoiceState};
 use cc_audio::io::resample::{f32_to_i16, i16_to_f32, resample};
 use cc_core::AgentEvent;
 use cc_core::session::Agent;
 use cc_core::session::live::{self, LiveCall};
 use cc_core::traits::RealtimeEvent;
 use cc_core::traits::realtime::RealtimeConfig;
-use cc_ui::{UiEvent, VoiceState};
 use tokio::sync::mpsc::UnboundedSender;
 
 fn resample_i16(pcm: &[i16], from: u32, to: u32) -> Vec<i16> {
@@ -17,27 +17,44 @@ fn resample_i16(pcm: &[i16], from: u32, to: u32) -> Vec<i16> {
     f32_to_i16(&resample(&i16_to_f32(pcm), from, to))
 }
 
+/// Why a live session ended early: what the user is told after "Live voice
+/// ended: ".
+#[derive(Debug)]
+pub(super) struct Ended(String);
+
+impl From<cc_core::CoreError> for Ended {
+    fn from(e: cc_core::CoreError) -> Self {
+        Self(e.to_string())
+    }
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 impl Voice {
     pub(super) async fn run_live(
         &self,
         agent: Agent,
         events: UnboundedSender<AgentEvent>,
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), Ended> {
         let provider = match self.cfg.voice.live_provider {
             cc_core::config::LiveProvider::OpenAi => cc_core::config::ProviderKind::OpenAi,
             cc_core::config::LiveProvider::Gemini => cc_core::config::ProviderKind::Gemini,
         };
-        let key = crate::secrets::get(provider).ok_or_else(|| {
-            anyhow::anyhow!(
-                "live voice needs a {} key: run `cclinux key set {}`",
+        let key = self.secrets.get(provider).ok_or_else(|| {
+            Ended(format!(
+                "live voice needs a {} key: run `{}`",
                 provider.key_name(),
-                provider.key_name()
-            )
+                cc_core::app::current().command(&format!("key set {}", provider.key_name()))
+            ))
         })?;
         let speaker = self
             .speaker
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("no audio output device"))?;
+            .ok_or_else(|| Ended("no audio output device".into()))?;
         let model = cc_providers::realtime_model(&self.cfg.voice, key);
         let control = self.cfg.control.screen_context && self.cfg.control.allow_actions;
         let docs: Vec<String> = agent

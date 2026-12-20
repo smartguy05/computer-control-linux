@@ -9,10 +9,10 @@ use crate::background::{Hub, Intercepted};
 use crate::ipc::{self, Request};
 use crate::overlay;
 use crate::schedule::Reminders;
-use crate::voice::Voice;
 use cc_assistant::Parts;
 use cc_assistant::confirm::UiConfirmer;
 use cc_assistant::memory::{Learner, TurnLog};
+use cc_assistant::voice::Voice;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::session::{Confirmer, Decision};
@@ -138,7 +138,7 @@ async fn background(
         background_factory,
         events_tx.clone(),
     ));
-    let voice = Voice::new(&cfg, ui.clone());
+    let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,

@@ -5,7 +5,7 @@
 
 mod cue;
 mod follow_up;
-pub(crate) mod gate;
+pub mod gate;
 mod greet;
 mod hear;
 mod intent;
@@ -15,7 +15,9 @@ mod speak;
 mod stream;
 mod turn;
 
-use cc_assistant::Parts;
+use crate::Parts;
+use crate::secrets::Secrets;
+use crate::{UiEvent, VoiceState};
 use cc_audio::MicHub;
 use cc_audio::Speaker;
 use cc_audio::stt::WhisperCli;
@@ -27,7 +29,6 @@ use cc_core::traits::{Judge, SpeechToText, TextToSpeech};
 use cc_core::workers::Coordinator;
 use cc_providers::openai::Decisions;
 use cc_providers::realtime::openai::RealtimeTts;
-use cc_ui::{UiEvent, VoiceState};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -73,13 +74,15 @@ pub struct Voice {
     streaming: Mutex<Option<UnboundedSender<String>>>,
     /// Told what the user says in a live session (other requests show up as turns).
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
+    /// Where the live session's key comes from.
+    secrets: Arc<dyn Secrets>,
 }
 
 /// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
-fn tts_engines(cfg: &Config) -> Vec<Box<dyn TextToSpeech>> {
+fn tts_engines(cfg: &Config, secrets: &dyn Secrets) -> Vec<Box<dyn TextToSpeech>> {
     let mut engines: Vec<Box<dyn TextToSpeech>> = Vec::new();
     if cfg.voice.tts == TtsEngine::OpenAi {
-        match crate::secrets::get(ProviderKind::OpenAi) {
+        match secrets.get(ProviderKind::OpenAi) {
             Some(key) => {
                 let voice = (!cfg.voice.tts_voice.is_empty()).then(|| cfg.voice.tts_voice.clone());
                 engines.push(Box::new(RealtimeTts::new(
@@ -89,9 +92,10 @@ fn tts_engines(cfg: &Config) -> Vec<Box<dyn TextToSpeech>> {
                     &cfg.voice.tts_style,
                 )));
             }
-            None => {
-                tracing::warn!("voice.tts = openai needs `cclinux key set openai`; using piper")
-            }
+            None => tracing::warn!(
+                "voice.tts = openai needs `{}`; using piper",
+                cc_core::app::current().command("key set openai")
+            ),
         }
     }
     engines.push(Box::new(Piper {
@@ -103,12 +107,15 @@ fn tts_engines(cfg: &Config) -> Vec<Box<dyn TextToSpeech>> {
 }
 
 /// The turn check, when it is on and an OpenAI key exists.
-fn turn_judge(cfg: &Config) -> Option<Arc<dyn Judge>> {
+fn turn_judge(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Judge>> {
     if !cfg.voice.turn_check {
         return None;
     }
-    let Some(key) = crate::secrets::get(ProviderKind::OpenAi) else {
-        tracing::warn!("voice.turn_check needs `cclinux key set openai`; pauses end commands");
+    let Some(key) = secrets.get(ProviderKind::OpenAi) else {
+        tracing::warn!(
+            "voice.turn_check needs `{}`; pauses end commands",
+            cc_core::app::current().command("key set openai")
+        );
         return None;
     };
     let model = ProviderKind::OpenAi.default_decision_model()?.to_string();
@@ -116,7 +123,13 @@ fn turn_judge(cfg: &Config) -> Option<Arc<dyn Judge>> {
 }
 
 impl Voice {
-    pub fn new(cfg: &Config, ui: async_channel::Sender<UiEvent>) -> Arc<Self> {
+    /// The voice described by `cfg`; keys for the OpenAI voice, the turn check
+    /// and live sessions come from `secrets`.
+    pub fn new(
+        cfg: &Config,
+        ui: async_channel::Sender<UiEvent>,
+        secrets: Arc<dyn Secrets>,
+    ) -> Arc<Self> {
         let speaker = Speaker::open_on(&cfg.voice.output_device)
             .map_err(|e| tracing::warn!("no audio output: {e}"))
             .ok();
@@ -145,8 +158,8 @@ impl Voice {
                     expand_home(&cfg.voice.whisper_model),
                 )) as Arc<dyn SpeechToText>
             }),
-            tts: Arc::new(Fallback(tts_engines(cfg))),
-            judge: turn_judge(cfg),
+            tts: Arc::new(Fallback(tts_engines(cfg, secrets.as_ref()))),
+            judge: turn_judge(cfg, secrets.as_ref()),
             task: Mutex::new(Task::Idle),
             hub: Mutex::new(None),
             hands_free: Mutex::new(None),
@@ -159,6 +172,7 @@ impl Voice {
             queue: tokio::sync::Mutex::new(()),
             streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
+            secrets,
         })
     }
 

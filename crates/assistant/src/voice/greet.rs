@@ -116,21 +116,14 @@ fn seed() -> u64 {
         .unwrap_or_default()
 }
 
-/// The local hour (0–23), from `date`; noon if that fails.
-async fn local_hour() -> u32 {
-    tokio::process::Command::new("date")
-        .arg("+%H")
-        .output()
-        .await
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(12)
+/// The local hour (0–23), in the system's time zone.
+fn local_hour() -> u32 {
+    u32::try_from(jiff::ZonedDateTime::now().hour()).unwrap_or(12)
 }
 
 /// A greeting from the model, or a hand-written one if it does not answer in time.
 pub async fn line(model: &dyn ChatModel, phrase: Option<&str>, timeout: Duration) -> String {
-    let (hour, seed) = (local_hour().await, seed());
+    let (hour, seed) = (local_hour(), seed());
     let mood = MOODS[(seed % MOODS.len() as u64) as usize];
     let req = request(phrase, hour, mood);
     match tokio::time::timeout(timeout, model.complete(&req)).await {

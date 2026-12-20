@@ -1,9 +1,9 @@
 //! Spoken replies (streamed, so the first words play while the rest is generated).
 
 use super::Voice;
+use crate::VoiceState;
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
-use cc_ui::VoiceState;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -142,7 +142,7 @@ impl Voice {
         }
     }
 
-    /// `cclinux say --cue`: the listening tock, then the "didn't catch that" note.
+    /// `<app> say --cue`: the listening tock, then the "didn't catch that" note.
     pub async fn preview_cues(&self) {
         let Some(speaker) = &self.speaker else { return };
         for clip in [cc_audio::tones::listening(), cc_audio::tones::done()] {

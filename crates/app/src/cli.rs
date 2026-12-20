@@ -246,7 +246,11 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             let text = text.join(" ");
             runtime()?.block_on(async move {
                 let (ui, _rx) = async_channel::unbounded();
-                let voice = crate::voice::Voice::new(&cfg, ui);
+                let voice = cc_assistant::voice::Voice::new(
+                    &cfg,
+                    ui,
+                    std::sync::Arc::new(secrets::KeyStore),
+                );
                 if cue {
                     voice.preview_cues().await;
                 } else {

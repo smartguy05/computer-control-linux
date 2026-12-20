@@ -3,12 +3,12 @@
 use super::cue::PauseCue;
 use super::gate::{self, Decision};
 use super::{Task, Voice};
+use crate::{UiEvent, VoiceState};
 use cc_audio::wake::{WakeDetector, enroll};
 use cc_audio::{MicHub, Vad, VadConfig, VadEvent, record_utterance_with, tones};
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
-use cc_ui::{UiEvent, VoiceState};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -164,9 +164,10 @@ impl Voice {
             return;
         }
         let Some(path) = enroll::default_path().filter(|p| p.exists()) else {
-            self.notice(
-                "Hands-free is on, but no wake word is set up yet: run `cclinux wakeword setup`.",
-            );
+            self.notice(format!(
+                "Hands-free is on, but no wake word is set up yet: run `{}`.",
+                cc_core::app::current().command("wakeword setup")
+            ));
             return;
         };
         let detector = match WakeDetector::load(&path, self.cfg.voice.wake_threshold) {

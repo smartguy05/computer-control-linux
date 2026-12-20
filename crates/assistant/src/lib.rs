@@ -18,6 +18,7 @@ pub mod overlay;
 pub mod peek;
 pub mod privacy;
 pub mod secrets;
+pub mod voice;
 pub mod wiring;
 
 mod pending;

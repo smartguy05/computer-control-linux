@@ -12,7 +12,6 @@ mod notify;
 mod overlay;
 mod schedule;
 mod secrets;
-mod voice;
 mod wakeword;
 
 use clap::Parser;

@@ -2,11 +2,11 @@
 //! heard is first checked ("was that said to me?"), so thinking aloud does nothing.
 
 use super::{Voice, gate, intent};
+use crate::{UiEvent, VoiceState};
 use cc_audio::record_utterance;
 use cc_core::config::VoiceMode;
 use cc_core::traits::ChatModel;
 use cc_core::workers::Coordinator;
-use cc_ui::{UiEvent, VoiceState};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -143,7 +143,11 @@ mod tests {
         cfg.voice.wake = true;
         cfg.voice.output_device = "no such speaker (test)".into();
         change(&mut cfg);
-        Voice::new(&cfg, async_channel::unbounded().0)
+        Voice::new(
+            &cfg,
+            async_channel::unbounded().0,
+            Arc::new(crate::NoSecrets),
+        )
     }
 
     fn open(v: &Voice) -> bool {

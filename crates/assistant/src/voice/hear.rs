@@ -2,9 +2,9 @@
 //! go on talking while it is transcribed, or pause to think (see `turn.rs`).
 
 use super::{Voice, gate, turn};
+use crate::VoiceState;
 use cc_audio::{Vad, record_more, record_utterance};
 use cc_core::traits::AudioClip;
-use cc_ui::VoiceState;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -95,7 +95,11 @@ mod tests {
         cfg.voice.wake = true;
         cfg.voice.output_device = "no such speaker (test)".into();
         change(&mut cfg);
-        Voice::new(&cfg, async_channel::unbounded().0)
+        Voice::new(
+            &cfg,
+            async_channel::unbounded().0,
+            Arc::new(crate::NoSecrets),
+        )
     }
 
     /// Hears one more word in every recording it is given: "one", "one two", …
