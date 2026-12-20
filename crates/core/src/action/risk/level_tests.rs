@@ -198,3 +198,15 @@ fn risky_review_leaves_ordinary_steps_alone() {
     let point = a(r#"{"action":"point","x":0.5,"y":0.5,"message":"Pay here"}"#);
     assert_eq!(risky_review(&point, None), None);
 }
+
+#[test]
+fn typed_prose_about_installing_is_not_a_command() {
+    let enter = a(r#"{"action":"key","text":"return"}"#);
+    for typed in ["how do I install Python", "best way to delete old photos"] {
+        let t = a(&format!(r#"{{"action":"type","text":"{typed}"}}"#));
+        assert_eq!(risk_level(&enter, Some(&t)), Risk::Normal, "{typed}");
+    }
+    // The warning explains a High step that review_reason missed.
+    let r = risky_review(&click("Install AnyDesk"), None).unwrap();
+    assert!(r.contains("Install AnyDesk") && r.contains("program"), "{r}");
+}

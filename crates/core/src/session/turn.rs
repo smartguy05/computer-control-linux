@@ -5,10 +5,12 @@
 //!                 ▲                                       ├─ tool ─► run tool ─┐
 //!                 └──────────── record outcome ◄──────────┴─ input ─► confirm ─► execute
 //! ```
+//!
+//! Input steps (secrets, approval, execution) are in `input.rs`.
 
 use super::timing::StepTiming;
-use super::{CancelFlag, Confirmer, Decision, History, ToolBox};
-use crate::action::{Action, ActionKind, Pace, keys, parse_action};
+use super::{CancelFlag, Confirmer, History, ToolBox};
+use crate::action::{Action, ActionKind, Pace, parse_action};
 use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
 use crate::event::{AgentEvent, WorkerId};
@@ -76,8 +78,8 @@ pub(super) struct Turn<'a> {
     pub(super) worker: WorkerId,
     pub(super) request: &'a str,
     pub(super) events: &'a UnboundedSender<AgentEvent>,
-    cancel: &'a CancelFlag,
-    steps: Vec<StepRecord>,
+    pub(super) cancel: &'a CancelFlag,
+    pub(super) steps: Vec<StepRecord>,
     /// The monitor `look` chose; `None` shows all of them.
     pub(super) view: Option<usize>,
     /// Hidden apps the user was already asked about this turn (by name).
@@ -397,101 +399,5 @@ impl Agent {
                 Ok(None)
             }
         }
-    }
-
-    async fn run_input(&self, turn: &mut Turn<'_>, action: Action) -> Result<()> {
-        let worker = turn.worker;
-        let Some(desktop) = self.desktop.clone().filter(|_| self.settings.allow_actions) else {
-            turn.record(
-                action,
-                "not allowed: desktop input is disabled; guide with point, highlight or annotate instead",
-            );
-            return Ok(());
-        };
-        let previous = turn.steps.last().map(|s| &s.action);
-        let decision = match self.settings.confirm {
-            ConfirmPolicy::Never => None,
-            ConfirmPolicy::Every => {
-                turn.status(&format!("Waiting for approval: {}", action.label()));
-                Some(self.confirmer.confirm(worker, &action).await)
-            }
-            ConfirmPolicy::Risky => match crate::action::risk::review_reason(&action, previous) {
-                Some(reason) => {
-                    turn.status(&format!("Review: {}", action.label()));
-                    Some(self.confirmer.review(worker, &action, &reason).await)
-                }
-                None => None,
-            },
-        };
-        if let Some(decision) = decision {
-            match decision {
-                Decision::Run => {}
-                Decision::Skip => {
-                    turn.emit(AgentEvent::Skipped {
-                        worker,
-                        action: action.clone(),
-                    });
-                    turn.record(action, "skipped by the user; choose another step or finish");
-                    return Ok(());
-                }
-                Decision::Stop => return Err(CoreError::Cancelled),
-            }
-        }
-        if turn.cancel.is_cancelled() {
-            return Err(CoreError::Cancelled);
-        }
-        tokio::time::sleep(self.settings.pace.before_input()).await;
-        let mut outcome = execute(desktop.as_ref(), &action).await;
-        // A hidden app: only the user can show it. If they do, the step runs.
-        if let Err(CoreError::Hidden(app)) = &outcome
-            && self.reveal(turn, &app.clone()).await
-        {
-            outcome = execute(desktop.as_ref(), &action).await;
-        }
-        match outcome {
-            Ok(()) => {
-                turn.emit(AgentEvent::Executed {
-                    worker,
-                    action: action.clone(),
-                });
-                tokio::time::sleep(self.settings.pace.settle(&action)).await;
-                turn.record(action, "ok");
-            }
-            Err(CoreError::Hidden(app)) => turn.record(action, super::hide::blocked(&app)),
-            Err(e) => turn.record(action, format!("failed: {e}")),
-        }
-        Ok(())
-    }
-}
-
-/// Send one validated input action to the desktop.
-pub async fn execute(desktop: &dyn Desktop, action: &Action) -> Result<()> {
-    let at = || {
-        action
-            .point()
-            .ok_or_else(|| CoreError::InvalidAction("missing x/y".into()))
-    };
-    match action.action {
-        ActionKind::Click => {
-            desktop
-                .click(
-                    at()?,
-                    action.button.unwrap_or_default(),
-                    action.double == Some(true),
-                )
-                .await
-        }
-        ActionKind::Scroll => desktop.scroll(at()?, action.pixels.unwrap_or(0)).await,
-        ActionKind::Type => {
-            desktop
-                .type_text(action.text.as_deref().unwrap_or(""))
-                .await
-        }
-        ActionKind::Key => {
-            let chord = keys::parse_chord(action.text.as_deref().unwrap_or(""))
-                .map_err(CoreError::InvalidAction)?;
-            desktop.key(&chord).await
-        }
-        _ => Ok(()),
     }
 }

@@ -41,13 +41,27 @@ fn luhn(digits: &[u32]) -> bool {
     sum.is_multiple_of(10)
 }
 
+/// What a run of digits, spaces and hyphens is: a card number (13 to 19 digits
+/// that pass the Luhn check) or an ID number shaped `123-45-6789`.
+fn number_secret(run: &str) -> Option<Secret> {
+    let d: Vec<u32> = run.chars().filter_map(|c| c.to_digit(10)).collect();
+    let groups: Vec<usize> = run.trim().split('-').map(str::len).collect();
+    if (13..=19).contains(&d.len()) && luhn(&d) {
+        Some(Secret::Card)
+    } else if groups == [3, 2, 4] {
+        Some(Secret::IdNumber)
+    } else {
+        None
+    }
+}
+
+fn is_number_char(c: char) -> bool {
+    c.is_ascii_digit() || c == ' ' || c == '-'
+}
+
 fn has_card_or_ssn(text: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_digit() || c == ' ' || c == '-'))
-        .any(|run| {
-            let d: Vec<u32> = run.chars().filter_map(|c| c.to_digit(10)).collect();
-            let groups: Vec<usize> = run.trim().split('-').map(str::len).collect();
-            (13..=19).contains(&d.len()) && luhn(&d) || groups == [3, 2, 4]
-        })
+    text.split(|c: char| !is_number_char(c))
+        .any(|run| number_secret(run).is_some())
 }
 
 /// A long run of mixed letters and digits, as keys and tokens are. Paths are not.
@@ -79,7 +93,11 @@ pub enum Secret {
 impl Secret {
     /// What it is, in words, for the model and the user ("a payment card number").
     pub fn describe(self) -> &'static str {
-        todo!("Secret::describe")
+        match self {
+            Self::Card => "a payment card number",
+            Self::IdNumber => "an ID number",
+            Self::Key => "an access key",
+        }
     }
 }
 
@@ -87,8 +105,68 @@ impl Secret {
 /// Unlike [`is_secret`] it ignores words such as "password", so ordinary prose
 /// ("I forgot my password") passes; used on typed text and on what is spoken.
 pub fn secret_value(text: &str) -> Option<Secret> {
-    let _ = text;
-    todo!("secret_value")
+    let numbers = text
+        .split(|c: char| !is_number_char(c))
+        .filter_map(number_secret);
+    let mut found: Option<Secret> = None;
+    for s in numbers {
+        // A card number outranks an ID number in the same text.
+        if s == Secret::Card {
+            return Some(s);
+        }
+        found = Some(s);
+    }
+    found.or_else(|| {
+        text.split_whitespace()
+            .any(looks_like_key)
+            .then_some(Secret::Key)
+    })
+}
+
+/// `text` with every secret value replaced by its description ("Should I enter
+/// a payment card number?"), so it is safe to say aloud or show. Text without
+/// one comes back unchanged.
+pub fn redact(text: &str) -> String {
+    if secret_value(text).is_none() {
+        return text.to_string();
+    }
+    // Numbers first: each maximal run of digits, spaces and hyphens is checked
+    // as a whole, exactly as `secret_value` does.
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        match number_secret(run) {
+            Some(s) => {
+                let lead = &run[..run.len() - run.trim_start().len()];
+                let trail = &run[run.trim_end().len()..];
+                out.push_str(lead);
+                out.push_str(s.describe());
+                out.push_str(trail);
+            }
+            None => out.push_str(run),
+        }
+        run.clear();
+    };
+    for c in text.chars() {
+        if is_number_char(c) {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    // Then keys and tokens, word by word.
+    out.split(' ')
+        .map(|w| {
+            if looks_like_key(w) {
+                Secret::Key.describe()
+            } else {
+                w
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether `text` seems to hold a password, key, card number or similar.
@@ -170,6 +248,27 @@ mod tests {
             "",
         ] {
             assert_eq!(secret_value(s), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn redact_replaces_only_the_secret() {
+        assert_eq!(
+            redact("Should I enter 4111 1111 1111 1111?"),
+            "Should I enter a payment card number?"
+        );
+        assert_eq!(
+            redact("Use key sk-proj-abcdefgh12345678 now"),
+            "Use key an access key now"
+        );
+        assert_eq!(redact("ssn 123-45-6789."), "ssn an ID number.");
+        for s in [
+            "Call 07700 900123",
+            "Pay £42.50 to Tesco",
+            "",
+            "héllo  wörld",
+        ] {
+            assert_eq!(redact(s), s);
         }
     }
 

@@ -7,6 +7,7 @@ mod confirm;
 mod guide;
 mod hide;
 mod history;
+mod input;
 pub mod live;
 pub mod question;
 mod timing;
