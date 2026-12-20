@@ -3,6 +3,7 @@
 //! headsets flip into "call" mode and back (and announce it), so the mic stays open.
 
 use super::capture::Microphone;
+use super::source::MicStatus;
 use cc_core::Result;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
@@ -57,11 +58,28 @@ impl MicHub {
         self.rate
     }
 
+    /// What the microphone backend reported when it opened.
+    pub fn status(&self) -> MicStatus {
+        todo!("MicHub::status")
+    }
+
+    /// True if the operating system cancels our own playback from the microphone
+    /// (only ever on Windows). When false, the app must keep to the keyword-only
+    /// fallback while it talks (spec §4.4).
+    pub fn os_echo_cancel(&self) -> bool {
+        todo!("MicHub::os_echo_cancel")
+    }
+
     #[cfg(test)]
     fn fake(rate: u32) -> (Self, mpsc::UnboundedSender<Vec<i16>>) {
+        Self::fake_with(rate, MicStatus::default())
+    }
+
+    #[cfg(test)]
+    fn fake_with(rate: u32, status: MicStatus) -> (Self, mpsc::UnboundedSender<Vec<i16>>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (
-            Self::from_chunks(rx, rate, Arc::new(Microphone::dummy())),
+            Self::from_chunks(rx, rate, Arc::new(Microphone::dummy_with(status))),
             tx,
         )
     }
@@ -84,5 +102,18 @@ mod tests {
         assert_eq!(a.recv().await.unwrap(), vec![3]);
         assert_eq!(c.recv().await.unwrap(), vec![3]);
         assert_eq!(hub.subscribers.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn reports_the_microphone_status() {
+        let (hub, _mic) = MicHub::fake(16_000);
+        assert!(!hub.os_echo_cancel());
+        assert_eq!(hub.status(), MicStatus::default());
+        let on = MicStatus {
+            os_echo_cancel: true,
+        };
+        let (hub, _mic) = MicHub::fake_with(16_000, on);
+        assert!(hub.os_echo_cancel());
+        assert_eq!(hub.clone().status(), on);
     }
 }

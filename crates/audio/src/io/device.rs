@@ -16,6 +16,15 @@ pub fn pick(names: &[String], wanted: &str) -> Option<usize> {
         .position(|n| n.to_lowercase().contains(&wanted))
 }
 
+/// The rule every microphone and speaker backend uses (cpal here, WASAPI on
+/// Windows): `Ok(None)` for "use the default device" (empty `wanted`), `Ok(Some(i))`
+/// for the first name containing `wanted`, and an error naming the devices there
+/// are when nothing matches.
+pub fn choose(names: &[String], wanted: &str) -> Result<Option<usize>> {
+    let _ = (names, wanted);
+    todo!("device::choose")
+}
+
 fn name(d: &cpal::Device) -> String {
     d.description()
         .map(|d| d.name().to_string())
@@ -74,7 +83,7 @@ pub fn find(input: bool, wanted: &str) -> Result<cpal::Device> {
 
 #[cfg(test)]
 mod tests {
-    use super::pick;
+    use super::{choose, pick};
 
     fn names() -> Vec<String> {
         [
@@ -102,5 +111,25 @@ mod tests {
     #[test]
     fn no_match() {
         assert_eq!(pick(&names(), "yeti"), None);
+    }
+
+    #[test]
+    fn choose_empty_means_default() {
+        assert_eq!(choose(&names(), "").unwrap(), None);
+        assert_eq!(choose(&names(), " ").unwrap(), None);
+        assert_eq!(choose(&[], "").unwrap(), None);
+    }
+
+    #[test]
+    fn choose_matches_like_pick() {
+        assert_eq!(choose(&names(), "C920").unwrap(), Some(2));
+        assert_eq!(choose(&names(), "  bose ").unwrap(), Some(3));
+    }
+
+    #[test]
+    fn choose_names_the_devices_when_nothing_matches() {
+        let err = choose(&names(), "yeti").unwrap_err().to_string();
+        assert!(err.contains("no audio device matching \"yeti\""), "{err}");
+        assert!(err.contains("HD Pro Webcam C920, Anthony's Bose"), "{err}");
     }
 }

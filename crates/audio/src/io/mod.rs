@@ -1,11 +1,15 @@
-//! Audio devices via cpal (ALSA → PipeWire on Ubuntu).
+//! Audio devices: cpal (ALSA → PipeWire on Ubuntu; WASAPI for the Windows speaker)
+//! and, for the Windows microphone, raw WASAPI behind the `source` seam.
 
 mod capture;
 pub mod device;
 mod hub;
 mod playback;
 pub mod resample;
+mod source;
+mod wasapi;
 
 pub use capture::Microphone;
 pub use hub::MicHub;
 pub use playback::Speaker;
+pub use source::MicStatus;
