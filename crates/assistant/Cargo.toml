@@ -1,0 +1,26 @@
+[package]
+name = "cc-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-channel = "2.5.0"
+async-trait = "0.1.92"
+cc-core.workspace = true
+cc-providers.workspace = true
+cc-tools.workspace = true
+# TEMPORARY (red phase of C5): the UI message and peek types are re-exported from
+# cc-ui until they move here. tests/portable.rs fails while this line exists.
+cc-ui.workspace = true
+tokio = { version = "1.54.2", features = ["sync", "rt", "time"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["full", "test-util"] }

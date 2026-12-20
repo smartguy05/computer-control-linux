@@ -18,6 +18,7 @@ cc-capture = { path = "crates/capture" }
 cc-tools = { path = "crates/tools" }
 cc-ui = { path = "crates/ui" }
 cc-embed = { path = "crates/embed" }
+cc-assistant = { path = "crates/assistant" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

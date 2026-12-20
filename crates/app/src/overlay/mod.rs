@@ -15,6 +15,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc::UnboundedSender;
 
+/// What an extension of this protocol version can show (`CARDS_VERSION` and
+/// the rest in `cc_desktop::shell::overlay`).
+// TEMPORARY (red phase of C5): used once the bridge moves to cc-assistant.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn caps(version: u32) -> cc_assistant::OverlayCaps {
+    let _ = version;
+    todo!("C5: fill OverlayCaps from the D-Bus version")
+}
+
 /// What a signal from the overlay means for the app.
 pub fn command(signal: OverlaySignal) -> Option<UiCommand> {
     Some(match signal {
@@ -124,6 +133,35 @@ pub async fn show_entry(o: &Overlay) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extension_version_says_what_the_overlay_can_show() {
+        use cc_assistant::OverlayCaps;
+        assert_eq!(caps(0), OverlayCaps::default(), "no overlay");
+        assert_eq!(caps(2), OverlayCaps::default());
+        assert_eq!(
+            caps(3),
+            OverlayCaps {
+                cards: true,
+                ..OverlayCaps::default()
+            }
+        );
+        assert_eq!(
+            caps(4),
+            OverlayCaps {
+                cards: true,
+                marks: true,
+                privacy: false
+            }
+        );
+        let all = OverlayCaps {
+            cards: true,
+            marks: true,
+            privacy: true,
+        };
+        assert_eq!(caps(5), all);
+        assert_eq!(caps(6), all);
+    }
 
     #[test]
     fn signals_become_commands() {

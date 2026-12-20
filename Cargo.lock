@@ -750,6 +750,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-assistant"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "async-trait",
+ "cc-core",
+ "cc-providers",
+ "cc-tools",
+ "cc-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "cc-audio"
 version = "0.1.0"
 dependencies = [
@@ -869,6 +885,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "async-trait",
+ "cc-assistant",
  "cc-audio",
  "cc-core",
  "cc-desktop",
