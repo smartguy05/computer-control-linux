@@ -80,7 +80,7 @@ impl SpeechToText for WhisperCli {
         }
         let path = cc_core::app::current().temp_path("stt", "wav");
         wav::write(&path, clip)?;
-        let mut cmd = tokio::process::Command::new(&self.bin);
+        let mut cmd = tokio::process::Command::new(crate::exe::program(&self.bin));
         if let Some(p) = &self.prompt {
             cmd.arg("--prompt").arg(p);
         }

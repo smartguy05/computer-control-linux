@@ -22,7 +22,7 @@ impl TextToSpeech for Piper {
             )));
         }
         let out = cc_core::app::current().temp_path("tts", "wav");
-        let mut cmd = tokio::process::Command::new(&self.bin);
+        let mut cmd = tokio::process::Command::new(crate::exe::program(&self.bin));
         cmd.arg("-m").arg(&self.voice).arg("-f").arg(&out);
         let result = run(&mut cmd, &speakable(text)).await;
         let bytes = std::fs::read(&out);

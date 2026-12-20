@@ -17,15 +17,31 @@ pub fn program(bin: &str) -> PathBuf {
 /// With `windows`, `.exe` is appended unless the name already ends in a runnable
 /// extension (any case). Without it, `bin` is returned unchanged.
 pub fn program_for(bin: &str, windows: bool) -> PathBuf {
-    let _ = (bin, windows, RUNNABLE);
-    todo!("exe::program_for")
+    if !windows || bin.is_empty() || runnable(bin) {
+        return PathBuf::from(bin);
+    }
+    PathBuf::from(format!("{bin}.exe"))
+}
+
+/// True if the last part of `bin` (after `/` or `\\`) ends in a [`RUNNABLE`] extension.
+fn runnable(bin: &str) -> bool {
+    let name = bin.rsplit(['/', '\\']).next().unwrap_or(bin);
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty() && RUNNABLE.iter().any(|r| ext.eq_ignore_ascii_case(r))
+    })
 }
 
 /// True if `bin` is a path (it has a directory part) rather than a bare name looked
 /// up on `PATH`. A backslash or a drive (`C:`) only counts as one on Windows.
 pub fn is_path_for(bin: &str, windows: bool) -> bool {
-    let _ = (bin, windows);
-    todo!("exe::is_path_for")
+    if bin.contains('/') {
+        return true;
+    }
+    if !windows {
+        return false;
+    }
+    let b = bin.as_bytes();
+    bin.contains('\\') || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
 }
 
 /// Where `bin` is, or `None` if it cannot be found: a path is checked as given (with
@@ -37,8 +53,14 @@ pub fn locate_in(
     windows: bool,
     exists: &dyn Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    let _ = (bin, dirs, windows, exists);
-    todo!("exe::locate_in")
+    if bin.trim().is_empty() {
+        return None;
+    }
+    let program = program_for(bin, windows);
+    if is_path_for(bin, windows) {
+        return exists(&program).then_some(program);
+    }
+    dirs.iter().map(|d| d.join(&program)).find(|p| exists(p))
 }
 
 /// [`locate_in`] with this platform's rule, the real `PATH` and the real disk.

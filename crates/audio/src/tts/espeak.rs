@@ -21,7 +21,7 @@ impl Default for Espeak {
 #[async_trait]
 impl TextToSpeech for Espeak {
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
-        let mut cmd = tokio::process::Command::new("espeak-ng");
+        let mut cmd = tokio::process::Command::new(crate::exe::program("espeak-ng"));
         cmd.args(["--stdout", "-v", &self.voice, "--stdin"]);
         wav::read(&run(&mut cmd, &speakable(text)).await?)
     }
