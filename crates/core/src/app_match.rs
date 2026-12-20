@@ -10,8 +10,43 @@ use crate::traits::AppEntry;
 /// name or generic name, then a keyword. Case does not matter. `None` for an
 /// empty query or no match. Ties go to the last entry, as before.
 pub fn find_best<'a>(entries: &'a [AppEntry], query: &str) -> Option<&'a AppEntry> {
-    let _ = (entries, query);
-    todo!("C3: the matcher moves here from cc-desktop's desktop_entry.rs")
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    entries
+        .iter()
+        .map(|e| (score(e, &q), e))
+        .filter(|(s, _)| *s > 0)
+        .max_by_key(|(s, _)| *s)
+        .map(|(_, e)| e)
+}
+
+/// How well `e` matches the lower-case, trimmed query `q` (0: not at all).
+fn score(e: &AppEntry, q: &str) -> u8 {
+    let name = e.name.to_lowercase();
+    let generic = e.generic_name.as_deref().unwrap_or("").to_lowercase();
+    if name == q {
+        5
+    } else if generic == q || id_stem(&e.id).ends_with(q) {
+        4
+    } else if name.starts_with(q) {
+        3
+    } else if name.contains(q) || generic.contains(q) {
+        2
+    } else if e.keywords.iter().any(|k| k == q) {
+        1
+    } else {
+        0
+    }
+}
+
+/// The id in lower case without its `.desktop` (Linux) or `.lnk` (Windows
+/// shortcut) ending.
+fn id_stem(id: &str) -> String {
+    let id = id.to_lowercase();
+    let id = id.trim_end_matches(".desktop");
+    id.strip_suffix(".lnk").unwrap_or(id).to_string()
 }
 
 #[cfg(test)]

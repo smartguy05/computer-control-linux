@@ -22,6 +22,7 @@ pub mod session;
 pub mod store_file;
 pub mod testing;
 pub mod traits;
+pub mod uri;
 pub mod workers;
 
 pub use action::{Action, ActionKind, Pace};
