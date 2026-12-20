@@ -325,7 +325,7 @@ async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
         return;
     }
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-    let ready = crate::wiring::back_desk_wanted(cfg, wayland, true);
+    let ready = cc_assistant::back_desk_wanted(cfg, wayland, true);
     r.check(
         ready,
         "background tasks available",

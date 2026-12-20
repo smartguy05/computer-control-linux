@@ -18,6 +18,7 @@ pub mod overlay;
 pub mod peek;
 pub mod privacy;
 pub mod secrets;
+pub mod wiring;
 
 mod pending;
 
@@ -26,5 +27,6 @@ pub use messages::{ConfirmId, UiCommand, UiEvent, VoiceState};
 pub use host::{BackDeskLife, BackHost, Host, Notifier};
 pub use overlay::{OverlayCaps, OverlaySink};
 pub use peek::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
-pub use pending::{Hub, Parts, ask_once, back_desk_wanted};
+pub use pending::Hub;
 pub use secrets::{NoSecrets, Secrets};
+pub use wiring::{Parts, ask_once, back_desk_wanted};

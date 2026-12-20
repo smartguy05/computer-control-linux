@@ -6,13 +6,14 @@ mod background;
 mod cli;
 mod daemon;
 mod doctor;
+mod host;
 mod ipc;
+mod notify;
 mod overlay;
 mod schedule;
 mod secrets;
 mod voice;
 mod wakeword;
-mod wiring;
 
 use clap::Parser;
 

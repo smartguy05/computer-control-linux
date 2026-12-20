@@ -10,7 +10,7 @@ use crate::ipc::{self, Request};
 use crate::overlay;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
-use crate::wiring::Parts;
+use cc_assistant::Parts;
 use cc_assistant::confirm::UiConfirmer;
 use cc_assistant::memory::{Learner, TurnLog};
 use cc_core::AgentEvent;
@@ -71,7 +71,7 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     ));
     // With the overlay, the panel is an optional history window (tray › Show).
     let show = show && overlay.is_none();
-    let parts = Parts::new(&cfg)?;
+    let parts = Parts::new(&cfg, crate::host::build(&cfg)?)?;
     tracing::info!("model: {}", parts.model.name());
     {
         let (ui, cmds) = (ui_tx.clone(), cmd_tx.clone());
@@ -112,9 +112,14 @@ async fn background(
     let cards = overlay
         .as_ref()
         .is_some_and(|o| o.version >= cc_desktop::shell::overlay::CARDS_VERSION);
-    let hub = parts.back.clone().map(|d| {
+    // Without overlay cards, hand-offs and reminders become notifications.
+    let notifier =
+        (!cards).then(|| Arc::new(crate::notify::NotifySend) as Arc<dyn cc_assistant::Notifier>);
+    let hub = parts.back.clone().map(|back| {
         Hub::new(
-            d,
+            back,
+            parts.platform.launcher.clone(),
+            notifier.clone(),
             ui.clone(),
             cc_tools::output_dir(&cfg.ui.output_dir),
             cards,
@@ -142,14 +147,14 @@ async fn background(
             voice.clone(),
             coordinator.clone(),
             hub.clone(),
-            cards,
+            notifier.clone(),
         )
     });
     if let Some(hub) = &hub {
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
-        hub.desk.reap_leftovers().await;
-        hub.desk.watch_idle();
+        hub.back.life.reap_leftovers().await;
+        hub.back.life.watch_idle();
     }
     {
         let (weak, cmds, confirm) = (
@@ -440,7 +445,7 @@ async fn background(
                 coordinator.cancel_all();
                 coordinator.cancel_background();
                 if let Some(hub) = &hub {
-                    hub.desk.stop().await;
+                    hub.back.life.stop().await;
                 }
                 voice.shutdown();
                 ui.close();

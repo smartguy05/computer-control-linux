@@ -1,9 +1,10 @@
 //! Hand-offs from background tasks: remembered for their card's buttons and for
 //! "show me", written to a report page, and opened on the user's screen.
 
+use cc_core::traits::AppLauncher;
 use cc_tools::handoff::{HandOff, report};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -195,31 +196,13 @@ impl HandOffs {
     }
 }
 
-/// Open `target` (a URL or a file) on the user's own screen and bring it forward.
-pub async fn open_here(target: &str) {
-    cc_desktop::shell::focus::focus_next().await;
-    let _ = tokio::process::Command::new("gio")
-        .arg("open")
-        .arg(target)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .await;
-}
-
-/// Without the overlay: a desktop notification with the same buttons. Returns
-/// the chosen key (`notify-send --wait` prints it).
-pub async fn notify(title: &str, summary: &str, buttons: &[String]) -> Option<String> {
-    let mut cmd = tokio::process::Command::new("notify-send");
-    cmd.arg("--app-name=Juniper").arg("--wait");
-    for b in buttons {
-        cmd.arg(format!("--action={b}"));
+/// Open `target` (a URL or a file) on the user's own screen with its default
+/// app, and bring it forward.
+pub async fn open_here(launcher: &dyn AppLauncher, target: &Path) {
+    launcher.focus_next().await;
+    if let Err(e) = launcher.open(target).await {
+        tracing::debug!("{e}");
     }
-    cmd.arg(title).arg(summary);
-    let out = cmd.output().await.ok()?;
-    let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!key.is_empty()).then_some(key)
 }
 
 #[cfg(test)]

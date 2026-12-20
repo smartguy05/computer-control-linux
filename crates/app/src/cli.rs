@@ -1,6 +1,6 @@
 //! Command-line interface.
 
-use crate::{daemon, doctor, ipc, secrets, wiring};
+use crate::{daemon, doctor, ipc, secrets};
 use anyhow::{Context, bail};
 use cc_core::config::{self, ProviderKind};
 use clap::{Parser, Subcommand};
@@ -218,7 +218,11 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             if background {
                 return runtime()?.block_on(crate::back::ask(cfg, &text));
             }
-            runtime()?.block_on(wiring::ask_once(cfg, &text))
+            runtime()?.block_on(async {
+                let parts = cc_assistant::Parts::new(&cfg, crate::host::build(&cfg)?)?;
+                cc_assistant::ask_once(cfg, parts, &text).await?;
+                anyhow::Ok(())
+            })
         }
         Command::Say {
             text,

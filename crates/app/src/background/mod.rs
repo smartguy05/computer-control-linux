@@ -5,14 +5,13 @@
 pub mod handoff;
 mod peek;
 
+use cc_assistant::{BackHost, Notifier, UiEvent};
 use cc_core::AgentEvent;
-use cc_core::traits::Desktop;
+use cc_core::traits::AppLauncher;
 use cc_core::workers::{Coordinator, is_background};
-use cc_desktop::backdesk::{BackDesk, BackDesktop};
 use cc_tools::handoff::{HandOff, HandOffSink};
-use cc_ui::UiEvent;
 use handoff::{Choice, HANDOFF_BASE, HandOffs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -21,8 +20,12 @@ pub use handoff::{approval, is_show_me, is_stop_background};
 /// Shared by the background agent's hand-off tool, the event fan-out and the
 /// command loop.
 pub struct Hub {
-    pub desk: Arc<BackDesk>,
-    desktop: BackDesktop,
+    /// The back desk: the tasks' desktop, its lifecycle and the peek view.
+    pub back: BackHost,
+    /// Opens "show me" pages and reports on the user's own screen.
+    launcher: Arc<dyn AppLauncher>,
+    /// Carries hand-offs when the overlay has no cards.
+    notifier: Option<Arc<dyn Notifier>>,
     handoffs: HandOffs,
     ui: async_channel::Sender<UiEvent>,
     output_dir: PathBuf,
@@ -32,15 +35,20 @@ pub struct Hub {
 }
 
 impl Hub {
+    /// `launcher` opens "show me" pages on the user's own screen; `notifier`
+    /// carries hand-offs when the overlay has no cards (`cards` false).
     pub fn new(
-        desktop: BackDesktop,
+        back: BackHost,
+        launcher: Arc<dyn AppLauncher>,
+        notifier: Option<Arc<dyn Notifier>>,
         ui: async_channel::Sender<UiEvent>,
         output_dir: PathBuf,
         cards: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
-            desk: desktop.desk().clone(),
-            desktop,
+            back,
+            launcher,
+            notifier,
             handoffs: HandOffs::default(),
             ui,
             output_dir,
@@ -77,10 +85,12 @@ impl Hub {
             summary: h.summary.clone(),
             buttons: buttons.clone(),
         });
-        if !self.cards {
+        if !self.cards
+            && let Some(notifier) = self.notifier.clone()
+        {
             let hub = self.clone();
             tokio::spawn(async move {
-                if let Some(key) = handoff::notify(&title, &h.summary, &buttons).await {
+                if let Some(key) = notifier.notify(&title, &h.summary, &buttons).await {
                     hub.card(id, &key).await;
                 }
             });
@@ -95,7 +105,7 @@ impl Hub {
         match e {
             AgentEvent::Started { prompt, .. } => {
                 self.handoffs.begin(prompt);
-                self.desk.begin_task().await;
+                self.back.desk.begin_task().await;
                 self.refresh_count(Duration::ZERO);
             }
             // The model ended with "done" instead of hand_off: hand off its answer.
@@ -108,14 +118,14 @@ impl Hub {
                 let h = HandOff {
                     title: summary.chars().take(60).collect(),
                     summary,
-                    url: self.desk.current_url().await,
+                    url: self.back.desk.current_url().await,
                     findings: vec![],
-                    screenshot: self.desktop.screenshot().await.ok().map(|s| s.jpeg),
+                    screenshot: self.back.desk.screenshot().await.ok().map(|s| s.jpeg),
                 };
                 self.deliver(h);
             }
             AgentEvent::Finished { .. } => {
-                self.desk.finish_task();
+                self.back.desk.finish_task();
                 // The coordinator counts the task until just after this event.
                 self.refresh_count(Duration::from_millis(100));
             }
@@ -146,12 +156,12 @@ impl Hub {
     pub async fn card(self: &Arc<Self>, id: u64, button: &str) {
         match self.handoffs.choose(id, button) {
             Some(Choice::Open(url)) => {
-                handoff::open_here(&url).await;
-                self.desk.release_task().await;
+                handoff::open_here(self.launcher.as_ref(), Path::new(&url)).await;
+                self.back.desk.release_task().await;
             }
-            Some(Choice::Report(path)) => handoff::open_here(&path.to_string_lossy()).await,
+            Some(Choice::Report(path)) => handoff::open_here(self.launcher.as_ref(), &path).await,
             Some(Choice::Peek) => self.peek().await,
-            Some(Choice::Dismiss) => self.desk.release_task().await,
+            Some(Choice::Dismiss) => self.back.desk.release_task().await,
             None => {}
         }
     }
@@ -159,7 +169,7 @@ impl Hub {
     /// Open the live view of the back desk.
     pub async fn peek(&self) {
         let Some(c) = self.coordinator() else { return };
-        let link = peek::start(self.desktop.clone(), c);
+        let link = peek::start(self.back.peek.clone(), c);
         let _ = self.ui.send(UiEvent::Peek(link)).await;
     }
 

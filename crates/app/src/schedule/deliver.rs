@@ -3,13 +3,13 @@
 
 use super::phrases::{self, Answer};
 use super::runner::{Deliver, Runner};
-use crate::background::{Hub, handoff};
+use crate::background::Hub;
 use crate::voice::Voice;
 use async_trait::async_trait;
+use cc_assistant::{Notifier, UiEvent};
 use cc_core::config::ScheduleConfig;
 use cc_core::schedule::{Job, JobKind, NewJob, Schedule};
 use cc_core::workers::Coordinator;
-use cc_ui::UiEvent;
 use jiff::{SignedDuration, ZonedDateTime};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,8 +38,9 @@ pub struct Reminders {
     voice: Arc<Voice>,
     coordinator: Arc<Coordinator>,
     hub: Option<Arc<Hub>>,
-    /// The overlay shows cards (v3).
-    cards: bool,
+    /// Carries the cards as notifications: set when the overlay cannot show
+    /// cards (before v3, or no overlay).
+    notifier: Option<Arc<dyn Notifier>>,
     next: AtomicU64,
     open: Mutex<HashMap<u64, Card>>,
     last: Mutex<Option<(Instant, u64)>>,
@@ -53,7 +54,7 @@ impl Reminders {
         voice: Arc<Voice>,
         coordinator: Arc<Coordinator>,
         hub: Option<Arc<Hub>>,
-        cards: bool,
+        notifier: Option<Arc<dyn Notifier>>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -63,7 +64,7 @@ impl Reminders {
             voice,
             coordinator,
             hub,
-            cards,
+            notifier,
             next: AtomicU64::new(CARD_BASE),
             open: Mutex::default(),
             last: Mutex::default(),
@@ -103,12 +104,12 @@ impl Reminders {
                 buttons: buttons.clone(),
             })
             .await;
-        if !self.cards
-            && let Some(me) = self.me.upgrade()
+        if let Some(me) = self.me.upgrade()
+            && let Some(notifier) = self.notifier.clone()
         {
             let (title, text) = (title.to_string(), text.to_string());
             tokio::spawn(async move {
-                if let Some(key) = handoff::notify(&title, &text, &buttons).await {
+                if let Some(key) = notifier.notify(&title, &text, &buttons).await {
                     me.card(id, &key).await;
                 }
             });

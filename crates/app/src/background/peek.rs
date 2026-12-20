@@ -1,9 +1,8 @@
 //! Streams for the peek window: frames out at about 5 fps, the user's input in,
 //! and take-over pausing the background task.
 
+use cc_assistant::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
 use cc_core::workers::Coordinator;
-use cc_desktop::backdesk::BackDesktop;
-use cc_ui::{PeekControl, PeekFrame, PeekInput, PeekLink};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,28 +15,21 @@ pub fn pixels(x: f64, y: f64, width: u32, height: u32) -> (f64, f64) {
 }
 
 /// Start streaming; the window ends it by closing.
-pub fn start(desktop: BackDesktop, coordinator: Arc<Coordinator>) -> PeekLink {
+pub fn start(source: Arc<dyn PeekSource>, coordinator: Arc<Coordinator>) -> PeekLink {
     let (frame_tx, frame_rx) = async_channel::bounded::<PeekFrame>(2);
     let (input_tx, input_rx) = async_channel::unbounded::<PeekInput>();
     let (control_tx, control_rx) = async_channel::unbounded::<PeekControl>();
 
-    let d = desktop.clone();
+    let d = source.clone();
     tokio::spawn(async move {
         while !frame_tx.is_closed() {
             match d.frame().await {
-                Ok(f) => {
-                    if let Some(img) = f.to_rgb() {
-                        let (width, height) = (img.width(), img.height());
-                        let frame = PeekFrame {
-                            width,
-                            height,
-                            rgb: img.into_raw(),
-                        };
-                        if frame_tx.send(frame).await.is_err() {
-                            break;
-                        }
+                Ok(Some(frame)) => {
+                    if frame_tx.send(frame).await.is_err() {
+                        break;
                     }
                 }
+                Ok(None) => {}
                 Err(e) => {
                     tracing::debug!("peek: {e}");
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -47,18 +39,18 @@ pub fn start(desktop: BackDesktop, coordinator: Arc<Coordinator>) -> PeekLink {
         }
     });
 
-    let d = desktop;
+    let d = source;
     tokio::spawn(async move {
-        let o = d.desk().options();
+        let (width, height) = d.size();
         while let Ok(i) = input_rx.recv().await {
             let r = match i {
                 PeekInput::Motion { x, y } => {
-                    let (px, py) = pixels(x, y, o.width, o.height);
+                    let (px, py) = pixels(x, y, width, height);
                     d.move_pixels(px, py).await
                 }
                 PeekInput::Button { button, pressed } => d.button(button, pressed).await,
                 PeekInput::Scroll { steps } => d.wheel(steps).await,
-                PeekInput::Key { keysym, pressed } => d.keysym(keysym as i32, pressed).await,
+                PeekInput::Key { keysym, pressed } => d.keysym(keysym, pressed).await,
             };
             if let Err(e) = r {
                 tracing::debug!("peek input: {e}");

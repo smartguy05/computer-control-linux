@@ -15,7 +15,7 @@ mod speak;
 mod stream;
 mod turn;
 
-use crate::wiring::Parts;
+use cc_assistant::Parts;
 use cc_audio::MicHub;
 use cc_audio::Speaker;
 use cc_audio::stt::WhisperCli;
