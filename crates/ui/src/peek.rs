@@ -2,7 +2,9 @@
 //!
 //! The app streams frames in; while the user has taken over, pointer, wheel and
 //! keys from this window go back to the back desk and the background task waits.
-//! Pure geometry ([`to_frame`]) is unit-tested; the rest is GTK.
+//! Pure geometry ([`to_frame`]) is unit-tested; the rest is GTK. The types the
+//! window and the app exchange live in `cc_assistant::peek` and are re-exported
+//! here at their old paths.
 
 use cc_core::action::Button;
 use gtk::glib::translate::IntoGlib;
@@ -11,57 +13,7 @@ use gtk4 as gtk;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// One frame for the view (packed RGB).
-#[derive(Clone)]
-pub struct PeekFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgb: Vec<u8>,
-}
-
-/// Input from the window, in fractions of the back desk's screen.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PeekInput {
-    Motion {
-        x: f64,
-        y: f64,
-    },
-    Button {
-        button: Button,
-        pressed: bool,
-    },
-    /// Wheel steps, positive scrolls down.
-    Scroll {
-        steps: i32,
-    },
-    /// An X keysym (GDK keyvals are keysyms).
-    Key {
-        keysym: u32,
-        pressed: bool,
-    },
-}
-
-/// What the user did with the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PeekControl {
-    TakeOver,
-    HandBack,
-    Closed,
-}
-
-/// The channels between a peek window and the app.
-#[derive(Clone)]
-pub struct PeekLink {
-    pub frames: async_channel::Receiver<PeekFrame>,
-    pub input: async_channel::Sender<PeekInput>,
-    pub control: async_channel::Sender<PeekControl>,
-}
-
-impl std::fmt::Debug for PeekLink {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("PeekLink")
-    }
-}
+pub use cc_assistant::peek::{PeekControl, PeekFrame, PeekInput, PeekLink};
 
 /// Where a point in the widget falls on a frame drawn "contain" (letterboxed)
 /// in it, as fractions of the frame; `None` in the letterbox.

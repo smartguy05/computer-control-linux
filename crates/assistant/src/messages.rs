@@ -1,4 +1,5 @@
-//! Messages between the UI and the rest of the app.
+//! Messages between the UI and the rest of the app (the GTK panel, the overlay
+//! and the assistant). `cc_ui` re-exports them at their old paths.
 
 use cc_core::session::Decision;
 use cc_core::{Action, AgentEvent};

@@ -10,15 +10,14 @@
 //! `tests/portable.rs` keeps it that way.
 
 pub mod host;
+mod messages;
 pub mod overlay;
 pub mod peek;
 pub mod secrets;
 
 mod pending;
 
-// TEMPORARY (red phase of C5): `messages.rs` moves here from cc-ui, which then
-// re-exports these.
-pub use cc_ui::{ConfirmId, UiCommand, UiEvent, VoiceState};
+pub use messages::{ConfirmId, UiCommand, UiEvent, VoiceState};
 
 pub use host::{BackDeskLife, BackHost, Host, Notifier};
 pub use overlay::{OverlayCaps, OverlaySink};

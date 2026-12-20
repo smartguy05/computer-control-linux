@@ -758,7 +758,6 @@ dependencies = [
  "cc-core",
  "cc-providers",
  "cc-tools",
- "cc-ui",
  "serde_json",
  "tempfile",
  "tokio",
@@ -871,6 +870,7 @@ name = "cc-ui"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "cc-assistant",
  "cc-core",
  "gtk4",
  "ksni",
