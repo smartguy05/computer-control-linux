@@ -178,10 +178,9 @@ impl Default for ControlConfig {
             confirm_each_step: true,
             confirm: None,
             review_seconds: 3,
-            // TODO(C6a): stub values; the tests in load.rs define the defaults.
             approve_by: ApproveBy::Card,
-            approve_window_ms: 0,
-            approve_retries: 0,
+            approve_window_ms: 15_000,
+            approve_retries: 2,
             pace: Pace::Standard,
             max_steps: 20,
             screenshot_max_side: 1568,

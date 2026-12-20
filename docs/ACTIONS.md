@@ -42,14 +42,29 @@ starts. The model uses it before work the user can't see ("Checking tomorrow's w
 first-person summary on the first step of a multi-step task. `assistant/src/narrate.rs` speaks it: only the
 first `say` on an input step per turn, each tool's first one, and a generic line for unseen tools that
 have none. A turn that announced itself and acted but ends with an empty `done` gets "All done.". On a
-background task's `review` step, `say` is the yes/no question asked aloud.
+`review` step, `say` must be a yes/no question that names what will happen ("Should I send the email
+to Sarah?"): it is the question asked aloud for a background task's review now, and for every step
+with spoken approvals (`control.approve_by = "voice"`, SPEC §4). The schema itself is unchanged.
 
 Any input action may carry `"review": true`. The model sets it on steps that send, submit, post,
 delete, buy or are otherwise hard to undo. Under `control.confirm = "risky"` those steps pause with a
 cancellable countdown (`control.review_seconds`, default 3) and everything else runs straight away.
-As a backstop, `core/src/action/risk.rs` also reviews Enter right after typing, Ctrl+Enter,
+As a backstop, `core/src/action/risk/` also reviews Enter right after typing, Ctrl+Enter,
 Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buying and so on.
 `confirm = "every"` (the default) asks before every input step, and `"never"` never asks.
+
+Each click or key is also given a risk level (`risk::risk_level`, `Risk::Normal | High`). High means
+a purchase or payment, sending or transferring money, deleting for good or in bulk (Shift+Delete,
+emptying the trash, "delete all"), installing or running a program (`.exe`, `.msi`, an install command
+before Enter) or remote access (AnyDesk, TeamViewer, Quick Assist). It is read from the `message`, the
+`say`, the chord and the step before, never from `review` alone. Under `confirm = "risky"` a High step
+is reviewed even when nothing else flagged it (`risk::risky_review`); under `"never"` nothing is asked.
+A spoken approval of a High step needs a yes plus the action word ("yes, buy it").
+
+A `type` step whose text holds a payment card number (13 to 19 digits that pass the Luhn check), an
+ID number shaped `123-45-6789` or an API key is refused before anyone is asked, under every policy:
+the model gets `blocked: … looks like a payment card number …` and the typed text is not kept in the
+step history. Phone numbers, dates and order numbers are typed as usual. Passwords are a prompt rule.
 
 Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=4000`, `MAX_SCROLL=1200`,
 `MAX_MESSAGE_CHARS=4096`.

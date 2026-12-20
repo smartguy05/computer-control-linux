@@ -45,6 +45,10 @@ screen_context = true           # send a screenshot with each request
 allow_actions = false           # let the model click/type/scroll/press keys
 confirm = "every"               # every | risky (pause only before send/delete/buy…) | never
 review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
+# Spoken approvals (being built): answer "Should I send it?" by voice instead of the card.
+# approve_by = "card"           # card (default) | voice | both (voice and card at once, first answer wins)
+# approve_window_ms = 15000     # how long to listen for the answer; no answer means no
+# approve_retries = 2           # "Sorry, I didn't catch that" this many times, then no
 pace = "standard"               # responsive | standard | guided
 max_steps = 20
 screenshot_max_side = 1568
