@@ -10,11 +10,16 @@
   friendly names (empty = default eCommunications capture, else eConsole) → `Capture::open` (IAudioClient2,
   `SetClientProperties(AudioCategory_Communications)`, `Initialize(shared, STREAM_FLAGS = EVENTCALLBACK |
   AUTOCONVERTPCM | SRC_DEFAULT_QUALITY, 100 ms, mono PCM16 @ rate)`) → `echo_cancel(default render id)` → Start →
-  wait on the event 100 ms at a time, `drain` → `packet_pcm16` → one chunk per packet. No resampler of ours.
+  `pump.rs` (pure, tested on Linux): wait on the event 100 ms at a time and `drain` after **every** wait, timed
+  out or not → `packet_pcm16` → one chunk per packet. No resampler of ours.
 - **OS echo canceller**: `GetService::<IAcousticEchoCancellationControl>` then
   `SetEchoCancellationRenderEndpoint(default console render id, or NULL if none)`. Outcome `wasapi::echo::EchoCancel`
   (Active / NotOffered = E_NOINTERFACE / Failed(hr)); `describe()` is logged at info every time.
   `MicStatus.os_echo_cancel` → `Microphone::status()` → `MicHub::status()` / `os_echo_cancel()` (false on Linux).
+  The reference is always the default console speaker, so `os_echo_cancel_for(output_device)` is false for any
+  configured `voice.output_device` (safe answer: keyword-only fallback). The app/doctor should use that one.
+- `sys::Com` holds a `PhantomData<*const ()>` so it is `!Send`/`!Sync` (CoUninitialize must run on the thread
+  that initialised); a `const _` ambiguity check in sys.rs stops the build if it ever becomes `Send`.
 - **unsafe**: only `io/wasapi/sys.rs` (`#![allow(unsafe_code)]`, `#![warn(clippy::undocumented_unsafe_blocks)]`).
   cc-audio's Cargo.toml has its own `[lints]` (`unsafe_code = "deny"` + workspace clippy). `tests/unsafe_scope.rs`
   fails on `unsafe` anywhere else, if sys.rs stops being `cfg(windows)`, or on a block without `SAFETY:`.

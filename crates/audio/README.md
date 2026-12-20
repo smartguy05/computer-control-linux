@@ -5,7 +5,9 @@ Microphone, speaker, VAD and local speech engines. Implements `SpeechToText` and
 - `io/capture.rs`: `Microphone::start_on(device, rate)` runs a backend on its own thread →
   `Vec<i16>` chunks (mono PCM16 at `rate`). The backend is a `MicSource` (`io/source.rs`, the seam):
   `io/cpal_mic.rs` everywhere but Windows, `io/wasapi/` on Windows. `Microphone::status()` /
-  `MicHub::os_echo_cancel()` say whether the OS cancels our own playback (false on Linux).
+  `MicHub::os_echo_cancel()` say whether the OS cancels the default speaker's playback (false on
+  Linux); `MicHub::os_echo_cancel_for(output_device)` is the answer for a configured speaker (false
+  unless it is the default, because the canceller's reference is the default speaker).
 - `io/wasapi/` (Windows): raw WASAPI, because cpal cannot set the stream category. Communications
   category, shared mode, event-driven, mono PCM16 at the requested rate converted by the engine
   (`format.rs`), and an `IAcousticEchoCancellationControl` probe (`echo.rs`; E_NOINTERFACE is an info
