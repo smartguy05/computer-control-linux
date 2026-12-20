@@ -10,6 +10,10 @@
    crates/ui (GTK4) ◄────┘   crates/providers   crates/desktop   crates/audio   crates/tools
    UiEvent/UiCommand         ChatModel,         Desktop          STT/TTS,       Tool
                              RealtimeModel      (portals)        mic/speaker
+                                                  │ uses
+                                                crates/capture
+                                                pure screen/input helpers
+
                                                 crates/embed
                                                 Embedder (memory search)
                          └──────────────── all implement traits from ────────────────┘
@@ -18,8 +22,10 @@
 `cc-core` has no platform code. Everything outside it is an adapter. That keeps the agent loop fully
 testable with `cc_core::testing` mocks.
 
-`cc-core`, `cc-audio` and `cc-embed` also build on Windows (the `windows` CI job), for a Windows binary
-that shares them. Shared code names things after `cc_core::app::current()` (cclinux unless a binary
+`cc-core`, `cc-audio`, `cc-embed` and `cc-capture` also build on Windows (the `windows` CI job), for a
+Windows binary that shares them. `cc-capture` holds the platform-neutral screen and input helpers that
+`cc-desktop` used to own (geometry, monitor layout, composing frames, the hidden-app blur, type or paste),
+so a Windows desktop crate can reuse them; `cc-desktop` re-exports them at their old paths. Shared code names things after `cc_core::app::current()` (cclinux unless a binary
 chooses another) and finds the home folder through `cc_core::home`, never `$HOME`.
 
 ## Threads and runtimes (`crates/app/src/daemon.rs`)
@@ -75,7 +81,7 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
    Stop. The panel shows the action and highlights the target on the screenshot preview.
 5. **Act**: `execute(desktop, action)` maps the 0..1 fractions to the monitor and injects input through
    the RemoteDesktop portal, then waits `Pace::settle`. `type` text is typed key by key when it is short
-   plain ASCII, and otherwise pasted (`desktop/src/input/entry.rs`, `shell/clipboard.rs`): the overlay
+   plain ASCII, and otherwise pasted (`capture/src/entry.rs` (cc-capture), `shell/clipboard.rs`): the overlay
    saves the clipboard, sets the text, the desktop presses Ctrl+V (Ctrl+Shift+V in a terminal), and the
    overlay puts the old clipboard back. Without the overlay, lines are typed with Shift+Enter between them.
 Each step logs `step N timing: context …, screenshot …, prepare …, model …, act … (total …)`

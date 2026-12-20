@@ -31,10 +31,13 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   store_file.rs     locked, atomic, hand-editable data files
   testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
 crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket)
+crates/capture    cc-capture    platform-neutral screen/input helpers shared by the desktop crates: geometry (fit, crop, JPEG),
+                                layout (monitors, fractions), frame (compose monitors), redact (hidden-app blur),
+                                entry (type or paste). Pure: cc-core + image + resvg only
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
                                 shell/overlay (D-Bus client for the extension), shell/clipboard (paste), display (Mutter),
-                                input/ (keysym, chords, entry: type or paste),
-                                apps/, backdesk/ (hidden headless desktop for background tasks)
+                                input/ (keysym, chords), apps/, backdesk/ (hidden headless desktop for background tasks).
+                                Re-exports cc-capture at the old paths (geometry, layout, capture::{frame,redact}, input::entry)
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
                                 tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
@@ -62,7 +65,7 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   (countdown card, auto-run unless cancelled). The model can flag steps with `"review": true`.
 - **Screen**: the RemoteDesktop+ScreenCast session (`portal/remote_desktop.rs`) is used for input
   **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,
-  and `capture/frame.rs` composes the monitors. The Screenshot portal (which flashes and plays a sound)
+  and `capture/src/frame.rs` (cc-capture) composes the monitors. The Screenshot portal (which flashes and plays a sound)
   is only a fallback. The daemon calls `Desktop::warm_up` at startup. The `look` action shows one monitor
   (`Desktop::screenshot_of`); the model's fractions are of the last screenshot, and `Desktop::shown` turns
   them into whole-desktop fractions for everything drawn for the user (`core/src/session/guide.rs`).
@@ -88,7 +91,7 @@ together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channe
   message. **Never give the main model a way to save memories**: it reads untrusted pages. Saving happens in
   `app/src/memory/learn.rs` from the user's words only. See `docs/MEMORY.md`. (`.memories/` is for developers.)
 - **Hidden apps**: `core/src/privacy` decides, `desktop/src/shell/shield.rs` asks the extension where the
-  windows are, `desktop/src/capture/redact.rs` blurs them inside `WaylandDesktop` before the image is
+  windows are, `capture/src/redact.rs` (cc-capture) blurs them inside `WaylandDesktop` before the image is
   scaled, and input there fails with `CoreError::Hidden`. It fails closed (no window list, no
   screenshot). **Never give the model a way to show a hidden app**: only `Confirmer::reveal` (a card)
   and the pill menu (`app/src/privacy.rs`) do. Anything new that shows the screen or window titles to a
@@ -138,7 +141,7 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 - The overlay D-Bus interface is a contract too. Change `extension/.../dbus.js` (XML), its handler in
   `extension.js` and `desktop/src/shell/overlay.rs` together. A new `.js` file must be added to
   `scripts/install-extension.sh` (`--extra-source`).
-- **Portable shared crates**: `cc-core`, `cc-audio` and `cc-embed` must also build on Windows (CI job
+- **Portable shared crates**: `cc-core`, `cc-audio`, `cc-embed` and `cc-capture` must also build on Windows (CI job
   `windows`). Never read `$HOME` (use `cc_core::home`) or write `cclinux` in shared code (use
   `cc_core::app::current()`); put unix-only calls behind `cfg(unix)`. Check with
   `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.

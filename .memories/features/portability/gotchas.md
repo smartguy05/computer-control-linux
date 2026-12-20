@@ -12,3 +12,5 @@
   build it for msvc: `pthread_rwlock_t`, no NASM); it needs a real MSVC toolchain. `cc-tools` fails on
   `libspa-sys` (pipewire through `cc-desktop`) until it stops depending on `cc-desktop` (phase C3).
 - Test-only temp dir names (`cclinux-chart-…`, `cclinux-wav-…`) still say cclinux; harmless.
+- `cc_capture::entry::is_terminal` lists Linux terminal desktop ids only (it is data). The Windows desktop crate
+  must add its own ids (Windows Terminal, conhost, …) before it relies on the paste chord.

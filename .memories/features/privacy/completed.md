@@ -1,6 +1,6 @@
 # privacy: Completed
 
-> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, capture/redact.rs, wayland.rs; app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
+> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, wayland.rs; capture/src/redact.rs (cc-capture); app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
 
 - 2026-12-18: First version, as in notes.md. Tests: `core/src/privacy/tests.rs` (policy, occlusion,
   name match), `desktop/src/capture/redact.rs` (pixels), `core/tests/agent_loop.rs` (refusal, allow

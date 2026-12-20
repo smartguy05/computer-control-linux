@@ -34,7 +34,7 @@ The list is empty by default, and then nothing changes.
 | what is hidden, what is allowed | `core/src/privacy/policy.rs` (`Policy`) |
 | windows → areas to blur (what a window on top covers stays readable) | `core/src/privacy/regions.rs` |
 | window list from the shell (`Windows`, top-most first) | `extension/.../privacy.js`, `desktop/src/shell/shield.rs` |
-| blur and label, before scaling and JPEG | `desktop/src/capture/redact.rs`, called from `desktop/src/wayland.rs` |
+| blur and label, before scaling and JPEG | `capture/src/redact.rs` (cc-capture), called from `desktop/src/wayland.rs` |
 | input refused (`CoreError::Hidden`) | `desktop/src/wayland.rs` (`guard_point`, `guard_keys`) |
 | asking you, telling the model | `core/src/session/hide.rs`, `Confirmer::reveal`, `app/src/confirm.rs` |
 | pill menu | `extension/.../privacy.js`, `app/src/privacy.rs` |
