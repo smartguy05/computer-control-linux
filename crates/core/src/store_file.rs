@@ -158,7 +158,7 @@ impl<T: Clone + Default + Serialize + DeserializeOwned> StoreFile<T> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
 
     type Map = BTreeMap<String, u32>;
 
@@ -173,8 +173,80 @@ mod tests {
         assert_eq!(b.get()["one"], 1);
         b.update(|m| m.insert("two".into(), 2)).unwrap();
         assert_eq!(a.get().len(), 2);
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_and_folders_are_private_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/x.toml");
+        StoreFile::<Map>::new(&path, Format::Toml)
+            .update(|m| m.insert("one".into(), 1))
+            .unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&path.with_extension("lock")), 0o600);
+        assert_eq!(mode(&dir.path().join("sub")), 0o700);
+        let raw = dir.path().join("deep/raw.bin");
+        write_private(&raw, b"x").unwrap();
+        assert_eq!(mode(&raw), 0o600);
+        assert_eq!(mode(&dir.path().join("deep")), 0o700);
+    }
+
+    #[test]
+    fn write_private_replaces_and_leaves_no_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a/b/v.bin");
+        write_private(&path, b"first").unwrap();
+        write_private(&path, b"second, longer").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second, longer");
+        let names: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["v.bin"], "only the file itself");
+    }
+
+    #[test]
+    fn updates_replace_an_existing_file_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        fs::write(&path, "{\"one\": 1}").unwrap();
+        let s = StoreFile::<Map>::new(&path, Format::Json);
+        s.update(|m| m.insert("two".into(), 2)).unwrap();
+        let back: Map = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.len(), 2);
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["x.json", "x.lock"]);
+    }
+
+    #[test]
+    fn concurrent_updates_are_not_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = Arc::new(dir.path().join("count.json"));
+        let threads: Vec<_> = (0..6)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    // Each thread has its own handle, as the daemon and the CLI do.
+                    let s = StoreFile::<Map>::new(path.as_path(), Format::Json);
+                    for _ in 0..20 {
+                        s.update(|m| *m.entry("n".into()).or_default() += 1)
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let s = StoreFile::<Map>::new(path.as_path(), Format::Json);
+        assert_eq!(s.get()["n"], 120);
     }
 
     #[test]

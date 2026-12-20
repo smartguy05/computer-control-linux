@@ -7,9 +7,11 @@
 //! with the mocks in [`testing`].
 
 pub mod action;
+pub mod app;
 pub mod config;
 pub mod error;
 pub mod event;
+pub mod home;
 pub mod memory;
 pub mod privacy;
 pub mod prompt;
