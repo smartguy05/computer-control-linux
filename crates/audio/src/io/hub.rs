@@ -60,14 +60,14 @@ impl MicHub {
 
     /// What the microphone backend reported when it opened.
     pub fn status(&self) -> MicStatus {
-        todo!("MicHub::status")
+        self._mic.status()
     }
 
     /// True if the operating system cancels our own playback from the microphone
     /// (only ever on Windows). When false, the app must keep to the keyword-only
     /// fallback while it talks (spec §4.4).
     pub fn os_echo_cancel(&self) -> bool {
-        todo!("MicHub::os_echo_cancel")
+        self.status().os_echo_cancel
     }
 
     #[cfg(test)]

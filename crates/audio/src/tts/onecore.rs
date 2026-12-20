@@ -7,8 +7,8 @@
 //! The settings and the decoding of the synthesized stream are pure and compiled
 //! everywhere; only the engine itself is `cfg(windows)`.
 
-use cc_core::Result;
 use cc_core::traits::AudioClip;
+use cc_core::{CoreError, Result};
 
 /// Normal speed. The spec's eyes-free profile wants 0.9 later.
 pub const DEFAULT_RATE: f64 = 1.0;
@@ -18,8 +18,11 @@ pub const RATE_RANGE: (f64, f64) = (0.5, 6.0);
 
 /// `rate` within [`RATE_RANGE`]; a rate that is not a number is [`DEFAULT_RATE`].
 pub fn clamp_rate(rate: f64) -> f64 {
-    let _ = rate;
-    todo!("onecore::clamp_rate")
+    if rate.is_finite() {
+        rate.clamp(RATE_RANGE.0, RATE_RANGE.1)
+    } else {
+        DEFAULT_RATE
+    }
 }
 
 /// The synthesized stream as a clip. `content_type` must be `audio/wav` (any case,
@@ -27,8 +30,21 @@ pub fn clamp_rate(rate: f64) -> f64 {
 /// at 16 kHz in practice). An empty or unreadable stream, or one with no samples,
 /// is a `CoreError::Audio`.
 pub fn decode(content_type: &str, bytes: &[u8]) -> Result<AudioClip> {
-    let _ = (content_type, bytes);
-    todo!("onecore::decode")
+    let kind = content_type.split(';').next().unwrap_or("").trim();
+    if !kind.eq_ignore_ascii_case("audio/wav") {
+        return Err(CoreError::Audio(format!(
+            "OneCore gave {content_type}, not audio/wav"
+        )));
+    }
+    if bytes.is_empty() {
+        return Err(CoreError::Audio("OneCore gave no audio".into()));
+    }
+    let clip = crate::wav::read(bytes)
+        .map_err(|e| CoreError::Audio(format!("OneCore audio is not a readable WAV: {e}")))?;
+    if clip.samples.is_empty() {
+        return Err(CoreError::Audio("OneCore gave no audio".into()));
+    }
+    Ok(clip)
 }
 
 /// The OneCore voice. Settings only; it speaks on Windows.
@@ -49,23 +65,36 @@ impl Default for OneCore {
 impl OneCore {
     /// The default voice at `rate` (clamped).
     pub fn new(rate: f64) -> Self {
-        let _ = rate;
-        todo!("OneCore::new")
+        Self {
+            rate: clamp_rate(rate),
+            voice: None,
+        }
     }
 
     /// Prefer the installed voice whose name contains `voice` (empty = default).
     pub fn with_voice(self, voice: &str) -> Self {
-        let _ = voice;
-        todo!("OneCore::with_voice")
+        let voice = voice.trim();
+        Self {
+            voice: (!voice.is_empty()).then(|| voice.to_string()),
+            ..self
+        }
     }
 }
+
+#[cfg(windows)]
+mod winrt;
 
 #[cfg(windows)]
 #[async_trait::async_trait]
 impl cc_core::traits::TextToSpeech for OneCore {
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
-        let _ = text;
-        todo!("OneCore::synthesize")
+        let text = super::speakable(text);
+        let (rate, voice) = (self.rate, self.voice.clone());
+        let (content_type, bytes) =
+            tokio::task::spawn_blocking(move || winrt::speak(&text, rate, voice.as_deref()))
+                .await
+                .map_err(|e| CoreError::Audio(format!("OneCore thread failed: {e}")))??;
+        decode(&content_type, &bytes)
     }
 }
 

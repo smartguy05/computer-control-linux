@@ -28,12 +28,23 @@ pub fn speakable(text: &str) -> String {
 /// The platform's last-resort voice, so callers build a [`Fallback`] without `cfg`:
 /// espeak-ng (`Espeak::default()`) everywhere but Windows, OneCore there.
 pub fn system_voice() -> Box<dyn TextToSpeech> {
-    todo!("tts::system_voice")
+    #[cfg(windows)]
+    {
+        Box::new(OneCore::default())
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(Espeak::default())
+    }
 }
 
 /// What [`system_voice`] is, for `doctor` and logs.
 pub fn system_voice_name() -> &'static str {
-    todo!("tts::system_voice_name")
+    if cfg!(windows) {
+        "Windows OneCore"
+    } else {
+        "espeak-ng"
+    }
 }
 
 /// Try engines in order until one works.

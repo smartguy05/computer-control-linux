@@ -21,8 +21,17 @@ pub fn pick(names: &[String], wanted: &str) -> Option<usize> {
 /// for the first name containing `wanted`, and an error naming the devices there
 /// are when nothing matches.
 pub fn choose(names: &[String], wanted: &str) -> Result<Option<usize>> {
-    let _ = (names, wanted);
-    todo!("device::choose")
+    if wanted.trim().is_empty() {
+        return Ok(None);
+    }
+    match pick(names, wanted) {
+        Some(i) => Ok(Some(i)),
+        None => Err(CoreError::Audio(format!(
+            "no audio device matching \"{}\" (have: {})",
+            wanted.trim(),
+            names.join(", ")
+        ))),
+    }
 }
 
 fn name(d: &cpal::Device) -> String {
@@ -59,13 +68,9 @@ pub fn find(input: bool, wanted: &str) -> Result<cpal::Device> {
         .map(|it| it.collect())
         .unwrap_or_default();
         let names: Vec<String> = devices.iter().map(name).collect();
-        return match pick(&names, wanted) {
-            Some(i) => Ok(devices[i].clone()),
-            None => Err(CoreError::Audio(format!(
-                "no audio device matching \"{wanted}\" (have: {})",
-                names.join(", ")
-            ))),
-        };
+        if let Some(i) = choose(&names, wanted)? {
+            return Ok(devices[i].clone());
+        }
     }
     let d = if input {
         host.default_input_device()

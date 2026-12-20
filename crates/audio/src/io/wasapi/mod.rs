@@ -6,10 +6,13 @@
 //! `cfg(windows)`, and all of cc-audio's `unsafe` lives in one module of it
 //! (`sys.rs`, with `#![allow(unsafe_code)]` and a SAFETY comment on every block).
 #![cfg_attr(not(windows), allow(dead_code))]
-#![cfg_attr(
-    windows,
-    allow(dead_code, reason = "red phase: the WASAPI backend is not written yet")
-)]
 
 pub(crate) mod echo;
 pub(crate) mod format;
+#[cfg(windows)]
+mod source;
+#[cfg(windows)]
+mod sys;
+
+#[cfg(windows)]
+pub(crate) use source::Wasapi;

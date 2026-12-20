@@ -4,7 +4,10 @@
 //! convert (AUTOCONVERTPCM | SRC_DEFAULT_QUALITY): no resampler of our own, and no
 //! dropped samples per chunk (spike C4).
 
-use cc_core::Result;
+use cc_core::{CoreError, Result};
+
+/// The highest rate the engine's converter goes to.
+const MAX_RATE: u32 = 384_000;
 
 /// `WAVE_FORMAT_PCM`.
 pub(crate) const WAVE_FORMAT_PCM: u16 = 1;
@@ -33,16 +36,34 @@ pub(crate) struct WaveFormat {
 /// Mono PCM16 at `rate`. Errors on a rate WASAPI cannot convert to (0, or above
 /// 384 kHz).
 pub(crate) fn capture_format(rate: u32) -> Result<WaveFormat> {
-    let _ = rate;
-    todo!("wasapi::capture_format")
+    if rate == 0 || rate > MAX_RATE {
+        return Err(CoreError::Audio(format!(
+            "microphone rate {rate} Hz is not one WASAPI can convert to (1 to {MAX_RATE})"
+        )));
+    }
+    Ok(WaveFormat {
+        tag: WAVE_FORMAT_PCM,
+        channels: 1,
+        samples_per_sec: rate,
+        avg_bytes_per_sec: rate * 2,
+        block_align: 2,
+        bits_per_sample: 16,
+    })
 }
 
 /// One capture packet of `frames` mono PCM16 frames as samples. A packet flagged
 /// [`BUFFER_SILENT`] is `frames` zeros whatever its bytes hold. Bytes are
 /// little-endian; a short buffer yields what it holds (never more than `frames`).
 pub(crate) fn packet_pcm16(bytes: &[u8], frames: usize, flags: u32) -> Vec<i16> {
-    let _ = (bytes, frames, flags);
-    todo!("wasapi::packet_pcm16")
+    if flags & BUFFER_SILENT != 0 {
+        return vec![0; frames];
+    }
+    let (pairs, _) = bytes.as_chunks::<2>();
+    pairs
+        .iter()
+        .take(frames)
+        .map(|b| i16::from_le_bytes(*b))
+        .collect()
 }
 
 #[cfg(test)]

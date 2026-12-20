@@ -26,18 +26,34 @@ impl EchoCancel {
         service: std::result::Result<(), i32>,
         set_reference: impl FnOnce() -> std::result::Result<(), i32>,
     ) -> Self {
-        let _ = (service, set_reference);
-        todo!("EchoCancel::probe")
+        match service.and_then(|()| set_reference()) {
+            Ok(()) => Self::Active,
+            Err(E_NOINTERFACE) => Self::NotOffered,
+            Err(hr) => Self::Failed(hr),
+        }
     }
 
     pub(crate) fn is_active(self) -> bool {
-        todo!("EchoCancel::is_active")
+        self == Self::Active
     }
 
     /// One line for the log (info level in every case) and for `doctor`. HRESULTs
     /// are written as `0x` and eight upper-case hex digits.
     pub(crate) fn describe(self) -> String {
-        todo!("EchoCancel::describe")
+        const FALLBACK: &str = "talking over the assistant uses the keyword-only fallback";
+        match self {
+            Self::Active => {
+                "microphone: OS echo cancellation on (reference: the default speaker)".into()
+            }
+            Self::NotOffered => format!(
+                "microphone: OS echo cancellation not offered by this endpoint (0x{:08X}); {FALLBACK}",
+                E_NOINTERFACE as u32
+            ),
+            Self::Failed(hr) => format!(
+                "microphone: OS echo cancellation could not be set up (0x{:08X}); {FALLBACK}",
+                hr as u32
+            ),
+        }
     }
 }
 

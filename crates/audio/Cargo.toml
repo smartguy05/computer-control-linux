@@ -5,8 +5,15 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[lints]
-workspace = true
+# Not `workspace = true`: the workspace forbids `unsafe`, and `forbid` cannot be
+# relaxed per module. cc-audio denies it instead, and allows it in exactly one
+# Windows-only module (`src/io/wasapi/sys.rs`). Keep the rest in step with the
+# root Cargo.toml's [workspace.lints].
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
 
 [dependencies]
 async-trait = "0.1.92"
@@ -17,5 +24,25 @@ rustpotter = "3.0.2"
 tokio = { version = "1.54.2", features = ["process", "sync", "rt", "time", "io-util", "fs"] }
 tracing = "0.1.45"
 
+# Raw WASAPI for the microphone (Communications category, OS echo canceller) and
+# OneCore for the system voice. Only the features those need.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Core",
+  "Media_SpeechSynthesis",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
+
 [dev-dependencies]
+tracing-subscriber = "0.3.24"
 tokio = { version = "1.54.2", features = ["full"] }

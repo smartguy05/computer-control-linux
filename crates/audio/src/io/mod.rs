@@ -2,6 +2,8 @@
 //! and, for the Windows microphone, raw WASAPI behind the `source` seam.
 
 mod capture;
+#[cfg(not(windows))]
+mod cpal_mic;
 pub mod device;
 mod hub;
 mod playback;
