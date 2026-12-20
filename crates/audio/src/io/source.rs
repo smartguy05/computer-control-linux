@@ -25,11 +25,24 @@ pub(crate) type Ready = std::sync::mpsc::Sender<Result<MicStatus>>;
 /// What an opened microphone reports about itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MicStatus {
-    /// The operating system cancels our own playback from this microphone's audio
-    /// (Windows: `IAcousticEchoCancellationControl` took the default speaker as its
-    /// reference). Always false with cpal. When false, talking over the assistant
-    /// needs the keyword-only fallback (spec §4.4 rule 2).
+    /// The operating system cancels the **default speaker's** playback from this
+    /// microphone's audio (Windows: `IAcousticEchoCancellationControl` took the
+    /// default console render endpoint as its reference). It says nothing about a
+    /// `Speaker` opened on another device: use [`MicStatus::os_echo_cancel_for`].
+    /// Always false with cpal. When false, talking over the assistant needs the
+    /// keyword-only fallback (spec §4.4 rule 2).
     pub os_echo_cancel: bool,
+}
+
+impl MicStatus {
+    /// True if the OS cancels the playback of a `Speaker` opened on
+    /// `output_device` (the `voice.output_device` setting; empty = the default).
+    /// The canceller's reference is the default speaker, so a configured device
+    /// counts as not cancelled even if it happens to be the default: the safe
+    /// answer, which keeps the keyword-only fallback.
+    pub fn os_echo_cancel_for(&self, output_device: &str) -> bool {
+        self.os_echo_cancel && output_device.trim().is_empty()
+    }
 }
 
 /// A microphone backend. [`run`](MicSource::run) is called on the microphone's own
@@ -40,4 +53,33 @@ pub(crate) trait MicSource: Send + 'static {
     /// set, and close the device before returning. On an open failure, send the
     /// error on `ready` and return.
     fn run(self, device: &str, rate: u32, chunks: Chunks, stop: &AtomicBool, ready: Ready);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ON: MicStatus = MicStatus {
+        os_echo_cancel: true,
+    };
+
+    #[test]
+    fn os_echo_cancel_holds_for_the_default_speaker() {
+        assert!(ON.os_echo_cancel_for(""));
+        assert!(ON.os_echo_cancel_for("  "));
+    }
+
+    #[test]
+    fn a_configured_speaker_is_not_known_to_be_cancelled() {
+        // The canceller's reference is the default speaker; a configured
+        // `voice.output_device` may be another one.
+        assert!(!ON.os_echo_cancel_for("USB Speaker"));
+    }
+
+    #[test]
+    fn no_canceller_means_none_for_any_speaker() {
+        let off = MicStatus::default();
+        assert!(!off.os_echo_cancel_for(""));
+        assert!(!off.os_echo_cancel_for("USB Speaker"));
+    }
 }

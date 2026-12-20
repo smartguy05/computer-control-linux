@@ -63,11 +63,18 @@ impl MicHub {
         self._mic.status()
     }
 
-    /// True if the operating system cancels our own playback from the microphone
-    /// (only ever on Windows). When false, the app must keep to the keyword-only
-    /// fallback while it talks (spec §4.4).
+    /// True if the operating system cancels the default speaker's playback from
+    /// the microphone (only ever on Windows). When false, the app must keep to the
+    /// keyword-only fallback while it talks (spec §4.4). With a configured output
+    /// device, ask [`MicHub::os_echo_cancel_for`] instead.
     pub fn os_echo_cancel(&self) -> bool {
         self.status().os_echo_cancel
+    }
+
+    /// True if the OS cancels the playback of a `Speaker` opened on
+    /// `output_device` (empty = the default); see [`MicStatus::os_echo_cancel_for`].
+    pub fn os_echo_cancel_for(&self, output_device: &str) -> bool {
+        self.status().os_echo_cancel_for(output_device)
     }
 
     #[cfg(test)]
@@ -115,5 +122,17 @@ mod tests {
         let (hub, _mic) = MicHub::fake_with(16_000, on);
         assert!(hub.os_echo_cancel());
         assert_eq!(hub.clone().status(), on);
+    }
+
+    #[tokio::test]
+    async fn os_echo_cancel_is_only_claimed_for_the_default_speaker() {
+        let on = MicStatus {
+            os_echo_cancel: true,
+        };
+        let (hub, _mic) = MicHub::fake_with(16_000, on);
+        assert!(hub.os_echo_cancel_for(""));
+        assert!(!hub.os_echo_cancel_for("USB Speaker"));
+        let (hub, _mic) = MicHub::fake(16_000);
+        assert!(!hub.os_echo_cancel_for(""));
     }
 }
