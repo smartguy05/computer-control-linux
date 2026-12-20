@@ -128,6 +128,30 @@ mod tests {
     }
 
     #[test]
+    fn a_review_step_asks_a_yes_no_question() {
+        let control = SystemPrompt {
+            screen: true,
+            control: true,
+            ..SystemPrompt::default()
+        }
+        .render();
+        // The one new rule (SPEC §4.5): on "review":true, "say" is a yes/no
+        // question naming what will happen, because it may be asked aloud.
+        assert!(control.contains("yes/no question"), "{control}");
+        assert!(control.contains("Should I send the email to Sarah?"));
+        let guide = SystemPrompt {
+            screen: true,
+            control: false,
+            ..SystemPrompt::default()
+        }
+        .render();
+        assert!(!guide.contains("yes/no question"));
+        // The contract is documented with it.
+        let actions = include_str!("../../../../docs/ACTIONS.md");
+        assert!(actions.contains("yes/no question"));
+    }
+
+    #[test]
     fn memory_comes_last() {
         let mut p = SystemPrompt::default();
         let without = p.render();

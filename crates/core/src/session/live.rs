@@ -166,6 +166,32 @@ mod tests {
     use crate::ActionKind;
 
     #[test]
+    fn live_review_steps_ask_a_yes_no_question() {
+        let text = live_instructions(true, &[], "now", "");
+        assert!(text.contains("yes/no question"), "{text}");
+        assert!(!live_instructions(false, &[], "now", "").contains("yes/no question"));
+    }
+
+    #[test]
+    fn the_action_schema_does_not_change() {
+        let props = &declarations(&[])[1]["parameters"]["properties"];
+        let mut keys: Vec<&str> = props
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "action", "button", "double", "height", "message", "pixels", "review", "shapes",
+                "text", "width", "x", "y"
+            ]
+        );
+    }
+
+    #[test]
     fn decodes_calls() {
         assert_eq!(decode(LOOK, "{}"), LiveCall::Look(None));
         assert_eq!(decode(LOOK, r#"{"monitor":0}"#), LiveCall::Look(None));

@@ -90,6 +90,16 @@ mod tests {
     }
 
     #[test]
+    fn a_review_step_keeps_its_question() {
+        let a = parse_action(
+            r#"{"action":"click","x":0.9,"y":0.9,"review":true,"message":"Click Send","say":"Should I send the email to Sarah?"}"#,
+        )
+        .unwrap();
+        assert_eq!(a.review, Some(true));
+        assert_eq!(a.say.as_deref(), Some("Should I send the email to Sarah?"));
+    }
+
+    #[test]
     fn empty_is_error() {
         assert!(parse_action("   ").is_err());
     }

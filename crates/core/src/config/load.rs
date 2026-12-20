@@ -74,7 +74,7 @@ pub fn save_to(path: &Path, config: &Config) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{ProviderKind, VoiceMode};
+    use crate::config::{ApproveBy, ConfirmPolicy, ProviderKind, VoiceMode};
 
     const CCWIN: AppId = AppId {
         name: "ccwin",
@@ -174,6 +174,51 @@ mod tests {
     }
 
     #[test]
+    fn new_install_safety_defaults_are_unchanged() {
+        let c = Config::default();
+        assert!(!c.control.screen_context);
+        assert!(!c.control.allow_actions);
+        assert_eq!(c.control.confirm_policy(), ConfirmPolicy::Every);
+        assert_eq!(
+            c.control.approve_by,
+            ApproveBy::Card,
+            "voice approval is opt-in"
+        );
+        assert!(!c.voice.wake);
+        assert!(!c.memory.learn);
+        assert!(!c.memory.gnome_recents);
+        assert!(c.privacy.sensitive_apps.is_empty());
+    }
+
+    #[test]
+    fn spoken_approval_settings_have_safe_defaults() {
+        let c = Config::default();
+        assert_eq!(c.control.approve_window_ms, 15_000);
+        assert_eq!(c.control.approve_retries, 2);
+        // An old config file without the new keys parses to the same defaults.
+        let old: Config =
+            toml::from_str("[control]\nconfirm = \"risky\"\nreview_seconds = 5\n").unwrap();
+        assert_eq!(old.control.approve_by, ApproveBy::Card);
+        assert_eq!(old.control.approve_window_ms, 15_000);
+        assert_eq!(old.control.approve_retries, 2);
+        assert_eq!(old.control.review_seconds, 5);
+    }
+
+    #[test]
+    fn spoken_approval_settings_parse() {
+        let c: Config = toml::from_str(
+            "[control]\napprove_by = \"voice\"\napprove_window_ms = 20000\napprove_retries = 1\n",
+        )
+        .unwrap();
+        assert_eq!(c.control.approve_by, ApproveBy::Voice);
+        assert_eq!(c.control.approve_window_ms, 20_000);
+        assert_eq!(c.control.approve_retries, 1);
+        let both: Config = toml::from_str("[control]\napprove_by = \"both\"\n").unwrap();
+        assert_eq!(both.control.approve_by, ApproveBy::Both);
+        assert!(toml::from_str::<Config>("[control]\napprove_by = \"maybe\"\n").is_err());
+    }
+
+    #[test]
     fn background_section_has_defaults() {
         let c: Config = toml::from_str("[background]\nidle_minutes = 3\n").unwrap();
         assert!(c.background.enabled);
@@ -224,5 +269,13 @@ mod example_tests {
             toml::from_str(text).expect("packaging/config.example.toml must parse");
         assert!(!c.control.allow_actions);
         assert!(c.control.screen_context);
+        assert_eq!(c.control.approve_by, crate::config::ApproveBy::Card);
+        // The new keys are documented there, commented out with their defaults.
+        for key in ["approve_by", "approve_window_ms", "approve_retries"] {
+            assert!(
+                text.contains(key),
+                "config.example.toml should mention {key}"
+            );
+        }
     }
 }

@@ -356,4 +356,18 @@ mod tests {
         );
         assert!(review_question(&Action::default()).contains("Should I go ahead?"));
     }
+
+    #[test]
+    fn background_questions_come_from_the_shared_builder() {
+        let mut a = Action::done("Click Submit.");
+        assert_eq!(
+            review_question(&a),
+            cc_core::session::question::background_question(&a)
+        );
+        a.say = Some("Want me to send it?".into());
+        assert_eq!(
+            review_question(&a),
+            cc_core::session::question::background_question(&a)
+        );
+    }
 }

@@ -5,6 +5,12 @@
 
 use super::{Action, ActionKind};
 
+mod level;
+#[cfg(test)]
+mod level_tests;
+
+pub use level::{Risk, risk_level, risky_review};
+
 /// Words in a step's explanation that suggest a hard-to-undo effect.
 const RISKY_WORDS: &[&str] = &[
     "send",

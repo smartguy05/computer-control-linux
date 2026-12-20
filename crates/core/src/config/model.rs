@@ -127,6 +127,19 @@ pub enum ConfirmPolicy {
     Never,
 }
 
+/// How the user answers a step that needs approval.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApproveBy {
+    /// A card on screen (today's behaviour).
+    #[default]
+    Card,
+    /// The question is asked aloud and answered by voice.
+    Voice,
+    /// Both at once: the first answer wins.
+    Both,
+}
+
 /// Desktop control and safety.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,6 +156,12 @@ pub struct ControlConfig {
     pub confirm: Option<ConfirmPolicy>,
     /// Seconds a risky step waits for you to cancel before it runs.
     pub review_seconds: u32,
+    /// How approvals are answered: card, voice or both.
+    pub approve_by: ApproveBy,
+    /// How long to listen for a spoken answer, in milliseconds.
+    pub approve_window_ms: u64,
+    /// How often an unclear spoken answer is asked again before it counts as no.
+    pub approve_retries: u32,
     pub pace: Pace,
     /// Maximum model steps per turn.
     pub max_steps: usize,
@@ -159,6 +178,10 @@ impl Default for ControlConfig {
             confirm_each_step: true,
             confirm: None,
             review_seconds: 3,
+            // TODO(C6a): stub values; the tests in load.rs define the defaults.
+            approve_by: ApproveBy::Card,
+            approve_window_ms: 0,
+            approve_retries: 0,
             pace: Pace::Standard,
             max_steps: 20,
             screenshot_max_side: 1568,

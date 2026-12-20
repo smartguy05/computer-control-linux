@@ -1,5 +1,6 @@
 //! One assistant's conversation: the observe → plan → confirm → act loop.
 
+pub mod approve;
 mod ask;
 mod cancel;
 mod confirm;
@@ -7,10 +8,12 @@ mod guide;
 mod hide;
 mod history;
 pub mod live;
+pub mod question;
 mod timing;
 mod toolbox;
 mod turn;
 
+pub use approve::{Answer, interpret};
 pub use cancel::CancelFlag;
 pub use confirm::{AutoConfirm, Confirmer, Decision};
 pub use history::History;

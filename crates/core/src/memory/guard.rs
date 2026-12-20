@@ -65,6 +65,32 @@ fn looks_like_key(word: &str) -> bool {
             && w.split(['-', '_']).any(|part| part.len() >= 16)
 }
 
+/// A secret value found in text (not just a word like "password").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Secret {
+    /// A payment card number (13 to 19 digits that pass the Luhn check).
+    Card,
+    /// A US social security number shape (`123-45-6789`).
+    IdNumber,
+    /// An API key or access token.
+    Key,
+}
+
+impl Secret {
+    /// What it is, in words, for the model and the user ("a payment card number").
+    pub fn describe(self) -> &'static str {
+        todo!("Secret::describe")
+    }
+}
+
+/// The secret value `text` holds, if any: a card number, an ID number or a key.
+/// Unlike [`is_secret`] it ignores words such as "password", so ordinary prose
+/// ("I forgot my password") passes; used on typed text and on what is spoken.
+pub fn secret_value(text: &str) -> Option<Secret> {
+    let _ = text;
+    todo!("secret_value")
+}
+
 /// Whether `text` seems to hold a password, key, card number or similar.
 pub fn is_secret(text: &str) -> bool {
     let lower = text.to_lowercase();
@@ -101,6 +127,61 @@ mod tests {
             "Order number 1234567890123",
         ] {
             assert!(!is_secret(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn finds_card_numbers_in_any_spacing() {
+        for s in [
+            "4111 1111 1111 1111",
+            "4111-1111-1111-1111",
+            "4111111111111111",
+            "my card is 5500 0000 0000 0004 thanks",
+        ] {
+            assert_eq!(secret_value(s), Some(Secret::Card), "{s}");
+        }
+        assert!(Secret::Card.describe().contains("card number"));
+    }
+
+    #[test]
+    fn finds_id_numbers_and_keys() {
+        assert_eq!(secret_value("123-45-6789"), Some(Secret::IdNumber));
+        assert_eq!(secret_value("sk-proj-abcdefgh12345678"), Some(Secret::Key));
+        for s in [Secret::Card, Secret::IdNumber, Secret::Key] {
+            assert!(!s.describe().is_empty());
+        }
+    }
+
+    #[test]
+    fn ordinary_numbers_and_words_are_not_secret_values() {
+        for s in [
+            // Fails the Luhn check by one digit.
+            "4111 1111 1111 1112",
+            "Call me on 07700 900123",
+            "+44 7700 900123",
+            "Dentist's number is 303-555-0142",
+            "Order number 1234567890123",
+            "Meet at 10:30 on 2026-12-20",
+            "Flight BA 2490, seat 14C",
+            "The total is £1,234.56",
+            // Words alone are a prompt rule, not a typed-text block.
+            "I forgot my password, can you reset it?",
+            "What is a PIN code?",
+            "",
+        ] {
+            assert_eq!(secret_value(s), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn every_secret_value_is_a_secret() {
+        for s in [
+            "4111 1111 1111 1111",
+            "123-45-6789",
+            "token 9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+        ] {
+            assert!(secret_value(s).is_some(), "{s}");
+            assert!(is_secret(s), "{s}");
         }
     }
 }
