@@ -339,3 +339,46 @@ fn level_does_not_change_no_stop_repeat_or_explain() {
         );
     }
 }
+
+#[test]
+fn putting_it_off_is_a_no() {
+    both(
+        Answer::Skip,
+        &[
+            "do it later",
+            "send it tomorrow",
+            "yes, send the money tomorrow",
+            "not yet",
+            "hmm",
+            "hmm, yes",
+            "never",
+            "actually no",
+        ],
+    );
+}
+
+#[test]
+fn glue_and_folded_spellings() {
+    check(
+        Risk::Normal,
+        Answer::Run,
+        &[
+            "alright",
+            "all right",
+            "yes thank you",
+            "yes, thanks",
+            "of course",
+        ],
+    );
+    both(Answer::Unclear, &["thank you", "thanks", "and then", "now"]);
+    both(Answer::Stop, &["nevermind", "Never mind."]);
+}
+
+#[test]
+fn long_or_questioning_answers_are_not_run() {
+    let long = vec!["yes"; super::MAX_WORDS + 1].join(" ");
+    both(Answer::Unclear, &[long.as_str()]);
+    let heard = without_wake("Juniper, yes?", "juniper");
+    assert_eq!(heard, " , yes?");
+    both(Answer::Unclear, &[heard.as_str()]);
+}
