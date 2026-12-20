@@ -140,7 +140,7 @@ impl Tool for Open {
             if is_web(target) {
                 desk.open_browser(Some(target)).await?;
             } else {
-                desk.open(&cc_core::config::expand_home(target)).await?;
+                desk.open(target).await?;
             }
             tokio::time::sleep(Duration::from_millis(2500)).await;
             return Ok(message(format!("Opened {target}")));

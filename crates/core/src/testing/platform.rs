@@ -93,7 +93,8 @@ impl AppLauncher for MockLauncher {
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackCall {
     OpenBrowser(Option<String>),
-    Open(PathBuf),
+    /// The target as the tool was given it (`~` not expanded).
+    Open(String),
     Launch(String),
     CurrentUrl,
     BeginTask,
@@ -162,8 +163,8 @@ impl BackDesk for MockBackDesk {
         }
         Ok(())
     }
-    async fn open(&self, path: &Path) -> Result<()> {
-        self.log(BackCall::Open(path.to_path_buf()));
+    async fn open(&self, target: &str) -> Result<()> {
+        self.log(BackCall::Open(target.into()));
         Ok(())
     }
     async fn launch(&self, app: &AppEntry) -> Result<()> {

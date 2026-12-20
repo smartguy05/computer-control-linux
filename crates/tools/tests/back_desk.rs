@@ -104,7 +104,7 @@ async fn web_pages_open_in_the_back_desks_browser_and_paths_there_too() {
         desk.calls(),
         [
             BackCall::OpenBrowser(Some("https://lwn.net".into())),
-            BackCall::Open(cc_core::config::expand_home("~/Documents")),
+            BackCall::Open("~/Documents".into()),
         ]
     );
     assert!(l.calls().is_empty(), "{:?}", l.calls());
@@ -114,6 +114,28 @@ async fn web_pages_open_in_the_back_desks_browser_and_paths_there_too() {
         .unwrap_err();
     assert!(err.to_string().contains("only http(s) URLs"), "{err}");
     assert_eq!(desk.calls().len(), 2);
+}
+
+/// The back desk gets the path as the model wrote it, so its errors name that
+/// path (a trailing slash and an absolute path in home included).
+#[tokio::test(start_paused = true)]
+async fn paths_reach_the_back_desk_as_written() {
+    let (l, desk) = (launcher(), Arc::new(MockBackDesk::default()));
+    let tool = Open {
+        launcher: l,
+        target: back(&desk),
+    };
+    let in_home = cc_core::config::expand_home("~/Report.pdf");
+    let in_home = in_home.to_str().unwrap();
+    tool.run(json!({"target": "~/Documents/"})).await.unwrap();
+    tool.run(json!({"target": in_home})).await.unwrap();
+    assert_eq!(
+        desk.calls(),
+        [
+            BackCall::Open("~/Documents/".into()),
+            BackCall::Open(in_home.into()),
+        ]
+    );
 }
 
 fn sink() -> HandOffSink {

@@ -9,7 +9,6 @@
 use crate::error::{CoreError, Result};
 use crate::traits::{AppEntry, Desktop};
 use async_trait::async_trait;
-use std::path::Path;
 
 #[async_trait]
 pub trait BackDesk: Desktop {
@@ -17,12 +16,13 @@ pub trait BackDesk: Desktop {
     /// (a fresh, logged-out profile per task).
     async fn open_browser(&self, url: Option<&str>) -> Result<()>;
 
-    /// Open a local file or folder there with its default app. Web pages go
-    /// through [`BackDesk::open_browser`] instead.
-    async fn open(&self, path: &Path) -> Result<()> {
+    /// Open a local file or folder there with its default app. `target` is as
+    /// the model wrote it (`~/Documents/`, an absolute path): the desk expands
+    /// `~` itself, and its errors name `target` unchanged. Web pages go through
+    /// [`BackDesk::open_browser`] instead.
+    async fn open(&self, target: &str) -> Result<()> {
         Err(CoreError::Desktop(format!(
-            "{} cannot be opened in the background",
-            path.display()
+            "{target} cannot be opened in the background"
         )))
     }
 
