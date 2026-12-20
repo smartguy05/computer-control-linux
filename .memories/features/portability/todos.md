@@ -3,6 +3,9 @@
 > Shared crates on Windows.
 
 - [ ] Add `cc-providers` to the `windows` CI job once it is shown to build with MSVC (aws-lc-sys).
-- [ ] Add `cc-tools` after it no longer depends on `cc-desktop` (phase C3).
 - [ ] `cclinux`-named strings still in `crates/app` (clap name, keyring service) belong to the Linux binary; leave them.
 - [ ] Windows terminal ids for `cc_capture::entry::is_terminal` (or a per-platform list) with the Windows desktop crate.
+- [ ] Watch the first `windows` CI run of `cargo test -p cc-tools`: its tests were made path-neutral by reading
+  (separators, `Path::join`), never run on Windows. `allowed_target` (`open`) only accepts `/` and `~/` paths: a
+  Windows launcher will want `C:\` and `~\` too, which changes the tool contract (docs/ACTIONS.md, prompts).
+- [ ] `privacy::Policy::normalize` trims only `.desktop`; trim `.lnk` too when the Windows launcher lists shortcuts.

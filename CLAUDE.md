@@ -18,7 +18,10 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look)
-  traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext
+  traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext,
+                    AppLauncher (+ AppEntry), BackDesk (a Desktop plus browser, open/launch, task lifecycle), FileIndex
+  app_match.rs      find_best: matching a user's words to an AppEntry (.desktop ids on Linux, .lnk names on Windows)
+  uri.rs            percent_decode, file:// URI lines
   session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge, hide (hidden apps), timing
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed), regions (windows → areas to blur)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
@@ -29,20 +32,24 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
   store_file.rs     locked, atomic, hand-editable data files
-  testing.rs        MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test
+  testing/          MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test;
+                    platform.rs: MockLauncher, MockBackDesk, MockFileIndex (call logs LaunchCall, BackCall)
 crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket)
 crates/capture    cc-capture    platform-neutral screen/input helpers shared by the desktop crates: geometry (fit, crop, JPEG),
                                 layout (monitors, fractions), frame (compose monitors), redact (hidden-app blur),
                                 entry (type or paste). Pure: cc-core + image + resvg only
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
                                 shell/overlay (D-Bus client for the extension), shell/clipboard (paste), display (Mutter),
-                                input/ (keysym, chords), apps/, backdesk/ (hidden headless desktop for background tasks).
+                                input/ (keysym, chords), apps/ (Launcher: AppLauncher via .desktop, gio, shell/focus),
+                                files.rs (LocalSearch: FileIndex via localsearch), backdesk/ (hidden headless desktop for
+                                background tasks; backdesk/tools.rs implements cc_core's BackDesk for BackDesktop).
                                 Re-exports cc-capture at the old paths (geometry, layout, capture::{frame,redact}, input::entry)
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
                                 tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
-                                schedule/, svg → png (resvg)
+                                schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
+                                cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray, messages
 crates/app        cclinux       the binary: cli, daemon, wiring, voice/{listen,speak,live,gate,cue,follow_up,intent,greet}, overlay/ (bridge),
@@ -53,7 +60,9 @@ extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, 
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Only `app` wires them
-together. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
+together. `cc-tools` has **no platform dependency**: anything a tool needs from the desktop is a `cc-core`
+trait (`AppLauncher`, `BackDesk`, `FileIndex`) that `cc-desktop` implements and `app/src/wiring.rs` passes in;
+never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`gio`, `localsearch`, …) there. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
 - **UI events**: everything sends `UiEvent`s to one channel. `app/src/overlay/` forwards them to the
@@ -141,7 +150,7 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 - The overlay D-Bus interface is a contract too. Change `extension/.../dbus.js` (XML), its handler in
   `extension.js` and `desktop/src/shell/overlay.rs` together. A new `.js` file must be added to
   `scripts/install-extension.sh` (`--extra-source`).
-- **Portable shared crates**: `cc-core`, `cc-audio`, `cc-embed` and `cc-capture` must also build on Windows (CI job
+- **Portable shared crates**: `cc-core`, `cc-audio`, `cc-embed`, `cc-capture` and `cc-tools` must also build on Windows (CI job
   `windows`). Never read `$HOME` (use `cc_core::home`) or write `cclinux` in shared code (use
   `cc_core::app::current()`); put unix-only calls behind `cfg(unix)`. Check with
   `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
