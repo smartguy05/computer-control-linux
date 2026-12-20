@@ -17,12 +17,14 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ## Crate map (dependencies point inward to `cc-core`)
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
-  action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look)
+  action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
+                    risk/ (review_reason, Risk Normal|High, Danger, risky_review)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext,
                     AppLauncher (+ AppEntry), BackDesk (a Desktop plus browser, open/launch, task lifecycle), FileIndex
   app_match.rs      find_best: matching a user's words to an AppEntry (.desktop ids on Linux, .lnk names on Windows)
   uri.rs            percent_decode, file:// URI lines
-  session/          Agent::run_turn (observe→plan→confirm→act), history, confirm, cancel, live bridge, hide (hidden apps), timing
+  session/          Agent::run_turn (observe→plan→confirm→act), input (typed-secret block, approval, execute), history, confirm,
+                    cancel, live bridge, hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed), regions (windows → areas to blur)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
@@ -92,8 +94,15 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   `OverlayCaps` from the extension's version. `Bridge::map` (`assistant/src/overlay/bridge/`) is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
-  maps to it). Under `risky`, `core/src/action/risk.rs` decides which steps get `Confirmer::review`
-  (countdown card, auto-run unless cancelled). The model can flag steps with `"review": true`.
+  maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review` picks the
+  steps that get `Confirmer::review` (countdown card, auto-run unless cancelled): what `review_reason` flags
+  plus every `Risk::High` step (purchases, payments, money, permanent or bulk deletion, installing software,
+  remote access), whatever the model said. The model can flag steps with `"review": true`. A `type` of a
+  card number, ID number or key (`memory::guard::secret_value`) is refused before anything is asked, under
+  every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
+  pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole
+  answer, High needs "yes, buy it") and `session::question` (the words asked aloud). The voice confirmer that
+  uses them is not built yet (`.memories/features/spoken-approvals/`).
 - **Screen**: the RemoteDesktop+ScreenCast session (`portal/remote_desktop.rs`) is used for input
   **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,
   and `capture/src/frame.rs` (cc-capture) composes the monitors. The Screenshot portal (which flashes and plays a sound)
@@ -167,9 +176,10 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `secrets::KeyStore`). Never put them in config, logs, errors or tests.
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
-  `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
+  `approve_by=card`, `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
   `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`. Only a user's own config turns them on.
-  The model never types passwords (prompt rule), and window titles are passed as untrusted data.
+  The model never types passwords (prompt rule), typed card numbers are refused (`session/input.rs`), and window
+  titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
   (`ProviderKind::default_model`, `default_image_model`, `default_decision_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
   They go stale fast, so check them against the provider docs.

@@ -27,6 +27,9 @@ The list is empty by default, and then nothing changes.
 - **Pill menu**: **5 min**, **30 min** or **Until I hide it**, with a countdown and **Hide again**.
   The shield becomes an eye, and the pill stays on screen, while anything is shown.
 - Every allow ends when cclinux restarts.
+- With spoken approvals (planned, `control.approve_by = "voice"`) the card's question is also asked
+  aloud: "Signal is hidden. Should I show it until we're done?" (`cc_core::session::question::reveal_question`).
+  Only the user's answer shows it; the model still has no way to.
 
 ## How it works
 | step | where |

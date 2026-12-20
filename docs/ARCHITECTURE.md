@@ -193,6 +193,30 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   lines if it is slow (4 s) or off-script. `voice.greet` turns it off.
 - `gate.rs`: the pure, tested decisions (wake vs follow-up, noise, name stripping).
 
+## Approvals and spoken approvals
+
+`core/src/session/input.rs` runs every input step:
+```
+type with a card number / ID / key? ──► refused: "blocked: … payment card number …" (any policy)
+confirm = never ──► run
+confirm = every ──► Confirmer::confirm
+confirm = risky ──► risk::risky_review(step, previous)  = review_reason  or  a Risk::High reason
+                    Some(reason) ──► Confirmer::review   None ──► run
+```
+`action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
+`Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
+
+Spoken approvals (SPEC §4, `control.approve_by`, default `card`) are split in two. The pure half is
+in cc-core and done: `session::question` builds what is asked ("Next I'll pay £42.50 to Tesco. This
+spends money. Should I pay it?", typed text read back before Enter, secrets replaced by "a payment card
+number", the fixed "Sorry, I didn't catch that…" and "Okay, I won't do that.") and
+`session::approve::interpret(transcript, Risk) -> Answer` turns the reply into Run, Skip, Stop,
+Repeat, Explain or Unclear. It fails safe: stop-words, then any no or hesitation word, win; Run needs
+the whole reply to be affirmative; High needs a yes plus the action word, and `needs_explicit_yes`
+asks once more. The other half, a voice confirmer in cc-assistant that asks, listens without the wake
+word for `approve_window_ms` and retries `approve_retries` times, is not built yet; until then
+`approve_by` changes nothing.
+
 ## Overlay (GNOME Shell extension)
 `extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,
 the cards and floating pictures, since a Wayland app cannot draw over other windows. The app talks to it

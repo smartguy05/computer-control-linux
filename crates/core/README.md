@@ -3,7 +3,8 @@
 Pure logic and traits. No platform, audio, network or GUI dependencies. Everything else plugs in here.
 
 - `action/`: `Action` (the JSON protocol, see `docs/ACTIONS.md`), `ActionKind`, `parse_action`,
-  `parse_chord`, `Pace`, `shape` (`Shape` for `annotate`, `MonitorPick` for `look`, placing fractions on the desktop).
+  `parse_chord`, `Pace`, `shape` (`Shape` for `annotate`, `MonitorPick` for `look`, placing fractions on the desktop),
+  `risk/` (`review_reason`; `Risk`, `Danger`, `risk_level`, `risky_review`: what is High risk).
 - `traits/`: `ChatModel`, `RealtimeModel`/`RealtimeSession`, `Desktop`, `Tool`, `SpeechToText`, `TextToSpeech`,
   `Embedder`, `TurnContext` (what is remembered, rendered once per turn), and what tools need from a platform:
   `AppLauncher` + `AppEntry` (`launcher.rs`), `BackDesk` (`backdesk.rs`, a `Desktop` too) and `FileIndex` (`files.rs`).
@@ -12,11 +13,13 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
 - `session/`: `Agent::run_turn` (observe → plan → confirm → act), `perform`/`execute` for one action,
   `guide` (point, highlight, annotate, look), `hide` (asking the user to show a hidden app, what the model is told),
   `History` (8 exchanges), `Confirmer` + `Decision`, `CancelFlag`, `ToolBox`, `live` (function-tool
-  bridge for speech-to-speech APIs).
+  bridge for speech-to-speech APIs), `input` (refusing typed secrets, the approval decision, `execute`),
+  `approve` (`Answer`, `interpret`, `needs_explicit_yes`, `without_wake`: spoken answers) and `question`
+  (what is asked aloud: confirm, review, reveal, background, the High-risk re-ask, `read_back`).
 - `workers/`: `Coordinator` (primary queue, background queue, or up to 2 extra assistants without a back desk)
   and `route()` ("in the background …", but "every morning …" goes to the primary, which can schedule).
 - `memory/`: `Memory` (entries, usage, search, what goes into prompts), the learning check `cue` and the secrets
-  `guard`. See `docs/MEMORY.md`.
+  `guard` (`is_secret` for memory; `secret_value` and `redact` for typed and spoken text). See `docs/MEMORY.md`.
 - `privacy/`: hidden ("sensitive") apps. `Policy` (what is marked, what is allowed for a request or a
   time), `regions` (the shell's window list → the areas to blur and keep input out of), `named_in`.
   See `docs/PRIVACY.md`.
@@ -39,4 +42,4 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
 Builds on Windows too: `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc`.
 
 Test: `cargo test -p cc-core`. `tests/agent_loop.rs` drives full turns against the mocks, and
-`tests/background.rs` the background queue.
+`tests/background.rs` the background queue, `tests/approvals.rs` the High-risk review and typed-secret block.
