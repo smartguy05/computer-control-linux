@@ -25,4 +25,4 @@ pub mod registry;
 pub mod schedule;
 pub mod svg;
 
-pub use registry::{background_tools, default_tools, output_dir};
+pub use registry::{Platform, background_tools, default_tools, output_dir};

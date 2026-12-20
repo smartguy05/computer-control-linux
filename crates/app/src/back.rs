@@ -62,7 +62,8 @@ pub async fn shot(
         if let Some(name) = app {
             use cc_core::traits::Tool;
             let tool = cc_tools::apps::OpenApp {
-                target: cc_tools::apps::Target::Back(desk.clone()),
+                launcher: Arc::new(cc_desktop::apps::Launcher),
+                target: cc_tools::apps::Target::Back(Arc::new(d.clone())),
                 hidden: Some(crate::privacy::open(cfg)),
             };
             let out = tool.run(serde_json::json!({ "name": name })).await?;

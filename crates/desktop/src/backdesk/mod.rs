@@ -11,6 +11,7 @@ pub mod browser;
 mod desktop;
 mod mutter;
 mod process;
+mod tools;
 
 pub use desktop::BackDesktop;
 pub use mutter::MutterSession;

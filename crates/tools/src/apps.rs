@@ -1,11 +1,9 @@
-//! Launch apps and open things.
+//! Launch apps and open things, on the user's desktop or the back desk. The
+//! platform comes in as [`AppLauncher`] and [`BackDesk`] trait objects.
 
 use async_trait::async_trait;
-use cc_core::traits::{Tool, ToolOutput};
-use cc_core::{CoreError, Result};
-use cc_desktop::apps;
-use cc_desktop::backdesk::{BackDesk, browser};
-use cc_desktop::shell::focus;
+use cc_core::Result;
+use cc_core::traits::{AppLauncher, BackDesk, Tool, ToolOutput};
 use std::sync::Arc;
 
 /// Which desktop apps open on.
@@ -16,50 +14,18 @@ pub enum Target {
     Main,
     /// The back desk (background tasks): its own display and bus, and a fresh
     /// browser profile per task.
-    Back(Arc<BackDesk>),
+    Back(Arc<dyn BackDesk>),
 }
 
 /// `open_app`: launch an installed app by (spoken) name.
-#[derive(Default)]
 pub struct OpenApp {
+    /// Lists, raises and launches the user's apps (also for the back desk: the
+    /// apps installed are the same).
+    pub launcher: Arc<dyn AppLauncher>,
     pub target: Target,
     /// The apps the user has hidden from the model. They are never launched on
     /// the back desk, where nothing could blur them.
     pub hidden: Option<Arc<cc_core::privacy::Policy>>,
-}
-
-/// Launch `entry` on the back desk. Chrome gets the task's fresh profile.
-async fn launch_back(desk: &BackDesk, entry: &apps::DesktopEntry) -> Result<()> {
-    if browser::is_chrome(&entry.id) || browser::is_chrome(&entry.name) {
-        return desk.open_browser(None).await;
-    }
-    let mut cmd = desk.command("gio").await?;
-    cmd.arg("launch").arg(&entry.path);
-    gio(cmd, &entry.name).await
-}
-
-/// Run `gio launch|open` until it exits (once the app has started). Its output
-/// goes to the back desk's `apps.log`: the app inherits it, so it is never piped.
-async fn gio(mut cmd: tokio::process::Command, what: &str) -> Result<()> {
-    let status = cmd
-        .status()
-        .await
-        .map_err(|e| CoreError::Desktop(format!("could not run gio: {e}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(CoreError::Desktop(format!("could not open {what}")))
-    }
-}
-
-/// Open a URL or path on the back desk: web pages in the task's Chrome.
-async fn open_back(desk: &BackDesk, target: &str) -> Result<()> {
-    if target.starts_with("http://") || target.starts_with("https://") {
-        return desk.open_browser(Some(target)).await;
-    }
-    let mut cmd = desk.command("gio").await?;
-    cmd.arg("open").arg(cc_core::config::expand_home(target));
-    gio(cmd, target).await
 }
 
 #[async_trait]
@@ -71,54 +37,8 @@ impl Tool for OpenApp {
         r#"launch an installed app by name, or bring it to the front if it is already open (faster and more reliable than clicking). args: {"name":"Calculator"}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let name = args["name"]
-            .as_str()
-            .ok_or_else(|| CoreError::tool("open_app", "missing name"))?;
-        let entries = tokio::task::spawn_blocking(apps::installed)
-            .await
-            .unwrap_or_default();
-        let Some(entry) = apps::find_best(&entries, name) else {
-            return Err(CoreError::tool(
-                "open_app",
-                format!("no installed app matches `{name}`"),
-            ));
-        };
-        if let Target::Back(desk) = &self.target {
-            if self
-                .hidden
-                .as_ref()
-                .is_some_and(|p| p.is_sensitive(&entry.id))
-            {
-                return Err(CoreError::tool(
-                    "open_app",
-                    format!(
-                        "{} is hidden by the user and cannot be used in the background",
-                        entry.name
-                    ),
-                ));
-            }
-            launch_back(desk, entry).await?;
-            tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-            return Ok(ToolOutput {
-                message: format!("Launched {}", entry.name),
-                ..Default::default()
-            });
-        }
-        if focus::activate_app(&entry.id).await == Some(true) {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            return Ok(ToolOutput {
-                message: format!("Switched to {}, which was already open", entry.name),
-                ..Default::default()
-            });
-        }
-        let raises = focus::focus_next().await;
-        apps::launch(entry).await?;
-        // Give the window time to appear before the next screenshot.
-        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-        Ok(ToolOutput {
-            message: launched(&entry.name, raises),
-            ..Default::default()
-        })
+        let _ = (args, &self.launcher, &self.target, &self.hidden);
+        todo!("C3: find with AppLauncher::find, launch on the back desk or raise/launch here")
     }
 }
 
@@ -136,8 +56,8 @@ fn launched(name: &str, raises: bool) -> String {
 }
 
 /// `open`: a file, folder or http(s) URL with the default handler.
-#[derive(Default)]
 pub struct Open {
+    pub launcher: Arc<dyn AppLauncher>,
     pub target: Target,
 }
 
@@ -158,31 +78,8 @@ impl Tool for Open {
         r#"open a file, folder or web URL with the default app, only when the user asks to open or see it (not to look something up). args: {"target":"https://example.com" | "~/Documents"}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let target = args["target"]
-            .as_str()
-            .ok_or_else(|| CoreError::tool("open", "missing target"))?;
-        if !allowed_target(target) {
-            return Err(CoreError::tool(
-                "open",
-                "only http(s) URLs and absolute or ~/ paths are allowed",
-            ));
-        }
-        if let Target::Back(desk) = &self.target {
-            open_back(desk, target).await?;
-            tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-            return Ok(ToolOutput {
-                message: format!("Opened {target}"),
-                ..Default::default()
-            });
-        }
-        let path = cc_core::config::expand_home(target);
-        focus::focus_next().await;
-        apps::open_path(&path).await?;
-        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-        Ok(ToolOutput {
-            message: format!("Opened {target}"),
-            ..Default::default()
-        })
+        let _ = (args, &self.launcher, &self.target);
+        todo!("C3: web pages to the back desk's browser, the rest through AppLauncher::open")
     }
 }
 
