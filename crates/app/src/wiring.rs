@@ -152,7 +152,7 @@ impl Parts {
         let search = web_search(cfg);
         let real = cfg.model.provider != ProviderKind::Demo;
         let memory = (real && cfg.memory.enabled)
-            .then(|| crate::memory::open(cfg))
+            .then(|| cc_assistant::memory::open(cfg))
             .transpose()?;
         let schedule = (real && cfg.schedule.enabled)
             .then(Schedule::open_default)
@@ -248,7 +248,7 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
     // In a terminal the answer appears as it is written; piped, it comes whole.
     let live = std::io::IsTerminal::is_terminal(&std::io::stdout());
     let printer = tokio::spawn(async move {
-        let mut turns = crate::memory::TurnLog::default();
+        let mut turns = cc_assistant::memory::TurnLog::default();
         let mut turn = None;
         let mut streamed = false;
         while let Some(e) = rx.recv().await {
@@ -293,8 +293,9 @@ pub async fn ask_once(cfg: Config, text: &str) -> anyhow::Result<()> {
         println!("{answer}");
     }
     if let (Some(memory), Some(turn), true) = (parts.memory, turn, cfg.memory.learn) {
-        let model = crate::memory::learning_model(&cfg, &parts.model);
-        let learner = crate::memory::Learner::new(memory, model);
+        let model =
+            cc_assistant::memory::learning_model(&cfg, &parts.model, &crate::secrets::KeyStore);
+        let learner = cc_assistant::memory::Learner::new(memory, model);
         if let Some(l) = learner.heard(&turn.request, &turn.opened).await {
             println!("{}", l.line);
             if !l.detail.is_empty() {

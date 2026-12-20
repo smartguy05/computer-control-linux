@@ -7,12 +7,12 @@
 
 use crate::background::{Hub, Intercepted};
 use crate::ipc::{self, Request};
-use crate::memory::{Learner, TurnLog};
 use crate::overlay;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
 use crate::wiring::Parts;
 use cc_assistant::confirm::UiConfirmer;
+use cc_assistant::memory::{Learner, TurnLog};
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::session::{Confirmer, Decision};
@@ -234,7 +234,8 @@ async fn background(
         if let Some(problem) = memory.take_problem() {
             let _ = ui.try_send(UiEvent::Notice(problem));
         }
-        let model = crate::memory::learning_model(&cfg, &parts.model);
+        let model =
+            cc_assistant::memory::learning_model(&cfg, &parts.model, &crate::secrets::KeyStore);
         Arc::new(Learner::new(memory, model))
     });
     let learner = learner.filter(|_| cfg.memory.learn);

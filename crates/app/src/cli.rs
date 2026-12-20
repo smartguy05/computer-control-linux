@@ -307,7 +307,7 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
 }
 
 fn memory(cfg: &config::Config, action: MemoryAction) -> anyhow::Result<()> {
-    let memory = crate::memory::open(cfg)?;
+    let memory = cc_assistant::memory::open(cfg)?;
     match action {
         MemoryAction::List => {
             let entries = memory.entries();

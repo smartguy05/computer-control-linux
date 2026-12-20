@@ -11,6 +11,16 @@ fn entry(p: ProviderKind) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, p.key_name())
 }
 
+/// The keys as the assistant asks for them: [`get`] behind `cc_assistant::Secrets`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KeyStore;
+
+impl cc_assistant::Secrets for KeyStore {
+    fn get(&self, provider: ProviderKind) -> Option<String> {
+        get(provider)
+    }
+}
+
 /// The key for a provider, if any.
 pub fn get(p: ProviderKind) -> Option<String> {
     if p == ProviderKind::Demo {

@@ -131,7 +131,7 @@ pub async fn run(
                 "run scripts/download-models.sh",
             ),
         }
-        match crate::memory::open(cfg)?.take_problem() {
+        match cc_assistant::memory::open(cfg)?.take_problem() {
             Some(p) => r.warn(&p, "correct the file by hand (`cclinux memory path`)"),
             None => r.ok(
                 "learning from what you say",

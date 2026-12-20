@@ -45,7 +45,7 @@ fn request(turn: &Turned, stored: &[Entry]) -> StepRequest {
 
 impl Learner {
     /// Keep a note on `turn` if it was a longer task that worked. Quiet: the user
-    /// sees it in `cclinux memory list`.
+    /// sees it in `<app> memory list`.
     pub async fn note(&self, turn: &Turned) {
         if !turn.ok || !turn.foreground || turn.steps.len() < MIN_STEPS {
             return;

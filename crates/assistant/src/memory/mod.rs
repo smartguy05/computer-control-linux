@@ -12,13 +12,14 @@ mod turns;
 pub use learn::Learner;
 pub use turns::{TurnLog, Turned};
 
+use crate::secrets::Secrets;
 use cc_core::config::Config;
 use cc_core::memory::{Memory, default_dir};
 use cc_core::traits::{ChatModel, Embedder};
 use std::sync::Arc;
 
 /// The user's memory as `cfg` describes it.
-pub fn open(cfg: &Config) -> anyhow::Result<Arc<Memory>> {
+pub fn open(cfg: &Config) -> cc_core::Result<Arc<Memory>> {
     let mut memory = Memory::open(&default_dir()?, &cfg.memory).with_embedder(|| {
         let e = cc_embed::LocalEmbedder::load(&cc_embed::default_dir()?)?;
         Ok(Arc::new(e) as Arc<dyn Embedder>)
@@ -29,14 +30,19 @@ pub fn open(cfg: &Config) -> anyhow::Result<Arc<Memory>> {
     Ok(Arc::new(memory))
 }
 
-/// The model that learns: `memory.learn_model`, or the main one.
-pub fn learning_model(cfg: &Config, main: &Arc<dyn ChatModel>) -> Arc<dyn ChatModel> {
+/// The model that learns: `memory.learn_model` (its key from `secrets`), or the
+/// main one.
+pub fn learning_model(
+    cfg: &Config,
+    main: &Arc<dyn ChatModel>,
+    secrets: &dyn Secrets,
+) -> Arc<dyn ChatModel> {
     if cfg.memory.learn_model.is_empty() {
         return main.clone();
     }
     let mut model = cfg.model.clone();
     model.model = cfg.memory.learn_model.clone();
-    match cc_providers::chat_model(&model, crate::secrets::get(model.provider)) {
+    match cc_providers::chat_model(&model, secrets.get(model.provider)) {
         Ok(m) => m,
         Err(e) => {
             tracing::warn!("memory.learn_model: {e}; using the main model");

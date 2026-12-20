@@ -7,7 +7,6 @@ mod cli;
 mod daemon;
 mod doctor;
 mod ipc;
-mod memory;
 mod overlay;
 mod schedule;
 mod secrets;

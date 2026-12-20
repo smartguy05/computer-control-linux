@@ -11,6 +11,7 @@
 
 pub mod confirm;
 pub mod host;
+pub mod memory;
 mod messages;
 pub mod narrate;
 pub mod overlay;
