@@ -65,7 +65,9 @@ extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, 
                                         arrows and labels (annotations.js), floating pictures (image_card.js),
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
 ```
-Rule: platform crates implement `cc-core` traits and never depend on each other or on `cc-assistant`. Only `app` wires them
+Rule: platform crates implement `cc-core` traits and never depend on each other. Desktop crates (`cc-desktop`, and future
+Windows desktop crates) never depend on `cc-assistant`; the one exception is UI crates (`cc-ui`), which depend on
+`cc-assistant` for the `UiEvent`/`UiCommand`/`VoiceState`/`ConfirmId`/`Peek*` message types. Only `app` wires them
 together: it builds the platform pieces and hands them to `cc-assistant` (`Host`, `OverlaySink`, `Notifier`). `cc-assistant`
 has **no platform dependency** (no cc-desktop, cc-ui, GTK, D-Bus, keyring, `std::os::unix`; `tests/portable.rs`), and
 names the app through `cc_core::app::current()`. `cc-tools` has **no platform dependency**: anything a tool needs from the desktop is a `cc-core`

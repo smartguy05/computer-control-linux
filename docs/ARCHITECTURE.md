@@ -33,7 +33,7 @@ job), for a Windows binary that shares them. `cc-assistant` is the whole assista
 builds a `Host` (desktop, back desk as `BackHost`, the tools' `Platform`, `Secrets`, the hidden-apps policy) and an
 `OverlaySink` with its `OverlayCaps`, and `cc-assistant` does the rest. On Linux these are `app/src/host.rs`,
 `app/src/back/adapters.rs` (the back desk's lifecycle and peek view over `BackDesktop`) and `app/src/overlay/mod.rs`
-(D-Bus). `cc-ui` depends on `cc-assistant` for the message types; platform crates never do. `cc-tools` reaches the desktop only through `cc-core` traits:
+(D-Bus). `cc-ui` depends on `cc-assistant` for the message types; desktop crates never do. `cc-tools` reaches the desktop only through `cc-core` traits:
 `AppLauncher` (find, raise, launch, open with the default app), `BackDesk` (the back desk as a `Desktop`
 plus its browser, opening and launching there, the current URL and the task lifecycle) and the optional
 `FileIndex` (words inside files). `cc-desktop` implements them (`apps::Launcher`, `BackDesktop`,
