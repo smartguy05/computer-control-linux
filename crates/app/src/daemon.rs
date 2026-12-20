@@ -109,9 +109,7 @@ async fn background(
         Arc::new(move || parts.agent(confirmer.clone() as Arc<dyn Confirmer>))
     };
     // Background tasks run on the back desk, a hidden desktop of their own.
-    let cards = overlay
-        .as_ref()
-        .is_some_and(|o| o.version >= cc_desktop::shell::overlay::CARDS_VERSION);
+    let cards = overlay::caps(overlay.as_ref().map_or(0, |o| o.version)).cards;
     // Without overlay cards, hand-offs and reminders become notifications.
     let notifier =
         (!cards).then(|| Arc::new(crate::notify::NotifySend) as Arc<dyn cc_assistant::Notifier>);

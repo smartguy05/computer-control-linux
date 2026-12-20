@@ -6,8 +6,9 @@
 
 mod agent;
 
+use super::OverlayCaps;
+use crate::{UiEvent, VoiceState};
 use cc_core::workers::is_background;
-use cc_ui::{UiEvent, VoiceState};
 
 /// One overlay method call.
 #[derive(Debug, Clone, PartialEq)]
@@ -71,12 +72,12 @@ fn voice_name(v: VoiceState) -> &'static str {
 }
 
 impl Bridge {
-    /// A bridge for an overlay extension of this protocol version.
-    pub fn new(version: u32) -> Self {
+    /// A bridge for an overlay that can show `caps`.
+    pub fn new(caps: OverlayCaps) -> Self {
         Self {
-            cards: version >= cc_desktop::shell::overlay::CARDS_VERSION,
-            privacy: version >= cc_desktop::shell::overlay::PRIVACY_VERSION,
-            marks: version >= cc_desktop::shell::overlay::MARKS_VERSION,
+            cards: caps.cards,
+            privacy: caps.privacy,
+            marks: caps.marks,
             ..Self::default()
         }
     }
@@ -186,6 +187,16 @@ impl Bridge {
 mod tests {
     use super::*;
     use cc_core::{Action, AgentEvent};
+
+    /// What the extension of protocol `version` can show (cards from v3, marks
+    /// from v4, the hidden-apps menu from v5).
+    pub(super) fn caps(version: u32) -> OverlayCaps {
+        OverlayCaps {
+            cards: version >= 3,
+            marks: version >= 4,
+            privacy: version >= 5,
+        }
+    }
 
     fn click(message: &str) -> Action {
         serde_json::from_str(&format!(
@@ -332,7 +343,7 @@ mod tests {
             reason: "Submits the form".into(),
             seconds: 0,
         };
-        let mut v3 = Bridge::new(3);
+        let mut v3 = Bridge::new(caps(3));
         match v3.map(&review).as_slice() {
             [Call::Card(9, title, detail, buttons)] => {
                 assert!(title.starts_with("Background task wants to"));
@@ -349,8 +360,11 @@ mod tests {
     #[test]
     fn the_hidden_apps_list_goes_to_overlays_that_know_it() {
         let e = UiEvent::Privacy("[]".into());
-        assert_eq!(Bridge::new(5).map(&e), vec![Call::Privacy("[]".into())]);
-        assert!(Bridge::new(4).map(&e).is_empty());
+        assert_eq!(
+            Bridge::new(caps(5)).map(&e),
+            vec![Call::Privacy("[]".into())]
+        );
+        assert!(Bridge::new(caps(4)).map(&e).is_empty());
         assert!(!Bridge::panel_wants(&e));
     }
 
@@ -362,7 +376,7 @@ mod tests {
             summary: "Cheapest is $212.".into(),
             buttons: vec!["show=Show me".into(), "dismiss=Dismiss".into()],
         };
-        let mut v3 = Bridge::new(3);
+        let mut v3 = Bridge::new(caps(3));
         assert!(matches!(v3.map(&h).as_slice(), [Call::Card(_, _, _, b)] if b.len() == 2));
         let mut v2 = Bridge::default();
         assert_eq!(

@@ -1,27 +1,31 @@
-//! Bridge between the app and the GNOME Shell overlay extension.
+//! The GNOME Shell overlay extension as cclinux's [`OverlaySink`] (D-Bus,
+//! `dev.cclinux.Overlay1`), what its protocol version can show, and its signals
+//! as commands.
 //!
-//! Every [`UiEvent`] goes through here. When the overlay is running it gets the
-//! status, captions, highlights and review cards, and the GTK panel becomes an
-//! optional history window. Without the extension everything goes to the panel.
+//! Every [`UiEvent`] goes through `cc_assistant::overlay::forward`. When the
+//! overlay is running it gets the status, captions, highlights and review
+//! cards, and the GTK panel becomes an optional history window. Without the
+//! extension everything goes to the panel.
 
-mod bridge;
-
-pub use bridge::{Bridge, Call};
-
+use async_trait::async_trait;
+use cc_assistant::{OverlayCaps, OverlaySink, UiCommand, UiEvent};
 use cc_core::session::Decision;
-use cc_desktop::shell::overlay::{Overlay, OverlaySignal};
-use cc_ui::{UiCommand, UiEvent};
+use cc_core::{CoreError, Result};
+use cc_desktop::shell::overlay::{
+    CARDS_VERSION, MARKS_VERSION, Overlay, OverlaySignal, PRIVACY_VERSION,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc::UnboundedSender;
 
 /// What an extension of this protocol version can show (`CARDS_VERSION` and
 /// the rest in `cc_desktop::shell::overlay`).
-// TEMPORARY (red phase of C5): used once the bridge moves to cc-assistant.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn caps(version: u32) -> cc_assistant::OverlayCaps {
-    let _ = version;
-    todo!("C5: fill OverlayCaps from the D-Bus version")
+pub fn caps(version: u32) -> OverlayCaps {
+    OverlayCaps {
+        cards: version >= CARDS_VERSION,
+        marks: version >= MARKS_VERSION,
+        privacy: version >= PRIVACY_VERSION,
+    }
 }
 
 /// What a signal from the overlay means for the app.
@@ -54,26 +58,57 @@ pub fn command(signal: OverlaySignal) -> Option<UiCommand> {
     })
 }
 
-async fn apply(o: &Overlay, call: Call) -> zbus::Result<()> {
-    let p = &o.proxy;
-    match call {
-        Call::State(s) => p.set_state(s).await,
-        Call::Caption(role, text) => p.caption(role, &text).await,
-        Call::Highlight(x, y, w, h, label) => p.highlight(x, y, w, h, &label).await,
-        Call::Pointer(x, y) => p.pointer(x, y).await,
-        Call::Clear => p.clear_annotations().await,
-        Call::Review(id, title, detail, secs) => p.review(id, &title, &detail, secs).await,
-        Call::Ask(id, title, detail) => p.ask(id, &title, &detail).await,
-        Call::Dismiss(id) => p.dismiss(id).await,
-        Call::ShowEntry => p.show_entry().await,
-        Call::Card(id, title, detail, buttons) => {
-            let b: Vec<&str> = buttons.iter().map(String::as_str).collect();
-            p.card(id, &title, &detail, &b).await
-        }
-        Call::Background(n) => p.set_background(n, "").await,
-        Call::Annotate(shapes) => p.annotate(&shapes).await,
-        Call::Image(id, path, title) => p.show_image(id, &path, &title).await,
-        Call::Privacy(json) => p.set_privacy(&json).await,
+/// The extension over D-Bus.
+pub struct DbusOverlay(pub Overlay);
+
+fn dbus(r: zbus::Result<()>) -> Result<()> {
+    r.map_err(|e| CoreError::Desktop(e.to_string()))
+}
+
+#[async_trait]
+impl OverlaySink for DbusOverlay {
+    async fn set_state(&self, state: &str) -> Result<()> {
+        dbus(self.0.proxy.set_state(state).await)
+    }
+    async fn caption(&self, role: &str, text: &str) -> Result<()> {
+        dbus(self.0.proxy.caption(role, text).await)
+    }
+    async fn highlight(&self, x: f64, y: f64, width: f64, height: f64, label: &str) -> Result<()> {
+        dbus(self.0.proxy.highlight(x, y, width, height, label).await)
+    }
+    async fn pointer(&self, x: f64, y: f64) -> Result<()> {
+        dbus(self.0.proxy.pointer(x, y).await)
+    }
+    async fn clear_annotations(&self) -> Result<()> {
+        dbus(self.0.proxy.clear_annotations().await)
+    }
+    async fn review(&self, id: u64, title: &str, detail: &str, seconds: u32) -> Result<()> {
+        dbus(self.0.proxy.review(id, title, detail, seconds).await)
+    }
+    async fn ask(&self, id: u64, title: &str, detail: &str) -> Result<()> {
+        dbus(self.0.proxy.ask(id, title, detail).await)
+    }
+    async fn dismiss(&self, id: u64) -> Result<()> {
+        dbus(self.0.proxy.dismiss(id).await)
+    }
+    async fn show_entry(&self) -> Result<()> {
+        dbus(self.0.proxy.show_entry().await)
+    }
+    async fn card(&self, id: u64, title: &str, detail: &str, buttons: &[String]) -> Result<()> {
+        let b: Vec<&str> = buttons.iter().map(String::as_str).collect();
+        dbus(self.0.proxy.card(id, title, detail, &b).await)
+    }
+    async fn set_background(&self, count: u32) -> Result<()> {
+        dbus(self.0.proxy.set_background(count, "").await)
+    }
+    async fn annotate(&self, shapes_json: &str) -> Result<()> {
+        dbus(self.0.proxy.annotate(shapes_json).await)
+    }
+    async fn show_image(&self, id: u64, path: &str, title: &str) -> Result<()> {
+        dbus(self.0.proxy.show_image(id, path, title).await)
+    }
+    async fn set_privacy(&self, apps_json: &str) -> Result<()> {
+        dbus(self.0.proxy.set_privacy(apps_json).await)
     }
 }
 
@@ -105,29 +140,14 @@ pub async fn run(
             Err(e) => tracing::warn!("overlay signals: {e}"),
         }
     }
-    let mut bridge = Bridge::new(overlay.as_ref().map_or(0, |o| o.version));
-    while let Ok(event) = events.recv().await {
-        let to_panel = match &overlay {
-            Some(o) => {
-                for call in bridge.map(&event) {
-                    if let Err(e) = apply(o, call).await {
-                        tracing::debug!("overlay call failed: {e}");
-                    }
-                }
-                Bridge::panel_wants(&event)
-            }
-            None => true,
-        };
-        if to_panel && panel.send(event).await.is_err() {
-            break;
-        }
-    }
-    panel.close();
+    let caps = caps(overlay.as_ref().map_or(0, |o| o.version));
+    let sink = overlay.map(|o| Arc::new(DbusOverlay(o)) as Arc<dyn OverlaySink>);
+    cc_assistant::overlay::forward(sink, caps, events, panel).await;
 }
 
 /// Ask the overlay to open its text box (hotkey with voice off).
 pub async fn show_entry(o: &Overlay) {
-    let _ = apply(o, Call::ShowEntry).await;
+    let _ = o.proxy.show_entry().await;
 }
 
 #[cfg(test)]
@@ -136,7 +156,6 @@ mod tests {
 
     #[test]
     fn the_extension_version_says_what_the_overlay_can_show() {
-        use cc_assistant::OverlayCaps;
         assert_eq!(caps(0), OverlayCaps::default(), "no overlay");
         assert_eq!(caps(2), OverlayCaps::default());
         assert_eq!(

@@ -141,8 +141,9 @@ impl Bridge {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::caps;
     use super::*;
-    use cc_ui::UiEvent;
+    use crate::UiEvent;
 
     fn shapes() -> Vec<Shape> {
         serde_json::from_str(
@@ -159,7 +160,7 @@ mod tests {
             shapes: shapes(),
             message: "Two steps".into(),
         });
-        match Bridge::new(4).map(&e).as_slice() {
+        match Bridge::new(caps(4)).map(&e).as_slice() {
             [Call::Annotate(json)] => {
                 assert_eq!(serde_json::from_str::<Vec<Shape>>(json).unwrap(), shapes());
             }
@@ -167,7 +168,7 @@ mod tests {
         }
         // An older overlay marks the arrow's head and draws the box.
         assert_eq!(
-            Bridge::new(3).map(&e),
+            Bridge::new(caps(3)).map(&e),
             vec![
                 Call::Highlight(0.39, 0.49, 0.02, 0.02, "1".into()),
                 Call::Highlight(0.1, 0.5, 0.2, 0.1, String::new()),
@@ -185,7 +186,7 @@ mod tests {
                 files: files.iter().map(PathBuf::from).collect(),
             })
         };
-        let mut b = Bridge::new(4);
+        let mut b = Bridge::new(caps(4));
         assert_eq!(
             b.map(&out(0, &["/p/sales-1.svg", "/p/sales-1.PNG"])),
             vec![
@@ -204,7 +205,7 @@ mod tests {
             b.map(&out(cc_core::workers::BACKGROUND_BASE, &["/p/a.png"])),
             vec![]
         );
-        assert_eq!(Bridge::new(3).map(&out(0, &["/p/a.png"])).len(), 1);
+        assert_eq!(Bridge::new(caps(3)).map(&out(0, &["/p/a.png"])).len(), 1);
     }
 
     fn delta(text: &str) -> AgentEvent {
