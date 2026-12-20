@@ -7,7 +7,7 @@
 use async_trait::async_trait;
 use cc_assistant::session::{self, Channels, Request, Shell};
 use cc_assistant::{
-    BackDeskLife, BackHost, Host, NoSecrets, OverlayCaps, OverlaySink, Parts, PeekFrame,
+    BackDeskLife, BackHost, Host, NoSecrets, Notifier, OverlayCaps, OverlaySink, Parts, PeekFrame,
     PeekSource, UiCommand, UiEvent,
 };
 use cc_core::AgentEvent;
@@ -128,6 +128,24 @@ impl OverlaySink for Recorder {
     }
 }
 
+/// A notifier that records the titles it is asked to show and dismisses them.
+#[derive(Default)]
+pub struct Notes(pub Mutex<Vec<String>>);
+
+impl Notes {
+    pub fn titles(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl Notifier for Notes {
+    async fn notify(&self, title: &str, _summary: &str, _buttons: &[String]) -> Option<String> {
+        self.0.lock().unwrap().push(title.to_string());
+        None
+    }
+}
+
 /// What the session under test is given.
 #[derive(Default)]
 pub struct Setup {
@@ -141,6 +159,8 @@ pub struct Setup {
     pub overlay: bool,
     /// Memory on, in a temporary folder, with learning on.
     pub learn: bool,
+    /// The overlay shows cards (`OverlayCaps::cards`).
+    pub cards: bool,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -155,6 +175,7 @@ pub struct Running {
     pub privacy: Arc<Policy>,
     pub overlay: Arc<Recorder>,
     pub memory: Option<Arc<Memory>>,
+    pub notes: Arc<Notes>,
     pub session: JoinHandle<()>,
     pub dir: tempfile::TempDir,
 }
@@ -204,12 +225,16 @@ pub fn start(setup: Setup) -> Running {
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));
     parts.memory = memory.clone();
     let overlay = Arc::new(Recorder::default());
+    let notes = Arc::new(Notes::default());
     let shell = Shell {
         overlay: setup
             .overlay
             .then(|| overlay.clone() as Arc<dyn OverlaySink>),
-        caps: OverlayCaps::default(),
-        notifier: None,
+        caps: OverlayCaps {
+            cards: setup.cards,
+            ..OverlayCaps::default()
+        },
+        notifier: Some(notes.clone() as Arc<dyn Notifier>),
     };
     let (ui_tx, ui) = async_channel::unbounded();
     let (commands, command_rx) = mpsc::unbounded_channel();
@@ -232,6 +257,7 @@ pub fn start(setup: Setup) -> Running {
         privacy,
         overlay,
         memory,
+        notes,
         session,
         dir,
     }

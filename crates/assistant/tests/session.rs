@@ -203,3 +203,40 @@ async fn nothing_the_model_says_changes_the_hidden_apps() {
     assert!(snapshot.iter().all(|a| !a.allowed), "{snapshot:?}");
     s.quit().await;
 }
+
+const HAND_OFF: &str = r#"{"action":"tool","name":"hand_off","args":{"summary":"Found it.","title":"Found X","url":"https://example.com/x"}}"#;
+
+/// Run one background task to its hand-off card, with or without overlay cards;
+/// the titles the notifier was asked to show.
+async fn hand_off_notes(cards: bool) -> Vec<String> {
+    let s = start(Setup {
+        replies: vec![HAND_OFF],
+        control: true,
+        back: true,
+        cards,
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit("in the background, find X".into()));
+    s.until("the hand-off card", |e| {
+        matches!(e, UiEvent::HandOff { .. })
+    })
+    .await;
+    // The notification is sent from a task of its own.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let titles = s.notes.titles();
+    s.quit().await;
+    titles
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hand_offs_become_notifications_only_when_the_overlay_has_no_cards() {
+    // `contains`, not equality: with an instant mock model the hand-off can
+    // arrive before the fan-out has seen the task start, and the task's reply
+    // is then handed off a second time (see .memories/features/background).
+    let notes = hand_off_notes(false).await;
+    assert!(notes.contains(&"Done: Found X".to_string()), "{notes:?}");
+    assert!(
+        hand_off_notes(true).await.is_empty(),
+        "with overlay cards the card is enough"
+    );
+}
