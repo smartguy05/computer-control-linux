@@ -123,3 +123,41 @@ fn redacted_text_never_holds_a_secret() {
         assert_eq!(secret_value(&safe), None, "{text:?} -> {safe:?}");
     }
 }
+
+#[test]
+fn contact_details_typed_together_are_not_a_card() {
+    for s in [
+        "602-555-1236 85001-1234",
+        "602-555-1236\n85001-1234",
+        "tel 602-555-1236 85001-1234",
+        "(602) 555-1236 85001-1234",
+        "602 555 1236 85001 1234",
+        "6025551236 85001",
+        "07700 900123 SW1A 1AA",
+    ] {
+        assert_eq!(secret_value(s), None, "{s:?}");
+        assert_eq!(redact(s), s, "{s:?}");
+    }
+}
+
+#[test]
+fn only_card_shaped_groups_are_joined() {
+    for s in [
+        "4111 1111 1111 1111",
+        "4111-1111-1111-1111",
+        "3782 822463 10005",       // Amex 4-6-5
+        "3622 720627 1667",        // Diners 4-6-4
+        "4222 2222 2222 2",        // Visa 13 as 4-4-4-1
+        "4111 1111 1111 1111 110", // Visa 19 as 4-4-4-4-3
+    ] {
+        assert_eq!(secret_value(s), Some(Secret::Card), "{s:?}");
+    }
+    // Groups no card is printed in are not joined into one.
+    for s in [
+        "41 11 11 11 11 11 11 11",
+        "411 111 111 111 1111",
+        "41111 11111 111111",
+    ] {
+        assert_eq!(secret_value(s), None, "{s:?}");
+    }
+}

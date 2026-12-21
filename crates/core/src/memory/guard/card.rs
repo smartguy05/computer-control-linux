@@ -2,9 +2,11 @@
 //! and the Luhn check. Luhn alone is not enough: every IMEI passes it, and so
 //! do about one in ten long order or reference numbers.
 //!
-//! A card is looked for in every window of digit groups that are joined only by
-//! whitespace or hyphens, so "4111 1111 1111 1111 12/28" (a card and its
-//! expiry) or a phone number before a card still finds the card. A single
+//! A card is looked for at every digit group: one unbroken run of 13 to 19
+//! digits, or groups joined only by whitespace or hyphens in the shapes cards
+//! are printed in (4-4-4-4, 4-6-5, …). So "4111 1111 1111 1111 12/28" (a card
+//! and its expiry) or a phone number before a card still finds the card, but a
+//! phone number and a ZIP code typed together do not make one. A single
 //! unbroken run of more than 19 digits is not searched inside.
 
 /// The digits of a payment card pass the Luhn check.
@@ -99,27 +101,55 @@ fn joins(gap: &str) -> bool {
     !gap.is_empty() && gap.chars().all(|c| c.is_whitespace() || c == '-')
 }
 
+/// How card numbers are printed when split into groups: 4-4-4-4 (most cards),
+/// 4-4-4-4-1 to 4-4-4-4-3 (19 digits), 4-4-4-1 (13-digit Visa), 4-6-5 (Amex)
+/// and 4-6-4 (Diners). Other groups of digits are not joined into a card, so a
+/// phone number and a ZIP code typed together ("602-555-1236 85001-1234") are
+/// not one.
+const SHAPES: &[&[usize]] = &[
+    &[4, 4, 4, 4],
+    &[4, 4, 4, 4, 1],
+    &[4, 4, 4, 4, 2],
+    &[4, 4, 4, 4, 3],
+    &[4, 4, 4, 1],
+    &[4, 6, 5],
+    &[4, 6, 4],
+];
+
+/// The last group of the card that starts at group `i`, if one does: one
+/// unbroken run of 13 to 19 digits, or groups joined only by whitespace or
+/// hyphens in one of the [`SHAPES`]. The longest such card wins.
+fn card_at(text: &str, g: &[Group], i: usize) -> Option<usize> {
+    if is_card(&g[i].digits) {
+        return Some(i);
+    }
+    SHAPES
+        .iter()
+        .filter(|shape| {
+            let run = g.get(i..i + shape.len());
+            run.is_some_and(|run| {
+                run.iter()
+                    .zip(shape.iter())
+                    .all(|(g, n)| g.digits.len() == *n)
+                    && run.windows(2).all(|p| joins(&text[p[0].end..p[1].start]))
+                    && is_card(
+                        &run.iter()
+                            .flat_map(|g| g.digits.iter().copied())
+                            .collect::<Vec<_>>(),
+                    )
+            })
+        })
+        .map(|shape| i + shape.len() - 1)
+        .max()
+}
+
 /// The byte ranges of the card numbers in `text`, in order, not overlapping.
 pub(super) fn card_spans(text: &str) -> Vec<(usize, usize)> {
     let g = groups(text);
     let mut spans = Vec::new();
     let mut i = 0;
     while i < g.len() {
-        let mut digits: Vec<u32> = Vec::new();
-        let mut found = None;
-        for j in i..g.len() {
-            if j > i && !joins(&text[g[j - 1].end..g[j].start]) {
-                break;
-            }
-            digits.extend(&g[j].digits);
-            if digits.len() > 19 {
-                break;
-            }
-            if is_card(&digits) {
-                found = Some(j);
-            }
-        }
-        match found {
+        match card_at(text, &g, i) {
             Some(j) => {
                 spans.push((g[i].start, g[j].end));
                 i = j + 1;

@@ -132,3 +132,25 @@ async fn numbers_split_over_steps_that_are_not_cards_are_typed() {
         assert_eq!(typed(&desktop).len(), want, "{steps:?}");
     }
 }
+
+#[tokio::test]
+async fn contact_details_typed_together_or_box_by_box_are_typed() {
+    let tab = r#"{"action":"key","text":"tab"}"#;
+    let t = |s: &str| format!(r#"{{"action":"type","text":"{s}"}}"#);
+    let (phone, zip) = (t("602-555-1236"), t("85001-1234"));
+    let (both, block) = (t("602-555-1236 85001-1234"), t("602-555-1236\\n85001-1234"));
+    for (steps, want) in [
+        (vec![phone.as_str(), tab, zip.as_str(), DONE], 2),
+        (vec![phone.as_str(), zip.as_str(), DONE], 2),
+        (vec![both.as_str(), DONE], 1),
+        (vec![block.as_str(), DONE], 1),
+    ] {
+        let (model, desktop, _) = run(&steps).await;
+        assert_eq!(typed(&desktop).len(), want, "{steps:?}");
+        let requests = model.requests.lock().unwrap();
+        assert!(
+            requests.iter().all(|r| !r.user.contains("blocked:")),
+            "{steps:?}"
+        );
+    }
+}
