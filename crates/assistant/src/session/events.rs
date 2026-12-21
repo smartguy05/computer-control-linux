@@ -4,8 +4,10 @@
 use crate::UiEvent;
 use crate::background::Hub;
 use crate::memory::{Learner, TurnLog};
+use crate::narrate::cue::{Cue, StepCues};
 use crate::voice::{Patience, Tone, Voice};
 use cc_core::AgentEvent;
+use cc_core::StepPlan;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -25,6 +27,7 @@ pub(super) async fn fan_out(
         reporter,
         mut narrator,
         waiting,
+        cues,
     } = after;
     // Step announcements that would pile up are dropped.
     let mut pacer = crate::narrate::steps::StepPacer::default();
@@ -41,6 +44,27 @@ pub(super) async fn fan_out(
             AgentEvent::Finished { worker: 0 } => voice.turn_ended(),
             _ => {}
         }
+        // A step waits for its announcement (`narrate::cue`): one cue for each
+        // input step the agent runs unasked, in order; a new turn starts afresh.
+        if let Some(cues) = &cues
+            && matches!(
+                event,
+                AgentEvent::Started { .. } | AgentEvent::Finished { .. }
+            )
+        {
+            cues.reset(event.worker());
+        }
+        let wants_cue = cues.is_some() && runs_unasked(&event);
+        // Sent at the announcement's first audio, when one is spoken.
+        let mut heard_at = None;
+        let mut cued = || -> Option<crate::voice::Started> {
+            if !wants_cue {
+                return None;
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            heard_at = Some(rx);
+            Some(tx)
+        };
         // A foreground request that did not finish says so (and may offer a retry
         // on the stronger model). Spoken as a reply: a plain "yes" works after it.
         let offered = retry.as_ref().is_some_and(|r| {
@@ -80,10 +104,15 @@ pub(super) async fn fan_out(
         {
             let voice = voice.clone();
             if !narrator.was_step() {
-                tokio::spawn(async move { voice.narrate(&line).await });
+                let started = cued();
+                tokio::spawn(async move { voice.narrate_cued(&line, started).await });
             } else if pacer.admit(std::time::Instant::now(), voice.is_busy()) {
-                tokio::spawn(async move { voice.announce(&line).await });
+                let started = cued();
+                tokio::spawn(async move { voice.announce(&line, started).await });
             }
+        }
+        if wants_cue && let Some(cues) = &cues {
+            cues.push(event.worker(), heard_at.map_or(Cue::Silent, Cue::Spoken));
         }
         // A foreground answer is spoken as the model writes it; its `Reply`
         // then only ends that line.
@@ -132,6 +161,15 @@ pub(super) struct After {
     pub narrator: crate::narrate::Narrator,
     /// A foreground step waits on its card (no "still working" then).
     pub waiting: crate::voice::Waiting,
+    /// With `voice.narrate_steps`: what each unasked step waits for.
+    pub cues: Option<Arc<StepCues>>,
+}
+
+/// An input step the agent runs without asking: it goes through
+/// `Confirmer::before_input`, which takes one cue for it.
+fn runs_unasked(event: &AgentEvent) -> bool {
+    matches!(event, AgentEvent::Planned { action, plan: StepPlan::Runs, .. }
+        if action.action.needs_input())
 }
 
 /// The retry offer after a request runs out of steps, and how long it stays open.

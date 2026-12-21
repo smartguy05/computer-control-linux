@@ -27,7 +27,7 @@ impl Voice {
             // Read now, so a Stop pressed before the line starts still counts.
             let generation = self.speech.load(Ordering::SeqCst);
             let voice = self.clone();
-            tokio::spawn(async move { voice.speak_from(rx, true, generation).await });
+            tokio::spawn(async move { voice.speak_from(rx, true, generation, None).await });
             tx
         });
         let _ = tx.send(text.to_string());

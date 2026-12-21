@@ -15,6 +15,7 @@
 //!
 //! Single visible steps (open a tab, move a window) stay silent.
 
+pub mod cue;
 pub mod failure;
 pub mod steps;
 

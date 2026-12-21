@@ -222,6 +222,10 @@ impl Confirmer for VoiceConfirmer {
         self.ask(ask).await
     }
 
+    async fn before_input(&self, worker: WorkerId, action: &Action, pause: std::time::Duration) {
+        self.cards.before_input(worker, action, pause).await;
+    }
+
     async fn reveal(&self, worker: WorkerId, app: &str) -> bool {
         if is_background(worker) {
             return self.cards.reveal(worker, app).await;

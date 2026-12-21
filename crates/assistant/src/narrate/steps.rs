@@ -14,8 +14,11 @@
 //! fast run of steps from piling up speech: an announcement that comes too soon
 //! after the last, or while the voice is still talking, is dropped.
 //!
-//! Under `control.pace = "guided"` the announcement plays during the pause
-//! before input; the step does not also wait for the speech.
+//! The step waits for its announcement to start (`cue.rs`: the longer of the
+//! pace's pause and the announcement's first audio, at most 2 s), so it is
+//! heard before the step runs even with a slow voice; under
+//! `control.pace = "guided"` the announcement plays during the pause, and the
+//! two do not add up.
 
 use cc_core::action::{Action, ActionKind};
 use std::time::{Duration, Instant};

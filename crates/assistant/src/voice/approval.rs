@@ -68,7 +68,7 @@ impl Voice {
         drop(tx);
         let generation = self.speech.load(Ordering::SeqCst);
         let mut hush = Hush(self, true);
-        let played = self.play_from(rx, false, generation).await;
+        let played = self.play_from(rx, false, generation, None).await;
         hush.1 = false;
         if played {
             Played::Whole

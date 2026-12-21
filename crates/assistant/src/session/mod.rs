@@ -77,6 +77,12 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         requests: req_rx,
     } = channels;
     let confirmer = Arc::new(approvals::cards(&cfg, &ui));
+    // `voice.narrate_steps`: each unasked step waits for its announcement.
+    let cues = cfg.voice.narrate_steps.then(|| {
+        let cues = Arc::new(crate::narrate::cue::StepCues::default());
+        confirmer.with_step_cues(cues.clone());
+        cues
+    });
     let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
     if let Some(sounds) = parts.sounds.clone() {
         voice.set_sounds(sounds);
@@ -252,6 +258,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
             }),
             reporter: reporter.clone(),
             narrator: narrator(&cfg),
+            cues,
             waiting: {
                 let cards = Arc::downgrade(&confirmer);
                 Arc::new(move || cards.upgrade().is_some_and(|c| c.foreground_waiting()))

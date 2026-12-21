@@ -25,6 +25,8 @@ pub struct UiConfirmer {
     pending: Mutex<HashMap<ConfirmId, Pending>>,
     /// Called as a background task's review card goes up (the daemon asks aloud).
     on_background_review: OnceLock<ReviewHook>,
+    /// With `voice.narrate_steps`: unasked steps wait for their announcement.
+    step_cues: OnceLock<Arc<crate::narrate::cue::StepCues>>,
 }
 
 /// A question waiting for its answer.
@@ -54,7 +56,14 @@ impl UiConfirmer {
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             on_background_review: OnceLock::new(),
+            step_cues: OnceLock::new(),
         }
+    }
+
+    /// Let each step the agent runs unasked wait for its announcement to start
+    /// (`voice.narrate_steps`, [`crate::narrate::cue`]). Set once.
+    pub fn with_step_cues(&self, cues: Arc<crate::narrate::cue::StepCues>) {
+        let _ = self.step_cues.set(cues);
     }
 
     /// Like [`new`](Self::new), but a foreground review card never counts down:
@@ -201,6 +210,15 @@ impl Confirmer for UiConfirmer {
 
     async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
         self.review_with(worker, action, None, reason).await
+    }
+
+    /// The pace's pause, or longer while the step's announcement is still to
+    /// start (`voice.narrate_steps`).
+    async fn before_input(&self, worker: WorkerId, _action: &Action, pause: std::time::Duration) {
+        match self.step_cues.get() {
+            Some(cues) => cues.before_input(worker, pause).await,
+            None => tokio::time::sleep(pause).await,
+        }
     }
 
     /// Like `review`, keeping the step before it for a spoken answer to a

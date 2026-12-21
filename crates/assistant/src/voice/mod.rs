@@ -28,6 +28,7 @@ mod working;
 
 pub use adjust::{Tuning, VoiceCommand, voice_command};
 pub use sound::{RecordingSounds, Sound, Sounds, Tone};
+pub(crate) use speak::Started;
 pub use still::{Patience, STILL_WORKING, StillWorking};
 pub use working::Waiting;
 

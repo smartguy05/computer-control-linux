@@ -8,6 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+/// Sent at a line's first audio (a step waits for its announcement).
+pub(crate) type Started = tokio::sync::oneshot::Sender<()>;
+
 /// Clears `Voice::talking` when a line ends, however it ends.
 struct Talking<'a>(&'a AtomicBool);
 
@@ -27,15 +30,22 @@ impl Voice {
     /// Say what is happening out of sight ("Searching the web…"). Same voice and
     /// queue as replies, but it does not open the follow-up window.
     pub async fn narrate(&self, text: &str) {
+        self.narrate_cued(text, None).await;
+    }
+
+    /// [`narrate`](Self::narrate), sending on `started` at the line's first
+    /// audio (dropped unsent if it never plays).
+    pub(crate) async fn narrate_cued(&self, text: &str, started: Option<Started>) {
         if self.cfg.voice.narrate {
-            self.say(text, false).await;
+            self.say_cued(text, false, started).await;
         }
     }
 
     /// Announce an on-screen step ("Clicking Reply.", `voice.narrate_steps`):
-    /// the same queue as replies, no follow-up window.
-    pub async fn announce(&self, text: &str) {
-        self.say(text, false).await;
+    /// the same queue as replies, no follow-up window. `started` is sent at
+    /// its first audio, so the step can wait for it (`narrate::cue`).
+    pub(crate) async fn announce(&self, text: &str, started: Option<Started>) {
+        self.say_cued(text, false, started).await;
     }
 
     /// Whether the voice is still saying something (announcements wait).
@@ -51,6 +61,10 @@ impl Voice {
     }
 
     pub(super) async fn say(&self, text: &str, follow_up: bool) {
+        self.say_cued(text, follow_up, None).await;
+    }
+
+    async fn say_cued(&self, text: &str, follow_up: bool, started: Option<Started>) {
         if text.trim().is_empty() {
             return;
         }
@@ -63,7 +77,7 @@ impl Voice {
         drop(tx);
         // Read before queueing, so a stop also drops lines still waiting their turn.
         let generation = self.speech.load(Ordering::SeqCst);
-        self.speak_from(rx, follow_up, generation).await;
+        self.speak_from(rx, follow_up, generation, started).await;
     }
 
     /// Speak the text arriving on `text` (all at once, or as the model writes it).
@@ -73,21 +87,25 @@ impl Voice {
         text: tokio::sync::mpsc::UnboundedReceiver<String>,
         follow_up: bool,
         generation: u64,
+        started: Option<Started>,
     ) {
         if self.speaks() {
-            self.play_from(text, follow_up, generation).await;
+            self.play_from(text, follow_up, generation, started).await;
         }
     }
 
     /// [`speak_from`](Self::speak_from) whether or not replies are spoken; true
     /// when the whole line played to its end (not interrupted, something
-    /// played, and the voice did not fail on any part of it).
+    /// played, and the voice did not fail on any part of it). `first_audio`
+    /// is sent as its first sound plays.
     pub(super) async fn play_from(
         &self,
         text: tokio::sync::mpsc::UnboundedReceiver<String>,
         follow_up: bool,
         generation: u64,
+        first_audio: Option<Started>,
     ) -> bool {
+        let mut first_audio = first_audio;
         let Some(speaker) = &self.speaker else {
             return false;
         };
@@ -122,11 +140,15 @@ impl Voice {
                     started = true;
                 }
                 let gain = self.gain();
-                if gain == 1.0 {
-                    speaker.play(&clip);
+                let clip = if gain == 1.0 {
+                    clip
                 } else {
                     // "Louder" / "quieter", within safe bounds (`adjust::GAIN_RANGE`).
-                    speaker.play(&cc_audio::tones::scaled(clip, gain));
+                    cc_audio::tones::scaled(clip, gain)
+                };
+                speaker.play(&clip);
+                if let Some(tx) = first_audio.take() {
+                    let _ = tx.send(());
                 }
             }
             started
