@@ -21,7 +21,11 @@
 //! - `preview.rs`: `<app> report --dry-run "<what happened>"` (no voice).
 
 mod ask;
+mod consent;
+mod facts;
 mod preview;
+mod reporter;
+mod send;
 
 #[cfg(test)]
 mod ask_tests;
@@ -30,7 +34,16 @@ pub use ask::{
     NOT_SET_UP_LINE, QUEUED_LINE, SEND_BUTTON, SKIP_BUTTON, agree, offer_question,
     picture_question, sent_line,
 };
-pub use preview::preview;
+pub use consent::CARD_BASE;
+
+/// Whether card `id` asks about a problem report.
+pub fn owns_card(id: u64) -> bool {
+    Consent::owns(id)
+}
+pub(crate) use consent::Consent;
+pub use preview::{helper_report, preview, show};
+pub use reporter::{Elsewhere, Reporter};
+pub use send::{NOT_SENT_LINE, NOT_SET_UP_NOTICE};
 
 use cc_core::config::Config;
 use cc_core::traits::IssueTracker;
@@ -60,14 +73,37 @@ pub struct ReportHost {
 /// Whether the session builds a reporter at all (`report.enabled`). The
 /// default config builds none and sends nothing.
 pub fn wanted(cfg: &Config) -> bool {
-    let _ = cfg;
-    todo!("problem reports: wanted")
+    cfg.report.enabled
 }
 
 /// What is wrong with the setup, for the helper, when reports are on but
 /// cannot be sent (`repo` is not `owner/name`, or no token); `None` when they
 /// are off or ready.
 pub fn setup_problem(cfg: &Config, has_token: bool) -> Option<String> {
-    let _ = (cfg, has_token);
-    todo!("problem reports: setup problem")
+    let r = &cfg.report;
+    if !r.enabled {
+        return None;
+    }
+    let app = cc_core::app::current();
+    if r.repo_parts().is_none() {
+        return Some(
+            "Problem reports are on, but report.repo is not set to \"owner/name\" of a private \
+             GitHub repository (see docs/REPORTS.md)."
+                .to_string(),
+        );
+    }
+    if !r.files_repo.trim().is_empty() && !r.pictures() {
+        return Some(format!(
+            "Problem reports: report.files_repo {:?} is not \"owner/name\"; leave it empty for no pictures.",
+            r.files_repo
+        ));
+    }
+    if !has_token {
+        return Some(format!(
+            "Problem reports are on, but there is no GitHub token: run `{}` or set {}.",
+            app.command("key set github"),
+            app.secret_var("github")
+        ));
+    }
+    None
 }

@@ -45,6 +45,9 @@ pub struct Parts {
     /// from `[report]` and the `github` token when reports are on. Tests put a
     /// `MockTracker` here. Never used while `report.enabled` is false.
     pub reports: Option<crate::report::ReportHost>,
+    /// The last run crashed (the binary's run marker said so): a problem
+    /// report is offered once, when reports are on.
+    pub crashed: bool,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -181,6 +184,7 @@ impl Parts {
             hearing: None,
             about: crate::report::About::default(),
             reports: None,
+            crashed: false,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })

@@ -110,6 +110,9 @@ impl Voice {
             }
         }
         self.notice("I didn't catch that.");
+        if let Some(f) = self.on_not_caught.get() {
+            f();
+        }
         false
     }
 

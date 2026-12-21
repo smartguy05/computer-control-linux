@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Marks a retry's request, so a retry that fails is not offered again.
-const RETRY_NOTE: &str = "(An earlier attempt did not finish:";
+pub(crate) const RETRY_NOTE: &str = "(An earlier attempt did not finish:";
 
 /// What the next words do to an open offer.
 #[derive(Debug, PartialEq, Eq)]
@@ -48,7 +48,6 @@ impl Offer {
     }
 
     /// Whether an offer is open.
-    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.pending
             .lock()

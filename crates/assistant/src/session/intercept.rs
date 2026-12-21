@@ -39,6 +39,7 @@ pub(super) fn interceptor(
     confirm: Arc<UiConfirmer>,
     voice: Arc<Voice>,
     retries: Retries,
+    reporter: Option<Arc<crate::report::Reporter>>,
 ) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
     let weak = hub.map(Arc::downgrade);
     let floor = voice.floor();
@@ -78,9 +79,20 @@ pub(super) fn interceptor(
                 if let Some(voice) = voice.upgrade() {
                     tokio::spawn(async move { voice.speak("Okay.").await });
                 }
+                // The retry goes first; a report may be offered after its no.
+                if let Some(r) = &reporter {
+                    r.retry_declined();
+                }
                 return true;
             }
             None => {}
+        }
+        // "Report a problem", or a complaint after trouble: the user's own
+        // words only (the model's never come through here).
+        if let Some(r) = &reporter
+            && r.intercept(text)
+        {
+            return true;
         }
         // "Snooze" / "done" answers the reminder just heard.
         if let Some(r) = reminders.as_ref().and_then(|r| r.upgrade())

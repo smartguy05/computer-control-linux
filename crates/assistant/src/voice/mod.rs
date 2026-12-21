@@ -77,6 +77,8 @@ pub struct Voice {
     streaming: Mutex<Option<UnboundedSender<String>>>,
     /// Told what the user says in a live session (other requests show up as turns).
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
+    /// Told each time speech was not understood ("I didn't catch that").
+    on_not_caught: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     /// Where the live session's key comes from.
     secrets: Arc<dyn Secrets>,
     /// Whether a spoken approval is asking or has the microphone, and its
@@ -178,6 +180,7 @@ impl Voice {
             queue: tokio::sync::Mutex::new(()),
             streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
+            on_not_caught: OnceLock::new(),
             secrets,
             floor: Floor::new(),
         })
@@ -198,6 +201,11 @@ impl Voice {
     /// Run `f` on everything the user says in a live session.
     pub fn on_live_speech(&self, f: Arc<dyn Fn(String) + Send + Sync>) {
         let _ = self.on_live_speech.set(f);
+    }
+
+    /// Run `f` each time speech was not understood (problem reports count them).
+    pub fn on_not_caught(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.on_not_caught.set(f);
     }
 
     fn state(&self, s: VoiceState) {

@@ -32,7 +32,9 @@ mod build_tests;
 #[cfg(test)]
 mod trouble_tests;
 
-pub use build::{AUTO_LABEL, Facts, MAX_BODY, Report, TurnFacts, build, flags, reporter_label};
+pub use build::{
+    AUTO_LABEL, Facts, LOG_LINES, MAX_BODY, Report, TurnFacts, build, flags, reporter_label,
+};
 pub use deliver::{Delivered, deliver, picture_path};
 pub use duplicate::duplicate;
 pub use marker::{LastRun, RunMarker};

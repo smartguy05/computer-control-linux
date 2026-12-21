@@ -18,8 +18,9 @@ pub(super) async fn fan_out(
     hub: Option<Arc<Hub>>,
     learner: Option<Arc<Learner>>,
     announce: bool,
-    retry: Option<Retry>,
+    after: After,
 ) {
+    let After { retry, reporter } = after;
     let mut narrator = crate::narrate::Narrator::default();
     let mut turns = TurnLog::default();
     // The foreground request now running, for the retry offer.
@@ -37,6 +38,10 @@ pub(super) async fn fan_out(
         if let Some(line) = crate::narrate::failure::line(&event, offered) {
             let voice = voice.clone();
             tokio::spawn(async move { voice.finish(&line).await });
+        }
+        // After the retry offer above, so a report is never offered with it.
+        if let Some(r) = &reporter {
+            r.on_event(&event);
         }
         if let Some(hub) = &hub {
             hub.on_event(&event).await;
@@ -93,6 +98,12 @@ pub(super) async fn fan_out(
             break;
         }
     }
+}
+
+/// What follows a turn's end: the retry offer, then the problem reporter.
+pub(super) struct After {
+    pub retry: Option<Retry>,
+    pub reporter: Option<Arc<crate::report::Reporter>>,
 }
 
 /// The retry offer after a request runs out of steps, and how long it stays open.

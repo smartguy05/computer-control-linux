@@ -52,8 +52,9 @@ impl RunMarker {
         self.write(PANICKED);
     }
 
-    /// This run is ending cleanly.
-    pub fn end(self) {
+    /// This run is ending cleanly (the marker is removed; later calls to
+    /// [`panicked`](Self::panicked) write it again).
+    pub fn end(&self) {
         let _ = std::fs::remove_file(&self.path);
     }
 

@@ -29,6 +29,7 @@ pub(super) struct Loop {
     pub voice: Arc<Voice>,
     pub hub: Option<Arc<Hub>>,
     pub reminders: Option<Arc<Reminders>>,
+    pub reporter: Option<Arc<crate::report::Reporter>>,
 }
 
 impl Loop {
@@ -51,6 +52,7 @@ impl Loop {
             voice,
             hub,
             reminders,
+            reporter,
         } = self;
         loop {
             let command = tokio::select! {
@@ -83,6 +85,11 @@ impl Loop {
                     let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
                 }
                 UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),
+                UiCommand::Card { id, button } if crate::report::owns_card(id) => {
+                    if let Some(r) = &reporter {
+                        r.card(id, &button);
+                    }
+                }
                 UiCommand::Card { id, button } if Reminders::owns(id) => {
                     if let Some(r) = reminders.clone() {
                         tokio::spawn(async move { r.card(id, &button).await });

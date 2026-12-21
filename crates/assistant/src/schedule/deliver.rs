@@ -152,6 +152,15 @@ impl Reminders {
         });
     }
 
+    /// Whether a reminder was just delivered and may still be answered
+    /// ("snooze", "done"): nothing else should be asked meanwhile.
+    pub fn is_delivering(&self) -> bool {
+        self.last
+            .lock()
+            .unwrap()
+            .is_some_and(|(at, _)| at.elapsed() <= ANSWER_FOR)
+    }
+
     /// "Snooze" or "done" right after a reminder. Returns true if that is what it was.
     pub fn intercept(&self, text: &str) -> bool {
         let Some((at, id)) = *self.last.lock().unwrap() else {

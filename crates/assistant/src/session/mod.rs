@@ -13,7 +13,7 @@ mod approvals;
 mod commands;
 mod events;
 mod intercept;
-mod retry;
+pub(crate) mod retry;
 
 use crate::background::Hub;
 use crate::memory::Learner;
@@ -137,6 +137,25 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
             Err(e) => tracing::info!("no stronger model for retries: {e}"),
         }
     }
+    // Problem reports (`[report]`, off by default): none is built otherwise.
+    let reporter = reporter(&cfg, &parts, &voice, &ui, notifier.clone());
+    if let Some(r) = &reporter {
+        let (reminders, offer) = (reminders.as_ref().map(Arc::downgrade), offer.clone());
+        r.watch(Arc::new(move || crate::report::Elsewhere {
+            reminder: reminders
+                .as_ref()
+                .and_then(|r| r.upgrade())
+                .is_some_and(|r| r.is_delivering()),
+            retry_open: offer.is_open(),
+        }));
+        let weak = Arc::downgrade(r);
+        voice.on_not_caught(Arc::new(move || {
+            if let Some(r) = weak.upgrade() {
+                r.not_caught();
+            }
+        }));
+        r.start(parts.crashed);
+    }
     coordinator.set_interceptor(intercept::interceptor(
         hub.as_ref(),
         reminders.as_ref(),
@@ -147,6 +166,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
             offer: offer.clone(),
             coordinator: Arc::downgrade(&coordinator),
         },
+        reporter.clone(),
     ));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
     {
@@ -211,10 +231,13 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         hub.clone(),
         learner,
         cfg.background.announce,
-        coordinator.has_strong_model().then(|| events::Retry {
-            offer,
-            open: std::time::Duration::from_millis(cfg.voice.follow_up_ms.into()),
-        }),
+        events::After {
+            retry: coordinator.has_strong_model().then(|| events::Retry {
+                offer,
+                open: std::time::Duration::from_millis(cfg.voice.follow_up_ms.into()),
+            }),
+            reporter: reporter.clone(),
+        },
     ));
 
     commands::Loop {
@@ -230,7 +253,41 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         voice,
         hub,
         reminders,
+        reporter,
     }
     .run(cmd_rx, req_rx)
     .await;
+}
+
+/// The problem reporter when `report.enabled`: its questions aloud when there
+/// is a voice (whatever `control.approve_by` says: this sends data off the
+/// machine), else on a card.
+fn reporter(
+    cfg: &Config,
+    parts: &Parts,
+    voice: &Arc<Voice>,
+    ui: &async_channel::Sender<UiEvent>,
+    notifier: Option<Arc<dyn Notifier>>,
+) -> Option<Arc<crate::report::Reporter>> {
+    use crate::approve::{Hearing, Rules, VoiceHearing};
+    if !crate::report::wanted(cfg) {
+        return None;
+    }
+    let hearing: Option<Arc<dyn Hearing>> = parts.hearing.clone().or_else(|| {
+        (cfg.voice.mode == cc_core::config::VoiceMode::Pipeline)
+            .then(|| Arc::new(VoiceHearing::new(voice.clone())) as Arc<dyn Hearing>)
+    });
+    let rules = Rules {
+        wake: voice.wake_phrase().map(str::to_string),
+        ..Rules::from_config(&cfg.control)
+    };
+    let consent = crate::report::Consent::new(
+        hearing,
+        rules,
+        voice.floor(),
+        voice.clone(),
+        ui.clone(),
+        notifier,
+    );
+    crate::report::Reporter::new(cfg, parts, consent)
 }
