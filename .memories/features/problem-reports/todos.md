@@ -2,7 +2,6 @@
 
 > Open work for phase G (2026-12-21, after the green implementation).
 
-- [ ] Windows VM: run cc-core, cc-assistant, cc-providers tests there (not done in the implement step).
 - [ ] Try on a real desktop by voice: the offer after two failures, "report a problem", the picture
       question, the outbox after unplugging the network (never against the real GitHub API in tests;
       a manual try needs the helper's own private repo and token).

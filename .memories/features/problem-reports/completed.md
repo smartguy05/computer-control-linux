@@ -15,3 +15,5 @@
   yes; `agree` accepts Stop/Unheard; the first answer ignored; the picture answer ignored; the
   model's reply text fed to `Reporter::intercept`; the complaint not intercepted; Stop counted as
   a failure; the cool-down off; the daily cap off by one.
+- 2026-12-21: cc-core, cc-providers and cc-assistant tests green on the Windows VM (C:\src\reports,
+  own CARGO_TARGET_DIR, over ssh, no desktop session, no audio).
