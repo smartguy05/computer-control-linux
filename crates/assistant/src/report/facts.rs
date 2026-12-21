@@ -40,17 +40,29 @@ pub(crate) fn facts(
     }
 }
 
-/// What to keep out of a report for the hidden apps `ids` (desktop IDs, or
-/// `.lnk`/exe names on Windows): each ID and its last part
-/// ("org.signal.Signal" → also "signal"), case ignored by the builder.
+/// File endings that are not part of an app's name.
+const SUFFIXES: [&str; 5] = [".desktop", ".lnk", ".exe", ".appref-ms", ".url"];
+
+/// What to keep out of a report for the hidden apps `ids`: desktop IDs on
+/// Linux; `.lnk`/`.exe` names, paths and AUMIDs (`Vendor.App_hash!Entry`) on
+/// Windows. Each ID without its file ending, and its app name
+/// ("org.signal.Signal" → also "Signal"; "Bitwarden.lnk" → "Bitwarden";
+/// "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" → also
+/// "WindowsCalculator"), case ignored by the builder.
 pub(crate) fn hidden_names(ids: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for id in ids {
-        let id = id.trim();
-        let id = id.strip_suffix(".desktop").unwrap_or(id);
-        let id = id.strip_suffix(".exe").unwrap_or(id);
-        let last = id.rsplit(['.', '\\', '/']).next().unwrap_or(id);
-        for name in [id, last] {
+        let id = without_suffix(id.trim());
+        // A path: its file name.
+        let file = id.rsplit(['\\', '/']).next().unwrap_or(id);
+        let file = without_suffix(file);
+        // An AUMID: the package family's name, without its publisher hash.
+        let base = match file.split_once('!') {
+            Some((family, _)) => family.split('_').next().unwrap_or(family),
+            None => file,
+        };
+        let last = base.rsplit('.').next().unwrap_or(base);
+        for name in [id, base, last] {
             if name.chars().count() >= 3
                 && !out.iter().any(|o: &String| o.eq_ignore_ascii_case(name))
             {
@@ -59,6 +71,17 @@ pub(crate) fn hidden_names(ids: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// `name` without a file ending in [`SUFFIXES`] (case ignored).
+fn without_suffix(name: &str) -> &str {
+    for suffix in SUFFIXES {
+        let cut = name.len().saturating_sub(suffix.len());
+        if cut > 0 && name.is_char_boundary(cut) && name[cut..].eq_ignore_ascii_case(suffix) {
+            return &name[..cut];
+        }
+    }
+    name
 }
 
 /// This computer's name: `COMPUTERNAME` (Windows), `HOSTNAME`, `/etc/hostname`.
@@ -109,5 +132,39 @@ mod tests {
     fn hidden_apps_are_named_by_id_and_by_their_last_part() {
         let names = hidden_names(&["org.signal.Signal".into(), "keepassxc.desktop".into()]);
         assert_eq!(names, ["org.signal.Signal", "Signal", "keepassxc"]);
+    }
+
+    #[test]
+    fn windows_names_give_the_app_name() {
+        let names = hidden_names(&["Bitwarden.lnk".into()]);
+        assert_eq!(names, ["Bitwarden"], "no bare \"lnk\"");
+        let names = hidden_names(&["C:\\Program Files\\KeePass\\KeePass.exe".into()]);
+        assert!(names.iter().any(|n| n == "KeePass"), "{names:?}");
+        assert!(
+            !names.iter().any(|n| n.eq_ignore_ascii_case("exe")),
+            "{names:?}"
+        );
+        let names = hidden_names(&[
+            "8bitSolutionsLLC.bitwardendesktop_h4e712dmw3xyy!bitwardendesktop".into(),
+        ]);
+        assert!(names.iter().any(|n| n == "bitwardendesktop"), "{names:?}");
+        assert!(
+            !names.iter().any(|n| n.contains('!') && n.len() < 20),
+            "{names:?}"
+        );
+        let names = hidden_names(&["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()]);
+        assert!(names.iter().any(|n| n == "WindowsCalculator"), "{names:?}");
+        assert!(
+            !names.iter().any(|n| n == "App"),
+            "a generic entry point is no name: {names:?}"
+        );
+        assert_eq!(
+            hidden_names(&["Bänk€".into()]),
+            ["Bänk€"],
+            "no panic on other letters"
+        );
+        let names = hidden_names(&["signal-desktop.desktop".into(), "Signal.LNK".into()]);
+        assert!(names.iter().any(|n| n == "signal-desktop"), "{names:?}");
+        assert!(names.iter().any(|n| n == "Signal"), "{names:?}");
     }
 }
