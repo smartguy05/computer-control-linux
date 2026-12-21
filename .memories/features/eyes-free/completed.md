@@ -13,3 +13,7 @@
   "still working" counts silence from the end of speech, questions and his own words, and ends on
   Stop; the working tone is held back only by speech; `StepPlan` in `AgentEvent::Planned` decides
   announcements; steps wait for their announcement (`narrate/cue.rs`, `Confirmer::before_input`).
+- 2026-12-21: Plan-owner fixes. New sounds opt-in: `voice.state_cues` (off by default, on in the
+  profile) for heard/working/failed, the Stop key's stopped tone and "still working"; a default-config
+  session test records nothing new. Step announcements only for the primary worker. Unknown profile
+  names list the valid ones; a misplaced `profile` key is a warning (config, doctor, log).

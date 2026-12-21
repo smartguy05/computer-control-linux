@@ -209,14 +209,16 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   lines if it is slow (4 s) or off-script. `voice.greet` turns it off.
 - `gate.rs`: the pure, tested decisions (wake vs follow-up, noise, name stripping).
 - `state.rs`: `Voice::chime(Tone)` is the one way a state tone plays (`cc_audio::tones`, at `cue_volume`,
-  none with `voice.cues = false`); with each spoken line it is told to `Parts::sounds` (`sound.rs`,
+  none with `voice.cues = false`; `heard`, `working` and `failed` only with `voice.state_cues`, which the
+  eyes-free profile turns on and is off by default, so an install without it sounds as before); with each spoken line it is told to `Parts::sounds` (`sound.rs`,
   `RecordingSounds` in tests, so tones and lines are checked without a speaker). The moments:
   `listening` (Talk, a pause after the name), `heard` (an utterance accepted, `listen.rs`,
   `follow_up.rs`), `working` (a foreground `Started`, once, only when no speech is playing: a tone
   still queued, such as `heard`, does not hold it back; it plays after it, `working.rs`), `waiting` (a spoken question listens), `done` (didn't catch that), `failed` (a
   foreground failure, just before its spoken line, `session/events.rs`), `stopped` (once per stop:
-  `StopAll` and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one).
-- `still.rs` + `working.rs`: "Still working on it." after 6 s of silence in a foreground turn, then at
+  `StopAll` and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one; the Stop key's
+  only with `voice.state_cues`, `stop_key_cue`).
+- `still.rs` + `working.rs` (both only with `voice.state_cues`): "Still working on it." after 6 s of silence in a foreground turn, then at
   most every 20 s (`Patience`); never over speech, a spoken question (asked aloud, it counts as a line),
   a card waiting or the user speaking (a command or follow-up being recorded), and the silence is
   counted from when those end. Stop ends the timer (a cancelled turn may still wait for its model). `idle.rs`: the
@@ -247,7 +249,10 @@ and the step waits for the longer of the pause and the announcement's start, at 
 reads the file to a TOML table, lays it over the profile's table (tables merge, the file's values win,
 `confirm_each_step` in the file keeps the profile's `confirm` out) and only then deserializes. It never
 touches `silence_ms` or `long_pause_ms`; `turn_check = "if_key"` is resolved by the voice
-(`TurnCheck::wanted`). `<app> config --show` prints the result (`config::describe`). It also sets
+(`TurnCheck::wanted`). `<app> config --show` prints the result (`config::describe`). An unknown name
+is a config error that lists the names; a `profile` key inside a table (written below a `[section]`)
+does nothing, as before, but becomes a `Config::warnings` entry that `config`, `doctor` and the log at
+start show. Step announcements are for the primary assistant only (`narrate/mod.rs`). It also sets
 `voice.describe_for_listening`, which adds `prompt/templates/listener.md` to the desktop prompts.
 See [EYES_FREE.md](EYES_FREE.md).
 

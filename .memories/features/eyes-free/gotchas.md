@@ -24,3 +24,11 @@
   that ends early (cancel) leaves cues behind; they are cleared on the worker's next Started/Finished.
 - `Speaker::is_playing` is true while a tone is queued: never use `is_speaking` to mean "speech is
   playing" for tone decisions; read `talking`.
+- Principle: an install WITHOUT `profile` must make the same sounds and spoken lines as before the
+  phase. Anything new that is heard goes behind a key the profile sets (`voice.state_cues`), never
+  on by default; `session_default_sounds.rs` fails when a new default sound sneaks in.
+- Spoken adjustments ("talk slower", "say that again") are still intercepted with or without the
+  profile (they answer only those whole utterances; documented in EYES_FREE.md). Raised with the plan
+  owner as an open question: gate them behind the profile if a default install must not change at all.
+- Never `deny_unknown_fields` on the config: old files with stray keys must keep parsing. Warn instead
+  (`Config::warnings`).

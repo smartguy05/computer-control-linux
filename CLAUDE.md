@@ -152,9 +152,16 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
 
 - **Eyes-free** (`profile = "eyes_free"`, opt-in, `docs/EYES_FREE.md`): `config::parse` lays the file
   over the profile's TOML table, so anything the file sets wins; it never lowers `silence_ms`/`long_pause_ms`.
-  State tones go through `Voice::chime(Tone)` (one switch, `voice.cues`) and, with every spoken line, to
-  `Parts::sounds` (`RecordingSounds` in `tests/session_eyes_free.rs`). With `voice.narrate_steps` the narrator
-  announces each on-screen step (`narrate/steps.rs`) the agent runs unasked (`AgentEvent::Planned`'s `StepPlan`), and
+  An unknown profile name is a `CoreError::Config` listing the names; a `profile` key inside a table is ignored
+  as before but lands in `Config::warnings` (`#[serde(skip)]`), shown by `config`, `config --show`, `doctor` and
+  one log line at session start (no `deny_unknown_fields`: old files must keep parsing).
+  Tones go through `Voice::chime(Tone)` (`voice.cues` silences all) and, with every spoken line, to
+  `Parts::sounds` (`RecordingSounds`). **New sounds are opt-in**: `voice.state_cues` (default false, the profile
+  sets it) gates the heard/working/failed tones (`Tone::tells_state`), the Stop key's stopped tone
+  (`Voice::stop_key_cue`) and "Still working on it."; without it an install makes exactly the sounds and lines it
+  made before the phase (`tests/session_default_sounds.rs`). With `voice.narrate_steps` the narrator
+  announces each on-screen step (`narrate/steps.rs`) the primary assistant (worker 0 only: never an extra or
+  background worker) runs unasked (`AgentEvent::Planned`'s `StepPlan`), and
   the step waits for it to start (`Confirmer::before_input`, `narrate/cue.rs`, at most 2 s).
   Spoken adjustments (`voice/adjust.rs`, session only) are taken by the interceptor after the spoken questions,
   never while one is open. `voice.describe_for_listening` adds `prompt/templates/listener.md` (request-independent);

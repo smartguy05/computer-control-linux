@@ -6,7 +6,8 @@ is meant to be used by voice alone.
 
 ## The one switch
 
-Add this line at the very top of the config file (`cclinux config` prints where the file is):
+Add this line at the very top of the config file, above every `[section]` (`cclinux config`
+prints where the file is):
 
 ```toml
 profile = "eyes_free"
@@ -14,6 +15,11 @@ profile = "eyes_free"
 
 Then restart the assistant. `cclinux config --show` prints every setting in effect, with the
 profile's values filled in, and says the profile is on.
+
+Written below a `[section]` line (for example at the end of the file, after `[ui]`), the line
+belongs to that section and does nothing: `cclinux config` and `cclinux doctor` then warn
+"`profile` under [ui] does nothing". A misspelt name ("eyesfree") stops the assistant from
+starting with a message that lists the names there are.
 
 The profile only fills in settings the file does not set. Anything you write in the file yourself
 still wins. For example, this keeps everything else but turns the wake word off:
@@ -25,7 +31,9 @@ profile = "eyes_free"
 wake = false
 ```
 
-Without the line, nothing changes. A new install still has every safety setting off.
+Without the line, nothing changes: the same sounds and spoken lines as before, and every safety
+setting off. The new sounds and "Still working on it." come from `voice.state_cues`, which the
+profile turns on; without the profile you can set it alone.
 
 ## What it turns on
 
@@ -38,6 +46,7 @@ Without the line, nothing changes. A new install still has every safety setting 
 | `voice.tts`, `tts_style` | `openai`, "calm, clear, unhurried" | A natural voice. Without an OpenAI key or offline, piper, then the system voice. |
 | `voice.speech_rate` | 0.9 | A little slower than normal. |
 | `voice.cue_volume` | 1.5 | The state sounds are easier to hear. |
+| `voice.state_cues` | on | The heard, working, failed and stopped sounds and "Still working on it." below. |
 | `voice.narrate`, `narrate_steps` | on | He hears what is happening, including each step on screen ("Clicking Reply."). |
 | `voice.describe_for_listening` | on | The screen is described for someone who cannot see it: the most important thing first, no positions or colours, short sentences. |
 | `control.screen_context`, `allow_actions` | on | The assistant can see the screen and act on it. |
@@ -57,18 +66,20 @@ that long with nothing said or done, the assistant says "Say 'Juniper' when you 
 | It took what he said | A short "heard" sound. |
 | It started working | A "working" sound, once (not when it is already talking). |
 | It works for a while with nothing to say | "Still working on it." after about 6 seconds of quiet, then at most every 20 seconds. Never while he is talking or a question is open, and not after Stop. |
-| Each step on screen | A short line before it: "Clicking Reply.", "Typing.", "Scrolling down.", "Opening Mail." The step waits (up to 2 seconds) for the line to start. Never what is typed, and never numbers or positions. |
+| Each step on screen (the task he is waiting for; never a background task's steps) | A short line before it: "Clicking Reply.", "Typing.", "Scrolling down.", "Opening Mail." The step waits (up to 2 seconds) for the line to start. Never what is typed, and never numbers or positions. |
 | A step needs his OK | The question aloud ("Should I send the email to Sarah?"), then a "waiting" sound: answer yes or no. A purchase needs its own word: "yes, buy it". |
 | Something went wrong | A "failed" sound, then what went wrong in words. |
 | Stop took effect (the Stop key, or "stop" said to a question) | A "stopped" sound, once. |
 | It did not catch what he said | A low note, and "I didn't catch that" in the panel. |
 
-To silence every one of these sounds (the words stay), set `voice.cues = false`.
+To silence every one of these sounds (the words stay), set `voice.cues = false`. To keep only the
+sounds an install has without the profile (listening, the low note, and a spoken question's
+waiting sound and the stopped sound after "stop" to it), set `voice.state_cues = false`: that also ends "Still working on it.".
 
 ## Voice commands that need no model
 
-These are answered at once. They last until the assistant is restarted (the config file is not
-changed):
+These are answered at once, with or without the profile. They last until the assistant is
+restarted (the config file is not changed):
 
 - "Talk slower", "slower", "speak more slowly", "slow down"; "faster", "talk faster".
 - "Louder", "speak up"; "quieter", "not so loud" (within safe limits, never silent).

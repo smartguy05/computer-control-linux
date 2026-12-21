@@ -7,8 +7,11 @@
 # It turns on: the wake word and greeting, spoken approvals (control.approve_by = "voice",
 # confirm = "risky", pace = "guided"), screen_context and allow_actions, memory.learn,
 # the OpenAI voice with a calm style at speech_rate 0.9, narrate_steps, describe_for_listening,
-# louder cues (1.5), turn_check = "if_key", and ui.big_key = "Scroll_Lock" (scale 2.0,
+# louder cues (1.5) and state_cues (the heard, working, failed and stopped sounds and
+# "Still working on it."), turn_check = "if_key", and ui.big_key = "Scroll_Lock" (scale 2.0,
 # high_contrast for platforms that use them). It never shortens silence_ms or long_pause_ms.
+# Without the line nothing changes. Keep it here, above every [section]: below one it
+# belongs to that section and does nothing (`cclinux config` and `cclinux doctor` warn).
 # `cclinux config --show` prints the resolved settings.
 # profile = "eyes_free"
 
@@ -52,7 +55,8 @@ follow_up_ms = 30000            # after a reply or a silent action, listen this 
 follow_up_check_ms = 3000       # each follow-up is checked ("was that for me?"); accept it if the check takes longer
 greet = true                    # say a short hello naming the wake word at startup
 cue_volume = 1.0                # soft "listening" tock (only when you pause after the name); 0 = none, up to 2
-cues = true                     # play the state sounds (listening, heard, working, waiting, done, failed, stopped)
+cues = true                     # play sounds at all (listening, "didn't catch that", the spoken approvals' waiting/stopped); false = none
+state_cues = false              # also the heard, working, failed and Stop-key sounds, and "Still working on it." in a long silence
 speech_rate = 1.0               # 0.5 to 2.0; "talk slower" / "faster" change it for this session only
 narrate_steps = false           # announce each on-screen step before it runs ("Clicking Reply.")
 describe_for_listening = false  # describe the screen for someone who cannot see it (no coordinates or colours)

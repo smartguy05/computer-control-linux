@@ -314,6 +314,7 @@ mod example_tests {
             "narrate_steps",
             "describe_for_listening",
             "cues",
+            "state_cues",
             "idle_reminder_minutes",
             "big_key",
             "stop_hotkey",

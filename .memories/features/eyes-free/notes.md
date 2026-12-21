@@ -8,7 +8,10 @@ Helper-facing doc: `docs/EYES_FREE.md`.
   `toml::Table`, merges it over the profile's table (tables merge, file values win), then deserializes.
   "Set in the file" is decided on the text, so `wake = false` or a value equal to the default wins.
   A file's `confirm_each_step` without `confirm` removes the profile's `confirm`. `load_from` uses it.
-  `describe(&Config)` = `<app> config --show` (a `#` comment naming the profile, then TOML).
+  `describe(&Config)` = `<app> config --show` (`# Warning:` lines, a `#` comment naming the profile, then TOML).
+  Unknown name: `Profile::named` errors listing `Profile::ALL`. A `profile` key in any table (TOML puts
+  a line after `[ui]` there) is ignored as before but pushed to `Config::warnings` (`#[serde(skip)]`):
+  printed by `config`, `config --show`, `doctor`, and `tracing::warn!` once in `session::run`.
 - The profile leaves `silence_ms`/`long_pause_ms` alone (never shortened). `turn_check = "if_key"`:
   `TurnCheck {Off, On, IfKey}` written `false | true | "if_key"`; `TurnCheck::wanted(has_key)` in
   `assistant/src/voice/mod.rs::turn_judge` (IfKey without a key is quietly off; On warns).
@@ -23,7 +26,11 @@ Helper-facing doc: `docs/EYES_FREE.md`.
 - Engine chain: `voice/engines.rs::plan` → OpenAI (chosen + key), piper, `system_voice_at` (espeak-ng /
   OneCore).
 - Tones: `voice/state.rs::Voice::chime(Tone)` is the only way a state tone plays; `voice.cues = false`
-  or `cue_volume = 0` silences all. Each tone and each spoken line is told to `Parts::sounds`
+  or `cue_volume = 0` silences all. `voice.state_cues` (default false; the profile sets it) gates what
+  this phase added: `Tone::tells_state` (heard, working, failed), the Stop key's stopped tone
+  (`Voice::stop_key_cue`; a spoken stop to a question always played it) and "still working"
+  (`turn_started` returns early). Without it a default install sounds exactly as at a58e984
+  (`tests/session_default_sounds.rs`). Each tone and each spoken line is told to `Parts::sounds`
   (`voice/sound.rs`). Moments: Heard (`listen.rs`, `follow_up.rs`), Working (foreground `Started`, if
   not speaking, `working.rs`), Failed (`session/events.rs`, before the failure line), Stopped (`StopAll`
   and a spoken stop; `stopped_cue` dedupes within 2 s), Waiting (approvals), Listening/Done (as before).
@@ -40,7 +47,8 @@ Helper-facing doc: `docs/EYES_FREE.md`.
   "Shorter answers" sets `Parts::note` (`note.rs`, a `TurnContext` wrapper adding a line to the user
   message's matches), never the system prompt. Gain scales playback in `speak.rs` (0.25–2.0).
 - Step announcements: `narrate/steps.rs` (`step_line`, `StepPacer` 1.5 s and drop while speaking) used
-  by `Narrator::with_steps()`; only `StepPlan::Runs` input steps (the agent's `plan` in
+  by `Narrator::with_steps()`, for worker 0 only (`PRIMARY` in `narrate/mod.rs`: never an extra
+  assistant's steps; background ones never reach `planned`), so the one pacer is the primary's; only `StepPlan::Runs` input steps (the agent's `plan` in
   `AgentEvent::Planned`, `session/input.rs::plan`); the model's first `say` replaces the first
   announcement. Spoken with `Voice::announce(line, started)` (not gated by `voice.narrate`); the step
   waits in `Confirmer::before_input` on `narrate/cue.rs` (`StepCues`, one cue per unasked input step,
