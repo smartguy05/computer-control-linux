@@ -63,7 +63,8 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
   (`IAcousticEchoCancellationControl`, reference = the default speaker). Whether it took is
   `MicHub::os_echo_cancel()` (always false on Linux). That holds only for the default speaker: with a
   configured `voice.output_device`, ask `MicHub::os_echo_cancel_for(device)`, which is then false. When
-  false, talking over the assistant must use the keyword-only fallback. The read loop
+  false, talking over the assistant must use the keyword-only fallback. The voice logs which it is when
+  the microphone opens (`voice/echo.rs`) and keeps it (`Voice::os_echo_cancel`). The read loop
   (`audio/io/wasapi/pump.rs`) drains after every wait, so an unplugged mic ends the thread and closes
   the chunk channel. Software echo cancellation would sit in that seam (not built).
 - UI ⇄ runtime: `async_channel` with `UiEvent` (to the UI) and `UiCommand` (from the UI).
@@ -166,11 +167,13 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
 with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → WAV → `whisper-cli` →
-text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` on every
-platform for now (`tts::system_voice()`, espeak-ng or the Windows OneCore voice, exists in cc-audio, but the
-app does not use it yet: a later phase wires it so a Windows build ends the chain with OneCore; see
-`.memories/features/audio-windows/todos.md`) →
-speaker. Stop, `Esc Esc` or the wake word interrupt it at once.
+text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → system voice)`
+(`voice/engines.rs::plan`; the system voice is `tts::system_voice_at`: espeak-ng on Linux, OneCore on
+Windows) → speaker. Stop, `Esc Esc` or the wake word interrupt it at once. Every engine reads one shared
+`SpeechRate` (`voice.speech_rate`, `cc_core::traits::rate`) when it starts a line: piper's
+`--length_scale` (1/rate), espeak-ng's `-s` (175 × rate), OneCore's rate (`tts::onecore::AtRate`), and
+for the OpenAI voice, which has no rate parameter, words in its instructions (`realtime/openai/pace.rs`;
+a changed rate opens a fresh socket). At 1.0 nothing extra is passed.
 
 With `voice.stream_replies` (default on) the answer starts before the model has finished writing it:
 ```text
@@ -201,6 +204,40 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
 - `greet.rs`: at startup the model writes a one-line hello that names the wake word. There are stock
   lines if it is slow (4 s) or off-script. `voice.greet` turns it off.
 - `gate.rs`: the pure, tested decisions (wake vs follow-up, noise, name stripping).
+- `state.rs`: `Voice::chime(Tone)` is the one way a state tone plays (`cc_audio::tones`, at `cue_volume`,
+  none with `voice.cues = false`); with each spoken line it is told to `Parts::sounds` (`sound.rs`,
+  `RecordingSounds` in tests, so tones and lines are checked without a speaker). The moments:
+  `listening` (Talk, a pause after the name), `heard` (an utterance accepted, `listen.rs`,
+  `follow_up.rs`), `working` (a foreground `Started`, once, only when nothing is being said,
+  `working.rs`), `waiting` (a spoken question listens), `done` (didn't catch that), `failed` (a
+  foreground failure, just before its spoken line, `session/events.rs`), `stopped` (once per stop:
+  `StopAll` and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one).
+- `still.rs` + `working.rs`: "Still working on it." after 6 s of silence in a foreground turn, then at
+  most every 20 s (`Patience`); never over speech, a spoken question or a card waiting. `idle.rs`: the
+  optional wake-word reminder (`voice.idle_reminder_minutes`, 0 = off).
+- `adjust.rs` (pure phrase table) + `tune.rs`: "talk slower", "faster", "louder", "quieter", "say that
+  again", "shorter answers", answered by `session/intercept.rs` after the spoken questions, the retry
+  offer and reports, with no model call. Session only: the rate goes to the shared `SpeechRate`, the
+  gain scales playback (0.25 to 2.0), "shorter answers" goes into the user message of later requests
+  (`note.rs`, `Parts::note`), never the system prompt.
+- `echo.rs`: one start-up line saying whether the OS cancels echo for the speaker in use
+  (`Voice::os_echo_cancel`); nothing depends on it yet.
+
+With `voice.narrate_steps` the narrator (`narrate/`, the one narration path) also announces each
+on-screen step before it runs (`narrate/steps.rs::step_line`: "Clicking Reply.", "Typing.", "Scrolling
+down.", "Opening Mail."): from the step's message with secrets redacted, never the typed text or numbers
+that may be coordinates, at most 8 words. Steps the confirm policy asks about stay silent (the question
+says it); the model's first `say` replaces the first announcement; `StepPacer` drops an announcement
+less than 1.5 s after the last or while the voice is still talking. The agent does not wait for it, so
+under `pace = "guided"` it plays during the pause before input.
+
+`profile = "eyes_free"` (`core/src/config/profile.rs`) is one switch for a listener: `config::parse`
+reads the file to a TOML table, lays it over the profile's table (tables merge, the file's values win,
+`confirm_each_step` in the file keeps the profile's `confirm` out) and only then deserializes. It never
+touches `silence_ms` or `long_pause_ms`; `turn_check = "if_key"` is resolved by the voice
+(`TurnCheck::wanted`). `<app> config --show` prints the result (`config::describe`). It also sets
+`voice.describe_for_listening`, which adds `prompt/templates/listener.md` to the desktop prompts.
+See [EYES_FREE.md](EYES_FREE.md).
 
 ## Approvals and spoken approvals
 
@@ -393,7 +430,7 @@ retry offer declined, "I didn't catch that", last run crashed ────┘   
 
 | Path | What |
 |---|---|
-| `~/.config/cclinux/config.toml` | settings (no secrets) |
+| `~/.config/cclinux/config.toml` | settings (no secrets); `CCLINUX_CONFIG` names another file |
 | GNOME keyring, service `cclinux` | API keys, and the `github` token for problem reports |
 | `~/.local/share/cclinux/reports/` | problem reports waiting to be sent, and the day's count (private) |
 | `~/.local/share/cclinux/run-marker` | with reports on: whether the last run crashed |

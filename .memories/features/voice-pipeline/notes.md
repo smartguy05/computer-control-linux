@@ -90,3 +90,4 @@
   `io/cpal_mic.rs`. `MicHub::os_echo_cancel()` is always false here. Windows details: `features/audio-windows/`.
 - `tts::system_voice()` is the platform's last voice (espeak-ng here). The app still builds its own chain.
 - State sounds `tones::{heard, working, waiting, failed}` and `stopped` exist but are not played yet.
+- 2026-12-21 (C7): tones go through `Voice::chime(Tone)` (`voice/state.rs`), lines and tones are told to `Parts::sounds`; spoken adjustments, "still working", step announcements: see `../eyes-free/notes.md`.

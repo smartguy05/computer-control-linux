@@ -56,7 +56,14 @@ background task in the terminal (`<app> ask --background`).
   listens), spoken approvals' audio
   (`approval`), follow-ups (`follow_up`, `intent`), replies (`speak`,
   `stream`), cues, the startup hello (`greet`), pure decisions (`gate`), the turn check (`hear`, `turn`)
-  and live sessions (`live`).
+  and live sessions (`live`). The reply voices in order (`engines::plan`, ending in the system voice).
+  State tones through `Voice::chime` (`state`), told with every spoken line to `Parts::sounds`
+  (`sound`: `Sounds`, `RecordingSounds` for tests). "Still working on it." (`still`, `working`), the
+  idle reminder (`idle`), spoken adjustments ("talk slower", "say that again": `adjust` is the pure
+  phrase table, `tune` applies them for the session), the echo-cancel start-up line (`echo`).
+- `narrate/`: the one narration path: out-of-sight work, failures (`failure`) and, with
+  `voice.narrate_steps`, each on-screen step (`steps`: `step_line`, `StepPacer`). `note.rs`: the line
+  "shorter answers" adds to later user messages (`Parts::note`).
 - `overlay/`: `forward`, `apply` and `bridge/`, the pure `UiEvent` to `Call` mapping (`agent.rs`: an
   agent's events, including shapes and pictures).
 - `approve/`: spoken approvals (SPEC §4): `wanted` (card / voice / both, live falls back to the card),
@@ -69,7 +76,7 @@ background task in the terminal (`<app> ask --background`).
 - `background/`: background tasks (`Hub`), hand-off cards and their buttons.
 - `memory/`: learning from the user's words (`learn`), notes on longer tasks (`howto`), `turns`.
 - `schedule/`: finds what is due (`runner`), delivers it (`deliver`), "snooze" / "done" (`phrases`).
-- `narrate.rs`, `confirm/` (`UiConfirmer` and its raceable `Card`s, `TerminalConfirmer`), `privacy.rs` (the pill's menu).
+- `confirm/` (`UiConfirmer` and its raceable `Card`s, `TerminalConfirmer`), `privacy.rs` (the pill's menu).
 
 User-facing hints name the running app through `cc_core::app::current()`, never `cclinux`. Errors are
 `cc_core::CoreError`. Test: `cargo test -p cc-assistant` (`tests/turn.rs` runs a demo turn with no

@@ -147,3 +147,4 @@
   artefacts and timeouts are Skip, not retried; the explicit re-ask uses no retry, and a second bare yes
   is Skip; Repeat/Explain (and a cut-off question) use no retry but are capped together; while a
   question is asked the interceptor holds back anything submitted except a stop; a background "stop" is `Decision::Stop` for that step.
+- 2026-12-21 (C7): spoken adjustments ("talk slower", `voice/adjust.rs`) sit in the interceptor after the floor check: never taken while a question is asked (`tests/session_voice_commands.rs`). A spoken stop and StopAll share one stopped tone (`stopped_cue` dedupes). See `../eyes-free/`.

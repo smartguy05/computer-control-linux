@@ -1,0 +1,46 @@
+# Eyes-free profile (phase C7, SPEC §3, §5.1–§5.4)
+
+For a user who hears and speaks well but cannot read the screen. One switch: `profile = "eyes_free"`.
+Helper-facing doc: `docs/EYES_FREE.md`.
+
+## How it works
+- `core/src/config/profile.rs`: `defaults(Profile)` is a TOML table; `parse(text)` reads the file to a
+  `toml::Table`, merges it over the profile's table (tables merge, file values win), then deserializes.
+  "Set in the file" is decided on the text, so `wake = false` or a value equal to the default wins.
+  A file's `confirm_each_step` without `confirm` removes the profile's `confirm`. `load_from` uses it.
+  `describe(&Config)` = `<app> config --show` (a `#` comment naming the profile, then TOML).
+- The profile leaves `silence_ms`/`long_pause_ms` alone (never shortened). `turn_check = "if_key"`:
+  `TurnCheck {Off, On, IfKey}` written `false | true | "if_key"`; `TurnCheck::wanted(has_key)` in
+  `assistant/src/voice/mod.rs::turn_judge` (IfKey without a key is quietly off; On warns).
+- `config_path()` honours `<PREFIX>_CONFIG` (`config_path_from`, pure; blank = default; `~/` expanded).
+- New keys: `voice.{speech_rate, narrate_steps, cues, describe_for_listening, idle_reminder_minutes}`,
+  `ui.{stop_hotkey ("<Super><Alt>Escape"), big_key (""), scale (1.0), high_contrast (false)}`.
+  cclinux does not read `big_key`, `scale`, `high_contrast` (the Windows binary does).
+- Speech rate: `cc_core::traits::SpeechRate` (shared atomic, 0.5–2.0, NaN/inf = 1.0). Voice and every
+  engine hold a clone: piper `--length_scale` 1/rate, espeak-ng `-s` 175×rate, OneCore via
+  `tts::onecore::AtRate`, OpenAI voice via words in the instructions (`realtime/openai/pace.rs`; a new
+  rate reconnects so the session.update carries it). At 1.0 no extra argument: Linux unchanged.
+- Engine chain: `voice/engines.rs::plan` → OpenAI (chosen + key), piper, `system_voice_at` (espeak-ng /
+  OneCore).
+- Tones: `voice/state.rs::Voice::chime(Tone)` is the only way a state tone plays; `voice.cues = false`
+  or `cue_volume = 0` silences all. Each tone and each spoken line is told to `Parts::sounds`
+  (`voice/sound.rs`). Moments: Heard (`listen.rs`, `follow_up.rs`), Working (foreground `Started`, if
+  not speaking, `working.rs`), Failed (`session/events.rs`, before the failure line), Stopped (`StopAll`
+  and a spoken stop; `stopped_cue` dedupes within 2 s), Waiting (approvals), Listening/Done (as before).
+- "Still working on it.": `voice/still.rs` (`StillWorking`, `Patience` 6 s / 20 s, `watch` loop on
+  tokio's clock) started by `Voice::turn_started`, stopped by `turn_ended`. Quiet = not speaking, no
+  floor question, no foreground card waiting (`UiConfirmer::foreground_waiting`).
+- Idle reminder: `voice/idle.rs` + `Voice::start_idle_reminder` (needs a wake phrase and minutes > 0).
+  No quiet-hours notion exists, so none was invented.
+- Spoken adjustments: `voice/adjust.rs` (pure: whole-utterance phrase table after dropping an address
+  "Juniper, …", polite openings/endings and softeners), `voice/tune.rs` (`Voice::adjust`). Called in
+  `session/intercept.rs` after the floor, retry and report checks. Session only, config never written.
+  "Shorter answers" sets `Parts::note` (`note.rs`, a `TurnContext` wrapper adding a line to the user
+  message's matches), never the system prompt. Gain scales playback in `speak.rs` (0.25–2.0).
+- Step announcements: `narrate/steps.rs` (`step_line`, `StepPacer` 1.5 s and drop while speaking) used
+  by `Narrator::with_steps(policy)`; asked steps stay silent (`every`: input steps; `risky`:
+  `risky_review`); the model's first `say` replaces the first announcement. Spoken with
+  `Voice::announce` (not gated by `voice.narrate`), not awaited by the agent (guided pause overlaps).
+- Prompt: scam/password rules in `prompt/templates/desktop.md` (every desktop prompt);
+  `templates/listener.md` added when `AgentSettings::listener` (= `voice.describe_for_listening`).
+- Echo: `voice/echo.rs::startup_line`, logged when the mic hub opens; `Voice::os_echo_cancel()`.

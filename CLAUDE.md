@@ -29,7 +29,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     regions (windows → areas to blur)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
-  config/           Config (serde, TOML), XDG paths, tuning (model effort, priority)
+  config/           Config (serde, TOML), XDG paths (<PREFIX>_CONFIG names another file), tuning (model effort,
+                    priority), profile (`profile = "eyes_free"`: defaults under the file's own keys; describe)
   app.rs            AppId (cclinux by default): folder, temp file, thread and command names; set once in main
   home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
@@ -56,7 +57,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 raw WASAPI there (io/wasapi/: Communications category, OS echo canceller probe,
                                 MicStatus/MicHub::os_echo_cancel); vad, record, wake/ (rustpotter),
                                 tones (listening, done + state sounds), exe (.exe names on Windows), stt/whisper,
-                                tts/{piper,espeak,onecore} + Fallback (streaming), tts::system_voice()
+                                tts/{piper,espeak,onecore,rate} + Fallback (streaming), tts::system_voice{,_at}()
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
                                 schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
@@ -64,9 +65,10 @@ crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch,
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
                                 session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, commands),
-                                wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn},
+                                wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
+                                engines,state,sound,still,working,idle,adjust,tune,echo}, note (later requests' user-message line),
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate, confirm/ (UiConfirmer, Card), privacy (pill menu),
+                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps), confirm/ (UiConfirmer, Card), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
@@ -143,9 +145,19 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). With
   `voice.turn_check`, a pause that sounds unfinished keeps recording (`voice/hear.rs`, `voice/turn.rs`:
   OpenAI's Decisions API behind `traits::Judge`, fails to "finished"). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
-  Replies stream through `Fallback(OpenAI RealtimeTts → piper → espeak)`. `RealtimeTts`
+  Replies stream through `Fallback(OpenAI RealtimeTts → piper → system voice)` (`voice/engines.rs`;
+  espeak-ng on Linux, OneCore on Windows), all at the shared `SpeechRate` (`voice.speech_rate`). `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
   `/v1/audio/speech` models shut down on 2027-01-06.
+
+- **Eyes-free** (`profile = "eyes_free"`, opt-in, `docs/EYES_FREE.md`): `config::parse` lays the file
+  over the profile's TOML table, so anything the file sets wins; it never lowers `silence_ms`/`long_pause_ms`.
+  State tones go through `Voice::chime(Tone)` (one switch, `voice.cues`) and, with every spoken line, to
+  `Parts::sounds` (`RecordingSounds` in `tests/session_eyes_free.rs`). With `voice.narrate_steps` the narrator
+  announces each on-screen step (`narrate/steps.rs`), silent for steps the confirm policy asks about.
+  Spoken adjustments (`voice/adjust.rs`, session only) are taken by the interceptor after the spoken questions,
+  never while one is open. `voice.describe_for_listening` adds `prompt/templates/listener.md` (request-independent);
+  the scam and password rules in `desktop.md` are in every desktop prompt. See `.memories/features/eyes-free/`.
 
 - **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the
   end of the system prompt and must not depend on the request (prompt caching); matches go in the user
@@ -186,6 +198,7 @@ cargo run -p cclinux -- say --engine openai --voice cedar "hello"   # try the re
 cargo test --release -p cc-embed -- --ignored --nocapture           # memory search quality (needs the model)
 cargo run -p cclinux -- memory list                                 # what is remembered; also `schedule list`
 cargo run -p cclinux -- report --dry-run "test"                     # the problem report as it would be sent
+cargo run -p cclinux -- config --show                               # the settings in effect (a profile filled in)
 cargo run -p cclinux -- wakeword setup --phrase "juniper"          # record a wake word (needs a mic)
 scripts/install-extension.sh         # pack + install the overlay; GNOME loads it after log out/in
 ```
@@ -212,7 +225,8 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
   `approve_by=card`, `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
-  `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`, `report.enabled=false`. Only a user's own config turns them on.
+  `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`, `report.enabled=false`. Only a user's own config turns them on
+  (`profile = "eyes_free"` is such a choice: it is opt-in, and a config without it is unchanged).
   The model never types passwords (prompt rule), typed card numbers are refused (`session/input.rs`), and window
   titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`

@@ -38,10 +38,17 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
   ("run `cclinux key set …`") come from it.
 - `home.rs`: `home_dir` (the `directories` crate: `$HOME` on Linux, the profile folder on Windows),
   `expand_home`/`expand_home_in` (`~/`, plus `~\` on Windows) and `collapse_home`.
-- `prompt/`: `SystemPrompt`, `StepContext`, `templates/*.md`.
+- `prompt/`: `SystemPrompt`, `StepContext`, `templates/*.md` (`desktop.md` holds the scam and password
+  rules every desktop prompt has; `listener.md` is added with `SystemPrompt::listener`, from
+  `voice.describe_for_listening`).
 - `config/`: `Config` (TOML, serde defaults), `load`/`save_to`, XDG paths (`data_dir` is the local data
   folder: the same on Linux, `%LOCALAPPDATA%\<app>\data` on Windows), `default_data_file` (default model
-  paths, `~/.local/share/<app>/…` on unix). `image.rs`: who makes pictures. `privacy.rs`: `[privacy]`.
+  paths, `~/.local/share/<app>/…` on unix), `config_path_from` (`<PREFIX>_CONFIG` names another file).
+  `profile.rs`: `profile = "eyes_free"` (`parse` lays the file over the profile's table, so the file's
+  own values win; `describe` is what `<app> config --show` prints). `voice.rs`: `TurnCheck`
+  (`true | false | "if_key"`). `ui.rs`: `[ui]` with `stop_hotkey`, `big_key`, `scale`, `high_contrast`.
+  `image.rs`: who makes pictures. `privacy.rs`: `[privacy]`.
+- `traits/rate.rs`: `SpeechRate`, the shared, clamped speaking rate every voice engine reads.
 - `event.rs`: `AgentEvent`, the stream the UI and TTS consume. `error.rs`: `CoreError`.
 - `testing/`: `MockModel`, `MockDesktop` (`with_hidden` for a hidden app), `ScriptedConfirm`, `RevealConfirm`,
   `EchoTool`, `MockEmbedder`; `platform.rs`: `MockLauncher`, `MockBackDesk`, `MockFileIndex`, `app_entry`.

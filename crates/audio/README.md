@@ -20,7 +20,7 @@ Microphone, speaker, VAD and local speech engines. Implements `SpeechToText` and
   `record.rs`: `record_utterance` with 300 ms pre-roll (the hands-free loop keeps 800 ms of its own).
 - `wake/`: local wake word detection (rustpotter) and enrolment. `tones.rs`: the listening cues
   (`listening`, `done`) and the state sounds of spec §5.2 (`heard`, `working`, `waiting`, `failed`,
-  `stopped`; not played by the app yet).
+  `stopped`), played by cc-assistant's `Voice::chime`.
 - `exe.rs`: `program(bin)` is the name to run (`.exe` added on Windows, unchanged elsewhere);
   `locate(bin)` finds it on `PATH` or at a configured path.
 - `stt/whisper.rs`: `WhisperCli` runs whisper.cpp `whisper-cli` on a temp WAV.
@@ -28,7 +28,9 @@ Microphone, speaker, VAD and local speech engines. Implements `SpeechToText` and
   voice from cc-providers, when chosen). `speakable()` strips markdown.
 - `tts/onecore.rs`: the Windows system voice (Windows.Media.SpeechSynthesis to memory, 16 kHz mono,
   `rate` 0.5 to 6.0, optional voice name). `tts::system_voice()` is espeak-ng off Windows and OneCore
-  on it, so a `Fallback` can end with it without `cfg`.
+  on it, so a `Fallback` can end with it without `cfg`; `system_voice_at(&SpeechRate)` follows the
+  shared rate (`onecore::AtRate` on Windows). `tts/rate.rs`: `voice.speech_rate` as piper's
+  `--length_scale` and espeak-ng's `-s`; nothing extra at 1.0.
 
 Test: `cargo test -p cc-audio` (VAD, WAV, resample, text cleaning, tones, exe names, WASAPI and OneCore
 decisions). Devices and binaries are checked by `cclinux doctor`. On Windows, in a desktop session:
