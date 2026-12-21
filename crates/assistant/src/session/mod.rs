@@ -141,12 +141,20 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
     let reporter = reporter(&cfg, &parts, &voice, &ui, notifier.clone());
     if let Some(r) = &reporter {
         let (reminders, offer) = (reminders.as_ref().map(Arc::downgrade), offer.clone());
+        let (cards, hub) = (Arc::downgrade(&confirmer), hub.as_ref().map(Arc::downgrade));
         r.watch(Arc::new(move || crate::report::Elsewhere {
             reminder: reminders
                 .as_ref()
                 .and_then(|r| r.upgrade())
                 .is_some_and(|r| r.is_delivering()),
             retry_open: offer.is_open(),
+            // Answered through the interceptor, not the floor: a "yes" meant
+            // for them must never become consent to a report.
+            question: cards.upgrade().is_some_and(|c| c.background_waiting())
+                || hub
+                    .as_ref()
+                    .and_then(|h| h.upgrade())
+                    .is_some_and(|h| h.handoff_waiting()),
         }));
         let weak = Arc::downgrade(r);
         voice.on_not_caught(Arc::new(move || {

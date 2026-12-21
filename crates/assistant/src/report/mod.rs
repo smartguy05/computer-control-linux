@@ -18,11 +18,16 @@
 //! match or the answer. Only the user's own submitted words and microphone do.
 //!
 //! - `ask.rs`: the questions, the lines said afterwards, and [`agree`].
+//! - `consent.rs`: where they are asked (aloud, or a card) and the Stop key.
+//! - `reporter.rs`: when to offer; `follow.rs`: the turns it follows;
+//!   `exchange.rs`: one report's questions, sending and the lines after.
 //! - `preview.rs`: `<app> report --dry-run "<what happened>"` (no voice).
 
 mod ask;
 mod consent;
+mod exchange;
 mod facts;
+mod follow;
 mod preview;
 mod reporter;
 mod send;
@@ -31,8 +36,8 @@ mod send;
 mod ask_tests;
 
 pub use ask::{
-    NOT_SET_UP_LINE, QUEUED_LINE, SEND_BUTTON, SKIP_BUTTON, agree, offer_question,
-    picture_question, sent_line,
+    NOT_SET_UP_LINE, PICTURE_DECLINED_LINE, QUEUED_LINE, SEND_BUTTON, SKIP_BUTTON, agree,
+    offer_question, picture_question, sent_line,
 };
 pub use consent::CARD_BASE;
 

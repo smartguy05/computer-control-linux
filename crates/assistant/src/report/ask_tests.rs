@@ -6,6 +6,7 @@ use super::*;
 use crate::approve::{Floor, Heard, Rules, ScriptedHearing};
 use cc_core::action::risk::Risk;
 use cc_core::config::{Config, DEFAULT_HELPER};
+use cc_core::report::{Reason, Trouble};
 use cc_core::session::question::{NOT_CAUGHT, WONT_DO};
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ fn rules() -> Rules {
 async fn answered(h: &ScriptedHearing) -> bool {
     agree(
         h,
-        &offer_question("Anthony", false),
+        &offer_question("Anthony", Reason::Failures),
         &rules(),
         &Floor::new(),
     )
@@ -96,15 +97,35 @@ async fn a_no_ends_with_a_kind_line() {
 async fn the_floor_is_open_only_while_listening() {
     let floor = Floor::new();
     let h = ScriptedHearing::answers(["yes"]).watching(floor.clone());
-    assert!(agree(&h, &offer_question("Anthony", false), &rules(), &floor).await);
+    assert!(
+        agree(
+            &h,
+            &offer_question("Anthony", Reason::Failures),
+            &rules(),
+            &floor
+        )
+        .await
+    );
     assert_eq!(h.floor_seen(), [true]);
     assert!(!floor.is_open());
 }
 
+const REASONS: [Reason; 9] = [
+    Reason::Failures,
+    Reason::SameFailure(Trouble::StepLimit),
+    Reason::SameFailure(Trouble::Model),
+    Reason::RetryFailed,
+    Reason::Crash,
+    Reason::Complaint,
+    Reason::NotUnderstood,
+    Reason::Repeated,
+    Reason::Asked,
+];
+
 #[test]
 fn the_offer_is_short_kind_and_names_the_helper() {
-    for direct in [false, true] {
-        let q = offer_question("Anthony", direct);
+    for reason in REASONS {
+        let q = offer_question("Anthony", reason);
         assert!(q.text.contains("Anthony"), "{}", q.text);
         assert!(q.text.ends_with('?'), "{}", q.text);
         assert!(q.text.split_whitespace().count() <= 20, "{}", q.text);
@@ -115,6 +136,9 @@ fn the_offer_is_short_kind_and_names_the_helper() {
             "you made",
             "mistake",
             "wrong with you",
+            "again and again",
+            " he ",
+            " she ",
         ] {
             assert!(!lower.contains(blame), "{}", q.text);
         }
@@ -123,13 +147,51 @@ fn the_offer_is_short_kind_and_names_the_helper() {
         assert!(!q.explain.trim().is_empty());
     }
     assert_eq!(
-        offer_question("Anthony", false).text,
-        "That's gone wrong a few times. Should I let Anthony know so he can fix it?"
+        offer_question("Anthony", Reason::Failures).text,
+        "That's gone wrong a few times. Should I let Anthony know so it can be fixed?"
     );
     assert!(
-        offer_question(DEFAULT_HELPER, false)
+        offer_question(DEFAULT_HELPER, Reason::Failures)
             .text
             .contains("your helper")
+    );
+}
+
+#[test]
+fn the_offer_says_why_in_words_that_fit() {
+    let text = |r| offer_question("Anthony", r).text;
+    assert!(
+        text(Reason::Crash).contains("last time"),
+        "{}",
+        text(Reason::Crash)
+    );
+    for r in [
+        Reason::Crash,
+        Reason::Complaint,
+        Reason::Repeated,
+        Reason::NotUnderstood,
+        Reason::Asked,
+    ] {
+        assert!(!text(r).contains("a few times"), "{r:?}: {}", text(r));
+    }
+    // Asking the same thing again is no failure of his.
+    assert!(
+        !text(Reason::Repeated).contains("wrong"),
+        "{}",
+        text(Reason::Repeated)
+    );
+}
+
+#[test]
+fn the_explanation_says_what_goes_in_and_promises_nothing_false() {
+    let q = offer_question("Anthony", Reason::Failures);
+    let lower = q.explain.to_lowercase();
+    assert!(!lower.contains("nothing private"), "{}", q.explain);
+    assert!(lower.contains("what you asked me"), "{}", q.explain);
+    assert!(
+        lower.contains("nothing is sent if you say no"),
+        "{}",
+        q.explain
     );
 }
 
@@ -140,6 +202,28 @@ fn the_picture_is_its_own_question() {
     assert_eq!(q.risk, Risk::Normal);
     assert_eq!(q.explicit, None);
     assert!(q.explain.to_lowercase().contains("hidden"), "{}", q.explain);
+}
+
+#[tokio::test]
+async fn no_to_the_picture_is_not_a_no_to_the_report() {
+    let h = ScriptedHearing::answers(["no"]);
+    let spoken = crate::approve::converse_with(
+        &h,
+        &picture_question(),
+        &rules(),
+        &Floor::new(),
+        PICTURE_DECLINED_LINE,
+    )
+    .await;
+    assert_eq!(
+        spoken,
+        crate::approve::Spoken::Answered(cc_core::session::Decision::Skip)
+    );
+    assert_eq!(
+        h.said().last().map(String::as_str),
+        Some(PICTURE_DECLINED_LINE)
+    );
+    assert!(!h.said().iter().any(|l| l == WONT_DO), "{:?}", h.said());
 }
 
 #[test]

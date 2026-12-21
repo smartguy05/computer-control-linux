@@ -188,6 +188,10 @@ pub struct Setup {
     pub files_repo: bool,
     /// Problem reports' tracker (`Parts::reports`, the outbox in `dir/reports`).
     pub tracker: Option<Arc<MockTracker>>,
+    /// The last run crashed (`Parts::crashed`).
+    pub crashed: bool,
+    /// The outbox remembers a "no" to a report an hour ago (a restart since).
+    pub declined_before: bool,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -268,6 +272,17 @@ pub fn start(setup: Setup) -> Running {
         version: "9.9.9".into(),
         log: None,
     };
+    parts.crashed = setup.crashed;
+    if setup.declined_before {
+        let now = jiff::Timestamp::now();
+        let kept = cc_core::report::Remembered {
+            quiet_until: Some(now + jiff::SignedDuration::from_hours(5)),
+            offers: vec![now - jiff::SignedDuration::from_hours(1)],
+        };
+        cc_core::report::Outbox::open(&dir.path().join("reports"))
+            .remember(&kept)
+            .unwrap();
+    }
     parts.reports = setup.tracker.clone().map(|t| ReportHost {
         tracker: t as Arc<dyn IssueTracker>,
         dir: dir.path().join("reports"),

@@ -21,8 +21,10 @@ use common::{Running, Setup, start};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The offer after trouble, as the detector words it.
-const OFFER: &str = "That's gone wrong a few times. Should I let Anthony know so he can fix it?";
+/// The offer after failures, as the detector words it.
+const OFFER: &str = "That's gone wrong a few times. Should I let Anthony know so it can be fixed?";
+/// The offer after a complaint.
+const SORRY: &str = "Sorry that didn't go right. Should I let Anthony know so it can be fixed?";
 const SENT: &str = "Okay, I've told Anthony.";
 
 fn finished(e: &AgentEvent) -> bool {
@@ -281,6 +283,11 @@ async fn reports_on_but_not_set_up_are_explained() {
         |e| matches!(e, UiEvent::Notice(n) if n.contains("key set github")),
     )
     .await;
+    // Trouble alone is never met with "they aren't set up": he can't fix it.
+    fail(&s, "open my email").await;
+    fail(&s, "read me the news").await;
+    settle().await;
+    assert_eq!(hearing.says(), 0, "no offer: {:?}", hearing.said());
     s.send(UiCommand::Submit("report a problem".into()));
     eventually("a spoken explanation", || !hearing.said().is_empty()).await;
     assert!(
@@ -289,7 +296,7 @@ async fn reports_on_but_not_set_up_are_explained() {
         hearing.said()
     );
     assert_eq!(hearing.listens(), 0, "nothing to agree to");
-    assert_eq!(s.model.calls(), 0, "not a request for the model");
+    assert_eq!(s.model.calls(), 2, "not a request for the model");
     s.quit().await;
 }
 
@@ -376,7 +383,7 @@ async fn a_model_reply_that_is_exactly_a_request_or_a_complaint_does_nothing() {
     // A complaint in the user's own words after that failure does offer.
     s.send(UiCommand::Submit("that didn't work".into()));
     eventually("the issue filed", || tracker.filed().len() == 1).await;
-    assert_eq!(hearing.said()[0], OFFER);
+    assert_eq!(hearing.said()[0], SORRY);
     assert_eq!(s.model.calls(), 3, "the complaint never reached the model");
     s.quit().await;
 }

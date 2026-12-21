@@ -39,9 +39,11 @@ background task in the terminal (`<app> ask --background`).
 
 ## Modules
 - `report/`: problem reports, the half with a voice (`docs/REPORTS.md`). `reporter.rs` (`Reporter`:
-  turns and signals into `cc_core::report::Detector`, the offer, the flow), `consent.rs` (aloud through
-  `approve::converse` with any voice, whatever `approve_by`; else a card with Send / Don't send, or a
-  notification; only a clear yes or Send sends), `ask.rs` (`offer_question`, `picture_question`,
+  signals into `cc_core::report::Detector`, when to offer), `follow.rs` (the turns, which are running),
+  `exchange.rs` (one report's questions, sending, the lines after), `consent.rs` (aloud through
+  `approve::converse_with` with any voice, whatever `approve_by`, holding `Floor::turn` and ending on
+  the Stop key; else, or when unheard, a card with Send / Don't send, or a notification; only a clear
+  yes or Send sends), `ask.rs` (`offer_question`, `picture_question`,
   `agree`, the lines), `send.rs` (deliver now or queue), `facts.rs` (the report's facts, hidden app
   names, the log tail), `preview.rs` (`<app> report --dry-run`). Built only when `report.enabled`.
 - `messages.rs`: `UiEvent`, `UiCommand`, `VoiceState`, `ConfirmId` (cc-ui re-exports them).

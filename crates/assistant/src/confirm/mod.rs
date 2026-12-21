@@ -78,6 +78,13 @@ impl UiConfirmer {
         self.only_background_step().map(|(id, _, _)| id)
     }
 
+    /// Whether any background step waits for its answer (on its card, and
+    /// perhaps asked aloud).
+    pub fn background_waiting(&self) -> bool {
+        let pending = self.pending.lock().unwrap();
+        pending.values().any(|p| is_background(p.worker))
+    }
+
     /// [`only_background_review`](Self::only_background_review), with its step
     /// and the step before it (`None` for a question that is not about a step).
     pub fn only_background_step(&self) -> Option<(ConfirmId, Action, Option<Action>)> {

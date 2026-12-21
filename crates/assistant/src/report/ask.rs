@@ -3,6 +3,7 @@
 use crate::approve::{Floor, Hearing, Question, Rules, Spoken, converse};
 use cc_core::Action;
 use cc_core::action::risk::Risk;
+use cc_core::report::Reason;
 use cc_core::session::{Decision, step_verbs};
 
 /// The voice-off card's buttons (`key=Label`).
@@ -17,21 +18,32 @@ pub const QUEUED_LINE: &str = "I couldn't reach the internet, so I'll send it la
 pub const NOT_SET_UP_LINE: &str =
     "I can't send problem reports yet: they aren't set up on this computer.";
 
-/// The question that offers a report. `direct`: the user asked for it.
-/// Short, kind, never blaming the user.
-pub fn offer_question(helper: &str, direct: bool) -> Question {
-    let text = if direct {
-        format!("Should I let {helper} know that something isn't working?")
-    } else {
-        format!("That's gone wrong a few times. Should I let {helper} know so he can fix it?")
+/// Said after a no to the picture question: the note still goes.
+pub const PICTURE_DECLINED_LINE: &str = "Okay, just the note then.";
+
+/// The question that offers a report, worded for `reason` ([`Reason::Asked`]:
+/// the user asked for it). Short, kind, never blaming the user, and no "he"
+/// or "she" for the helper.
+pub fn offer_question(helper: &str, reason: Reason) -> Question {
+    let ask = format!("Should I let {helper} know so it can be fixed?");
+    let text = match reason {
+        Reason::Asked => format!("Should I let {helper} know that something isn't working?"),
+        Reason::Crash => format!("I had a problem the last time I was running. {ask}"),
+        Reason::Complaint => format!("Sorry that didn't go right. {ask}"),
+        // Asking again is ordinary: it may just not be doing what he wants.
+        Reason::Repeated => format!("Is that not working the way you want? {ask}"),
+        Reason::NotUnderstood => format!("I'm having trouble understanding. {ask}"),
+        Reason::Failures | Reason::SameFailure(_) | Reason::RetryFailed => {
+            format!("That's gone wrong a few times. {ask}")
+        }
     };
     Question {
         text,
         explicit: None,
         explain: format!(
-            "If you say yes, I'll send {helper} a short note about what you asked me and what \
-             went wrong, so it can be fixed. Nothing private goes in it, and nothing is sent if \
-             you say no."
+            "If you say yes, I'll send {helper} a short note with what you asked me in the last \
+             few minutes and what went wrong, so it can be fixed. Card numbers and ID numbers \
+             are taken out. Nothing is sent if you say no."
         ),
         risk: Risk::Normal,
         verbs: verbs(),

@@ -174,6 +174,12 @@ impl Hub {
         let _ = self.ui.send(UiEvent::Peek(link)).await;
     }
 
+    /// Whether a hand-off was delivered so recently that "show me" still
+    /// answers it.
+    pub fn handoff_waiting(&self) -> bool {
+        self.handoffs.recent_url().is_some()
+    }
+
     /// Requests about background work the daemon answers itself.
     pub fn intercept(self: &Arc<Self>, text: &str) -> Intercepted {
         if is_show_me(text)
