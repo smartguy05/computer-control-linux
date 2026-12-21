@@ -188,6 +188,10 @@ mod tests {
         assert!(!c.memory.learn);
         assert!(!c.memory.gnome_recents);
         assert!(c.privacy.sensitive_apps.is_empty());
+        assert!(
+            !c.report.enabled,
+            "problem reports send data: off unless chosen"
+        );
     }
 
     #[test]
@@ -271,7 +275,17 @@ mod example_tests {
         assert!(c.control.screen_context);
         assert_eq!(c.control.approve_by, crate::config::ApproveBy::Card);
         // The new keys are documented there, commented out with their defaults.
-        for key in ["approve_by", "approve_window_ms", "approve_retries"] {
+        assert!(!c.report.enabled, "the example keeps reports off");
+        for key in [
+            "approve_by",
+            "approve_window_ms",
+            "approve_retries",
+            "[report]",
+            "files_repo",
+            "reporter_email",
+            "helper_name",
+            "max_per_day",
+        ] {
             assert!(
                 text.contains(key),
                 "config.example.toml should mention {key}"

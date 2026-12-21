@@ -348,6 +348,7 @@ pub struct Config {
     pub schedule: ScheduleConfig,
     pub image: super::ImageConfig,
     pub privacy: super::PrivacyConfig,
+    pub report: super::ReportConfig,
 }
 
 #[cfg(test)]

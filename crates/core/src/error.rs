@@ -29,6 +29,10 @@ pub enum CoreError {
     Cancelled,
     #[error("reached the step limit ({0}) without finishing")]
     StepLimit(usize),
+    /// A problem report could not be sent (why, for the outbox; the message is
+    /// already free of tokens).
+    #[error("could not send the report: {1}")]
+    Tracker(crate::traits::SendFailure, String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

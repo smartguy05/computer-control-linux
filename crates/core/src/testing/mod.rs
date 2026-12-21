@@ -12,7 +12,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 mod platform;
+mod tracker;
 pub use platform::{BackCall, LaunchCall, MockBackDesk, MockFileIndex, MockLauncher, app_entry};
+pub use tracker::{MockTracker, TrackerCall};
 
 /// A model that returns scripted replies in order and records every request.
 pub struct MockModel {

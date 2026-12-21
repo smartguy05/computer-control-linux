@@ -16,6 +16,7 @@ pub mod home;
 pub mod memory;
 pub mod privacy;
 pub mod prompt;
+pub mod report;
 pub mod retry;
 pub mod schedule;
 pub mod session;

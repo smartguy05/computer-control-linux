@@ -31,6 +31,13 @@ impl AppId {
         format!("{}_{suffix}", self.env_prefix)
     }
 
+    /// The environment variable holding the named secret `name` (a token that
+    /// is not a model provider's key): `CCLINUX_GITHUB_TOKEN` for `"github"`.
+    pub fn secret_var(&self, name: &str) -> String {
+        let _ = name;
+        todo!("problem reports: named secrets")
+    }
+
     /// The command line a user should type: `cclinux key set openai` for `"key set openai"`.
     pub fn command(&self, args: &str) -> String {
         format!("{} {args}", self.name)
@@ -107,6 +114,13 @@ mod tests {
         name: "ccwin",
         env_prefix: "CCWIN",
     };
+
+    #[test]
+    fn named_secrets_have_one_variable_per_app() {
+        assert_eq!(AppId::CCLINUX.secret_var("github"), "CCLINUX_GITHUB_TOKEN");
+        assert_eq!(CCWIN.secret_var("github"), "CCWIN_GITHUB_TOKEN");
+        assert_eq!(CCWIN.secret_var("GitHub"), "CCWIN_GITHUB_TOKEN");
+    }
 
     #[test]
     fn the_default_is_cclinux() {
