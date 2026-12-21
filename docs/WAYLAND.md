@@ -14,7 +14,7 @@ portals** (`xdg-desktop-portal-gnome`), called with [ashpd](https://crates.io/cr
 
 ## Input details
 - Pointer: `NotifyPointerMotionAbsolute` on the ScreenCast stream of the target monitor. Fractions are
-  mapped to stream coordinates (`geometry.rs`).
+  mapped to stream coordinates (`geometry.rs` in cc-capture).
 - Buttons: evdev codes `BTN_LEFT 0x110`, `BTN_RIGHT 0x111`, `BTN_MIDDLE 0x112`.
 - Scroll: discrete axis steps of about 100 px each.
 - Keys and text: `NotifyKeyboardKeysym` with X keysyms. Unicode characters use `0x01000000 + codepoint`.
@@ -25,7 +25,7 @@ The RemoteDesktop dialog lets the user share one or more monitors (`set_multiple
 ScreenCast stream each. Screenshots cover the whole desktop and are cropped to the bounding box of
 the shared monitors (the whole desktop before input connects). Fractions are of that frame: the app
 turns them into a global logical point and sends motion to the stream under it, in its local
-coordinates (`layout.rs`). A point on a gap or on an unshared monitor is refused, not guessed.
+coordinates (`layout.rs` in cc-capture). A point on a gap or on an unshared monitor is refused, not guessed.
 To change which monitors are shared, delete the restore token and run `cclinux doctor --input`.
 
 The model can look at one monitor alone with the `look` action (`Desktop::screenshot_of`): only that

@@ -1,6 +1,6 @@
 # privacy: Plans
 
-> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, capture/redact.rs, wayland.rs; app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
+> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, wayland.rs; capture/src/redact.rs (cc-capture); app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
 
 - Blur notification banners of hidden apps (the extension knows the banner's source app).
 - Blur everything while the overview or Alt+Tab is open and a hidden app is running.

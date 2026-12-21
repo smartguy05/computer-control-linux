@@ -1,6 +1,6 @@
 # screen-understanding: Gotchas
 
-> Screenshots for the model: crates/desktop/src/portal/screenshot.rs, geometry.rs, display.rs; AgentEvent::Screen.
+> Screenshots for the model: crates/desktop/src/portal/screenshot.rs, display.rs; crates/capture/src/geometry.rs; AgentEvent::Screen.
 
 - The panel appears in its own screenshots.
 - GNOME shows a permission prompt the first time. After that it is non-interactive.

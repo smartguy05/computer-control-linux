@@ -13,11 +13,12 @@ pub mod apps;
 pub mod backdesk;
 pub mod capture;
 pub mod display;
-pub mod geometry;
 pub mod input;
-pub mod layout;
 pub mod portal;
 pub mod shell;
 mod wayland;
+
+// Moved to cc-capture (shared with the Windows desktop crate); kept here at the old paths.
+pub use cc_capture::{geometry, layout};
 
 pub use wayland::{WaylandDesktop, WaylandOptions};

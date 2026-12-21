@@ -2,10 +2,10 @@
 
 use super::BackDesk;
 use crate::capture::Frame;
-use crate::geometry::{self, LogicalRect};
 use crate::input::{self, keysym};
-use crate::layout;
 use async_trait::async_trait;
+use cc_capture::geometry::{self, LogicalRect};
+use cc_capture::layout;
 use cc_core::action::keys::Chord;
 use cc_core::action::{Button, Point};
 use cc_core::traits::{Desktop, Screenshot};

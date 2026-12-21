@@ -54,7 +54,7 @@ Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buy
 Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=4000`, `MAX_SCROLL=1200`,
 `MAX_MESSAGE_CHARS=4096`.
 
-How `type` enters text (`desktop/src/input/entry.rs`): plain ASCII text up to 60 characters on one
+How `type` enters text (`capture/src/entry.rs` (cc-capture)): plain ASCII text up to 60 characters on one
 line is typed key by key. Anything else is pasted: the overlay extension (v6) saves the clipboard,
 puts the text on it, the desktop presses Ctrl+V (Ctrl+Shift+V in a terminal), and the old clipboard
 is put back a moment later. Without the overlay (and on the back desk) the text is typed line by

@@ -1,6 +1,6 @@
 # privacy: Gotchas
 
-> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, capture/redact.rs, wayland.rs; app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
+> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, wayland.rs; capture/src/redact.rs (cc-capture); app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
 
 - **Unverified on a real desktop** (the installed extension is still v4 until log out/in): the whole
   path from `Windows` to a blurred JPEG, fractional scaling (frame rects are assumed to be logical

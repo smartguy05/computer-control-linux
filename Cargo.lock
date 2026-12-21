@@ -763,6 +763,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-capture"
+version = "0.1.0"
+dependencies = [
+ "cc-core",
+ "image",
+ "resvg",
+]
+
+[[package]]
 name = "cc-core"
 version = "0.1.0"
 dependencies = [
@@ -785,11 +794,11 @@ version = "0.1.0"
 dependencies = [
  "ashpd",
  "async-trait",
+ "cc-capture",
  "cc-core",
  "futures-util",
  "image",
  "pipewire",
- "resvg",
  "serde_json",
  "tokio",
  "tracing",

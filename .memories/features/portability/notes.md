@@ -16,5 +16,10 @@
 - `default_data_file(app, rel)`: the default whisper/piper paths. Unix keeps the literal
   `~/.local/share/<app>/<rel>` (does not follow `$XDG_DATA_HOME`, as before); Windows gets an absolute path.
 - Check without a Windows machine: `rustup target add x86_64-pc-windows-msvc`, then
-  `cargo clippy -p cc-core -p cc-audio -p cc-embed --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
-  CI job `windows` (windows-latest) runs clippy and the tests of those three.
+  `cargo clippy -p cc-core -p cc-audio -p cc-embed -p cc-capture --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
+  CI job `windows` (windows-latest) runs clippy and the tests of those three and cc-capture.
+- `cc-capture` (crates/capture): pure screen/input helpers for every desktop crate. Flat modules, nothing at the
+  root: `cc_capture::{geometry, layout, frame, redact, entry}`. Depends on cc-core, image, resvg only;
+  `tests/portable.rs` fails if its Cargo.toml names a platform crate. `cc-desktop` keeps the old paths with
+  `pub use cc_capture::{geometry, layout}` (lib.rs), `{frame, redact}` (capture/mod.rs), `entry` (input/mod.rs).
+  Check: `cargo check -p cc-capture --target x86_64-pc-windows-msvc`.

@@ -1,0 +1,16 @@
+[package]
+name = "cc-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# Platform-neutral screen and input helpers. Keep this crate free of platform
+# crates (pipewire, zbus, ashpd, gtk, windows): it must also build on Windows.
+[dependencies]
+cc-core.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+resvg = "0.51.0"
