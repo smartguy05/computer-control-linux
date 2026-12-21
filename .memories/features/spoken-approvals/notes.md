@@ -104,10 +104,14 @@
   `assistant/src/session/approvals.rs` (which confirmer), `confirm/{mod,card}.rs` (raceable cards,
   `only_background_step` keeps a background review's step and previous for the interceptor).
 - Mic sharing: one MicHub; the approval listens on its own subscription while `Floor` is open; the
-  hands-free loop (`voice/listen.rs`) resets its detector and VAD while open (no wake, follow-up or
-  command); the interceptor returns true (held back) for every submit while open. Voice owns the Floor
-  (`Voice::floor`); the confirmer and interceptor share it.
-- Background "stop" (≤ 6 words, `background_reply`) is Stop for that step. Lines over 6 words are never
+  hands-free loop's gate (`voice/ears.rs`, `Voice::gate`) resets its detector and VAD while open (no
+  wake, follow-up or command); the interceptor holds back every submit while the floor is asking (a
+  stop sends StopAll). Voice owns the Floor (`Voice::floor`); the confirmer and interceptor share it.
+  Spoken questions take turns (the confirmer's turn lock); the Stop key ends them (`Floor::stop`).
+- Background "stop" (≤ 6 words, `background_reply`) is Stop for that step. A short unclear reply with a
+  yes in it ("yes, delete it", "yes?") is asked again (`NOT_CAUGHT` + the question), never a request;
+  the "to be sure" question (`Reply::ToBeSure`) is asked once per step (the interceptor remembers the
+  id), and the next bare yes is Skip. Lines over 6 words are never
   answers (they are new requests). `background::approval` (the loose yes/no matcher) was removed.
 - Mutation-checked in C6b: admits boundary, Onset `>=`, discard_until's final drain, record's run onset and
   speaking reset, explicit re-ask once, repeats not using retries, the repeat cap, silence artefacts,
@@ -115,23 +119,31 @@
   background delegation, withdraw forgetting the answer, interceptor floor check, background risk,
   session wiring and `wanted(Card)`. `biased;` in discard_until is an equivalent mutation (the drain
   after the sleep covers it).
+- Review-fix round (C6b) mutation-checked, all killed: no turn lock, live countdown back, no stop while
+  asking, Cut as Unheard, yielding while only asking, no discard in `listen_on`, no tone wait, latch
+  undone, Unheard under both as Run, no asking guard, no yield to an open floor, a wrong listen window,
+  `Voice::stop` not stopping the floor, partial synthesis as whole, no UNHEARD notice, unclear yes as
+  NotAnAnswer, "to be sure" not once, the panel's DismissCard ignored.
 
 ## Part 2 API (C6b, fixed by the red tests)
 - cc-core: `session::Ask { worker, action, previous, reason, risk }` (`Ask::new` works out the risk) and
   `Confirmer::{confirm_step, review_step}(Ask)`, defaulting to `confirm`/`review`; `input.rs` must call
   them (`tests/ask_context.rs`). Every old confirmer keeps working unchanged.
 - cc-assistant `approve/`: `wanted(cfg)` (Card | Voice(by) | CardInLive + `LIVE_NOTICE`); `Hearing`
-  (`say` → played to the end, `listen(window)` → `Heard::{Said, Nothing, Failed}`, `stopped`),
+  (`say` → `Played::{Whole, Cut, Unplayed}`, `listen(window)` → `Heard::{Said, Nothing, Failed}`,
+  `stopped`),
   `VoiceHearing` (real, over `Voice`), `ScriptedHearing` (tests: `answers`, `heard`, `held` + `release`,
-  `no_speaker`, `watching(floor)`); `window` (GUARD 300 ms, `opens_at`, `admits`, `discard_until`,
-  `Onset` + QUIET_FRAMES); `Question::{step, reveal}`, `Rules::from_config`, `converse` → `Spoken::{
-  Answered(Decision), Unheard}`, MAX_REPEATS 3; `explanation` (fixed line); `Floor`/`Open`;
-  `background_reply` → `Reply::{Answer, AskAgain, NotAnAnswer}`; `VoiceConfirmer::new(cards, ui,
+  `no_speaker`, `cut_off(n)`, `speaking_for(d)`, `watching(floor)`; records `says`, `windows`,
+  `most_listening`); `window` (GUARD 300 ms, `opens_at`, `discard_until`, `Onset` + QUIET_FRAMES);
+  `listen_on` (the real listener's order); `Question::{step, reveal}`, `Rules::from_config`, `converse` → `Spoken::{
+  Answered(Decision), Unheard}`, MAX_REPEATS 3; `explanation` (fixed line); `Floor` (`asking`/`open`/`stop`/`stops`);
+  `background_reply(text, step, previous, sure_asked)` → `Reply::{Answer, AskAgain, ToBeSure,
+  NotAnAnswer}`; `startup_notice` (`LIVE_NOTICE`, `VOICE_OFF_NOTICE`); `UNHEARD_NOTICE`; `VoiceConfirmer::new(cards, ui,
   hearing, by, rules, floor)` + `on_stop(hook)`.
 - `UiConfirmer::{show_confirm, show_review(seconds), show_reveal, withdraw}` → `confirm::Card { id }` +
   `answer()`, so `both` can race a card. `Parts::hearing` overrides the voice in session tests.
 - Decisions taken in the tests: under `voice` the question is a `UiEvent::Notice` caption, no card;
   under `both` a review card has `seconds = 0`; Unheard under `both` leaves the card to decide; silence
   artefacts and timeouts are Skip, not retried; the explicit re-ask uses no retry, and a second bare yes
-  is Skip; Repeat/Explain use no retry but are capped together; while the floor is open the interceptor
-  holds back anything submitted; a background "stop" is `Decision::Stop` for that step.
+  is Skip; Repeat/Explain (and a cut-off question) use no retry but are capped together; while a
+  question is asked the interceptor holds back anything submitted except a stop; a background "stop" is `Decision::Stop` for that step.

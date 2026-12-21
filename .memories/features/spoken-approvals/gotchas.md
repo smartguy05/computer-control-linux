@@ -26,8 +26,9 @@
   High. Do not fix a false alarm by deleting a money word: add a context rule (`risk/commit.rs`).
 - Danger has no "sell" or "top up" verb: those are Money, so the re-ask says "should I send it?". The step's
   own `say` is the main question; a better verb per phrase is a todo.
-- Voice half unverified on a real desktop and microphone: only scripted (`ScriptedHearing`) and pure
-  timing tests (`approve/window.rs`, `approve/record.rs`). `VoiceHearing` itself is untested.
+- Voice half unverified on a real desktop and microphone: only scripted (`ScriptedHearing`) and timing
+  tests over channels with a paused clock (`approve/{window,record,listen}.rs`). `VoiceHearing` and
+  `Voice::approval_answer` are thin wrappers over `listen_on`; they are not tested themselves.
 - `VoiceHearing::listen` subscribes to the MicHub before the `waiting` tone so the tone's echo queues up
   and is drained; the window opens when the speaker has drained + `GUARD`. Do not subscribe later.
 - An answer must start after `QUIET_FRAMES` frames with `rms <= min_rms` inside the window: someone who
@@ -43,5 +44,16 @@
 - A dropped question (`both`, the card won) interrupts speech (`Hush` in voice/approval.rs), which also
   cuts a narration it was queued behind; `Talking` in speak.rs clears `is_speaking` on drop, or the
   hands-free loop would think the assistant talks forever.
-- Barge-in is out of scope: a wake word + "stop" said while the question plays is ignored (the floor is
-  open and playback audio is dropped); it works in the listening window, and the Stop key always works.
+- The floor has two levels (C6b review fixes): **asking** (from waiting for the speech queue to the
+  answer; the interceptor holds back submits, a "stop" sends StopAll) and **open** (listening only; the
+  hands-free loop yields). Do not make the hands-free loop yield while only asking: the wake word must
+  still cut the question (and any narration before it) off. A cut-off question (`Played::Cut`) is asked
+  again (a repeat), so the "stop" the hands-free loop submits lands while it is still asking.
+- Every MicHub subscriber hears the same audio: two open questions would both take one "yes". The
+  `VoiceConfirmer` turn lock serialises spoken questions; never listen without holding it.
+- `Voice::stop` calls `Floor::stop` **before** `interrupt_speech`, so a question being said ends as
+  Stop (the `spoken` select is `biased` toward the stop), not as Cut/Unheard with a WONT_DO.
+- `record.rs`'s `armed` is a latch: once the Onset quiet has been seen, a short first sound and a gap
+  ("o-kay", "uh, yes") still count. It resets only when dropped speech ends.
+- `play_from` returns false when the voice failed on any part of the line (`Synthesized::whole`), so a
+  half-played question is Unplayed (unheard), never answered.

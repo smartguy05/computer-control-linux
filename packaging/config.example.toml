@@ -50,7 +50,9 @@ review_seconds = 3              # with confirm = "risky": seconds to cancel befo
 # both: the card too (with no countdown); whichever answers first wins and the other is withdrawn.
 # Silence, noise, an unclear answer, no microphone or speaker: the step is not done.
 # A purchase or payment needs its own verb: "yes, buy it". "Stop" stops the whole request.
-# In a live voice session (voice.mode = "live") steps wait for the card instead.
+# Only one question is asked at a time; the Stop key ends one at once.
+# In a live voice session (voice.mode = "live") steps wait for the card instead (no countdown).
+# With approve_by = "voice" and voice.mode = "off" nothing can be asked, so those steps are skipped.
 # approve_by = "card"           # card (default) | voice | both
 # approve_window_ms = 15000     # how long to listen for the answer; no answer means no
 # approve_retries = 2           # "Sorry, I didn't catch that" this many times, then no

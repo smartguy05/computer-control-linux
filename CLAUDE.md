@@ -109,9 +109,11 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`card` builds none). It asks aloud, listens without the wake word only after playback ended + 300 ms
   (`approve/window.rs`), interprets the raw transcript with `interpret_for`, and fails safe: silence,
   noise, a timeout, no mic/speaker/STT = Skip, never Run; under `voice` there is no card or countdown,
-  under `both` the card (no countdown) races the voice. A spoken "stop" sends `StopAll`. While a question
-  is open its `Floor` makes the hands-free loop yield and the interceptor hold back submits. Live voice
-  falls back to the card. Tests drive it through `approve::Hearing` (`ScriptedHearing`). Secret values in any step's `message`/`say`/tool `args` are
+  under `both` the card (no countdown) races the voice. Spoken questions take turns (one microphone, one
+  answer). A spoken "stop" sends `StopAll`; the Stop key ends an open question (`Floor::stop`). While a
+  question is asked the interceptor holds back submits (a "stop" stops); only while it listens does the
+  hands-free loop yield (`voice/ears.rs`), so the wake word still cuts the question off. Live voice
+  falls back to the card with no review countdown. Tests drive it through `approve::Hearing` (`ScriptedHearing`). Secret values in any step's `message`/`say`/tool `args` are
   redacted before it is logged or shown (`input::screen`), and so are streamed `done` answers
   (`DoneMessage` holds back an unfinished number), parse errors and `say`/shape text before they are cut
   to length. See `.memories/features/spoken-approvals/`.

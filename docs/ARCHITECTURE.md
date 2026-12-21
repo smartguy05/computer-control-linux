@@ -235,13 +235,21 @@ step needs approval (foreground)          background step: its card, as before
   ├─ voice: Notice caption with the question (no card, no countdown)
   ├─ both:  the card too (review card with seconds = 0); the card and the voice race
   ▼
-Floor opened ── hands-free loop yields the mic; interceptor holds back every submit
+wait for our turn: one spoken question at a time (another assistant's question goes first;
+                   under both this one's card is already up and answerable)
   ▼
-dialogue::converse(Hearing, Question, Rules)
-  say(question)                    the speech queue: after narration, never over it; false = unheard
-  listen(approve_window_ms)        `waiting` tone ─► tone finished + 300 ms (window::GUARD)
-                                   queued audio drained (window::discard_until)
-                                   an utterance whose speech starts after a quiet (window::Onset,
+Floor asking ── the interceptor holds back every submit; a "stop" sends StopAll
+  ▼                (the Stop key ends the question here, at once, with nothing more said)
+dialogue::converse(Hearing, Question, Rules, Floor)
+  say(question)                    the speech queue: after narration, never over it.
+                                   Whole ─► listen; Cut (the wake word cut it off) ─► ask again
+                                   (a repeat); Unplayed (no speaker, synthesis failed on any part)
+                                   ─► unheard
+  Floor open (listening only) ── the hands-free loop yields the mic
+  listen(approve_window_ms)        approve::listen_on: subscribed before the `waiting` tone ─►
+                                   tone finished + 300 ms (window::GUARD), queued audio drained
+                                   (window::discard_until) ─► an utterance whose speech starts
+                                   after a quiet in the window (window::Onset, latched in
                                    record.rs); anything while the assistant speaks is dropped
                                    ─► whisper ─► raw transcript
   without_wake ─► interpret_for(raw, risk, step_verbs(step, previous))
@@ -250,7 +258,7 @@ dialogue::converse(Hearing, Question, Rules)
      Repeat / Explain ─► ask again (fixed read-only explanation), at most MAX_REPEATS (3)
      Unclear: bare yes at High ─► "To be sure: should I buy it? Say 'yes, buy it'." (once)
               else "Sorry, I didn't catch that…" up to approve_retries, then Skip
-  Unheard (no speaker, microphone or whisper failure): voice ─► Skip; both ─► the card decides
+  Unheard (no speaker, microphone or whisper failure): voice ─► notice + Skip; both ─► the card decides
 ```
 Under `both` the first answer wins: a card button drops the listening future (cancel-safe, the floor
 closes), a spoken answer withdraws the card (`UiConfirmer::withdraw` → `DismissCard`; a late button
@@ -259,16 +267,26 @@ clear yes ("yes", "yes, show it") shows the app.
 
 The `Hearing` trait is the seam: `VoiceHearing` over the session's `Voice` (`voice/approval.rs`:
 `ask_aloud` plays to the end even with `speak_replies` off, `approval_answer` listens on its own
-`MicHub` subscription) and `ScriptedHearing` for tests (`Parts::hearing`). While the floor is open the
-hands-free loop only resets its wake detector, so a "yes" is never also a wake word, follow-up or
-command, and `session/intercept.rs` holds back anything submitted (typed panel text included). A wake
-word + "stop" is heard by the question itself; the Stop key always works.
+`MicHub` subscription) and `ScriptedHearing` for tests (`Parts::hearing`). Every `MicHub` subscriber
+hears the same audio, so spoken questions take turns (`VoiceConfirmer`'s turn lock): one "yes" can
+answer only the question just asked. While the floor is open (listening) the hands-free loop only
+resets its wake detector (`voice/ears.rs`, the per-chunk gate), so a "yes" is never also a wake word,
+follow-up or command; while a question is asked at all `session/intercept.rs` holds back anything
+submitted (typed panel text included), except a stop. While the question (or a narration before it)
+plays the floor is not open, so the wake word cuts it off as it cuts off any reply; "Juniper, stop"
+then reaches the interceptor and stops the turn, and anything else gets the question asked again. In
+the listening window a wake word + "stop" is heard by the question itself. The Stop key
+(`Voice::stop` → `Floor::stop`) ends a question being asked or waiting its turn at once.
 
 A spoken or typed reply to the one background step waiting for approval goes through
 `approve::background_reply` with that step's risk and own words (a high-risk step needs "yes, pay
-it"; a bare yes is asked again). The model never answers an approval: only the microphone after the
-question and the card's buttons reach `interpret_for`. In a live voice session (`voice.mode = "live"`)
-`voice`/`both` fall back to the card, and the user is told (`approve::LIVE_NOTICE`). The model-based
+it"; a bare yes is asked "to be sure" once, a second one is a no; a short reply holding a yes that
+is not clear enough, such as "yes, delete it" or "yes?", is asked again, never passed on as a
+request). The model never answers an approval: only the microphone after the question and the card's
+buttons reach `interpret_for`. In a live voice session (`voice.mode = "live"`) `voice`/`both` fall
+back to the card with no countdown on any review card (`UiConfirmer::without_countdown`, also for the
+live agent), and the user is told (`approve::LIVE_NOTICE`). With `voice` and the voice off, the user
+is told at startup that steps will be skipped (`approve::VOICE_OFF_NOTICE`). The model-based
 "why?" and an LLM judge for unclear answers are todos; both must fail closed.
 
 ## Overlay (GNOME Shell extension)

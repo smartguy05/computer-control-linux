@@ -2,6 +2,15 @@
 
 > Done items, newest first.
 
+- 2026-12-21: C6b review fixes (15 findings): spoken questions take turns (turn lock; two assistants'
+  questions never listen at once); live fallback cards never count down (also the live agent); the
+  panel takes a DismissCard off its bar; the floor is asking vs open (the wake word cuts a question
+  off, "stop" while asking sends StopAll, a cut question is asked again); `listen_on` (tone, guard,
+  drain, record, transcribe) tested with a paused clock, `admits` removed; `record.rs` onset latch
+  ("o-kay", "uh, yes"); stronger both/floor/window/timing tests; the Stop key ends an open question
+  (`Floor::stop`); a partly synthesized line is unheard; the voice-off and unheard notices; background
+  unclear yes asked again and "to be sure" once.
+
 - 2026-12-21: C6b, the voice half: `Ask` + `Confirmer::{confirm_step, review_step}` (input.rs passes
   previous step, reason, risk); cc-assistant `approve/` (wanted, Hearing/VoiceHearing/ScriptedHearing,
   window + record: playback end + 300 ms, draining, Onset; converse with Repeat/Explain/explicit re-ask/
