@@ -152,6 +152,49 @@ pub fn redact(text: &str) -> String {
         .collect()
 }
 
+/// How much of `text`, a message still being written, can be redacted and
+/// shown now: everything before the tail whose secrets may still change as more
+/// arrives. That tail is the last word (it may be the start of a key), and
+/// before it any words that are only digits and hyphens, and the word before
+/// those if it ends in a digit or hyphen ("card:4111 1111 …"): the groups of a
+/// card number still being written. [`redact`] of the part before it gives the
+/// same text whatever comes next, so it can be streamed piece by piece.
+pub fn settled_len(text: &str) -> usize {
+    let is_part = |c: char| c.is_ascii_digit() || c == '-';
+    // Words with their start, newest first.
+    let mut words = text
+        .split_inclusive(char::is_whitespace)
+        .scan(0, |at, piece| {
+            let start = *at;
+            *at += piece.len();
+            Some((start, piece))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .peekable();
+    let mut settled = text.len();
+    // The last word, unless whitespace already ended it.
+    if let Some(&(start, piece)) = words.peek()
+        && !piece.ends_with(char::is_whitespace)
+    {
+        settled = start;
+        words.next();
+    }
+    for (start, piece) in words {
+        let word = piece.trim_end_matches(char::is_whitespace);
+        if !word.is_empty() && word.chars().all(is_part) {
+            settled = start;
+        } else {
+            if word.ends_with(is_part) {
+                settled = start;
+            }
+            break;
+        }
+    }
+    settled
+}
+
 /// `text` with each ID number replaced by its description.
 fn redact_runs(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

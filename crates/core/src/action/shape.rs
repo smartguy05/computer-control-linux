@@ -46,8 +46,11 @@ fn unit(v: f64) -> bool {
     (0.0..=1.0).contains(&v)
 }
 
+/// Shape text made safe to show (secret values replaced by their description,
+/// before cutting, so a cut never leaves part of one) and cut to length.
 fn cut(text: &str) -> Option<String> {
-    let t: String = text.trim().chars().take(MAX_LABEL_CHARS).collect();
+    let safe = crate::memory::guard::redact(text.trim());
+    let t: String = safe.chars().take(MAX_LABEL_CHARS).collect();
     (!t.is_empty()).then_some(t)
 }
 

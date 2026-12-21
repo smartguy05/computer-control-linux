@@ -194,12 +194,20 @@ impl Action {
         }
     }
 
-    /// Check the action is well formed. Returns it unchanged on success.
+    /// Check the action is well formed. Returns it unchanged on success, but
+    /// for `say` and shape text, which are cut to length after any secret value
+    /// in them is replaced by its description (so a cut never leaves part of a
+    /// card number to be spoken).
     pub fn validated(mut self) -> Result<Self> {
         self.say = self
             .say
             .take()
-            .map(|t| t.trim().chars().take(MAX_SAY_CHARS).collect::<String>())
+            .map(|t| {
+                crate::memory::guard::redact(t.trim())
+                    .chars()
+                    .take(MAX_SAY_CHARS)
+                    .collect::<String>()
+            })
             .filter(|t| !t.is_empty());
         let bad = |why: &str| Err(CoreError::InvalidAction(why.to_string()));
         if self

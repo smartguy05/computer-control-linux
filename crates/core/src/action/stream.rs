@@ -7,8 +7,14 @@
 //! any other action, nor before `"action":"done"` has been seen: a message written
 //! first is held until then.
 //!
+//! Secret values (card numbers, ID numbers, keys) never come out, not even in
+//! part: the end of the message that may still be one is held back until it is
+//! complete, and what comes out is redacted (`memory::guard`).
+//!
 //! Only the first top-level object counts, as in [`super::extract_json_object`];
 //! anything before its `{` (a code fence, a sentence) is skipped.
+
+use crate::memory::guard;
 
 /// What the reader expects next inside the top-level object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,9 +58,12 @@ pub struct DoneMessage {
     action_known: Option<bool>,
     /// Whether a message string has been seen (only the first one counts).
     message_seen: bool,
+    /// The message as written so far, secrets and all. Never handed out as is.
     message: String,
-    /// How much of `message` has been handed out.
-    given: usize,
+    /// Whether the message string has closed.
+    message_ended: bool,
+    /// What has been handed out: the settled part of `message`, redacted.
+    given: String,
 }
 
 impl DoneMessage {
@@ -74,9 +83,10 @@ impl DoneMessage {
         self.release()
     }
 
-    /// The whole message handed out so far.
+    /// The whole message handed out so far, with secret values replaced by
+    /// their description (`memory::guard::redact`).
     pub fn given(&self) -> &str {
-        &self.message[..self.given]
+        &self.given
     }
 
     /// Whether the action is known to be `done`.
@@ -84,13 +94,27 @@ impl DoneMessage {
         self.action_known == Some(true)
     }
 
+    /// The newly safe part of the message. A card number, ID number or key is
+    /// held back until it is complete, then handed out as its description, so
+    /// no piece of one ever reaches speech or a caption.
     fn release(&mut self) -> String {
-        if !self.is_done() || self.given == self.message.len() {
+        if !self.is_done() {
             return String::new();
         }
-        let out = self.message[self.given..].to_string();
-        self.given = self.message.len();
-        out
+        let settled = if self.message_ended {
+            self.message.len()
+        } else {
+            guard::settled_len(&self.message)
+        };
+        let safe = guard::redact(&self.message[..settled]);
+        match safe.strip_prefix(self.given.as_str()) {
+            Some(new) if !new.is_empty() => {
+                let out = new.to_string();
+                self.given = safe;
+                out
+            }
+            _ => String::new(),
+        }
     }
 
     fn step(&mut self, c: char) {
@@ -226,7 +250,11 @@ impl DoneMessage {
                 self.action_known = Some(self.action.trim().eq_ignore_ascii_case("done"));
                 self.expect = Some(Expect::Comma);
             }
-            Target::Message | Target::Skip => self.expect = Some(Expect::Comma),
+            Target::Message => {
+                self.message_ended = true;
+                self.expect = Some(Expect::Comma);
+            }
+            Target::Skip => self.expect = Some(Expect::Comma),
         }
     }
 }
@@ -248,6 +276,34 @@ mod tests {
         }
         let given = reader.given().to_string();
         (parts, given)
+    }
+
+    #[test]
+    fn never_streams_a_secret_in_pieces() {
+        for (message, safe) in [
+            (
+                "Your card is 4111 1111 1111 1111 and it expires 12/28.",
+                "Your card is a payment card number and it expires 12/28.",
+            ),
+            ("Card:4111-1111-1111-1111", "Card:a payment card number"),
+            (
+                "Use key sk-proj-abcdefgh12345678 now",
+                "Use key an access key now",
+            ),
+            ("SSN 123-45-6789 is on file", "SSN an ID number is on file"),
+            ("Call 0161 496 0000 today", "Call 0161 496 0000 today"),
+        ] {
+            let text = format!(r#"{{"action":"done","message":"{message}"}}"#);
+            for size in 1..9 {
+                let (parts, given) = feed(&text, size);
+                for p in &parts {
+                    for secret in ["4111", "1111", "sk-", "abcdefgh", "6789"] {
+                        assert!(!p.contains(secret), "{size}: {p:?} of {message:?}");
+                    }
+                }
+                assert_eq!(given, safe, "{size}");
+            }
+        }
     }
 
     #[test]

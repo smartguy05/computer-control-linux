@@ -13,7 +13,9 @@
 //! policy, and the model is told why, as for hidden apps. So is one that would
 //! complete a card number split over the last few typing steps ("4111", Tab,
 //! "1111", …). [`screen`] does this, and redacts secret values in every step's
-//! `message` and `say`, before the step is logged or shown.
+//! `message`, `say` and tool `args`, before the step is logged or shown.
+//! (`Action::validated` already redacted `say` and shape text before cutting
+//! them to length, and `parse_action` its errors.)
 
 use super::turn::Turn;
 use super::{Agent, Decision};
@@ -105,7 +107,20 @@ pub(super) fn screen(mut action: Action, steps: &[StepRecord]) -> (Action, Optio
             *text = guard::redact(text);
         }
     }
+    if let Some(args) = action.args.as_mut() {
+        redact_strings(args);
+    }
     (action, secret)
+}
+
+/// Every string in a tool's `args`, at any depth, with secret values redacted.
+fn redact_strings(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(s) => *s = guard::redact(s),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(redact_strings),
+        serde_json::Value::Object(map) => map.values_mut().for_each(redact_strings),
+        _ => {}
+    }
 }
 
 /// Record a `type` step refused by [`screen`], telling the model why.

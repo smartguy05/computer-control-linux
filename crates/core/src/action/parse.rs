@@ -5,6 +5,7 @@
 
 use crate::action::Action;
 use crate::error::{CoreError, Result};
+use crate::memory::guard;
 
 /// Find the first balanced JSON object in `text`.
 pub fn extract_json_object(text: &str) -> Option<&str> {
@@ -55,9 +56,14 @@ pub fn parse_action(text: &str) -> Result<Action> {
         }
         return Ok(Action::done(trimmed));
     };
-    let action: Action =
-        serde_json::from_str(json).map_err(|e| CoreError::Parse(format!("{e} in {json}")))?;
-    action.validated()
+    // The error is logged, fed back to the model and may be shown, so any
+    // secret value in the reply (or quoted by serde) is redacted first.
+    let action: Action = serde_json::from_str(json)
+        .map_err(|e| CoreError::Parse(guard::redact(&format!("{e} in {json}"))))?;
+    action.validated().map_err(|e| match e {
+        CoreError::InvalidAction(why) => CoreError::InvalidAction(guard::redact(&why)),
+        other => other,
+    })
 }
 
 #[cfg(test)]
@@ -97,6 +103,18 @@ mod tests {
         .unwrap();
         assert_eq!(a.review, Some(true));
         assert_eq!(a.say.as_deref(), Some("Should I send the email to Sarah?"));
+    }
+
+    #[test]
+    fn a_rejected_reply_never_holds_a_card_number() {
+        for reply in [
+            r#"{"action":"type","text":"4111 1111 1111 1111","pixels":"x"}"#,
+            r#"{"action":"type","text":4111111111111111}"#,
+            r#"{"action":"key","text":"4111 1111 1111 1111"}"#,
+        ] {
+            let e = parse_action(reply).unwrap_err().to_string();
+            assert!(!e.contains("4111"), "{e}");
+        }
     }
 
     #[test]

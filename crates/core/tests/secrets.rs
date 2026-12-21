@@ -34,9 +34,22 @@ fn agent(model: Arc<MockModel>, desktop: Arc<MockDesktop>) -> Agent {
 }
 
 async fn run(steps: &[&str]) -> (Arc<MockModel>, Arc<MockDesktop>, Vec<AgentEvent>) {
-    let model = Arc::new(MockModel::new(steps.iter().map(|s| s.to_string())));
+    run_with(steps, None).await
+}
+
+/// As [`run`]; with `Some(chars)` the answer streams in pieces of that size.
+async fn run_with(
+    steps: &[&str],
+    stream: Option<usize>,
+) -> (Arc<MockModel>, Arc<MockDesktop>, Vec<AgentEvent>) {
+    let mut mock = MockModel::new(steps.iter().map(|s| s.to_string()));
+    if let Some(chars) = stream {
+        mock = mock.streaming(chars);
+    }
+    let model = Arc::new(mock);
     let desktop = Arc::new(MockDesktop::default());
     let mut a = agent(model.clone(), desktop.clone());
+    a.settings.stream = stream.is_some();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let _ = a.run_turn(0, "pay for it", &tx, &CancelFlag::new()).await;
     drop(tx);
@@ -152,5 +165,64 @@ async fn contact_details_typed_together_or_box_by_box_are_typed() {
             requests.iter().all(|r| !r.user.contains("blocked:")),
             "{steps:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_streamed_answer_never_speaks_or_shows_a_card_number() {
+    let done = r#"{"action":"done","message":"Your card is 4111 1111 1111 1111, ending 1111."}"#;
+    for chars in [1, 3, 7, 1000] {
+        let (_, _, events) = run_with(&[done], Some(chars)).await;
+        let deltas: String = events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::ReplyDelta { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(!deltas.is_empty(), "{chars}: nothing streamed");
+        let shown = format!("{events:?}");
+        for digits in ["4111", "1111 1111"] {
+            assert!(!shown.contains(digits), "{chars}: {shown}");
+        }
+        assert!(deltas.contains("a payment card number"), "{deltas}");
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_reply_never_logs_or_shows_a_card_number() {
+    let bad = r#"{"action":"type","text":"4111 1111 1111 1111","pixels":"x"}"#;
+    let model = Arc::new(MockModel::new([bad, bad, bad, bad].map(String::from)));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(model.clone(), desktop.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let result = a.run_turn(0, "pay for it", &tx, &CancelFlag::new()).await;
+    drop(tx);
+    let mut events = Vec::new();
+    while let Some(e) = rx.recv().await {
+        events.push(e);
+    }
+    let err = format!("{result:?}");
+    assert!(result.is_err());
+    assert!(!err.contains("4111"), "{err}");
+    let shown = format!("{events:?}");
+    assert!(!shown.contains("4111"), "{shown}");
+    for r in model.requests.lock().unwrap().iter() {
+        assert!(!r.user.contains("4111"), "{}", r.user);
+    }
+}
+
+#[tokio::test]
+async fn a_long_say_cut_to_length_never_speaks_part_of_a_card() {
+    let pad = "a".repeat(146);
+    let step = format!(
+        r#"{{"action":"click","x":0.5,"y":0.5,"message":"Click Next","say":"{pad} 4111 1111 1111 1111"}}"#
+    );
+    let label = r#"{"action":"annotate","shapes":[{"type":"label","x":0.5,"y":0.5,"text":"4111 1111 1111 1111"}]}"#;
+    let tool = r#"{"action":"tool","name":"echo","args":{"note":"4111 1111 1111 1111"}}"#;
+    let (_, _, events) = run(&[&step, label, tool, DONE]).await;
+    let shown = format!("{events:?}");
+    for digits in ["4111", "1111 11"] {
+        assert!(!shown.contains(digits), "{shown}");
     }
 }
