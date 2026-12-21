@@ -23,6 +23,29 @@ fn desktop_prompts(listener: bool) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The live voice's instructions (`voice.mode = "live"`): with and without
+/// desktop input.
+fn live_prompts(listener: bool) -> Vec<(&'static str, String)> {
+    use crate::session::live::live_instructions;
+    vec![
+        (
+            "live guide",
+            live_instructions(false, &[], "now", "", listener),
+        ),
+        (
+            "live control",
+            live_instructions(true, &[], "now", "", listener),
+        ),
+    ]
+}
+
+/// Every prompt that sees the desktop: the templated ones and the live voice's.
+fn all_desktop_prompts(listener: bool) -> Vec<(&'static str, String)> {
+    let mut all = desktop_prompts(listener);
+    all.extend(live_prompts(listener));
+    all
+}
+
 fn has(text: &str, phrase: &str) -> bool {
     text.to_lowercase().contains(&phrase.to_lowercase())
 }
@@ -30,7 +53,7 @@ fn has(text: &str, phrase: &str) -> bool {
 #[test]
 fn every_desktop_prompt_protects_the_user_from_scams() {
     for listener in [false, true] {
-        for (name, text) in desktop_prompts(listener) {
+        for (name, text) in all_desktop_prompts(listener) {
             let ok = |p: &str| assert!(has(&text, p), "{name} (listener {listener}) lacks {p:?}");
             // Pages that look like scams: warn and do nothing.
             ok("infected");
@@ -50,7 +73,7 @@ fn every_desktop_prompt_protects_the_user_from_scams() {
 #[test]
 fn every_desktop_prompt_hands_passwords_to_the_user_or_a_helper() {
     for listener in [false, true] {
-        for (name, text) in desktop_prompts(listener) {
+        for (name, text) in all_desktop_prompts(listener) {
             assert!(has(&text, "password"), "{name}");
             assert!(has(&text, "one-time code"), "{name}: codes are secrets too");
             // "This needs your password. You'll need to type it, or ask a helper."
@@ -61,7 +84,7 @@ fn every_desktop_prompt_hands_passwords_to_the_user_or_a_helper() {
 
 #[test]
 fn a_listener_gets_the_screen_described_for_someone_who_cannot_see_it() {
-    for (name, text) in desktop_prompts(true) {
+    for (name, text) in all_desktop_prompts(true) {
         let ok = |p: &str| assert!(has(&text, p), "{name} lacks {p:?}: {text}");
         ok("someone who cannot see");
         ok("most important thing first");
@@ -69,7 +92,7 @@ fn a_listener_gets_the_screen_described_for_someone_who_cannot_see_it() {
         ok("no colours unless asked");
         ok("short sentences");
     }
-    for (name, text) in desktop_prompts(false) {
+    for (name, text) in all_desktop_prompts(false) {
         assert!(
             !has(&text, "most important thing first"),
             "{name}: only for a listener"
@@ -79,10 +102,10 @@ fn a_listener_gets_the_screen_described_for_someone_who_cannot_see_it() {
 
 #[test]
 fn a_listener_hears_the_protections_stated_more_firmly() {
-    for (name, text) in desktop_prompts(true) {
+    for (name, text) in all_desktop_prompts(true) {
         assert!(has(&text, "warn the user out loud"), "{name}");
     }
-    for (name, text) in desktop_prompts(false) {
+    for (name, text) in all_desktop_prompts(false) {
         assert!(!has(&text, "warn the user out loud"), "{name}");
     }
 }
@@ -91,9 +114,9 @@ fn a_listener_hears_the_protections_stated_more_firmly() {
 fn the_listener_rules_only_add_to_the_prompt() {
     // Every rule of the ordinary prompt is still there, and the action
     // protocol (the JSON examples) is unchanged.
-    for ((name, plain), (_, heard)) in desktop_prompts(false)
+    for ((name, plain), (_, heard)) in all_desktop_prompts(false)
         .into_iter()
-        .zip(desktop_prompts(true))
+        .zip(all_desktop_prompts(true))
     {
         for line in plain.lines().filter(|l| !l.trim().is_empty()) {
             assert!(

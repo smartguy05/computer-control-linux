@@ -6,5 +6,6 @@ mod user;
 #[cfg(test)]
 mod listener_tests;
 
+pub(crate) use system::{LISTENER, PROTECT};
 pub use system::{SystemPrompt, ToolDoc};
 pub use user::{StepContext, StepRecord};

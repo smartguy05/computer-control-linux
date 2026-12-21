@@ -7,7 +7,12 @@ const CONVERSATION: &str = include_str!("templates/conversation.md");
 const TOOLS: &str = include_str!("templates/tools.md");
 const STYLE: &str = include_str!("templates/style.md");
 const BACKGROUND: &str = include_str!("templates/background.md");
-const LISTENER: &str = include_str!("templates/listener.md");
+/// The rules for a user who listens instead of looks (also in the live voice's
+/// instructions).
+pub(crate) const LISTENER: &str = include_str!("templates/listener.md");
+/// The scam and password protections every prompt that sees the desktop
+/// states, under every profile (also in the live voice's instructions).
+pub(crate) const PROTECT: &str = include_str!("templates/protect.md");
 
 /// Documentation for one tool, as shown to the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +46,7 @@ impl SystemPrompt {
         let mut out = String::new();
         if self.screen {
             out.push_str(DESKTOP);
+            out.push_str(PROTECT);
             out.push('\n');
             out.push_str(if self.control { CONTROL } else { GUIDE });
             if self.background {

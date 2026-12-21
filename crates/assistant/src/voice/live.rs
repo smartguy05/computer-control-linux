@@ -67,7 +67,13 @@ impl Voice {
         let now = cc_core::schedule::now_line(&jiff::ZonedDateTime::now());
         let memory = self.live_memory(&agent).await;
         let config = RealtimeConfig {
-            instructions: live::live_instructions(control, &docs, &now, &memory),
+            instructions: live::live_instructions(
+                control,
+                &docs,
+                &now,
+                &memory,
+                self.cfg.voice.describe_for_listening,
+            ),
             voice: (!self.cfg.voice.live_voice.is_empty())
                 .then(|| self.cfg.voice.live_voice.clone()),
             tools: live::declarations(&names),
