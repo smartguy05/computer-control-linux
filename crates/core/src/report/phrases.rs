@@ -6,7 +6,7 @@
 //! weather", "tell Anthony I'll be late" and "nothing happened in the news
 //! today" go to the assistant as usual.
 
-use std::collections::HashSet;
+pub use super::complaints::{is_complaint, is_whole_complaint};
 
 /// Words said before a request that do not change it.
 const LEAD_FILLERS: &[&str] = &[
@@ -35,6 +35,8 @@ const DIRECT: &[&str] = &[
     "report a bug",
     "report the bug",
     "report an issue",
+    "report the issue",
+    "report this issue",
     "report this",
     "report it",
     "report that",
@@ -86,6 +88,11 @@ pub fn is_report_request(text: &str, helper: &str) -> bool {
         .iter()
         .flat_map(|p| [format!("tell {p}"), format!("let {p} know")])
         .collect();
+    // "report this to Anthony", "send Anthony a report".
+    let sends: Vec<String> = people.iter().flat_map(|p| to_helper(p)).collect();
+    if sends.contains(&said) {
+        return true;
+    }
     // "tell Anthony [that] it's broken", "tell Anthony about this".
     for tell in &tells {
         if let Some(rest) = said.strip_prefix(&format!("{tell} ")) {
@@ -105,6 +112,7 @@ pub fn is_report_request(text: &str, helper: &str) -> bool {
             .collect::<Vec<_>>()
             .join(" ");
         let asks = DIRECT.contains(&tail.as_str())
+            || sends.contains(&tail)
             || tells.iter().any(|tell| {
                 tail == *tell
                     || tail
@@ -115,169 +123,16 @@ pub fn is_report_request(text: &str, helper: &str) -> bool {
     })
 }
 
-/// Complaints, as whole words anywhere in what was said: these are about
-/// what the assistant did even inside a longer sentence.
-const COMPLAINTS: &[&str] = &[
-    "didn't work",
-    "did not work",
-    "doesn't work",
-    "does not work",
-    "hasn't worked",
-    "has not worked",
-    "won't work",
-    "will not work",
-    "not right",
-    "that's wrong",
-    "that is wrong",
-    "it's wrong",
-    "that's not it",
-    "that's not correct",
-    "that is not correct",
-    "that's incorrect",
-    "it's broken",
-    "it is broken",
-    "that's broken",
-    "this is broken",
-    "keep getting it wrong",
-    "keeps getting it wrong",
-    "got it wrong",
-    "did it wrong",
-    "doing it wrong",
-    "not what i asked for",
-    "not what i asked",
-    "not what i wanted",
-    "isn't working",
-    "is not working",
-    "not working",
-    "wrong again",
-];
-
-/// Complaints only when they are all that was said: elsewhere they are about
-/// something else ("nothing happened in the news today", "is something wrong
-/// with my email", "the upload failed").
-const WHOLE_ONLY: &[&str] = &[
-    "nothing happened",
-    "nothing's happening",
-    "nothing is happening",
-    "nothing happens",
-    "gone wrong",
-    "went wrong",
-    "failed",
-    "stuck",
-    "frozen",
-    "not correct",
-    "incorrect",
-    "something's wrong",
-    "something is wrong",
-    "there's something wrong",
-    "there is something wrong",
-    "something's broken",
-    "something is broken",
-    "there's a problem",
-    "there is a problem",
-];
-
-/// Whether `text` says something went wrong ("that didn't work", "it's
-/// broken"; "it's stuck" only on its own).
-pub fn is_complaint(text: &str) -> bool {
-    contains_any(text, COMPLAINTS) || is_whole_complaint(text)
-}
-
-/// Whether `text` holds one of `phrases` as whole words.
-fn contains_any(text: &str, phrases: &[&str]) -> bool {
-    let said = format!(" {} ", normalize(text));
-    phrases.iter().any(|c| said.contains(&format!(" {c} ")))
-}
-
-/// The most words a complaint said on its own has.
-const MAX_COMPLAINT_WORDS: usize = 12;
-
-/// Words that may go with a complaint without making it a request.
-const COMPLAINT_FILLERS: &[&str] = &[
-    "that",
-    "this",
-    "it",
-    "it's",
-    "that's",
-    "oh",
-    "no",
-    "nope",
-    "sorry",
-    "still",
-    "again",
-    "just",
-    "you",
-    "i",
-    "think",
-    "really",
-    "at",
-    "all",
-    "well",
-    "hmm",
-    "um",
-    "uh",
-    "dear",
-    "hey",
-    "ok",
-    "okay",
-    "is",
-    "was",
-    "please",
-    "properly",
-    "anymore",
-    "now",
-    "seems",
-    "to",
-    "be",
-    "has",
-    "totally",
-    "completely",
-    "always",
-    "keeps",
-    "here",
-    "then",
-    "everything",
-];
-
-/// Whether `text` is nothing but a complaint ("that didn't work", "no, that's
-/// wrong", "it's stuck"): a complaint with other words ("my printer isn't
-/// working, can you help", "it didn't work, try again") is an ordinary request.
-pub fn is_whole_complaint(text: &str) -> bool {
-    let said = format!(" {} ", normalize(text));
-    // A complaint on its own is short.
-    if said.split_whitespace().count() > MAX_COMPLAINT_WORDS {
-        return false;
-    }
-    let found = |said: &str| -> Vec<&'static str> {
-        COMPLAINTS
-            .iter()
-            .chain(WHOLE_ONLY)
-            .filter(|c| said.contains(&format!(" {c} ")))
-            .copied()
-            .collect()
-    };
-    // Complaints may overlap ("gone wrong" and "wrong again"): some way of
-    // taking them out must leave only fillers.
-    fn covered(
-        said: &str,
-        found: &dyn Fn(&str) -> Vec<&'static str>,
-        tried: &mut HashSet<String>,
-    ) -> bool {
-        if said
-            .split_whitespace()
-            .all(|w| COMPLAINT_FILLERS.contains(&w))
-        {
-            return true;
-        }
-        if !tried.insert(said.to_string()) {
-            return false;
-        }
-        found(said).iter().any(|c| {
-            let rest = said.replacen(&format!(" {c} "), " ", 1);
-            covered(&rest, found, tried)
-        })
-    }
-    !found(&said).is_empty() && covered(&said, &found, &mut HashSet::new())
+/// "report this to <p>", "send <p> a report": a request outright, aimed at
+/// the helper (never at anyone else: "report it to the police").
+fn to_helper(p: &str) -> Vec<String> {
+    let mut out: Vec<String> = ["this", "it", "that", "this problem", "the problem"]
+        .iter()
+        .map(|what| format!("report {what} to {p}"))
+        .collect();
+    out.push(format!("send {p} a report"));
+    out.push(format!("send {p} a problem report"));
+    out
 }
 
 /// Words that do not make a request a different one.
@@ -302,7 +157,7 @@ pub fn same_request(a: &str, b: &str) -> bool {
 
 /// Lower case, curly apostrophes made straight, hyphens joined ("e-mail" →
 /// "email"), other punctuation to spaces, spaces collapsed.
-fn normalize(text: &str) -> String {
+pub(super) fn normalize(text: &str) -> String {
     let mapped: String = text
         .chars()
         .filter(|c| *c != '-')

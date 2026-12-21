@@ -222,3 +222,112 @@ fn long_or_repeated_words_are_quick_and_no_complaint() {
     ));
     assert!(started.elapsed() < std::time::Duration::from_millis(500));
 }
+
+/// Ordinary answers to the assistant's own questions are never complaints:
+/// a film's name, "not right now", a lone word.
+#[test]
+fn ordinary_answers_are_no_complaint() {
+    for text in [
+        "Frozen.",
+        "frozen",
+        "stuck",
+        "Failed",
+        "crashed",
+        "froze",
+        "no, not right now",
+        "not right now",
+        "No, not right now, thanks.",
+        "not right away",
+        "not responding",
+    ] {
+        assert!(!is_whole_complaint(text), "{text:?}");
+        assert!(!is_complaint(text), "{text:?}");
+        assert!(!is_report_request(text, "Anthony"), "{text:?}");
+    }
+}
+
+/// More of what an elderly user says when something went wrong.
+#[test]
+fn more_natural_complaints_are_recognised() {
+    for text in [
+        "it froze",
+        "it's frozen",
+        "it crashed",
+        "it stopped working",
+        "it's not responding",
+        "nothing came up",
+        "it's not doing anything",
+        "it doesn't do anything",
+        "it won't open",
+        "you didn't do what I asked",
+        "still nothing",
+        "it keeps going wrong",
+        "something's gone wrong",
+        "something has gone wrong",
+        "something went wrong",
+        "the computer froze",
+        "my computer isn't working",
+        "the screen's frozen",
+        "it's stuck again",
+        "it failed",
+    ] {
+        assert!(is_complaint(text), "{text:?}");
+        assert!(is_whole_complaint(text), "{text:?}");
+    }
+}
+
+#[test]
+fn more_natural_requests_for_a_report_are_recognised() {
+    for text in [
+        "tell Anthony something's gone wrong",
+        "tell Anthony something has gone wrong",
+        "tell Anthony it froze",
+        "it froze, tell Anthony",
+        "it keeps going wrong, tell Anthony",
+        "report this to Anthony",
+        "report it to my grandson",
+        "Report this problem to Anthony, please.",
+        "send Anthony a report",
+        "send my grandson a report",
+        "report this issue",
+        "report the issue",
+        "tell Anthony the computer isn't working",
+        "it crashed, let Anthony know",
+        "it's not responding, tell my grandson",
+    ] {
+        assert!(is_report_request(text, "Anthony"), "{text:?}");
+    }
+}
+
+/// The boundary, with the new phrasings next to it.
+#[test]
+fn the_hijack_boundary_holds_for_the_new_phrasings() {
+    for text in [
+        "tell Anthony I'll be late",
+        "report on the news",
+        "is something wrong with my email",
+        "nothing happened in the news today",
+        "Frozen",
+        "no, not right now",
+        "report it to the police",
+        "report this to my bank",
+        "send Anthony a birthday card",
+        "send Anthony a report about the garden",
+        "tell Anthony the computer is new",
+        "tell Anthony my computer froze last week at the library",
+        "the film Frozen",
+        "play Frozen",
+        "my email won't open, can you help",
+        "something went wrong in the war",
+        "tell Anthony something's gone wrong with the car",
+    ] {
+        assert!(!is_report_request(text, "Anthony"), "{text:?}");
+    }
+    for text in [
+        "play Frozen",
+        "the film Frozen",
+        "the car is stuck in the snow",
+    ] {
+        assert!(!is_whole_complaint(text), "{text:?}");
+    }
+}

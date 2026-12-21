@@ -19,6 +19,7 @@
 //! the consent rules) is `cc_assistant::report`.
 
 pub mod build;
+mod complaints;
 pub mod deliver;
 pub mod duplicate;
 pub mod log;
