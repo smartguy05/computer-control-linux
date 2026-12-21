@@ -9,6 +9,7 @@
 //! Input steps (secrets, approval, execution) are in `input.rs`.
 
 use super::input;
+use super::recovery;
 use super::timing::StepTiming;
 use super::{CancelFlag, Confirmer, History, ToolBox};
 use crate::action::{Action, ActionKind, Pace, parse_action};
@@ -164,10 +165,15 @@ impl Agent {
                     text: answer.clone(),
                 });
             }
-            Err(e) => turn.emit(AgentEvent::Error {
-                worker,
-                message: e.to_string(),
-            }),
+            Err(e) => {
+                // A follow-up ("no, the other site") needs to know what went wrong.
+                self.history
+                    .push(request, &recovery::failure_summary(e, &turn.steps));
+                turn.emit(AgentEvent::Error {
+                    worker,
+                    message: e.to_string(),
+                });
+            }
         }
         turn.emit(AgentEvent::Finished { worker });
         result
@@ -235,6 +241,17 @@ impl Agent {
             }
             if turn.cancel.is_cancelled() {
                 return Err(CoreError::Cancelled);
+            }
+            // What the user said meanwhile ("no, the other site") steers this step.
+            for note in turn.cancel.take_notes() {
+                turn.status(&format!("Heard: {note}"));
+                turn.record(
+                    Action::done("(the user said)"),
+                    recovery::note_outcome(&note),
+                );
+            }
+            if step == self.settings.max_steps && step > 1 {
+                turn.record(Action::done("(last step)"), recovery::LAST_STEP);
             }
             timing.mark("wait");
             let image = self.capture(turn).await?;
@@ -319,6 +336,11 @@ impl Agent {
             timing = StepTiming::start();
             if let Some(answer) = applied? {
                 return Ok(answer);
+            }
+            if let Some(last) = turn.steps.last().map(|s| s.action.clone())
+                && recovery::repeated(&turn.steps, &last)
+            {
+                turn.record(Action::done("(repeating)"), recovery::repeat_outcome());
             }
         }
         Err(CoreError::StepLimit(self.settings.max_steps))

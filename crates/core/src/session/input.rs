@@ -67,6 +67,10 @@ fn parts_before(steps: &[StepRecord]) -> Vec<&str> {
             ActionKind::Type if is_number_part(text) && step.outcome == "ok" => parts.push(text),
             ActionKind::Key
                 if matches!(text.trim().to_lowercase().as_str(), "tab" | "shift+tab") => {}
+            // A `done` inside a turn is never a real step: it is a note recorded for
+            // the model (what the user said, a repeat, the last step, a pause, a
+            // rejected reply). It must not split a card number into safe parts.
+            ActionKind::Done => {}
             _ => break,
         }
         if parts.len() == SPLIT_STEPS {

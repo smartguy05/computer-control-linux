@@ -379,6 +379,25 @@ export class Pill {
         this._place();
     }
 
+    /** The app went away (quit, crash): nothing of it may stay on screen,
+     * least of all a mic button that nobody answers. */
+    reset() {
+        if (this._entry.visible)
+            this.hideEntry();
+        if (this._transcriptHideId)
+            GLib.source_remove(this._transcriptHideId);
+        this._transcriptHideId = 0;
+        this._transcript = {user: '', assistant: ''};
+        this._transcriptLabel.hide();
+        this._transcriptBtn.visible = false;
+        this._background = 0;
+        this._chip.visible = false;
+        this._privacy.hide();
+        this.setPrivacy([]);
+        this._setCaption('state', '');
+        this.setState('idle');
+    }
+
     /** Close what a click opened: the hidden-apps menu and the text box. */
     collapse() {
         this._privacy.hide();

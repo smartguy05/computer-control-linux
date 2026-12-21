@@ -18,10 +18,26 @@ pub(super) async fn fan_out(
     hub: Option<Arc<Hub>>,
     learner: Option<Arc<Learner>>,
     announce: bool,
+    retry: Option<Retry>,
 ) {
     let mut narrator = crate::narrate::Narrator::default();
     let mut turns = TurnLog::default();
+    // The foreground request now running, for the retry offer.
+    let mut request = String::new();
     while let Some(event) = events_rx.recv().await {
+        if let AgentEvent::Started { worker: 0, prompt } = &event {
+            request.clone_from(prompt);
+        }
+        // A foreground request that did not finish says so (and may offer a retry
+        // on the stronger model). Spoken as a reply: a plain "yes" works after it.
+        let offered = retry.as_ref().is_some_and(|r| {
+            crate::narrate::failure::is_step_limit(&event)
+                && r.offer.make(&request, &error_text(&event), r.open)
+        });
+        if let Some(line) = crate::narrate::failure::line(&event, offered) {
+            let voice = voice.clone();
+            tokio::spawn(async move { voice.finish(&line).await });
+        }
         if let Some(hub) = &hub {
             hub.on_event(&event).await;
         }
@@ -76,6 +92,19 @@ pub(super) async fn fan_out(
         if ui.send(UiEvent::Agent(event)).await.is_err() {
             break;
         }
+    }
+}
+
+/// The retry offer after a request runs out of steps, and how long it stays open.
+pub(super) struct Retry {
+    pub offer: Arc<super::retry::Offer>,
+    pub open: std::time::Duration,
+}
+
+fn error_text(event: &AgentEvent) -> String {
+    match event {
+        AgentEvent::Error { message, .. } => message.clone(),
+        _ => String::new(),
     }
 }
 

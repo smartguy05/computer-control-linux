@@ -9,6 +9,8 @@ max_tokens = 1024
 effort = ""                     # how much it thinks: "" (provider default) | none | minimal | low | medium | high | xhigh | max
                                 #   lower = faster and cheaper; may misread hard screens more often
 priority = false                # pay more for faster processing (OpenAI priority tier, Anthropic fast mode)
+escalate_model = ""             # offered for one retry when a request runs out of steps (effort high);
+                                #   "" = the provider's stronger model, else the same one | "off" = no offer
 
 [voice]
 mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | live (speech-to-speech API)

@@ -8,11 +8,14 @@
 //! - An unseen tool step without `say` gets a generic line ("Searching the web
 //!   for …"), once per tool per turn.
 //! - A turn that announced itself and then acted ends with "All done." when the
-//!   model's own wrap-up is missing.
+//!   model's own wrap-up is missing; an empty answer to a turn that did nothing
+//!   asks the user to say it another way.
 //! - Background tasks announce their start and any failure; the hand-off speaks
 //!   the end. Their steps stay quiet.
 //!
 //! Single visible steps (open a tab, move a window) stay silent.
+
+pub mod failure;
 
 use cc_core::CoreError;
 use cc_core::action::{Action, ActionKind};
@@ -68,7 +71,19 @@ impl Narrator {
             AgentEvent::Planned { action, .. } => self.planned(worker, action),
             AgentEvent::Reply { text, .. } => {
                 let t = self.turns.get(&worker)?;
-                (text.trim().is_empty() && t.said && t.acted).then(|| "All done.".to_string())
+                if !text.trim().is_empty() {
+                    return None;
+                }
+                match (t.said, t.acted) {
+                    (true, true) => Some("All done.".to_string()),
+                    // Nothing done, nothing said: an empty answer must not be silence.
+                    (false, false) => Some(
+                        "Sorry, I'm not sure what to do with that. Could you say it another way?"
+                            .to_string(),
+                    ),
+                    // A single visible step speaks for itself; a lookup was said.
+                    _ => None,
+                }
             }
             _ => None,
         }
@@ -311,6 +326,14 @@ mod tests {
         assert!(n.line(&step(ActionKind::Key, None)).is_none());
         // The model forgot its wrap-up: "All done." fills in.
         assert_eq!(n.line(&reply("")).as_deref(), Some("All done."));
+    }
+
+    #[test]
+    fn an_empty_answer_is_never_silence() {
+        // Regression (2026-12-21): a correction answered with `done ""` said nothing.
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        assert!(n.line(&reply("")).unwrap().contains("say it another way"));
     }
 
     #[test]

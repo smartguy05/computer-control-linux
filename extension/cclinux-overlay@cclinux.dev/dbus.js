@@ -3,6 +3,8 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
+// Contract: while the app runs it owns `dev.cclinux.Assistant`; when that name
+// goes, the extension clears the pill, cards, images and drawings (extension.js).
 export const BUS_NAME = 'dev.cclinux.Overlay';
 export const OBJECT_PATH = '/dev/cclinux/Overlay';
 export const VERSION = 6;

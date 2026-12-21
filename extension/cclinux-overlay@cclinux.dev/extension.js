@@ -1,6 +1,7 @@
 // cclinux overlay: draws the assistant's UI over the desktop (a normal Wayland app
 // cannot). Talks to the cclinux app over D-Bus; does nothing when it is not running.
 
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -21,6 +22,8 @@ const DOUBLE_ESC_MS = 600;
 const BUSY = new Set(['thinking', 'acting']);
 /** Longest FocusNext window the app may ask for. */
 const MAX_FOCUS_MS = 15000;
+/** The running app owns this bus name (`crates/desktop/src/shell/presence.rs`). */
+const APP_NAME = 'dev.cclinux.Assistant';
 
 export default class CclinuxOverlay extends Extension {
     enable() {
@@ -50,9 +53,26 @@ export default class CclinuxOverlay extends Extension {
         this._focusUntil = 0;
         this._attentionIds = ['window-demands-attention', 'window-marked-urgent'].map(sig =>
             global.display.connect(sig, (_d, win) => this._onAttention(win)));
+        // When the app goes, however it ended, clear everything it put up.
+        this._appWatch = Gio.bus_watch_name(Gio.BusType.SESSION, APP_NAME,
+            Gio.BusNameWatcherFlags.NONE, null, () => this._onAppGone());
+    }
+
+    _onAppGone() {
+        this._releaseEscape();
+        for (const card of this._cards.values())
+            card.destroy();
+        this._cards.clear();
+        for (const image of this._images.values())
+            image.destroy();
+        this._images.clear();
+        this._annotations.clear();
+        this._pill.reset();
     }
 
     disable() {
+        Gio.bus_unwatch_name(this._appWatch);
+        this._appWatch = 0;
         this._releaseEscape();
         global.display.disconnect(this._accelId);
         for (const id of this._attentionIds)

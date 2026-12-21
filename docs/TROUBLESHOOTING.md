@@ -44,6 +44,10 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | a reminder never came | cclinux must be running; it does not wake the computer. Missed ones come after the next start. Check `cclinux schedule list` |
 | "background tasks are off" for a scheduled task | needs `[background] enabled`, `screen_context` and `allow_actions` |
 | slow to start after you speak | `journalctl --user -b -t cclinux \| grep timing`: `voice timing` is the transcript and checks, `step 1 timing` the screenshot and model. A slow model: `[model] effort = "low"` (or `priority = true`, which costs more) |
+| the assistant says the screen is black (it sees only the pointer) | GNOME ended screen sharing (after a lock). Since 2026-12-21 the next screenshot reconnects by itself (log: `screen cast ended; reconnecting`). With an older build, restart cclinux |
+| two assistants answer, or the pill stays after Quit | an old build without the instance lock still runs: `pgrep -af cclinux`, quit both (`cclinux quit`, then `kill` what is left), start one. Reinstall the overlay so it hides the pill when the app goes |
+| cut off while talking | `CCLINUX_LOG=debug` shows `utterance ended: … level …, noise …` for each recording. Do not shorten `silence_ms` |
+| a long task stopped | it says "I couldn't finish that in N steps" and may offer a stronger model (`[model] escalate_model`, `"off"` to turn the offer off). Say "yes" to retry |
 | pasted text appears typed instead | the overlay is older than v6: reinstall it and log out and in |
 | higher API cost than expected | `grep tokens` in the log. Lower `core_chars` / `match_chars`, or set `learn_model` |
 | 401/403 | `cclinux key status`; re-run `cclinux key set <provider>` |

@@ -153,6 +153,9 @@ impl InputSession {
                 None
             }
         };
+        if let Some(c) = &capture {
+            watch_closed(&session, c.ender()).await;
+        }
         Ok(Self {
             proxy,
             session,
@@ -214,6 +217,43 @@ impl InputSession {
     /// Forget the saved approval (next connect shows the dialog again).
     pub fn forget() {
         tokens::clear(TOKEN);
+    }
+}
+
+/// When GNOME closes `session` (it does after the screen locks, or from its
+/// sharing indicator), call `ended` so its frames are not served any more.
+async fn watch_closed(session: &Session<RemoteDesktop>, ended: impl Fn() + Send + 'static) {
+    // ashpd's own stream borrows the session; listen on an owned proxy instead.
+    // The session serializes as its object path.
+    let Some(path) = serde_json::to_value(session)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+    else {
+        return;
+    };
+    let watch = async move {
+        use futures_util::StreamExt;
+        let conn = zbus::Connection::session().await?;
+        let proxy = zbus::Proxy::new_owned(
+            conn,
+            "org.freedesktop.portal.Desktop",
+            path,
+            "org.freedesktop.portal.Session",
+        )
+        .await?;
+        let mut closed = proxy.receive_signal("Closed").await?;
+        tokio::spawn(async move {
+            if closed.next().await.is_some() {
+                tracing::info!(
+                    "remote desktop: GNOME closed the session; reconnecting on next use"
+                );
+                ended();
+            }
+        });
+        Ok::<_, zbus::Error>(())
+    };
+    if let Err(e) = watch.await {
+        tracing::debug!("remote desktop: cannot watch for the session closing: {e}");
     }
 }
 

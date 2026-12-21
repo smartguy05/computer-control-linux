@@ -13,6 +13,7 @@ mod approvals;
 mod commands;
 mod events;
 mod intercept;
+mod retry;
 
 use crate::background::Hub;
 use crate::memory::Learner;
@@ -128,12 +129,24 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         hub.back.life.reap_leftovers().await;
         hub.back.life.watch_idle();
     }
+    // After a request runs out of steps: offer it once more on a stronger model.
+    let offer = Arc::new(retry::Offer::default());
+    if let Some(strong) = cfg.model.escalation() {
+        match cc_providers::chat_model(&strong, parts.secrets.get(strong.provider)) {
+            Ok(model) => coordinator.set_strong_model(model),
+            Err(e) => tracing::info!("no stronger model for retries: {e}"),
+        }
+    }
     coordinator.set_interceptor(intercept::interceptor(
         hub.as_ref(),
         reminders.as_ref(),
         cmd_tx.clone(),
         confirmer.clone(),
         voice.clone(),
+        intercept::Retries {
+            offer: offer.clone(),
+            coordinator: Arc::downgrade(&coordinator),
+        },
     ));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
     {
@@ -198,6 +211,10 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         hub.clone(),
         learner,
         cfg.background.announce,
+        coordinator.has_strong_model().then(|| events::Retry {
+            offer,
+            open: std::time::Duration::from_millis(cfg.voice.follow_up_ms.into()),
+        }),
     ));
 
     commands::Loop {

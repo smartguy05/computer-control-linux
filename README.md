@@ -56,6 +56,8 @@ consent dialogs.
 |---|---|
 | Show/hide the panel | `cclinux toggle` (or `Super+Alt+Space` when voice is off) |
 | Stop everything | `Super+Alt+Escape` or `cclinux stop` |
+| Correct it while it works | just say it ("no, the other site"): it goes into the running task |
+| Quit the assistant | the tray's Quit, or `cclinux quit` (the pill goes with it) |
 | Talk | `Super+Alt+Space` (a soft tock, then speak; it ends when you go quiet, press again to cancel), the mic button on the pill or in the panel, `cclinux talk`, or say your wake word |
 | One-off question in a terminal | `cclinux ask "what is 17% of 2300?"` |
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |

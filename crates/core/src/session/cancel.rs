@@ -1,7 +1,7 @@
 //! Cooperative cancellation (and pausing) for a running turn.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
 #[derive(Debug, Default)]
@@ -9,6 +9,9 @@ struct Inner {
     cancelled: AtomicBool,
     paused: AtomicBool,
     changed: Notify,
+    /// Whether a turn is running under this flag, and what the user said while
+    /// it ran (for its next step). One lock, so a note never lands between turns.
+    notes: Mutex<(bool, Vec<String>)>,
 }
 
 /// Cheap clonable stop flag, checked between steps. It can also hold a turn
@@ -32,6 +35,36 @@ impl CancelFlag {
     pub fn reset(&self) {
         self.0.cancelled.store(false, Ordering::SeqCst);
         self.0.paused.store(false, Ordering::SeqCst);
+    }
+    /// A turn starts running under this flag.
+    pub fn start_running(&self) {
+        self.0.notes.lock().unwrap().0 = true;
+    }
+    /// The turn ended; returns what the user said that it did not get to read.
+    pub fn finish_running(&self) -> Vec<String> {
+        let mut n = self.0.notes.lock().unwrap();
+        n.0 = false;
+        std::mem::take(&mut n.1)
+    }
+    pub fn is_running(&self) -> bool {
+        self.0.notes.lock().unwrap().0
+    }
+    /// Pass what the user just said to the running turn (read at its next step).
+    /// False, and nothing kept, when no turn is running.
+    pub fn note_if_running(&self, text: impl Into<String>) -> bool {
+        let mut n = self.0.notes.lock().unwrap();
+        if n.0 {
+            n.1.push(text.into());
+        }
+        n.0
+    }
+    /// Pass a note to the next step whatever is running (tests, a turn about to start).
+    pub fn add_note(&self, text: impl Into<String>) {
+        self.0.notes.lock().unwrap().1.push(text.into());
+    }
+    /// What the user said since the last call, oldest first.
+    pub fn take_notes(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.notes.lock().unwrap().1)
     }
     /// Hold the turn at its next checkpoint until [`resume`](Self::resume).
     pub fn pause(&self) {
@@ -62,6 +95,25 @@ impl CancelFlag {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn notes_are_taken_once_in_order() {
+        let f = CancelFlag::new();
+        f.add_note("it's rover.epetalo.us");
+        f.clone().add_note("on Discord");
+        assert_eq!(f.take_notes(), ["it's rover.epetalo.us", "on Discord"]);
+        assert!(f.take_notes().is_empty());
+    }
+
+    #[test]
+    fn a_note_needs_a_running_turn() {
+        let f = CancelFlag::new();
+        assert!(!f.note_if_running("hello"));
+        f.start_running();
+        assert!(f.note_if_running("hello"));
+        assert_eq!(f.finish_running(), ["hello"]);
+        assert!(!f.is_running() && f.take_notes().is_empty());
+    }
 
     #[tokio::test]
     async fn pause_holds_until_resumed() {
