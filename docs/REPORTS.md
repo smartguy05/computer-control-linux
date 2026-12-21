@@ -78,13 +78,15 @@ added as a comment on the open issue instead of a new one (matched by the labels
 - A complaint is taken as one only when it is all that was said ("that didn't work", "it's stuck",
   "nothing happened"); "my printer isn't working, can you help?" is an ordinary request, and an
   offer it makes due waits for its end. Some complaints count only on their own: "nothing happened
-  in the news today" is no complaint.
+  in the news today" is no complaint. A bare word is never one ("Frozen.", the film; "stuck"; "no,
+  not right now"): "it froze", "it's stuck", "the computer crashed" are.
 - After a "no" (or Stop): quiet for six hours. At most `max_per_day` offers and reports in 24 hours
   (reports sent, and reports queued, in that day). Both are kept across restarts (in the outbox's
   file).
 - The offer is said and shown; if it cannot be played or heard it becomes a card. The Stop key, or a
   spoken "stop", ends it at once with nothing sent, also at the picture question (that counts as a
-  no); "no" to the picture sends the note alone.
+  no), and so does a no to sending at all there ("no, don't send anything", "don't tell him", "send
+  nothing"); "no" to the picture ("no", "no, don't send a picture") sends the note alone.
 
 ## When it cannot send
 
@@ -93,6 +95,9 @@ the report waits (redacted, in
 `~/.local/share/cclinux/reports/`, private files) and is tried again at start-up, then 15 minutes
 after it was queued, then hourly, then every 6 hours once it has waited a day, oldest first. The user
 hears "I couldn't reach the internet, so I'll send it later." A report that still has not gone after
-**7 days** is given up: you get a notice on screen and a warning in the log. If he asks for a report
-while only unsent reports fill the day's limit, he hears that notes are waiting to be sent, never
-that you were told.
+**7 days** is given up (after one more try past the week, so a clock jumping ahead never drops it at
+once): you get a notice on screen and a warning in the log. Times ahead of the clock (it was put
+back) count as now, so a wrong clock never fills the day's limit or stops retries. If he asks for a
+report while only unsent reports fill the day's limit, he hears that notes are waiting to be sent,
+never that you were told; when nothing was sent or waits (`max_per_day = 0`), only that there is no
+room today.

@@ -103,21 +103,26 @@ numbers, ID numbers are replaced, also inside URLs):
   the OS, the time with its time zone;
 - why it was sent, in plain words (e.g. "the same kind of failure happened more than once");
 - the user's own words for the last few requests (at most five), whether each finished, and for a
-  failed one the error ("it used all 20 steps"), not the steps' details;
+  failed one the error ("it used all 20 steps"), not the steps' details. An error that quotes the
+  model's reply or refusal says only its kind ("the model's reply could not be read", "the model
+  declined", "the model request failed (HTTP 400)");
 - the steps' labels ("click Send", "type the text", "open_app Firefox"); never typed text or
   coordinates. A file opened shows only its extension ("open *.pdf"), a web page only its site
   ("open https://bank.example/…");
 - file paths anywhere (steps, errors, the log) keep only where they start and the file's extension:
   `/home/harold/Documents/Last Will.pdf` becomes `~/…/*.pdf`, `C:\Users\Harold\Taxes.xlsx` becomes
-  `~\…\*.xlsx`; web addresses keep only their scheme and host (their path and query can carry
-  tokens and private ids);
+  `~\…\*.xlsx`, also verbatim (`\\?\C:\…`), rooted (`\Users\…`), variable (`%USERPROFILE%\…`,
+  `$HOME/…`) and relative (`Documents/…`) shapes; web addresses, with a scheme or without
+  (`www.bank.example/…`), keep only their scheme and host (their path and query can carry tokens
+  and private ids);
 - the provider and model ids and a few settings (voice mode, approvals, whether actions and the
   screen are on, how many apps are hidden: not which); never keys, the endpoint URL or the email;
 - the last 100 shareable lines of the log file, when there is one (cclinux logs to the terminal
   only, so the report says no log file is known). Shareable means warnings and errors, and a short
   list of INFO lines that carry no user content (timings, state changes, start-up, devices,
   versions); every other line is left out, so transcripts of what was heard (also speech not meant
-  for the assistant) and the model's replies never go in. Quoted text in a kept line becomes `"…"`.
+  for the assistant) and the model's replies never go in. Quoted text in a kept line becomes `"…"`,
+  and so does what follows an error that quotes the model ("the model declined: …").
 
 **What it never contains**: names of hidden apps (taken out wherever they appear; a log line that
 mentions one is left out whole), window titles or content of hidden apps, clipboard text, what is
@@ -128,5 +133,5 @@ taken).
 
 **Kept on this computer**: reports that could not be sent yet wait in
 `~/.local/share/cclinux/reports/` (redacted, 0600, with their screenshot) until sent or given up
-after 7 days (the helper gets a notice); the count of reports sent in the last day; with reports on, a run marker
+after 7 days and one more failed try (the helper gets a notice); the count of reports sent in the last day; with reports on, a run marker
 (`run-marker`) that tells a crash on the last run apart from a clean exit.

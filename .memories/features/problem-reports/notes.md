@@ -24,8 +24,10 @@ Phase G, test-first (2026-12-21). The tests define the API; the implementer fill
   blocks the text), then `find_open([reporter label, auto-report])` → `duplicate` (7 days, same
   `[name] reason:` title prefix) → comment, else file.
 - **Outbox** `report::outbox` (private JSON + picture files): `push/pending/done/record_sent/
-  failed(id, why, now)/give_up_old/today/sent_today`, `flush(outbox, tracker, now, Which)` gives up
-  reports older than `MAX_AGE` (7 days; `Flushed::given_up`), then tries `Which::All` (at start) or
+  failed(id, why, now)/give_up_old/today/sent_today/queued_today`, `flush(outbox, tracker, now,
+  Which)` gives up reports older than `MAX_AGE` (7 days) whose try after the week failed
+  (`Queued::late`) and whose next try is due (`Flushed::given_up`; a clock jumping ahead never drops
+  one at once), then tries `Which::All` (at start) or
   `Which::Due` (each `Queued::next`: +15 min when queued, hourly in its first day, then 6 h) and stops
   at the first retryable failure; `NotSetUp` drops and reports once. Tries are counted, never a
   reason to give up. `today` = sent in 24 h + queued in 24 h (older queued reports leave room).
@@ -84,10 +86,21 @@ Phase G, test-first (2026-12-21). The tests define the API; the implementer fill
   ("stuck", "nothing happened", "went wrong", "something's wrong") count only on their own;
   `is_complaint` = anywhere(COMPLAINTS) || `is_whole_complaint`. Overlaps ("gone wrong" + "wrong
   again") are covered by trying each removal (memoised, at most 12 words).
-- **Queue lines**: `waiting_line(helper)` when the cap is full but nothing was sent in 24 h;
+- **Clock changes**: counts use `outbox::within_day` (the 24 h before now, not ahead of it plus
+  `SLACK` 5 min); `after_clock_change` (in `give_up_old`) puts queued times ahead of now back to now
+  and a `next` further off than `SLOW` to now, and forgets sends ahead; the detector drops offers
+  ahead and a `quiet_until` further off than one cool-down.
+- **Queue lines**: at the cap, "already told" only when something was sent in 24 h, else
+  `waiting_line(helper)` only when something queued in 24 h waits, else `no_room_line(helper)`;
   `GAVE_UP_NOTICE` (UiEvent::Notice, not spoken) when the flush gives one up.
 - **Picture link**: `Report::with_picture(link, path)` writes `[Open the picture of the screen](…)`
   plus the path, with anything after `?`/`#` dropped; `GitHub::attach` uses `content.html_url` only
   when it is `https://github.com/<files repo>/blob/…` without a query, else `blob/HEAD/<path>`.
 - Stop at the picture question was already handled by the previous run (`Said::Stopped` → `Err`);
-  this run added the session tests (`tests/session_report_picture.rs`, mutation-checked).
+  this run added the session tests (`tests/session_report_picture.rs`, mutation-checked). A no to
+  sending at all is checked before `interpret_for` (in `converse_with`, only for questions with
+  `refusal_stops`): "send nothing" holds the yes-verb "send" and reads as Unclear otherwise.
+- **Failure text**: `build::failure_head` passes the head through `reason::shareable`: Parse →
+  "the model's reply could not be read", InvalidAction → "the model gave an action that is not
+  valid", Model → "the model declined" / "could not be reached" / "request failed (HTTP n)".
+  Tool, desktop and config errors keep their (cleaned) words.

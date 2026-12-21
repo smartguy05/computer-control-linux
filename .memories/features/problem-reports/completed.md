@@ -39,3 +39,13 @@
   lines (`report/log.rs`); Stop at the picture question tested end to end; more natural phrases by
   shape; outbox gives up by age (7 days), backs off, counts only the last day's queued reports and
   says "waiting" rather than "told"; picture as a plain link with its path.
+- 2026-12-21: second follow-up (review of the first): a no to sending at all at the picture
+  question ("no, don't send anything", `report::refuses_sending`, `Question::refusal_stops`) ends
+  the whole report; errors quoting the model (Parse, InvalidAction, Model refusals) become a fixed
+  phrase in failure text (`reason::shareable`) and log lines (`log::without_model_words`); more path
+  shapes (`\\?\`, `\Users`, `%VAR%`, `$HOME`, `Documents/…`) and addresses without a scheme
+  (`report/addresses.rs`); an opened address keeps only scheme and host; bare "Frozen"/"stuck"/
+  "failed" and "not right now" are no complaint (`report/complaints.rs`, `NEEDS_SUBJECT`); more
+  complaints and requests ("it froze", "report this to <helper>", "send <helper> a report");
+  outbox and detector robust to clock changes (`within_day`, `after_clock_change`, `Queued::late`);
+  `no_room_line` when the cap is full with nothing sent or waiting (`max_per_day = 0`).

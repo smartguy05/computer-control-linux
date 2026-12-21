@@ -41,3 +41,10 @@
   moment after (it then keeps the cool-down in the outbox). A test that submits right after hearing
   the line can lose the request to "held back" (seen on Windows, slower file writes): wait for
   `Outbox::remembered().quiet_until` first.
+- `paths.rs` must not cut ordinary words: relative paths need a known folder first, two
+  separators in the first word, a dotted first part, or a file extension ("and/or", "12/25",
+  "TCP/IP", "HTTP/1.1" stay); an address without a scheme needs `www.` or a TLD in
+  `addresses::TLDS` followed by `/` or `?` (else it is cut as a path). Keep `ordinary_words_are_left_alone`
+  green when adding shapes.
+- Seeded outbox reports over a week old (`common/report.rs::seed`) get a failed late try, or the
+  give-up notice would wait another 6 hours.
