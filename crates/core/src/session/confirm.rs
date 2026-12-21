@@ -38,8 +38,13 @@ impl<'a> Ask<'a> {
         previous: Option<&'a Action>,
         reason: Option<&'a str>,
     ) -> Self {
-        let _ = (worker, action, previous, reason);
-        todo!("Ask::new: risk from risk::risk_level(action, previous)")
+        Self {
+            worker,
+            action,
+            previous,
+            reason,
+            risk: crate::action::risk::risk_level(action, previous),
+        }
     }
 }
 

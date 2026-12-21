@@ -3,10 +3,14 @@
 //!
 //! The approval decision (SPEC §4, §5.4):
 //! - `never`: nothing is asked.
-//! - `every`: every input step goes to `Confirmer::confirm`.
-//! - `risky`: a step goes to `Confirmer::review` when `risk::risky_review` gives
+//! - `every`: every input step goes to `Confirmer::confirm_step`.
+//! - `risky`: a step goes to `Confirmer::review_step` when `risk::risky_review` gives
 //!   a reason: everything `review_reason` flags, plus any `Risk::High` step
 //!   (purchases and payments are always reviewed, whatever the model said).
+//!
+//! Both carry an [`Ask`]: the step before this one, the reason and the risk, so
+//! a spoken question can read typed text back and ask "yes, buy it" at high
+//! risk. A confirmer that only shows a card falls back to `confirm`/`review`.
 //!
 //! Before any of that, a `type` step holding a secret value (a card number, an
 //! ID number, a key; `memory::guard::secret_value`) is refused under every
@@ -18,7 +22,7 @@
 //! them to length, and `parse_action` its errors.)
 
 use super::turn::Turn;
-use super::{Agent, Decision};
+use super::{Agent, Ask, Decision};
 use crate::action::{Action, ActionKind, keys};
 use crate::config::ConfirmPolicy;
 use crate::error::{CoreError, Result};
@@ -212,12 +216,14 @@ impl Agent {
             ConfirmPolicy::Never => None,
             ConfirmPolicy::Every => {
                 turn.status(&format!("Waiting for approval: {}", action.label()));
-                Some(self.confirmer.confirm(turn.worker, action).await)
+                let ask = Ask::new(turn.worker, action, previous, None);
+                Some(self.confirmer.confirm_step(ask).await)
             }
             ConfirmPolicy::Risky => {
                 let reason = crate::action::risk::risky_review(action, previous)?;
                 turn.status(&format!("Review: {}", action.label()));
-                Some(self.confirmer.review(turn.worker, action, &reason).await)
+                let ask = Ask::new(turn.worker, action, previous, Some(&reason));
+                Some(self.confirmer.review_step(ask).await)
             }
         }
     }
