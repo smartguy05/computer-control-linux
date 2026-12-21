@@ -7,7 +7,7 @@
 //! approval itself hears (`interpret` gives Stop); the Stop key always works.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Shared between the [`VoiceConfirmer`](super::VoiceConfirmer), the voice and
 /// the session interceptor. Cheap to clone; clones share the state.
@@ -17,7 +17,13 @@ pub struct Floor(Arc<AtomicUsize>);
 /// The floor is held open while this lives (one per open question; questions
 /// may overlap).
 #[derive(Debug)]
-pub struct Open(#[expect(dead_code, reason = "a stub: Drop will read it")] Floor);
+pub struct Open(Floor);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 impl Floor {
     pub fn new() -> Self {
@@ -27,13 +33,13 @@ impl Floor {
     /// Open the floor until the returned guard is dropped (also when the
     /// question's future is dropped because the card answered first).
     pub fn open(&self) -> Open {
-        todo!("Floor::open")
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Open(self.clone())
     }
 
     /// Whether a spoken question is open now.
     pub fn is_open(&self) -> bool {
-        let _ = &self.0;
-        todo!("Floor::is_open")
+        self.0.load(Ordering::SeqCst) > 0
     }
 }
 

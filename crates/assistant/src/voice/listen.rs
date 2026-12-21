@@ -227,8 +227,13 @@ impl Voice {
         let mut was_following = false;
         tracing::info!("hands-free: listening for the wake word");
         while let Some(chunk) = rx.recv().await {
-            if self.button_listening() {
+            // The Talk button records, or a spoken approval has the floor (its
+            // answer is never also a wake word, a follow-up or a command).
+            if self.button_listening() || self.floor.is_open() {
                 detector.reset();
+                pending.clear();
+                vad = Vad::new(vad_cfg);
+                was_following = false;
                 continue;
             }
             let score = detector.push(&chunk);

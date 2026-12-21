@@ -50,9 +50,24 @@ impl Voice {
         follow_up: bool,
         generation: u64,
     ) {
-        let Some(speaker) = &self.speaker else { return };
-        if !self.speaks() || self.live_active() {
-            return;
+        if self.speaks() {
+            self.play_from(text, follow_up, generation).await;
+        }
+    }
+
+    /// [`speak_from`](Self::speak_from) whether or not replies are spoken; true
+    /// when the line played to its end (not interrupted, something played).
+    pub(super) async fn play_from(
+        &self,
+        text: tokio::sync::mpsc::UnboundedReceiver<String>,
+        follow_up: bool,
+        generation: u64,
+    ) -> bool {
+        let Some(speaker) = &self.speaker else {
+            return false;
+        };
+        if self.live_active() {
+            return false;
         }
         // Stop (button, Esc, wake word) bumps this; a reply that sees it change stops
         // playing at once and abandons its synthesis instead of draining it.
@@ -60,7 +75,7 @@ impl Voice {
         // One line at a time: a narration finishes before the reply starts.
         let _turn = self.queue.lock().await;
         if !current() {
-            return;
+            return false;
         }
         self.talking.store(true, Ordering::SeqCst);
         let asked = std::time::Instant::now();
@@ -104,7 +119,7 @@ impl Voice {
         self.talking.store(false, Ordering::SeqCst);
         if !current() {
             // Interrupted: whoever interrupted decides what happens next.
-            return;
+            return false;
         }
         if follow_up {
             self.last_exchange.lock().unwrap().1 = cc_audio::tts::speakable(&heard);
@@ -113,6 +128,7 @@ impl Voice {
         if started {
             self.state(self.rest_state());
         }
+        started
     }
 
     /// The hello at startup, naming the wake word. Written by `model` (a stock

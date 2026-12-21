@@ -24,10 +24,14 @@
 //!
 //! Never Run on a timeout, an error or doubt.
 
-use super::hearing::Hearing;
+use super::explain::explanation;
+use super::hearing::{Heard, Hearing};
+use cc_core::Action;
 use cc_core::action::risk::Risk;
 use cc_core::config::ControlConfig;
-use cc_core::session::{Ask, Decision};
+use cc_core::session::approve::{needs_explicit_yes_for, without_wake};
+use cc_core::session::question::{self, NOT_CAUGHT, WONT_DO};
+use cc_core::session::{Answer, Ask, Decision, interpret_for, is_silence_artefact, step_verbs};
 use std::time::Duration;
 
 /// Most times one question is repeated or explained before it counts as no
@@ -54,15 +58,37 @@ impl Question {
     /// for a reason, else `question::confirm_question`, both with the previous
     /// step (typed text is read back before a submit) and the step's risk.
     pub fn step(ask: &Ask<'_>) -> Self {
-        let _ = ask;
-        todo!("Question::step")
+        let (action, previous) = (ask.action, ask.previous);
+        let text = match ask.reason {
+            Some(reason) => question::review_question(action, previous, reason, ask.risk),
+            None => question::confirm_question(action, previous, ask.risk),
+        };
+        Self {
+            text,
+            explicit: (ask.risk == Risk::High)
+                .then(|| question::explicit_question(action, previous)),
+            explain: explanation(action, previous, ask.reason),
+            risk: ask.risk,
+            verbs: step_verbs(action, previous),
+        }
     }
 
     /// "Signal is hidden. Should I show it until we're done?" at normal risk;
     /// "yes, show it" is a yes.
     pub fn reveal(app: &str) -> Self {
-        let _ = app;
-        todo!("Question::reveal")
+        // The neutral words ("continue", "confirm", "approve"), and "show".
+        let mut verbs = step_verbs(&Action::default(), None);
+        verbs.push("show");
+        Self {
+            text: question::reveal_question(app),
+            explicit: None,
+            explain: format!(
+                "You have hidden {app} from me. If you say yes, I can see and use it until \
+                 this request is done, then it is hidden again. I haven't shown it yet."
+            ),
+            risk: Risk::Normal,
+            verbs,
+        }
     }
 }
 
@@ -80,8 +106,11 @@ pub struct Rules {
 impl Rules {
     /// The window and retries from `control`; no wake phrase.
     pub fn from_config(control: &ControlConfig) -> Self {
-        let _ = control;
-        todo!("Rules::from_config")
+        Self {
+            window: Duration::from_millis(control.approve_window_ms),
+            retries: control.approve_retries,
+            wake: None,
+        }
     }
 }
 
@@ -98,6 +127,72 @@ pub enum Spoken {
 
 /// Ask `q` aloud through `hearing` and decide, as the module docs say.
 pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules) -> Spoken {
-    let _ = (hearing, q, rules);
-    todo!("approve::converse")
+    let mut line = q.text.clone();
+    let (mut retries, mut repeats, mut explicit_asked) = (0, 0, false);
+    loop {
+        if !hearing.say(&line).await {
+            tracing::warn!("spoken approval: the question could not be played");
+            return Spoken::Unheard;
+        }
+        let raw = match hearing.listen(rules.window).await {
+            Heard::Said(t) => t,
+            Heard::Nothing => {
+                tracing::info!("spoken approval: no answer in time");
+                return skip(hearing).await;
+            }
+            Heard::Failed(e) => {
+                tracing::warn!("spoken approval: could not hear the answer: {e}");
+                return Spoken::Unheard;
+            }
+        };
+        // The raw transcript, punctuation kept: "yes?" is a question, not a yes.
+        let said = match &rules.wake {
+            Some(phrase) => without_wake(&raw, phrase),
+            None => raw,
+        };
+        if said.trim().is_empty() || is_silence_artefact(&said) {
+            tracing::info!("spoken approval: only silence was heard");
+            return skip(hearing).await;
+        }
+        let answer = interpret_for(&said, q.risk, &q.verbs);
+        tracing::info!("spoken approval: {answer:?}");
+        match answer {
+            Answer::Run => return Spoken::Answered(Decision::Run),
+            Answer::Stop => return Spoken::Answered(Decision::Stop),
+            Answer::Skip => return skip(hearing).await,
+            Answer::Repeat | Answer::Explain => {
+                repeats += 1;
+                if repeats > MAX_REPEATS {
+                    return skip(hearing).await;
+                }
+                if answer == Answer::Explain {
+                    line = format!("{} {}", q.explain, q.text);
+                }
+            }
+            Answer::Unclear => {
+                let bare_yes = needs_explicit_yes_for(&said, q.risk, &q.verbs);
+                match &q.explicit {
+                    Some(explicit) if bare_yes && !explicit_asked => {
+                        explicit_asked = true;
+                        line = explicit.clone();
+                    }
+                    // A second bare yes: they never said what it does.
+                    _ if bare_yes => return skip(hearing).await,
+                    _ => {
+                        retries += 1;
+                        if retries > rules.retries {
+                            return skip(hearing).await;
+                        }
+                        line = format!("{NOT_CAUGHT} {}", q.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Say `WONT_DO` and skip the step.
+async fn skip(hearing: &dyn Hearing) -> Spoken {
+    hearing.say(WONT_DO).await;
+    Spoken::Answered(Decision::Skip)
 }

@@ -1,7 +1,7 @@
 //! Cards that are put up and raced against a spoken answer.
 
-use super::UiConfirmer;
-use crate::ConfirmId;
+use super::{REVEAL_BUTTONS, UiConfirmer, reveal_card};
+use crate::{ConfirmId, UiEvent};
 use cc_core::Action;
 use cc_core::event::WorkerId;
 use cc_core::session::Decision;
@@ -17,10 +17,13 @@ pub struct Card {
 }
 
 impl Card {
+    pub(super) fn new(id: ConfirmId, answer: oneshot::Receiver<Decision>) -> Self {
+        Self { id, answer }
+    }
+
     /// The button pressed (`Stop` if the card went away unanswered).
     pub async fn answer(self) -> Decision {
-        drop(self.answer);
-        todo!("Card::answer")
+        self.answer.await.unwrap_or(Decision::Stop)
     }
 }
 
@@ -29,8 +32,12 @@ impl Card {
 impl UiConfirmer {
     /// Put up the confirm card for `action` and return at once.
     pub async fn show_confirm(&self, worker: WorkerId, action: &Action) -> Card {
-        let _ = (worker, action);
-        todo!("UiConfirmer::show_confirm")
+        self.show(worker, None, |id| UiEvent::Confirm {
+            id,
+            worker,
+            action: action.clone(),
+        })
+        .await
     }
 
     /// Put up the review card for `action`, counting down from `seconds` (0:
@@ -42,21 +49,34 @@ impl UiConfirmer {
         reason: &str,
         seconds: u32,
     ) -> Card {
-        let _ = (worker, action, reason, seconds);
-        todo!("UiConfirmer::show_review")
+        self.show(worker, None, |id| UiEvent::Review {
+            id,
+            worker,
+            action: action.clone(),
+            reason: reason.to_string(),
+            seconds,
+        })
+        .await
     }
 
     /// Put up the "show this hidden app?" card and return at once. Its answer is
     /// `Run` for "Allow once".
     pub async fn show_reveal(&self, worker: WorkerId, app: &str) -> Card {
-        let _ = (worker, app);
-        todo!("UiConfirmer::show_reveal")
+        let (title, summary) = reveal_card(app);
+        self.show(worker, None, |id| UiEvent::HandOff {
+            id,
+            title,
+            summary,
+            buttons: REVEAL_BUTTONS.iter().map(|b| b.to_string()).collect(),
+        })
+        .await
     }
 
     /// The question `id` was answered another way: forget it (a later button
     /// press does nothing) and take its card down (`UiEvent::DismissCard`).
     pub async fn withdraw(&self, id: ConfirmId) {
-        let _ = id;
-        todo!("UiConfirmer::withdraw")
+        // Dropping the sender: the card's own answer becomes `Stop`.
+        self.pending.lock().unwrap().remove(&id);
+        let _ = self.ui.send(UiEvent::DismissCard(id)).await;
     }
 }

@@ -83,43 +83,6 @@ pub fn is_show_me(text: &str) -> bool {
     )
 }
 
-/// A short spoken answer to a waiting approval: `Some(true)` for "yes" / "go
-/// ahead" / "send it", `Some(false)` for "no" / "skip" / "not yet". A refusal
-/// anywhere wins ("no, don't send it"). Longer sentences are new requests, `None`.
-pub fn approval(text: &str) -> Option<bool> {
-    const NO: [&str; 7] = ["no", "nope", "nah", "dont", "skip", "cancel", "not"];
-    const YES: [&str; 10] = [
-        "yes",
-        "yeah",
-        "yep",
-        "yup",
-        "sure",
-        "ok",
-        "okay",
-        "approve",
-        "approved",
-        "absolutely",
-    ];
-    const YES_PHRASES: [&str; 6] = [
-        "go ahead",
-        "do it",
-        "send it",
-        "submit it",
-        "please do",
-        "go for it",
-    ];
-    let w = words(text);
-    let tokens: Vec<&str> = w.split_whitespace().collect();
-    if tokens.is_empty() || tokens.len() > 6 {
-        return None;
-    }
-    if tokens.iter().any(|t| NO.contains(t)) {
-        return Some(false);
-    }
-    let yes = YES.contains(&tokens[0]) || YES_PHRASES.iter().any(|p| w.starts_with(p));
-    yes.then_some(true)
-}
-
 /// "Stop the background task" and similar.
 pub fn is_stop_background(text: &str) -> bool {
     let w = words(text);
@@ -227,31 +190,6 @@ mod tests {
         assert!(is_stop_background("Stop the background task"));
         assert!(is_stop_background("cancel the background task please"));
         assert!(!is_stop_background("stop the music"));
-    }
-
-    #[test]
-    fn spoken_approvals() {
-        for yes in [
-            "Yes",
-            "yes, send it",
-            "Go ahead.",
-            "okay do it",
-            "sure",
-            "submit it please",
-        ] {
-            assert_eq!(approval(yes), Some(true), "{yes}");
-        }
-        for no in ["No", "no, don't send it", "skip it", "not yet", "nope"] {
-            assert_eq!(approval(no), Some(false), "{no}");
-        }
-        for other in [
-            "",
-            "open the Files app",
-            "yes and then also email the report to my boss tomorrow",
-            "what time is it",
-        ] {
-            assert_eq!(approval(other), None, "{other}");
-        }
     }
 
     #[test]

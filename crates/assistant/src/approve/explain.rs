@@ -7,13 +7,76 @@
 //! screen?"). It must fail closed: a timeout or error falls back to this line.
 
 use cc_core::Action;
+use cc_core::action::ActionKind;
+use cc_core::memory::guard;
+use cc_core::session::question::read_back;
 
 /// "This step will click the Buy now button. It was held because it pays money.
 /// I haven't done it yet." Built from the step's `message` (or `say`), the
 /// reason it was held, and the typed text for a submit; secret values redacted.
 pub fn explanation(action: &Action, previous: Option<&Action>, reason: Option<&str>) -> String {
-    let _ = (action, previous, reason);
-    todo!("approve::explanation")
+    let mut parts = vec![format!("This step will {}.", what(action, previous))];
+    if let Some(r) = reason.map(str::trim).filter(|r| !r.is_empty()) {
+        let r = guard::redact(r);
+        parts.push(format!(
+            "It was held because {}.",
+            r.trim_end_matches(['.', '!', '?'])
+        ));
+    }
+    parts.push("I haven't done it yet.".into());
+    parts.join(" ")
+}
+
+/// What the step does, in words: its own description, the typed text for a
+/// `type` or a submit after one, or its kind. Never coordinates or secrets.
+fn what(action: &Action, previous: Option<&Action>) -> String {
+    let typed = |a: &Action| read_back(a.text.as_deref().unwrap_or(""));
+    if action.action == ActionKind::Type {
+        return format!("type \u{201c}{}\u{201d}", typed(action));
+    }
+    let described = [&action.message, &action.say]
+        .into_iter()
+        .flatten()
+        .map(|t| t.trim())
+        .find(|t| !t.is_empty())
+        .map(|t| lower_first(guard::redact(t).trim_end_matches(['.', '!', '?'])));
+    let submitted = previous.filter(|p| {
+        action.action == ActionKind::Key
+            && p.action == ActionKind::Type
+            && is_enter(action.text.as_deref().unwrap_or(""))
+    });
+    match (described, submitted) {
+        (Some(d), Some(p)) => format!("{d}, sending what I typed: \u{201c}{}\u{201d}", typed(p)),
+        (None, Some(p)) => format!(
+            "press Enter to send what I typed: \u{201c}{}\u{201d}",
+            typed(p)
+        ),
+        (Some(d), None) => d,
+        (None, None) => match action.action {
+            ActionKind::Click => "click on the screen".into(),
+            ActionKind::Scroll => "scroll the page".into(),
+            ActionKind::Key => "press a key".into(),
+            _ => "do the next step".into(),
+        },
+    }
+}
+
+fn is_enter(chord: &str) -> bool {
+    chord
+        .to_lowercase()
+        .split('+')
+        .any(|k| matches!(k.trim(), "return" | "enter" | "kp_enter"))
+}
+
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        // Keep "I" and acronyms ("OK") as they are.
+        Some(f) if c.clone().next().is_some_and(char::is_lowercase) => {
+            f.to_lowercase().chain(c).collect()
+        }
+        _ => s.to_string(),
+    }
 }
 
 #[cfg(test)]

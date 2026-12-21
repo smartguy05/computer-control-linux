@@ -5,7 +5,7 @@ use crate::{ConfirmId, UiEvent};
 use async_trait::async_trait;
 use cc_core::Action;
 use cc_core::event::WorkerId;
-use cc_core::session::{Confirmer, Decision};
+use cc_core::session::{Ask, Confirmer, Decision};
 use cc_core::workers::is_background;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,9 +21,18 @@ pub struct UiConfirmer {
     ui: async_channel::Sender<UiEvent>,
     review_seconds: u32,
     next: AtomicU64,
-    pending: Mutex<HashMap<ConfirmId, (WorkerId, oneshot::Sender<Decision>)>>,
+    pending: Mutex<HashMap<ConfirmId, Pending>>,
     /// Called as a background task's review card goes up (the daemon asks aloud).
     on_background_review: OnceLock<ReviewHook>,
+}
+
+/// A question waiting for its answer.
+struct Pending {
+    worker: WorkerId,
+    tx: oneshot::Sender<Decision>,
+    /// A background review's step and the one before it, so a spoken answer
+    /// can be checked against that step's own words and risk.
+    step: Option<(Action, Option<Action>)>,
 }
 
 /// See [`UiConfirmer::on_background_review`].
@@ -55,21 +64,27 @@ impl UiConfirmer {
     /// The background review waiting for an answer, if exactly one is (so a spoken
     /// "yes" can only mean that one).
     pub fn only_background_review(&self) -> Option<ConfirmId> {
+        self.only_background_step().map(|(id, _, _)| id)
+    }
+
+    /// [`only_background_review`](Self::only_background_review), with its step
+    /// and the step before it (`None` for a question that is not about a step).
+    pub fn only_background_step(&self) -> Option<(ConfirmId, Action, Option<Action>)> {
         let pending = self.pending.lock().unwrap();
-        let mut ids = pending
-            .iter()
-            .filter(|(_, (w, _))| is_background(*w))
-            .map(|(id, _)| *id);
-        match (ids.next(), ids.next()) {
-            (Some(id), None) => Some(id),
+        let mut waiting = pending.iter().filter(|(_, p)| is_background(p.worker));
+        match (waiting.next(), waiting.next()) {
+            (Some((id, p)), None) => {
+                let (action, previous) = p.step.clone()?;
+                Some((*id, action, previous))
+            }
             _ => None,
         }
     }
 
     /// Deliver the user's answer.
     pub fn answer(&self, id: ConfirmId, decision: Decision) {
-        if let Some((_, tx)) = self.pending.lock().unwrap().remove(&id) {
-            let _ = tx.send(decision);
+        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+            let _ = p.tx.send(decision);
         }
     }
 
@@ -88,41 +103,47 @@ impl UiConfirmer {
         let mut pending = self.pending.lock().unwrap();
         let ids: Vec<ConfirmId> = pending
             .iter()
-            .filter(|(_, (w, _))| pick(*w))
+            .filter(|(_, p)| pick(p.worker))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
-            if let Some((_, tx)) = pending.remove(&id) {
-                let _ = tx.send(Decision::Stop);
+            if let Some(p) = pending.remove(&id) {
+                let _ = p.tx.send(Decision::Stop);
             }
         }
     }
 }
 
 impl UiConfirmer {
-    async fn ask(&self, worker: WorkerId, event: impl FnOnce(ConfirmId) -> UiEvent) -> Decision {
+    /// Register a question, send its card and return at once. If the card
+    /// cannot be sent the question is forgotten and its answer is `Stop`.
+    async fn show(
+        &self,
+        worker: WorkerId,
+        step: Option<(Action, Option<Action>)>,
+        event: impl FnOnce(ConfirmId) -> UiEvent,
+    ) -> Card {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, (worker, tx));
+        self.pending
+            .lock()
+            .unwrap()
+            .insert(id, Pending { worker, tx, step });
         if self.ui.send(event(id)).await.is_err() {
-            return Decision::Stop;
+            self.pending.lock().unwrap().remove(&id);
         }
-        rx.await.unwrap_or(Decision::Stop)
-    }
-}
-
-#[async_trait]
-impl Confirmer for UiConfirmer {
-    async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
-        self.ask(worker, |id| UiEvent::Confirm {
-            id,
-            worker,
-            action: action.clone(),
-        })
-        .await
+        Card::new(id, rx)
     }
 
-    async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
+    /// A review card: a background task's waits for the user (and is
+    /// announced), a foreground one counts down from `review_seconds`.
+    async fn review_with(
+        &self,
+        worker: WorkerId,
+        action: &Action,
+        previous: Option<&Action>,
+        reason: &str,
+    ) -> Decision {
         // A background task's risky step waits for the user, however long it takes.
         let seconds = if is_background(worker) {
             if let Some(hook) = self.on_background_review.get() {
@@ -132,7 +153,8 @@ impl Confirmer for UiConfirmer {
         } else {
             self.review_seconds
         };
-        self.ask(worker, |id| UiEvent::Review {
+        let step = is_background(worker).then(|| (action.clone(), previous.cloned()));
+        self.show(worker, step, |id| UiEvent::Review {
             id,
             worker,
             action: action.clone(),
@@ -140,26 +162,37 @@ impl Confirmer for UiConfirmer {
             seconds,
         })
         .await
+        .answer()
+        .await
+    }
+}
+
+#[async_trait]
+impl Confirmer for UiConfirmer {
+    async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
+        self.show_confirm(worker, action).await.answer().await
+    }
+
+    async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
+        self.review_with(worker, action, None, reason).await
+    }
+
+    /// Like `review`, keeping the step before it for a spoken answer to a
+    /// background step ([`UiConfirmer::only_background_step`]).
+    async fn review_step(&self, ask: Ask<'_>) -> Decision {
+        let reason = ask.reason.unwrap_or_default();
+        self.review_with(ask.worker, ask.action, ask.previous, reason)
+            .await
     }
 
     /// A card with "Allow once" and "Keep hidden". Its buttons come back like a
     /// background approval card's (`approve` / `skip`); Stop keeps the app hidden.
     async fn reveal(&self, worker: WorkerId, app: &str) -> bool {
-        let mut card = 0;
-        let decision = self
-            .ask(worker, |id| {
-                card = id;
-                let (title, summary) = reveal_card(app);
-                UiEvent::HandOff {
-                    id,
-                    title,
-                    summary,
-                    buttons: REVEAL_BUTTONS.iter().map(|b| b.to_string()).collect(),
-                }
-            })
-            .await;
+        let card = self.show_reveal(worker, app).await;
+        let id = card.id;
+        let decision = card.answer().await;
         // Answered some other way (Stop): take the card down.
-        let _ = self.ui.send(UiEvent::DismissCard(card)).await;
+        let _ = self.ui.send(UiEvent::DismissCard(id)).await;
         decision == Decision::Run
     }
 }

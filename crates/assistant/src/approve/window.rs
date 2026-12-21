@@ -19,15 +19,13 @@ pub const QUIET_FRAMES: usize = 5;
 
 /// When answers may start, for a question whose playback ended at `played`.
 pub fn opens_at(played: Instant) -> Instant {
-    let _ = played;
-    todo!("window::opens_at")
+    played + GUARD
 }
 
 /// Whether audio captured at `captured` may be part of an answer to a question
 /// whose window opens at `opens`.
 pub fn admits(opens: Instant, captured: Instant) -> bool {
-    let _ = (opens, captured);
-    todo!("window::admits")
+    captured >= opens
 }
 
 /// Throw away every chunk in `chunks` until `opens`: what queued while the
@@ -36,8 +34,23 @@ pub fn admits(opens: Instant, captured: Instant) -> bool {
 /// chunks thrown away. The subscription stays open, so audio after `opens` is
 /// kept for the answer.
 pub async fn discard_until(chunks: &mut UnboundedReceiver<Vec<i16>>, opens: Instant) -> usize {
-    let _ = (chunks, opens);
-    todo!("window::discard_until")
+    let mut thrown = 0;
+    loop {
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(opens) => break,
+            chunk = chunks.recv() => match chunk {
+                Some(_) => thrown += 1,
+                // The microphone closed: the caller finds out when it reads.
+                None => return thrown,
+            },
+        }
+    }
+    // What queued up to the moment the window opened was captured before it.
+    while chunks.try_recv().is_ok() {
+        thrown += 1;
+    }
+    thrown
 }
 
 /// Decides, frame by frame once the window is open, whether an answer may start
@@ -57,8 +70,14 @@ impl Onset {
     /// Feed one frame (`voiced`: the VAD hears speech in it). True on the frame
     /// where an answer may start.
     pub fn push(&mut self, voiced: bool) -> bool {
-        let _ = (voiced, self.quiet);
-        todo!("window::Onset::push")
+        if voiced {
+            let starts = self.quiet >= QUIET_FRAMES;
+            self.quiet = 0;
+            starts
+        } else {
+            self.quiet = self.quiet.saturating_add(1);
+            false
+        }
     }
 }
 

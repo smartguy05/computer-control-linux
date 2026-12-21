@@ -3,8 +3,16 @@
 //! The same rules as a foreground question: `interpret_for` with that step's
 //! risk and own words, so a high-risk background step needs "yes, buy it" too.
 
+use super::explain::explanation;
 use cc_core::Action;
-use cc_core::session::Decision;
+use cc_core::action::risk::risk_level;
+use cc_core::session::approve::needs_explicit_yes_for;
+use cc_core::session::question::{background_question, explicit_question};
+use cc_core::session::{Answer, Decision, interpret_for, is_silence_artefact, step_verbs};
+
+/// Longer lines are new requests, never answers ("don't open my email, open the
+/// calendar" is not a no to the waiting step).
+const MAX_ANSWER_WORDS: usize = 6;
 
 /// What a submitted line means for the waiting background step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,8 +30,27 @@ pub enum Reply {
 /// What `text` (a transcript or typed line, wake word already removed) means for
 /// the background step `action`, whose previous step was `previous`.
 pub fn background_reply(text: &str, action: &Action, previous: Option<&Action>) -> Reply {
-    let _ = (text, action, previous);
-    todo!("approve::background_reply")
+    let words = text.split_whitespace().count();
+    if words == 0 || words > MAX_ANSWER_WORDS || is_silence_artefact(text) {
+        return Reply::NotAnAnswer;
+    }
+    let risk = risk_level(action, previous);
+    let verbs = step_verbs(action, previous);
+    match interpret_for(text, risk, &verbs) {
+        Answer::Run => Reply::Answer(Decision::Run),
+        Answer::Skip => Reply::Answer(Decision::Skip),
+        Answer::Stop => Reply::Answer(Decision::Stop),
+        Answer::Repeat => Reply::AskAgain(background_question(action)),
+        Answer::Explain => Reply::AskAgain(format!(
+            "{} {}",
+            explanation(action, previous, None),
+            background_question(action)
+        )),
+        Answer::Unclear if needs_explicit_yes_for(text, risk, &verbs) => {
+            Reply::AskAgain(explicit_question(action, previous))
+        }
+        Answer::Unclear => Reply::NotAnAnswer,
+    }
 }
 
 #[cfg(test)]

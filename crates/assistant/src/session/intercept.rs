@@ -1,12 +1,16 @@
-//! Requests the session answers itself before they reach an agent: "snooze" or
-//! "done" to the reminder just heard, "yes" / "no" to the one background step
-//! waiting for approval, "show me" and "stop the background task".
+//! Requests the session answers itself before they reach an agent: nothing at
+//! all while a spoken approval is open (its answer must not also be a request),
+//! "snooze" or "done" to the reminder just heard, an answer to the one
+//! background step waiting for approval (`approve::background_reply`: the same
+//! rules as a spoken question, so a high-risk step needs "yes, pay it"), "show
+//! me" and "stop the background task".
 
 use crate::UiCommand;
+use crate::approve::{Reply, background_reply};
 use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
-use cc_core::session::Decision;
+use crate::voice::Voice;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -17,11 +21,21 @@ pub(super) fn interceptor(
     reminders: Option<&Arc<Reminders>>,
     cmds: mpsc::UnboundedSender<UiCommand>,
     confirm: Arc<UiConfirmer>,
+    voice: Arc<Voice>,
 ) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
     let weak = hub.map(Arc::downgrade);
+    let floor = voice.floor();
+    // Weak, like the reminders: nothing here should keep the voice alive.
+    let voice = Arc::downgrade(&voice);
     // Weak: the reminders hold the coordinator, which holds this.
     let reminders = reminders.map(Arc::downgrade);
     Arc::new(move |text: &str| {
+        // A spoken question has the floor: whatever arrives now (the hands-free
+        // loop, the panel) is held back, never a new request.
+        if floor.is_open() {
+            tracing::info!("held back a request while a spoken approval is open");
+            return true;
+        }
         // "Snooze" / "done" answers the reminder just heard.
         if let Some(r) = reminders.as_ref().and_then(|r| r.upgrade())
             && r.intercept(text)
@@ -31,13 +45,22 @@ pub(super) fn interceptor(
         let Some(hub) = weak.as_ref().and_then(|w| w.upgrade()) else {
             return false;
         };
-        // "Yes" / "no" answers the background step that asked aloud.
-        if let Some(yes) = crate::background::approval(text)
-            && let Some(id) = confirm.only_background_review()
-        {
-            let decision = if yes { Decision::Run } else { Decision::Skip };
-            let _ = cmds.send(UiCommand::Confirm { id, decision });
-            return true;
+        // An answer to the background step that asked aloud.
+        if let Some((id, action, previous)) = confirm.only_background_step() {
+            match background_reply(text, &action, previous.as_ref()) {
+                Reply::Answer(decision) => {
+                    let _ = cmds.send(UiCommand::Confirm { id, decision });
+                    return true;
+                }
+                Reply::AskAgain(line) => {
+                    if let Some(voice) = voice.upgrade() {
+                        voice.notice(line.clone());
+                        tokio::spawn(async move { voice.speak(&line).await });
+                    }
+                    return true;
+                }
+                Reply::NotAnAnswer => {}
+            }
         }
         match hub.intercept(text) {
             Intercepted::ShowMe(id) => {

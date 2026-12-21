@@ -54,6 +54,7 @@ mod dialogue;
 mod explain;
 mod floor;
 mod hearing;
+pub(crate) mod record;
 mod scripted;
 mod voice_hearing;
 pub mod window;
@@ -70,7 +71,7 @@ pub use hearing::{Heard, Hearing};
 pub use scripted::ScriptedHearing;
 pub use voice_hearing::VoiceHearing;
 
-use cc_core::config::{ApproveBy, Config};
+use cc_core::config::{ApproveBy, Config, VoiceMode};
 
 /// Said (and shown) when spoken approvals are asked for in a live voice session,
 /// where they are not done yet: the card decides instead.
@@ -93,14 +94,16 @@ pub enum Wanted {
 /// the voice off (`voice.mode = "off"`) a [`VoiceConfirmer`] is still built: it
 /// cannot be heard, so every step it asks about is skipped (fail safe).
 pub fn wanted(cfg: &Config) -> Wanted {
-    let _ = cfg;
-    todo!("approve::wanted")
+    match cfg.control.approve_by {
+        ApproveBy::Card => Wanted::Card,
+        _ if cfg.voice.mode == VoiceMode::Live => Wanted::CardInLive,
+        by => Wanted::Voice(by),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cc_core::config::VoiceMode;
 
     #[test]
     fn card_is_the_default_and_builds_no_voice_confirmer() {

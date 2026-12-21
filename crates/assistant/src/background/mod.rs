@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
-pub use handoff::{approval, is_show_me, is_stop_background};
+pub use handoff::{is_show_me, is_stop_background};
 pub use terminal::ask;
 
 /// Shared by the background agent's hand-off tool, the event fan-out and the

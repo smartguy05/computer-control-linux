@@ -3,6 +3,7 @@
 //! The microphone is opened once ([`MicHub`]) and kept open, so a Bluetooth headset
 //! is not flipped into call mode and back on every utterance.
 
+mod approval;
 mod cue;
 mod follow_up;
 pub mod gate;
@@ -16,6 +17,7 @@ mod stream;
 mod turn;
 
 use crate::Parts;
+use crate::approve::Floor;
 use crate::secrets::Secrets;
 use crate::{UiEvent, VoiceState};
 use cc_audio::MicHub;
@@ -76,6 +78,8 @@ pub struct Voice {
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
     /// Where the live session's key comes from.
     secrets: Arc<dyn Secrets>,
+    /// Open while a spoken approval has the microphone (`approve::Floor`).
+    floor: Floor,
 }
 
 /// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
@@ -173,7 +177,19 @@ impl Voice {
             streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
             secrets,
+            floor: Floor::new(),
         })
+    }
+
+    /// The floor spoken approvals open while they listen; the hands-free loop
+    /// yields the microphone while it is open.
+    pub fn floor(&self) -> Floor {
+        self.floor.clone()
+    }
+
+    /// The enrolled wake phrase, when hands-free is on (removed from answers).
+    pub fn wake_phrase(&self) -> Option<&str> {
+        self.wake_phrase.as_deref()
     }
 
     /// Run `f` on everything the user says in a live session.
@@ -209,7 +225,7 @@ impl Voice {
         }
     }
 
-    fn notice(&self, text: impl Into<String>) {
+    pub(crate) fn notice(&self, text: impl Into<String>) {
         let _ = self.ui.try_send(UiEvent::Notice(text.into()));
     }
 

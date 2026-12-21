@@ -9,6 +9,7 @@
 //! send [`Request`]s), and connecting to its overlay ([`Shell`]). Then it calls
 //! [`run`].
 
+mod approvals;
 mod commands;
 mod events;
 mod intercept;
@@ -21,7 +22,6 @@ use crate::voice::Voice;
 use crate::{Notifier, OverlayCaps, OverlaySink, Parts, UiCommand, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::Config;
-use cc_core::session::Confirmer;
 use cc_core::workers::{AgentFactory, Coordinator};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -77,10 +77,13 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         requests: req_rx,
     } = channels;
     let confirmer = Arc::new(UiConfirmer::new(ui.clone(), cfg.control.review_seconds));
+    let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
+    // `control.approve_by`: the card (as before), or a voice confirmer around it.
+    let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &ui, &cmd_tx);
     let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();
     let factory: AgentFactory = {
-        let (parts, confirmer) = (parts.clone(), confirmer.clone());
-        Arc::new(move || parts.agent(confirmer.clone() as Arc<dyn Confirmer>))
+        let (parts, asker) = (parts.clone(), asker.clone());
+        Arc::new(move || parts.agent(asker.clone()))
     };
     // Background tasks run on the back desk, a hidden desktop of their own.
     let cards = shell.caps.cards;
@@ -97,10 +100,10 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         )
     });
     let background_factory: Option<AgentFactory> = hub.clone().map(|hub| {
-        let (parts, confirmer) = (parts.clone(), confirmer.clone());
+        let (parts, asker) = (parts.clone(), asker.clone());
         Arc::new(move || {
             parts
-                .background_agent(confirmer.clone() as Arc<dyn Confirmer>, hub.sink())
+                .background_agent(asker.clone(), hub.sink())
                 .expect("the back desk exists when the hub does")
         }) as AgentFactory
     });
@@ -109,7 +112,6 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         background_factory,
         events_tx.clone(),
     ));
-    let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,
@@ -132,6 +134,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         reminders.as_ref(),
         cmd_tx.clone(),
         confirmer.clone(),
+        voice.clone(),
     ));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
     {
