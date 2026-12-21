@@ -14,6 +14,6 @@ pub use image::{ImageConfig, ImageProvider};
 pub use load::{config_dir, config_path, data_dir, default_data_file, load, load_from, save_to};
 pub use model::*;
 pub use privacy::PrivacyConfig;
-pub use report::{DEFAULT_HELPER, ReportConfig};
+pub use report::{DEFAULT_HELPER, ReportConfig, split_repo};
 pub use tuning::{Effort, Tuning};
 pub use voice::{LiveProvider, TtsEngine, VoiceConfig, VoiceMode};

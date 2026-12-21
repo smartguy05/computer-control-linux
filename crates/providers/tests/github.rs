@@ -341,10 +341,11 @@ async fn a_refused_report_is_rejected() {
 
 #[tokio::test]
 async fn no_connection_is_unreachable_and_never_shows_the_token() {
-    // A port nothing listens on: start a server, note its address, drop it.
+    // A port nothing listens on: bind one, note it, close it. (A dropped
+    // `MockServer` goes back to wiremock's pool and keeps listening.)
     let uri = {
-        let server = MockServer::start().await;
-        server.uri()
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
     };
     let g = GitHub::new(
         TOKEN.into(),
@@ -363,4 +364,32 @@ async fn debug_never_shows_the_token() {
     let server = MockServer::start().await;
     let text = format!("{:?}", github(&server));
     assert!(!text.contains(TOKEN), "{text}");
+}
+
+#[tokio::test]
+async fn a_picture_already_stored_by_an_earlier_try_is_linked() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path(
+            "/repos/helper/report-files/contents/reports/2026-12-21/r-9.jpg",
+        ))
+        .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+            "message": "Invalid request.\n\n\"sha\" wasn't supplied."
+        })))
+        .mount(&server)
+        .await;
+    let link = github(&server)
+        .attach("reports/2026-12-21/r-9.jpg", &[1])
+        .await
+        .unwrap();
+    assert!(
+        link.ends_with("helper/report-files/blob/HEAD/reports/2026-12-21/r-9.jpg"),
+        "{link}"
+    );
+    let e = github(&server).attach("../x.jpg", &[1]).await.unwrap_err();
+    assert_eq!(
+        failure(&e),
+        SendFailure::Rejected,
+        "no paths outside reports/"
+    );
 }
