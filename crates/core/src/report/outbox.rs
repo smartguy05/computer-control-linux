@@ -1,9 +1,12 @@
 //! Reports waiting to be sent, and the count of reports sent, in a private
 //! data file (`StoreFile`, JSON). Only the redacted [`Report`] is kept; its
 //! screenshot is a file next to it with private permissions. Retried on start
-//! and now and then, oldest first, at most [`MAX_TRIES`] times; a report the
-//! tracker will never take (bad token, no such repository) is dropped at once
-//! and the user is told once that reporting is not set up.
+//! (everything) and now and then (what is due), oldest first, backing off: 15
+//! minutes after the first failure, then hourly, then every 6 hours once it
+//! has waited a day. A report is given up when it has waited [`MAX_AGE`]
+//! (the caller tells the helper); being offline overnight loses nothing. A
+//! report the tracker will never take (bad token, no such repository) is
+//! dropped at once and the user is told once that reporting is not set up.
 
 use super::build::Report;
 use super::deliver::{Delivered, deliver};
@@ -14,8 +17,24 @@ use crate::traits::{IssueTracker, SendFailure};
 use jiff::Timestamp;
 use std::path::{Path, PathBuf};
 
-/// Most times one report is tried.
-pub const MAX_TRIES: u32 = 5;
+/// How long a report waits before it is given up.
+pub const MAX_AGE: jiff::SignedDuration = jiff::SignedDuration::from_hours(7 * 24);
+
+/// The first retry, after the try when it was agreed (set when queued).
+const FIRST_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_mins(15);
+/// Retries in its first day.
+const HOURLY: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
+/// Retries after that.
+const SLOW: jiff::SignedDuration = jiff::SignedDuration::from_hours(6);
+
+/// Which queued reports a [`flush`] tries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    /// Those whose next try is due (the regular flush).
+    Due,
+    /// All of them (at start: the network may be back).
+    All,
+}
 
 /// One report waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -26,6 +45,9 @@ pub struct Queued {
     pub picture: Option<PathBuf>,
     pub tries: u32,
     pub queued: Timestamp,
+    /// When it is tried next (`None`: whenever).
+    #[serde(default)]
+    pub next: Option<Timestamp>,
 }
 
 /// What became of a report that failed to send.
@@ -33,7 +55,7 @@ pub struct Queued {
 pub enum Kept {
     /// It stays queued.
     Retry,
-    /// Tried [`MAX_TRIES`] times, or refused: dropped.
+    /// Refused: dropped.
     GaveUp,
     /// The tracker refuses the token or repository: dropped; reporting is not set up.
     NotSetUp,
@@ -45,6 +67,8 @@ pub struct Flushed {
     pub sent: Vec<Delivered>,
     /// Some report was refused because reporting is not set up.
     pub not_set_up: bool,
+    /// Reports given up after waiting [`MAX_AGE`].
+    pub given_up: usize,
 }
 
 /// What `outbox.json` holds.
@@ -104,6 +128,8 @@ impl Outbox {
             picture,
             tries: 0,
             queued: now,
+            // It was just tried (and failed) when it was agreed.
+            next: Some(now + FIRST_RETRY),
         };
         self.file.update(|b| b.queued.push(queued))?;
         Ok(id)
@@ -143,8 +169,10 @@ impl Outbox {
         self.file.update(|b| b.detector = kept.clone())
     }
 
-    /// Report `id` failed to send because of `why`.
-    pub fn failed(&self, id: &str, why: SendFailure) -> Result<Kept> {
+    /// Report `id` failed to send at `now` because of `why`. A report that
+    /// may go later stays, however often it failed ([`Outbox::give_up_old`]
+    /// ends it by age), and its next try backs off.
+    pub fn failed(&self, id: &str, why: SendFailure, now: Timestamp) -> Result<Kept> {
         if !why.retry() {
             self.remove(id)?;
             return Ok(match why {
@@ -152,27 +180,48 @@ impl Outbox {
                 _ => Kept::GaveUp,
             });
         }
-        let tries = self.file.update(|b| {
-            b.queued.iter_mut().find(|q| q.id == id).map(|q| {
+        self.file.update(|b| {
+            if let Some(q) = b.queued.iter_mut().find(|q| q.id == id) {
                 q.tries += 1;
-                q.tries
-            })
-        })?;
-        match tries {
-            Some(n) if n < MAX_TRIES => Ok(Kept::Retry),
-            _ => {
-                self.remove(id)?;
-                Ok(Kept::GaveUp)
+                // The first retry was set when it was queued.
+                let wait = if now - q.queued < DAY { HOURLY } else { SLOW };
+                q.next = Some(now + wait);
             }
-        }
+        })?;
+        Ok(Kept::Retry)
     }
 
-    /// Reports sent in the 24 hours before `now`, plus every one still queued
+    /// Take out (with their pictures) the reports that have waited
+    /// [`MAX_AGE`] at `now`, and return them.
+    pub fn give_up_old(&self, now: Timestamp) -> Vec<Queued> {
+        let old: Vec<Queued> = self
+            .pending()
+            .into_iter()
+            .filter(|q| now - q.queued >= MAX_AGE)
+            .collect();
+        for q in &old {
+            if let Err(e) = self.remove(&q.id) {
+                tracing::warn!("outbox: {e}");
+            }
+        }
+        old
+    }
+
+    /// Reports sent in the 24 hours before `now`, plus those queued in them
     /// (the daily cap counts both).
     pub fn today(&self, now: Timestamp) -> u32 {
         let b = self.file.get();
-        let sent = b.sent.iter().filter(|t| **t > now - DAY).count();
-        u32::try_from(sent + b.queued.len()).unwrap_or(u32::MAX)
+        let queued = b.queued.iter().filter(|q| q.queued > now - DAY).count();
+        u32::try_from(self.sent_in(&b, now) + queued).unwrap_or(u32::MAX)
+    }
+
+    /// Reports actually sent in the 24 hours before `now`.
+    pub fn sent_today(&self, now: Timestamp) -> u32 {
+        u32::try_from(self.sent_in(&self.file.get(), now)).unwrap_or(u32::MAX)
+    }
+
+    fn sent_in(&self, b: &Book, now: Timestamp) -> usize {
+        b.sent.iter().filter(|t| **t > now - DAY).count()
     }
 
     /// Take report `id` and its picture out of the queue.
@@ -188,11 +237,28 @@ impl Outbox {
     }
 }
 
-/// Try to send everything queued, oldest first, through `tracker`. Stops at
-/// the first report that should be retried later (the others would fail too).
-pub async fn flush(outbox: &Outbox, tracker: &dyn IssueTracker, now: Timestamp) -> Flushed {
+/// Try to send what is queued (`which`), oldest first, through `tracker`,
+/// after giving up what has waited [`MAX_AGE`]. Stops at the first report
+/// that should be retried later (the others would fail too).
+pub async fn flush(
+    outbox: &Outbox,
+    tracker: &dyn IssueTracker,
+    now: Timestamp,
+    which: Which,
+) -> Flushed {
     let mut out = Flushed::default();
+    for q in outbox.give_up_old(now) {
+        tracing::warn!(
+            "a problem report queued at {} could not be sent in {} days and was given up",
+            q.queued,
+            MAX_AGE.as_hours() / 24
+        );
+        out.given_up += 1;
+    }
     for q in outbox.pending() {
+        if which == Which::Due && q.next.is_some_and(|t| t > now) {
+            continue;
+        }
         let picture = q.picture.as_deref().and_then(|p| std::fs::read(p).ok());
         let why = match deliver(tracker, &q.report, &q.id, picture.as_deref(), now).await {
             Ok(sent) => {
@@ -211,7 +277,7 @@ pub async fn flush(outbox: &Outbox, tracker: &dyn IssueTracker, now: Timestamp) 
                 SendFailure::Unreachable
             }
         };
-        match outbox.failed(&q.id, why) {
+        match outbox.failed(&q.id, why, now) {
             Ok(Kept::NotSetUp) => out.not_set_up = true,
             Ok(Kept::GaveUp) if !why.retry() => {}
             Ok(_) => break,

@@ -63,6 +63,15 @@ pub fn picture_question() -> Question {
     }
 }
 
+/// Said when he asks for a report while the reports of the last day, none
+/// of them delivered yet, already fill the daily cap.
+pub fn waiting_line(helper: &str) -> String {
+    format!(
+        "I already have notes for {helper} waiting to be sent. I'll send them when I can reach \
+         the internet."
+    )
+}
+
 /// Said after the report was sent: "Okay, I've told Anthony."
 pub fn sent_line(helper: &str) -> String {
     format!("Okay, I've told {helper}.")

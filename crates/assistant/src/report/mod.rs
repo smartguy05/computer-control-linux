@@ -37,7 +37,7 @@ mod ask_tests;
 
 pub use ask::{
     NOT_SET_UP_LINE, PICTURE_DECLINED_LINE, QUEUED_LINE, SEND_BUTTON, SKIP_BUTTON, agree,
-    offer_question, picture_question, sent_line,
+    offer_question, picture_question, sent_line, waiting_line,
 };
 pub use consent::CARD_BASE;
 
@@ -48,7 +48,7 @@ pub fn owns_card(id: u64) -> bool {
 pub(crate) use consent::Consent;
 pub use preview::{helper_report, preview, show};
 pub use reporter::{Elsewhere, Reporter};
-pub use send::{NOT_SENT_LINE, NOT_SET_UP_NOTICE};
+pub use send::{GAVE_UP_NOTICE, NOT_SENT_LINE, NOT_SET_UP_NOTICE};
 
 use cc_core::config::Config;
 use cc_core::traits::IssueTracker;

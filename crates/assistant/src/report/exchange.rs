@@ -9,7 +9,7 @@ use super::reporter::{Busy, Reporter};
 use super::send::{NOT_SET_UP_NOTICE, Sent};
 use super::{
     NOT_SET_UP_LINE, PICTURE_DECLINED_LINE, SEND_BUTTON, SKIP_BUTTON, offer_question,
-    picture_question,
+    picture_question, waiting_line,
 };
 use crate::UiEvent;
 use cc_core::report::{Offer, Reason, Report, TurnFacts, build};
@@ -30,8 +30,12 @@ impl Reporter {
             return;
         };
         if offer.is_none() && sender.today() >= self.cfg.report.max_per_day {
-            let line =
-                format!("I've already told {helper} about problems today. I'll leave it for now.");
+            // Never "told" when nothing reached the helper yet.
+            let line = if sender.sent_today() == 0 {
+                waiting_line(&helper)
+            } else {
+                format!("I've already told {helper} about problems today. I'll leave it for now.")
+            };
             self.consent.say(&line).await;
             return;
         }

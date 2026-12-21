@@ -8,13 +8,18 @@ use super::setup_problem;
 use crate::Parts;
 use cc_core::CoreError;
 use cc_core::config::Config;
-use cc_core::report::{Outbox, Report, deliver, flush};
+use cc_core::report::{Flushed, Outbox, Report, Which, deliver, flush};
 use cc_core::traits::{IssueTracker, SendFailure};
 use jiff::Timestamp;
 use std::sync::Arc;
 
 /// Said when a report was refused for another reason (it is dropped).
 pub const NOT_SENT_LINE: &str = "Sorry, I couldn't send it.";
+
+/// For the helper, when a queued report waited a week and was given up.
+pub const GAVE_UP_NOTICE: &str = "Problem reports: a report could not be sent for a week (no \
+     internet, or GitHub could not be reached) and was given up. Check this computer's connection \
+     (docs/REPORTS.md).";
 
 /// For the helper, when the tracker refuses the token or repository.
 pub const NOT_SET_UP_NOTICE: &str = "Problem reports: GitHub refused the token or the repository. \
@@ -82,22 +87,27 @@ impl Sender {
         }
     }
 
-    /// Send what waits in the outbox. True when the tracker said reporting is
-    /// not set up.
-    pub async fn flush(&self) -> bool {
+    /// Send what waits in the outbox (`which`), after giving up what waited
+    /// a week.
+    pub async fn flush(&self, which: Which) -> Flushed {
         if self.outbox.pending().is_empty() {
-            return false;
+            return Flushed::default();
         }
-        let done = flush(&self.outbox, self.tracker.as_ref(), Timestamp::now()).await;
+        let done = flush(&self.outbox, self.tracker.as_ref(), Timestamp::now(), which).await;
         if !done.sent.is_empty() {
             tracing::info!("sent {} queued problem report(s)", done.sent.len());
         }
-        done.not_set_up
+        done
     }
 
-    /// Reports sent or queued in the last day.
+    /// Reports sent, or queued, in the last day.
     pub fn today(&self) -> u32 {
         self.outbox.today(Timestamp::now())
+    }
+
+    /// Reports actually sent in the last day.
+    pub fn sent_today(&self) -> u32 {
+        self.outbox.sent_today(Timestamp::now())
     }
 }
 

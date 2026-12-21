@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod approve;
+pub mod report;
 
 use async_trait::async_trait;
 use cc_assistant::approve::{Hearing, ScriptedHearing};
@@ -192,6 +193,10 @@ pub struct Setup {
     pub crashed: bool,
     /// The outbox remembers a "no" to a report an hour ago (a restart since).
     pub declined_before: bool,
+    /// Reports already waiting in the outbox, queued this long ago.
+    pub queued: Vec<jiff::SignedDuration>,
+    /// An app marked sensitive is on screen (`report::HIDDEN_ID`).
+    pub hidden_app: bool,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -247,10 +252,9 @@ pub fn start(setup: Setup) -> Running {
     let dir = tempfile::tempdir().unwrap();
     let cfg = config(&setup, dir.path());
     let model = Arc::new(MockModel::new(setup.replies.iter().copied()));
-    let desktop = Arc::new(MockDesktop::default());
+    let (privacy, desktop) = report::screen(&setup);
     let back = Arc::new(MockBackDesk::default());
     let life = Arc::new(Life::default());
-    let privacy = Arc::new(Policy::new(&[], None));
     let host = Host {
         desktop: Some(desktop.clone() as Arc<dyn Desktop>),
         back: setup.back.then(|| BackHost {
@@ -273,16 +277,7 @@ pub fn start(setup: Setup) -> Running {
         log: None,
     };
     parts.crashed = setup.crashed;
-    if setup.declined_before {
-        let now = jiff::Timestamp::now();
-        let kept = cc_core::report::Remembered {
-            quiet_until: Some(now + jiff::SignedDuration::from_hours(5)),
-            offers: vec![now - jiff::SignedDuration::from_hours(1)],
-        };
-        cc_core::report::Outbox::open(&dir.path().join("reports"))
-            .remember(&kept)
-            .unwrap();
-    }
+    report::seed(&setup, dir.path());
     parts.reports = setup.tracker.clone().map(|t| ReportHost {
         tracker: t as Arc<dyn IssueTracker>,
         dir: dir.path().join("reports"),

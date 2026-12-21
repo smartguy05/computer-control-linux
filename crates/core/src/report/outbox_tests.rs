@@ -1,4 +1,5 @@
-//! The outbox: private files, oldest first, retries, giving up, the daily count.
+//! The outbox: private files, oldest first, retries backing off, giving up
+//! after a week, the daily count.
 
 use super::*;
 use crate::report::build::AUTO_LABEL;
@@ -67,26 +68,97 @@ fn the_daily_count_takes_sent_and_queued_reports_from_the_last_day() {
     let id = o.push(&report("a"), None, at(10)).unwrap();
     o.push(&report("b"), None, at(20)).unwrap();
     assert_eq!(o.today(at(30)), 3);
+    assert_eq!(o.sent_today(at(30)), 1);
     o.done(&id, at(40)).unwrap();
     assert_eq!(o.today(at(50)), 3, "sent after queued: still one report");
+    assert_eq!(o.sent_today(at(50)), 2);
     assert_eq!(o.today(at(24 * 60 + 5)), 2, "the first is a day old");
-    assert_eq!(o.today(at(3 * 24 * 60)), 1, "only the one still queued");
+    // Changed: a report queued more than a day ago no longer counts (it used
+    // to count for as long as it waited).
+    assert_eq!(
+        o.today(at(3 * 24 * 60)),
+        0,
+        "old queued reports do not count"
+    );
+    assert_eq!(o.pending().len(), 1, "it still waits");
 }
 
 #[test]
-fn a_report_that_keeps_failing_is_dropped_after_max_tries() {
+fn a_report_is_given_up_by_age_not_by_tries() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    let id = o.push(&report("a"), Some(&[1]), at(0)).unwrap();
+    let picture = o.pending()[0].picture.clone().unwrap();
+    for n in 1..=40 {
+        assert_eq!(
+            o.failed(&id, SendFailure::Unreachable, at(n * 60)).unwrap(),
+            Kept::Retry,
+            "try {n}"
+        );
+    }
+    assert_eq!(o.pending()[0].tries, 40);
+    let week = MAX_AGE.as_mins();
+    assert!(o.give_up_old(at(week - 1)).is_empty(), "not a week yet");
+    assert_eq!(o.pending().len(), 1);
+    let gone = o.give_up_old(at(week + 1));
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].id, id);
+    assert!(o.pending().is_empty());
+    assert!(!picture.exists(), "its picture goes too");
+}
+
+#[test]
+fn retries_back_off() {
     let dir = tempfile::tempdir().unwrap();
     let o = Outbox::open(dir.path());
     let id = o.push(&report("a"), None, at(0)).unwrap();
-    for n in 1..MAX_TRIES {
-        assert_eq!(o.failed(&id, SendFailure::Busy).unwrap(), Kept::Retry);
-        assert_eq!(o.pending()[0].tries, n);
-    }
+    assert_eq!(o.pending()[0].next, Some(at(15)), "the first retry soon");
+    o.failed(&id, SendFailure::Unreachable, at(15)).unwrap();
+    assert_eq!(o.pending()[0].next, Some(at(75)), "then hourly");
+    o.failed(&id, SendFailure::Busy, at(75)).unwrap();
+    assert_eq!(o.pending()[0].next, Some(at(135)));
+    let later = 25 * 60;
+    o.failed(&id, SendFailure::Unreachable, at(later)).unwrap();
     assert_eq!(
-        o.failed(&id, SendFailure::Unreachable).unwrap(),
-        Kept::GaveUp
+        o.pending()[0].next,
+        Some(at(later + 6 * 60)),
+        "every six hours after the first day"
     );
-    assert!(o.pending().is_empty());
+}
+
+#[tokio::test]
+async fn flush_tries_only_what_is_due_unless_asked_for_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    o.push(&report("first"), None, at(0)).unwrap();
+    let t = MockTracker::new();
+    let f = flush(&o, &t, at(10), Which::Due).await;
+    assert!(f.sent.is_empty() && t.calls().is_empty(), "not due yet");
+    assert_eq!(o.pending().len(), 1);
+    let f = flush(&o, &t, at(10), Which::All).await;
+    assert_eq!(f.sent.len(), 1, "at start everything is tried");
+    o.push(&report("second"), None, at(20)).unwrap();
+    let f = flush(&o, &t, at(36), Which::Due).await;
+    assert_eq!(f.sent.len(), 1, "due");
+}
+
+#[tokio::test]
+async fn flush_gives_up_on_week_old_reports_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    o.push(&report("old"), None, at(0)).unwrap();
+    o.push(&report("new"), None, at(MAX_AGE.as_mins() - 60))
+        .unwrap();
+    let t = MockTracker::new().failing([SendFailure::Unreachable]);
+    let f = flush(&o, &t, at(MAX_AGE.as_mins() + 1), Which::All).await;
+    assert_eq!(f.given_up, 1);
+    let pending = o.pending();
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].report.title.ends_with("new"));
+    assert!(
+        !t.filed().iter().any(|i| i.title.ends_with("old")),
+        "the old one is not tried"
+    );
 }
 
 #[test]
@@ -95,12 +167,15 @@ fn a_refused_token_or_report_is_not_retried() {
     let o = Outbox::open(dir.path());
     let id = o.push(&report("a"), None, at(0)).unwrap();
     assert_eq!(
-        o.failed(&id, SendFailure::NotSetUp).unwrap(),
+        o.failed(&id, SendFailure::NotSetUp, at(1)).unwrap(),
         Kept::NotSetUp
     );
     assert!(o.pending().is_empty());
     let id = o.push(&report("b"), None, at(1)).unwrap();
-    assert_eq!(o.failed(&id, SendFailure::Rejected).unwrap(), Kept::GaveUp);
+    assert_eq!(
+        o.failed(&id, SendFailure::Rejected, at(2)).unwrap(),
+        Kept::GaveUp
+    );
     assert!(o.pending().is_empty());
 }
 
@@ -111,7 +186,7 @@ async fn flush_sends_oldest_first() {
     o.push(&report("first"), None, at(0)).unwrap();
     o.push(&report("second"), None, at(1)).unwrap();
     let t = MockTracker::new();
-    let f = flush(&o, &t, at(10)).await;
+    let f = flush(&o, &t, at(10), Which::All).await;
     assert_eq!(f.sent.len(), 2);
     assert!(!f.not_set_up);
     let filed = t.filed();
@@ -127,7 +202,7 @@ async fn flush_keeps_what_could_not_be_sent_yet() {
     o.push(&report("first"), None, at(0)).unwrap();
     o.push(&report("second"), None, at(1)).unwrap();
     let t = MockTracker::new().failing([SendFailure::Busy]);
-    let f = flush(&o, &t, at(10)).await;
+    let f = flush(&o, &t, at(10), Which::All).await;
     assert!(f.sent.is_empty(), "stops at the first that must wait");
     let pending = o.pending();
     assert_eq!(pending.len(), 2);
@@ -141,7 +216,7 @@ async fn flush_drops_everything_when_reporting_is_not_set_up() {
     let o = Outbox::open(dir.path());
     o.push(&report("first"), None, at(0)).unwrap();
     let t = MockTracker::new().failing([SendFailure::NotSetUp]);
-    let f = flush(&o, &t, at(10)).await;
+    let f = flush(&o, &t, at(10), Which::All).await;
     assert!(f.not_set_up);
     assert!(o.pending().is_empty(), "never retried");
 }
@@ -152,7 +227,7 @@ async fn flush_sends_a_queued_picture() {
     let o = Outbox::open(dir.path());
     o.push(&report("first"), Some(&[9, 9]), at(0)).unwrap();
     let t = MockTracker::new();
-    flush(&o, &t, at(10)).await;
+    flush(&o, &t, at(10), Which::All).await;
     assert!(
         t.calls()
             .iter()

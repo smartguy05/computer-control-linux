@@ -25,13 +25,13 @@
 use super::About;
 use super::consent::Consent;
 use super::follow::State;
-use super::send::Sender;
+use super::send::{GAVE_UP_NOTICE, Sender};
 use crate::{Parts, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::Config;
 use cc_core::privacy::Policy;
 use cc_core::report::{
-    Detector, Moment, Outbox, RetryEnd, Rules, Signal, is_report_request, is_whole_complaint,
+    Detector, Moment, Outbox, RetryEnd, Rules, Signal, Which, is_report_request, is_whole_complaint,
 };
 use cc_core::traits::Desktop;
 use jiff::Timestamp;
@@ -43,7 +43,7 @@ use std::time::Duration;
 pub(super) const RECENT: usize = 5;
 /// Lets the greeting go first.
 const START_DELAY: Duration = Duration::from_secs(8);
-/// How often queued reports are tried again.
+/// How often the outbox is looked at (each report backs off on its own).
 const FLUSH_EVERY: Duration = Duration::from_secs(15 * 60);
 
 /// What else is going on, from the session: a reminder just delivered, the
@@ -140,15 +140,28 @@ impl Reporter {
         let me = self.me.clone();
         tokio::spawn(async move {
             tokio::time::sleep(START_DELAY).await;
+            // At start everything is tried (the network may be back), then
+            // only what is due (the outbox backs off).
+            let mut which = Which::All;
             loop {
                 let Some(r) = me.upgrade() else { return };
-                if let Some(sender) = &r.sender
-                    && sender.flush().await
-                {
-                    r.not_set_up().await;
+                if let Some(sender) = &r.sender {
+                    let done = sender.flush(which).await;
+                    if done.given_up > 0 {
+                        tracing::warn!("problem reports: {GAVE_UP_NOTICE}");
+                        let _ = r
+                            .consent
+                            .ui
+                            .send(UiEvent::Notice(GAVE_UP_NOTICE.into()))
+                            .await;
+                    }
+                    if done.not_set_up {
+                        r.not_set_up().await;
+                    }
                 }
                 r.maybe_offer();
                 drop(r);
+                which = Which::Due;
                 tokio::time::sleep(FLUSH_EVERY).await;
             }
         });
