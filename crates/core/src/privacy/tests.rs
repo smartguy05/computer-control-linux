@@ -200,3 +200,44 @@ fn only_whole_words_name_an_app() {
     assert!(named_in("what is on my screen?", &names).is_empty());
     assert!(named_in("anything", &[" ".to_string()]).is_empty());
 }
+
+#[test]
+fn while_strict_every_sensitive_app_is_hidden_whatever_is_allowed() {
+    let p = policy(&["org.signal.Signal", "org.example.Bank", "org.gnome.Notes"]);
+    let now = Instant::now();
+    p.allow_for("org.signal.Signal", Some(Duration::from_secs(600)), now);
+    p.allow_for("org.example.Bank", None, now);
+    p.allow_request(3, "org.gnome.Notes");
+    let windows = [
+        win("org.signal.Signal", "Signal", 0.0, 0.0, 100.0, 100.0),
+        win("org.example.Bank", "Bank", 200.0, 0.0, 100.0, 100.0),
+        win("org.gnome.Notes", "Notes", 400.0, 0.0, 100.0, 100.0),
+        win("org.mozilla.firefox", "Firefox", 600.0, 0.0, 100.0, 100.0),
+    ];
+    assert!(hidden(&windows, &p, now).is_empty(), "all three allowed");
+    {
+        let _strict = p.strict();
+        let nested = p.strict();
+        let apps: Vec<String> = regions::apps(&hidden(&windows, &p, now))
+            .into_iter()
+            .map(|a| a.app)
+            .collect();
+        assert_eq!(
+            apps,
+            ["org.signal.Signal", "org.example.Bank", "org.gnome.Notes"]
+        );
+        drop(nested);
+        assert!(p.is_hidden("org.example.Bank", now), "still strict");
+        assert!(
+            !p.is_hidden("org.mozilla.firefox", now),
+            "only sensitive apps"
+        );
+        let menu = p.snapshot(now);
+        assert!(
+            menu.iter().all(|a| a.allowed),
+            "the menu shows the allowances"
+        );
+    }
+    assert!(!p.is_hidden("org.example.Bank", now), "allowances kept");
+    assert!(!p.is_hidden("org.signal.Signal", now));
+}

@@ -10,7 +10,7 @@ pub mod regions;
 #[cfg(test)]
 mod tests;
 
-pub use policy::{AppState, Marked, Policy, normalize};
+pub use policy::{AppState, Marked, Policy, Strict, normalize};
 pub use regions::{Area, Hidden, HiddenApp, Window};
 
 /// The names in `names` that `request` mentions as whole words (case ignored), so

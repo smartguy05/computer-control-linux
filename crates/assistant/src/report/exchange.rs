@@ -91,7 +91,8 @@ impl Reporter {
     }
 
     /// The second question, and the screenshot after its yes (taken through
-    /// `Desktop`, hidden apps blurred, never the back desk). `Ok(None)`
+    /// `Desktop` with every sensitive app blurred, allowed for now or not
+    /// (`Policy::strict`), never the back desk). `Ok(None)`
     /// without a files repository or a screen, or after anything but a yes;
     /// `Err` when the Stop key ended it.
     async fn picture(&self) -> Result<Option<Vec<u8>>, ()> {
@@ -109,6 +110,9 @@ impl Reporter {
             Said::No => return Ok(None),
             Said::Stopped => return Err(()),
         }
+        // Every app marked sensitive is blurred, even one he allowed for now:
+        // this picture leaves the machine.
+        let _strict = self.privacy.strict();
         match desktop.screenshot().await {
             Ok(shot) => Ok(Some(shot.jpeg)),
             Err(e) => {

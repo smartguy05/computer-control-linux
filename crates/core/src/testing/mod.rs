@@ -112,6 +112,8 @@ pub struct MockDesktop {
     last: Mutex<Option<usize>>,
     /// An app the user has hidden: see [`MockDesktop::with_hidden`].
     hidden: Option<(Arc<Policy>, HiddenApp)>,
+    /// For each screenshot, the apps blurred in it.
+    shots: Mutex<Vec<Vec<String>>>,
 }
 
 impl MockDesktop {
@@ -149,6 +151,11 @@ impl MockDesktop {
             _ => Ok(()),
         }
     }
+    /// For each screenshot taken, the IDs of the apps blurred in it (the
+    /// hidden app while its policy hides it, as a real desktop decides).
+    pub fn shots(&self) -> Vec<Vec<String>> {
+        self.shots.lock().unwrap().clone()
+    }
     pub fn calls(&self) -> Vec<DesktopCall> {
         self.calls.lock().unwrap().clone()
     }
@@ -161,6 +168,12 @@ impl MockDesktop {
 impl Desktop for MockDesktop {
     async fn screenshot(&self) -> Result<Screenshot> {
         self.log(DesktopCall::Screenshot);
+        let blurred = self
+            .hidden_now()
+            .map(|a| a.app.clone())
+            .into_iter()
+            .collect();
+        self.shots.lock().unwrap().push(blurred);
         Ok(Screenshot {
             jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
             width: 1920,

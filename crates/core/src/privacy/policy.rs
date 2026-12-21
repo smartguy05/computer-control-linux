@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Apps marked from the pill menu (`privacy.toml`).
@@ -54,6 +55,18 @@ pub struct Policy {
     allow: Mutex<HashMap<String, Until>>,
     /// How long an allow lasts where there is no request to tie it to.
     default_allow: Duration,
+    /// [`Strict`] guards alive: every sensitive app is hidden.
+    strict: AtomicUsize,
+}
+
+/// While it lives, [`Policy::is_hidden`] ignores every allowance
+/// ([`Policy::strict`]).
+pub struct Strict<'a>(&'a AtomicUsize);
+
+impl Drop for Strict<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Policy {
@@ -71,6 +84,7 @@ impl Policy {
             marked: Mutex::new(Vec::new()),
             allow: Mutex::new(HashMap::new()),
             default_allow: Duration::from_secs(300),
+            strict: AtomicUsize::new(0),
         }
     }
 
@@ -125,9 +139,23 @@ impl Policy {
         }
     }
 
-    /// Sensitive and not allowed at `now`.
+    /// Sensitive and not allowed at `now` (or allowed, while [`Policy::strict`]).
     pub fn is_hidden(&self, app: &str, now: Instant) -> bool {
-        self.is_sensitive(app) && self.allowed(&normalize(app), now).is_none()
+        self.is_sensitive(app)
+            && (self.strict.load(Ordering::SeqCst) > 0
+                || self.allowed(&normalize(app), now).is_none())
+    }
+
+    /// Hide every sensitive app, whatever is allowed, until the guard is
+    /// dropped: for a picture that leaves the machine (a problem report's
+    /// screenshot). The desktops decide what to blur through
+    /// [`Policy::is_hidden`] when they capture, so a capture taken meanwhile
+    /// blurs them all. The allowances stay and count again afterwards; the
+    /// pill menu still shows them. Input to an allowed app is refused while
+    /// the guard lives (keep it short).
+    pub fn strict(&self) -> Strict<'_> {
+        self.strict.fetch_add(1, Ordering::SeqCst);
+        Strict(&self.strict)
     }
 
     /// Show `app` until `worker`'s request ends. A longer allow already in place stays.
