@@ -9,6 +9,7 @@
 //! sends nothing on its own (the Enter after it is what is judged), and scrolling
 //! changes nothing.
 
+use super::context;
 use super::words::{self, any, any_act};
 use crate::action::{Action, ActionKind};
 
@@ -74,11 +75,28 @@ fn wording(action: &Action) -> String {
     w.to_lowercase()
 }
 
+/// Whether some clause of `w` holds one of `phrases` as an act. In a clause
+/// that only goes somewhere or looks ("open payment", "view your purchase"),
+/// the bare nouns "payment" and "purchase" do not count; commit phrases
+/// ("go to checkout") still do.
+fn act_in_clauses(w: &str, phrases: &[&str]) -> bool {
+    context::clauses(w).iter().any(|c| {
+        if context::is_looking(c) {
+            phrases
+                .iter()
+                .filter(|p| !matches!(**p, "payment" | "purchase"))
+                .any(|p| words::has_act(c, p))
+        } else {
+            any_act(c, phrases)
+        }
+    })
+}
+
 fn danger_in_words(w: &str) -> Option<Danger> {
-    if any_act(w, words::PURCHASE) {
+    if act_in_clauses(w, words::PURCHASE) {
         return Some(Danger::Purchase);
     }
-    if any_act(w, words::PAYMENT) {
+    if act_in_clauses(w, words::PAYMENT) {
         return Some(Danger::Payment);
     }
     if any(w, words::MONEY_VERBS) && (any(w, words::MONEY) || words::has_amount(w))
@@ -97,7 +115,7 @@ fn danger_in_words(w: &str) -> Option<Danger> {
     {
         return Some(Danger::Deletion);
     }
-    if any(w, words::SOFTWARE) || words::names_program(w) {
+    if any(w, words::SOFTWARE) || words::names_program(w) || context::is_bare_run(w) {
         return Some(Danger::Software);
     }
     if any(w, words::REMOTE) {
@@ -168,7 +186,15 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     }
     let w = wording(action);
     // An amount was just typed: going on sends it ("500", then "Click Send").
-    if typed.is_some_and(words::is_amount) && (enter || any(&w, words::MOVE_ON)) {
+    let moves_on = enter || any(&w, words::MOVE_ON);
+    // A card form was just filled in ("Type the CVV"): going on pays.
+    let card_form = previous
+        .filter(|p| p.action == ActionKind::Type)
+        .is_some_and(|p| context::is_card_form(&wording(p)));
+    if card_form && moves_on {
+        return Some(Danger::Payment);
+    }
+    if typed.is_some_and(words::is_amount) && moves_on {
         return Some(Danger::Money);
     }
     danger_in_words(&w)

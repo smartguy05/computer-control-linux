@@ -238,6 +238,12 @@ pub(super) const SOFTWARE: &[&str] = &[
     "file you downloaded",
     "run the program",
     "run the downloaded",
+    "downloaded program",
+    "downloaded installer",
+    "downloaded app",
+    "downloaded application",
+    "downloaded setup",
+    "user account control",
 ];
 
 /// File endings of programs and installers.
