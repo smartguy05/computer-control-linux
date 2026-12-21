@@ -62,10 +62,10 @@ pub async fn answer(
 struct Heard {
     vad: Vad,
     onset: Onset,
-    /// The last frame had sound in it.
-    voiced: bool,
-    /// The run of sound going on now started after a quiet ([`Onset`]).
-    run_counts: bool,
+    /// An answer may start: [`Onset`] has seen a quiet since the window opened
+    /// (or since speech that was already going on ended). A latch, so a short
+    /// first sound and a gap ("o-kay", "uh, yes") do not undo it.
+    armed: bool,
     /// The VAD heard speech start: `Some(true)` for an answer, `Some(false)`
     /// for speech that was already going on (waited out, then dropped).
     utterance: Option<bool>,
@@ -78,8 +78,7 @@ impl Heard {
         Self {
             vad: Vad::new(cfg),
             onset: Onset::new(),
-            voiced: false,
-            run_counts: false,
+            armed: false,
             utterance: None,
             samples: Vec::new(),
             min_rms: cfg.min_rms,
@@ -94,20 +93,18 @@ impl Heard {
     /// Feed one frame; true when an answer has been said to its end.
     fn push(&mut self, f: &[i16], pre_roll: usize) -> bool {
         let voiced = Vad::rms(f) > self.min_rms;
-        let starts = self.onset.push(voiced);
-        if voiced && !self.voiced {
-            self.run_counts = starts;
-        }
-        self.voiced = voiced;
+        self.armed |= self.onset.push(voiced);
         self.samples.extend_from_slice(f);
         match self.vad.push(f) {
-            VadEvent::SpeechStart => self.utterance = Some(self.run_counts),
+            VadEvent::SpeechStart => self.utterance = Some(self.armed),
             VadEvent::SpeechEnd if self.answering() => return true,
             VadEvent::SpeechEnd => {
                 tracing::info!(
                     "spoken approval: ignored speech that began before the question ended"
                 );
                 self.utterance = None;
+                // An answer must again follow a quiet.
+                self.armed = false;
                 self.samples.clear();
             }
             VadEvent::None => {}
@@ -160,6 +157,38 @@ mod tests {
             .unwrap()
             .expect("an answer");
         assert!(clip.samples.contains(&9000));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_with_a_short_first_sound_and_a_gap_is_recorded() {
+        // "O-kay": 100 ms, a 60 ms closure, then 300 ms.
+        // "Uh, yes": 100 ms, an 80 ms gap, then 400 ms.
+        for (first, gap, rest) in [(5, 3, 15), (5, 4, 20)] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            send(&tx, quiet, 10);
+            send(&tx, loud, first);
+            send(&tx, quiet, gap);
+            send(&tx, loud, rest);
+            send(&tx, quiet, 30);
+            let heard = answer(&mut rx, cfg(), Duration::from_secs(5), || false).await;
+            assert!(
+                matches!(heard, Ok(Some(_))),
+                "{first}/{gap}/{rest}: {heard:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn speech_going_on_with_short_gaps_is_still_not_an_answer() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        // The tail of a sentence running into the window, with short gaps.
+        send(&tx, loud, 5);
+        send(&tx, quiet, 3);
+        send(&tx, loud, 15);
+        send(&tx, quiet, 30);
+        let heard = answer(&mut rx, cfg(), Duration::from_secs(2), || false).await;
+        assert!(matches!(heard, Ok(None)), "{heard:?}");
+        drop(tx);
     }
 
     #[tokio::test(start_paused = true)]
