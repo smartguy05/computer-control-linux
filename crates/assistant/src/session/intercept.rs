@@ -69,6 +69,16 @@ pub(super) fn interceptor(
         }
         // The background step that asked aloud, if one waits for its answer.
         let background = confirm.only_background_step();
+        // "Slower", "say that again" right after "try again with a stronger
+        // model?": answered, and the offer stays open for the yes after it.
+        if retries.offer.is_open()
+            && background.is_none()
+            && let Some(command) = crate::voice::voice_command(text)
+            && let Some(voice) = voice.upgrade()
+        {
+            voice.adjust(command);
+            return true;
+        }
         // A yes or no to "try again with a stronger model?". After the spoken
         // question above, which must never lose its answer to this.
         match retries.offer.take(text) {
@@ -86,6 +96,13 @@ pub(super) fn interceptor(
                 // The retry goes first; a report may be offered after its no.
                 if let Some(r) = &reporter {
                     r.retry_declined();
+                }
+                return true;
+            }
+            // "Pardon?": the offer was the last reply; it stays open.
+            Some(Taken::Again) => {
+                if let Some(voice) = voice.upgrade() {
+                    voice.adjust(crate::voice::VoiceCommand::Repeat);
                 }
                 return true;
             }

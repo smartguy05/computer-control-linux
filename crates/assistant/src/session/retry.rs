@@ -1,6 +1,7 @@
 //! The offer after a request ran out of steps: "Want me to try again with a
 //! stronger model?" The next thing the user says answers it, if it is a yes or a
-//! no; anything else drops the offer and is a request as usual.
+//! no; "say that again" asks it again and keeps it open; anything else drops
+//! the offer and is a request as usual.
 
 use cc_core::action::risk::Risk;
 use cc_core::session::{Answer, interpret_for};
@@ -17,6 +18,8 @@ pub enum Taken {
     Retry(String),
     /// No: nothing more to do.
     Declined,
+    /// "Say that again", "pardon?": say the offer again; it stays open.
+    Again,
 }
 
 #[derive(Debug)]
@@ -57,9 +60,11 @@ impl Offer {
     }
 
     /// Answer the open offer with `text`. `None` when no offer is open or `text`
-    /// is not a yes or no; either way the offer is gone afterwards.
+    /// is not a yes or no; either way the offer is gone afterwards, except
+    /// after [`Taken::Again`].
     pub fn take(&self, text: &str) -> Option<Taken> {
-        let pending = self.pending.lock().unwrap().take()?;
+        let mut slot = self.pending.lock().unwrap();
+        let pending = slot.take()?;
         if Instant::now() >= pending.until {
             return None;
         }
@@ -74,6 +79,10 @@ impl Offer {
                 pending.request, pending.why
             ))),
             Answer::Skip | Answer::Stop => Some(Taken::Declined),
+            Answer::Repeat => {
+                *slot = Some(pending);
+                Some(Taken::Again)
+            }
             _ => None,
         }
     }
@@ -143,6 +152,25 @@ mod tests {
         o.make("find rover.au", "why", OPEN);
         assert_eq!(o.take("open my email"), None);
         assert_eq!(o.take("yes"), None, "the offer went with the other request");
+    }
+
+    #[test]
+    fn say_that_again_keeps_the_offer_open_for_the_yes_after_it() {
+        for again in [
+            "say that again",
+            "pardon?",
+            "what did you say",
+            "come again",
+        ] {
+            let o = Offer::default();
+            o.make("find rover.au", "why", OPEN);
+            assert_eq!(o.take(again), Some(Taken::Again), "{again:?}");
+            assert!(o.is_open(), "{again:?} keeps the offer");
+            assert!(
+                matches!(o.take("yes"), Some(Taken::Retry(_))),
+                "the yes after {again:?} retries"
+            );
+        }
     }
 
     #[test]
