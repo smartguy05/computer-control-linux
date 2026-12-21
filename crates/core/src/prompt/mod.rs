@@ -3,5 +3,8 @@
 mod system;
 mod user;
 
+#[cfg(test)]
+mod listener_tests;
+
 pub use system::{SystemPrompt, ToolDoc};
 pub use user::{StepContext, StepRecord};
