@@ -100,12 +100,20 @@ async fn a_spoken_stop_stops_the_turn_like_the_stop_key() {
     let hearing = Arc::new(ScriptedHearing::answers(["stop"]));
     let s = session(ApproveBy::Voice, &hearing, vec![CLICK, CLICK, DONE]);
     s.send(UiCommand::Submit("click the buttons".into()));
-    s.until(
-        "the Stop key's notice",
-        |e| matches!(e, UiEvent::Notice(n) if n == "Stopped."),
-    )
-    .await;
-    s.agent("the turn ending", finished).await;
+    // Both, in either order: the turn ends as the Stop key's command runs.
+    let (mut notice, mut ended) = (false, false);
+    while !(notice && ended) {
+        match s
+            .until("the Stop key's notice and the turn ending", |e| {
+                matches!(e, UiEvent::Notice(n) if n == "Stopped.")
+                    || matches!(e, UiEvent::Agent(a) if finished(a))
+            })
+            .await
+        {
+            UiEvent::Notice(_) => notice = true,
+            _ => ended = true,
+        }
+    }
     assert!(!clicked(&s.desktop.calls()), "no step ran");
     assert_eq!(s.model.calls(), 1, "no later step was planned");
     s.quit().await;
