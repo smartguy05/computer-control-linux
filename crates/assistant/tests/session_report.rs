@@ -347,3 +347,36 @@ async fn a_dismissed_notification_sends_nothing() {
     assert!(tracker.calls().is_empty());
     s.quit().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_reply_that_is_exactly_a_request_or_a_complaint_does_nothing() {
+    // Whole-sentence replies, the shape the phrase matching takes: they still
+    // never reach it, nor the complaint check after a failure.
+    let hearing = Arc::new(ScriptedHearing::answers(["yes", "yes"]));
+    let tracker = Arc::new(MockTracker::new());
+    let s = start(Setup {
+        replies: vec![
+            r#"{"action":"done","message":"report a problem","say":"report a problem"}"#,
+            r#"{"action":"done","message":"That didn't work.","say":"tell Anthony it's broken"}"#,
+        ],
+        ..reporting(&hearing, &tracker)
+    });
+    for text in ["what's new", "anything else"] {
+        s.send(UiCommand::Submit(text.into()));
+        s.agent("the reply", |e| {
+            matches!(e, AgentEvent::Reply { worker: 0, .. })
+        })
+        .await;
+        s.agent("the turn ending", finished).await;
+    }
+    fail(&s, "open my email").await;
+    settle().await;
+    assert_eq!(hearing.says(), 0, "nothing was asked: {:?}", hearing.said());
+    assert!(tracker.calls().is_empty(), "{:?}", tracker.calls());
+    // A complaint in the user's own words after that failure does offer.
+    s.send(UiCommand::Submit("that didn't work".into()));
+    eventually("the issue filed", || tracker.filed().len() == 1).await;
+    assert_eq!(hearing.said()[0], OFFER);
+    assert_eq!(s.model.calls(), 3, "the complaint never reached the model");
+    s.quit().await;
+}
