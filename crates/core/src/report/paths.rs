@@ -68,7 +68,7 @@ pub(super) fn without_paths(text: &str) -> String {
                 let len = skip + path_len(&chars[i + skip..], opened_by);
                 let span: String = chars[i..i + len].iter().collect();
                 out.push_str(&shorten(&span, root));
-                i += len;
+                i += len + query_len(&chars[i + len..]);
                 continue;
             }
         }
@@ -253,7 +253,9 @@ fn path_len(chars: &[char], opened_by: Option<char>) -> usize {
         let message = c == ':' && next.is_none_or(|c| c.is_whitespace());
         // "Harold's will.pdf": an apostrophe inside a word does not close.
         let closes = Some(c) == closer && (c != '\'' || next.is_none_or(|c| !c.is_alphanumeric()));
-        if PATH_END.contains(&c) || closes || message {
+        // A web address after a space is its own thing, cut by `url_at`.
+        let address_next = c.is_whitespace() && url_at(&chars[n + 1..]).is_some();
+        if PATH_END.contains(&c) || closes || message || address_next {
             break;
         }
         n += 1;
@@ -263,6 +265,15 @@ fn path_len(chars: &[char], opened_by: Option<char>) -> usize {
         n -= 1;
     }
     n
+}
+
+/// A query or fragment left right after a cut path (`?token=…`, `#frag`): it
+/// goes too, up to the next space, since it can carry a token.
+fn query_len(chars: &[char]) -> usize {
+    match chars.first() {
+        Some('?' | '#' | '&') => chars.iter().take_while(|c| !c.is_whitespace()).count(),
+        _ => 0,
+    }
 }
 
 /// `span` (a whole path) as the report shows it: its root, `…` for the

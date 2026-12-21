@@ -247,3 +247,21 @@ fn an_opened_address_keeps_nothing_after_its_host() {
         assert!(!out.contains("cancer"), "{out}");
     }
 }
+
+#[test]
+fn a_path_with_spaces_does_not_swallow_the_address_after_it_or_leave_its_query() {
+    let out = without_paths(
+        "would not open at /home/harold/Documents/Last Will.pdf and https://mail.example.com/inbox?token=abc123 today",
+    );
+    for gone in ["harold", "Last Will", "inbox", "token", "abc123"] {
+        assert!(!out.contains(gone), "{gone:?} survived in {out:?}");
+    }
+    assert!(out.contains("https://mail.example.com"), "{out}");
+    assert!(out.contains("today"), "{out}");
+    // A query glued to a path goes with it.
+    let out = without_paths(r"see C:\Users\Harold\file.html?secret=xyz now");
+    assert!(
+        !out.contains("secret") && !out.contains("xyz") && out.contains("now"),
+        "{out}"
+    );
+}
