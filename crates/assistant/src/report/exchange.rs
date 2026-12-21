@@ -8,7 +8,7 @@ use super::facts::{facts, hidden_names};
 use super::reporter::{Busy, Reporter};
 use super::send::{NOT_SET_UP_NOTICE, Sent};
 use super::{
-    NOT_SET_UP_LINE, PICTURE_DECLINED_LINE, SEND_BUTTON, SKIP_BUTTON, offer_question,
+    NOT_SET_UP_LINE, PICTURE_DECLINED_LINE, SEND_BUTTON, SKIP_BUTTON, no_room_line, offer_question,
     picture_question, waiting_line,
 };
 use crate::UiEvent;
@@ -30,11 +30,14 @@ impl Reporter {
             return;
         };
         if offer.is_none() && sender.today() >= self.cfg.report.max_per_day {
-            // Never "told" when nothing reached the helper yet.
-            let line = if sender.sent_today() == 0 {
+            // Never "told" when nothing reached the helper yet, never
+            // "waiting" when nothing waits.
+            let line = if sender.sent_today() > 0 {
+                format!("I've already told {helper} about problems today. I'll leave it for now.")
+            } else if sender.queued_today() > 0 {
                 waiting_line(&helper)
             } else {
-                format!("I've already told {helper} about problems today. I'll leave it for now.")
+                no_room_line(&helper)
             };
             self.consent.say(&line).await;
             return;
@@ -94,7 +97,8 @@ impl Reporter {
     /// `Desktop` with every sensitive app blurred, allowed for now or not
     /// (`Policy::strict`), never the back desk). `Ok(None)`
     /// without a files repository or a screen, or after anything but a yes;
-    /// `Err` when the Stop key ended it.
+    /// `Err` when the Stop key, a spoken stop or a refusal of sending at all
+    /// ("no, don't send anything") ended it.
     async fn picture(&self) -> Result<Option<Vec<u8>>, ()> {
         let Some(desktop) = self.desktop.as_ref().filter(|_| self.cfg.report.pictures()) else {
             return Ok(None);

@@ -109,6 +109,11 @@ impl Sender {
     pub fn sent_today(&self) -> u32 {
         self.outbox.sent_today(Timestamp::now())
     }
+
+    /// Reports queued in the last day and still waiting.
+    pub fn queued_today(&self) -> u32 {
+        self.outbox.queued_today(Timestamp::now())
+    }
 }
 
 /// The GitHub tracker and the outbox in the data folder, or why there is none.

@@ -197,6 +197,8 @@ pub struct Setup {
     pub queued: Vec<jiff::SignedDuration>,
     /// An app marked sensitive is on screen (`report::HIDDEN_ID`).
     pub hidden_app: bool,
+    /// `report.max_per_day` (the default otherwise).
+    pub max_per_day: Option<u32>,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -243,6 +245,9 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
     }
     if setup.files_repo {
         cfg.report.files_repo = "helper/report-files".into();
+    }
+    if let Some(n) = setup.max_per_day {
+        cfg.report.max_per_day = n;
     }
     cfg
 }

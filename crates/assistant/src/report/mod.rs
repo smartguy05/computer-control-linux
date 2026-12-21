@@ -37,7 +37,7 @@ mod ask_tests;
 
 pub use ask::{
     NOT_SET_UP_LINE, PICTURE_DECLINED_LINE, QUEUED_LINE, SEND_BUTTON, SKIP_BUTTON, agree,
-    offer_question, picture_question, sent_line, waiting_line,
+    no_room_line, offer_question, picture_question, sent_line, waiting_line,
 };
 pub use consent::CARD_BASE;
 

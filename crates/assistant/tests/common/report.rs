@@ -3,8 +3,9 @@
 
 use super::Setup;
 use cc_core::privacy::Policy;
-use cc_core::report::{Outbox, Remembered, Report};
+use cc_core::report::{MAX_AGE, Outbox, Remembered, Report};
 use cc_core::testing::MockDesktop;
+use cc_core::traits::SendFailure;
 use jiff::{SignedDuration, Timestamp};
 use std::path::Path;
 use std::sync::Arc;
@@ -30,7 +31,13 @@ pub fn seed(setup: &Setup, dir: &Path) {
             body: "It went wrong.".into(),
             labels: vec!["reporter: Grandpa".into(), "auto-report".into()],
         };
-        outbox.push(&report, None, now - *age).unwrap();
+        let id = outbox.push(&report, None, now - *age).unwrap();
+        // Over a week old: its last try, after the week, failed and its
+        // wait is over (it is given up at the next flush).
+        if *age >= MAX_AGE {
+            let tried = now - SignedDuration::from_mins(6 * 60 + 1);
+            outbox.failed(&id, SendFailure::Unreachable, tried).unwrap();
+        }
     }
 }
 

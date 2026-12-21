@@ -9,7 +9,7 @@ mod common;
 use cc_assistant::UiCommand;
 use cc_assistant::UiEvent;
 use cc_assistant::approve::ScriptedHearing;
-use cc_assistant::report::{GAVE_UP_NOTICE, waiting_line};
+use cc_assistant::report::{GAVE_UP_NOTICE, no_room_line, waiting_line};
 use cc_core::report::Outbox;
 use cc_core::testing::MockTracker;
 use cc_core::traits::SendFailure;
@@ -45,6 +45,33 @@ async fn with_only_queued_reports_at_the_cap_he_hears_they_are_waiting() {
     );
     assert!(tracker.filed().is_empty());
     s.quit().await;
+}
+
+/// No room today with nothing sent and nothing waiting (`max_per_day = 0`):
+/// he never hears that notes are waiting, or that the helper was told.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_room_and_nothing_waiting_he_is_told_nothing_untrue() {
+    for queued in [vec![], vec![SignedDuration::from_hours(30)]] {
+        let hearing = Arc::new(ScriptedHearing::answers(["yes"]));
+        let tracker = Arc::new(MockTracker::new());
+        let s = start(Setup {
+            max_per_day: Some(0),
+            queued: queued.clone(),
+            ..reporting(&hearing, &tracker)
+        });
+        s.send(UiCommand::Submit("report a problem".into()));
+        eventually("the answer", || hearing.says() >= 1).await;
+        let said = hearing.said();
+        assert_eq!(said[0], no_room_line("Anthony"), "{queued:?}: {said:?}");
+        assert!(
+            !said
+                .iter()
+                .any(|l| l.contains("told") || l.contains("waiting")),
+            "{queued:?}: {said:?}"
+        );
+        assert!(tracker.filed().is_empty());
+        s.quit().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -52,7 +52,17 @@ fn nothing_sent(s: &Running, tracker: &MockTracker, hearing: &ScriptedHearing, w
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spoken_stop_at_the_picture_question_sends_nothing() {
-    for answer in ["stop", "Stop.", "no, stop, don't send anything", "stop it"] {
+    for answer in [
+        "stop",
+        "Stop.",
+        "no, stop, don't send anything",
+        "stop it",
+        // A no to sending at all, not just to the picture.
+        "no, don't send anything",
+        "don't send it",
+        "no, don't tell him",
+        "send nothing",
+    ] {
         let hearing = Arc::new(ScriptedHearing::answers(["yes", answer]));
         let tracker = Arc::new(MockTracker::new());
         let s = start(reporting(&hearing, &tracker));

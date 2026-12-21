@@ -135,6 +135,35 @@ fn to_helper(p: &str) -> Vec<String> {
     out
 }
 
+/// Words that refuse.
+const NEGATIONS: &[&str] = &["no", "not", "don't", "dont", "never", "won't", "nope"];
+
+/// Words for sending the report itself.
+const SENDING: &[&str] = &["send", "sending", "sent", "tell", "report", "file"];
+
+/// Words for the picture alone.
+const PICTURE: &[&str] = &[
+    "picture",
+    "pictures",
+    "photo",
+    "photos",
+    "screenshot",
+    "screen",
+    "image",
+];
+
+/// Whether an answer to the picture question takes back the whole report
+/// ("no, don't send anything", "don't tell him", "send nothing"), not just
+/// the picture ("no, don't send a picture"). When unsure it is not: that
+/// answer is then a no to the picture, and only the note goes.
+pub fn refuses_sending(text: &str) -> bool {
+    let said = normalize(text);
+    let words: Vec<&str> = said.split(' ').filter(|w| !w.is_empty()).collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    let negated = has(NEGATIONS) || said.contains("do not");
+    has(&["nothing", "anything", "none", "nobody"]) || (negated && has(SENDING) && !has(PICTURE))
+}
+
 /// Words that do not make a request a different one.
 const SOFT: &[&str] = &[
     "please", "again", "can", "could", "would", "will", "you", "hey", "ok", "okay", "now", "just",

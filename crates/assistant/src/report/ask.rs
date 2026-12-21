@@ -47,6 +47,7 @@ pub fn offer_question(helper: &str, reason: Reason) -> Question {
         ),
         risk: Risk::Normal,
         verbs: verbs(),
+        refusal_stops: false,
     }
 }
 
@@ -56,10 +57,13 @@ pub fn picture_question() -> Question {
         text: "Should I include a picture of the screen?".into(),
         explicit: None,
         explain: "If you say yes, I'll take one picture of the screen now and send it with the \
-                  note. Apps you have hidden are blurred in it. If you say no, only the note goes."
+                  note. Apps you have hidden are blurred in it. If you say no, only the note goes; \
+                  if you say stop, nothing is sent."
             .into(),
         risk: Risk::Normal,
         verbs: verbs(),
+        // "No, don't send anything" takes back the whole report.
+        refusal_stops: true,
     }
 }
 
@@ -70,6 +74,12 @@ pub fn waiting_line(helper: &str) -> String {
         "I already have notes for {helper} waiting to be sent. I'll send them when I can reach \
          the internet."
     )
+}
+
+/// Said when he asks for a report while there is no room for one today and
+/// nothing was sent or waits to be sent (`report.max_per_day` is 0, say).
+pub fn no_room_line(helper: &str) -> String {
+    format!("I can't send {helper} a note today, so I'll leave it for now.")
 }
 
 /// Said after the report was sent: "Okay, I've told Anthony."

@@ -344,18 +344,20 @@ async fn the_question_is_shown_and_a_card_asks_when_it_cannot_be_heard() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_to_the_picture_still_sends_the_note_and_says_so_plainly() {
-    let hearing = Arc::new(ScriptedHearing::answers(["yes", "no"]));
-    let tracker = Arc::new(MockTracker::new());
-    let s = start(Setup {
-        files_repo: true,
-        ..reporting(&hearing, &tracker)
-    });
-    s.send(UiCommand::Submit("report a problem".into()));
-    eventually("the issue filed", || tracker.filed().len() == 1).await;
-    eventually("the line after", || hearing.said().len() >= 4).await;
-    let said = hearing.said();
-    assert_eq!(said[2], PICTURE_DECLINED_LINE, "{said:?}");
-    assert!(!said.iter().any(|l| l == WONT_DO), "{said:?}");
-    assert_eq!(said[3], "Okay, I've told Anthony.");
-    s.quit().await;
+    for answer in ["no", "no, don't send a picture", "no thanks, just the note"] {
+        let hearing = Arc::new(ScriptedHearing::answers(["yes", answer]));
+        let tracker = Arc::new(MockTracker::new());
+        let s = start(Setup {
+            files_repo: true,
+            ..reporting(&hearing, &tracker)
+        });
+        s.send(UiCommand::Submit("report a problem".into()));
+        eventually("the issue filed", || tracker.filed().len() == 1).await;
+        eventually("the line after", || hearing.said().len() >= 4).await;
+        let said = hearing.said();
+        assert_eq!(said[2], PICTURE_DECLINED_LINE, "{answer}: {said:?}");
+        assert!(!said.iter().any(|l| l == WONT_DO), "{answer}: {said:?}");
+        assert_eq!(said[3], "Okay, I've told Anthony.", "{answer}");
+        s.quit().await;
+    }
 }

@@ -33,6 +33,7 @@ use super::hearing::{Heard, Hearing, Played};
 use cc_core::Action;
 use cc_core::action::risk::Risk;
 use cc_core::config::ControlConfig;
+use cc_core::report::refuses_sending;
 use cc_core::session::approve::{needs_explicit_yes_for, without_wake};
 use cc_core::session::question::{self, NOT_CAUGHT, WONT_DO};
 use cc_core::session::{Answer, Ask, Decision, interpret_for, is_silence_artefact, step_verbs};
@@ -55,6 +56,10 @@ pub struct Question {
     pub risk: Risk,
     /// The step's own words for `interpret_for` (`approve::step_verbs`).
     pub verbs: Vec<&'static str>,
+    /// A no that refuses sending at all ("no, don't send anything",
+    /// `cc_core::report::refuses_sending`) ends it like a stop (a report's
+    /// picture question: the whole report is taken back).
+    pub refusal_stops: bool,
 }
 
 impl Question {
@@ -74,6 +79,7 @@ impl Question {
             explain: explanation(action, previous, ask.reason),
             risk: ask.risk,
             verbs: step_verbs(action, previous),
+            refusal_stops: false,
         }
     }
 
@@ -92,6 +98,7 @@ impl Question {
             ),
             risk: Risk::Normal,
             verbs,
+            refusal_stops: false,
         }
     }
 }
@@ -188,6 +195,11 @@ pub async fn converse_with(
         if said.trim().is_empty() || is_silence_artefact(&said) {
             tracing::info!("spoken approval: only silence was heard");
             return skip(hearing, declined).await;
+        }
+        // Before the answer is read: "send nothing" holds a yes-word.
+        if q.refusal_stops && refuses_sending(&said) {
+            tracing::info!("spoken approval: sending refused");
+            return Spoken::Answered(Decision::Stop);
         }
         let answer = interpret_for(&said, q.risk, &q.verbs);
         tracing::info!("spoken approval: {answer:?}");

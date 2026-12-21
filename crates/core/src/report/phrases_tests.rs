@@ -331,3 +331,39 @@ fn the_hijack_boundary_holds_for_the_new_phrasings() {
         assert!(!is_whole_complaint(text), "{text:?}");
     }
 }
+
+/// At the picture question, a no to sending at all ends the whole report; a
+/// no to the picture alone does not.
+#[test]
+fn a_refusal_of_sending_at_all_is_told_from_a_no_to_the_picture() {
+    for text in [
+        "no, don't send anything",
+        "No, don't send anything.",
+        "don't send it",
+        "no, don't tell him",
+        "send nothing",
+        "nothing",
+        "no, don't report it",
+        "I don't want you to send it",
+        "please don't send it",
+        "no, do not send it",
+        "send none of it",
+        "tell nobody",
+    ] {
+        assert!(refuses_sending(text), "{text:?}");
+    }
+    for text in [
+        "no",
+        "no thanks",
+        "no, just the note",
+        "no, don't send a picture",
+        "don't include the picture",
+        "no, not the screen",
+        "text only",
+        "yes",
+        "yes, send it",
+        "",
+    ] {
+        assert!(!refuses_sending(text), "{text:?}");
+    }
+}
