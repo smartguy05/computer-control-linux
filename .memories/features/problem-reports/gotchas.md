@@ -37,3 +37,7 @@
   `MockServer::start()` servers and the shared `http::client()`; a server of its own
   (`MockServer::builder().start()`) fixed it (20 of 20 runs). Use that where many servers are
   started one after another in one test.
+- The spoken "no" line is said inside the exchange, which still holds the floor's `asking` for a
+  moment after (it then keeps the cool-down in the outbox). A test that submits right after hearing
+  the line can lose the request to "held back" (seen on Windows, slower file writes): wait for
+  `Outbox::remembered().quiet_until` first.

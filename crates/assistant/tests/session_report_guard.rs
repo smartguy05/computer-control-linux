@@ -273,6 +273,14 @@ async fn after_a_spoken_no_more_trouble_is_not_offered_for_a_while() {
     fail(&s, "open my email").await;
     fail(&s, "read me the news").await;
     eventually("the no", || hearing.said().iter().any(|l| l == WONT_DO)).await;
+    // The exchange ends after its line: keeping the cool-down is its last
+    // step. A request said before it ends is held back (the floor is asking).
+    let outbox = Outbox::open(&s.dir.path().join("reports"));
+    eventually("the cool-down kept", || {
+        outbox.remembered().quiet_until.is_some()
+    })
+    .await;
+    settle().await;
     fail(&s, "open my email").await;
     fail(&s, "read me the news").await;
     settle().await;
