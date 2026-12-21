@@ -1,4 +1,5 @@
-//! Whole-word matching and the word lists behind [`super::Danger`].
+//! Whole-word matching, and the word lists behind [`super::Danger`] other
+//! than money (in `money.rs`).
 //!
 //! Matching is on lowercase text and whole words only: "pay" does not match
 //! "paypal" or "display", "order" does not match "reorder" or "orders".
@@ -65,121 +66,32 @@ const LOOKING: &[&str] = &[
     "information",
 ];
 
-/// Buying something. "order" counts only as a verb ("place order", "order
-/// it"), never as a noun ("sort order", "track your order"); plural nouns
-/// ("purchases", "payments") name pages, not acts.
-pub(super) const PURCHASE: &[&str] = &[
-    "buy",
-    "buying",
-    "purchase",
-    "purchasing",
-    "checkout",
-    "check out",
-    "place order",
-    "place an order",
-    "place your order",
-    "order now",
-    "order it",
-    "order this",
-    "order one",
-    "complete order",
-    "complete your order",
-    "submit order",
-    "submit your order",
-    "confirm order",
-    "confirm your order",
-    "donate",
-    "donating",
-    "donation",
-    "subscribe",
-    "subscribing",
-    "place bid",
-    "place a bid",
-    "bid now",
-    "add a tip",
-    "add tip",
-    "leave a tip",
-    "free trial",
-    "upgrade to",
-    "upgrade now",
-    "upgrade your plan",
-    "renew",
-    "book now",
-    "reserve",
-    "rent",
-];
-
-/// Paying for something.
-pub(super) const PAYMENT: &[&str] = &["pay", "paying", "payment", "pay now", "make a payment"];
-
-/// Verbs that move money when an amount or the word money goes with them.
-pub(super) const MONEY_VERBS: &[&str] = &[
-    "send",
-    "sending",
-    "transfer",
-    "transferring",
-    "wire",
-    "wiring",
-];
-
-/// Verbs that move money on their own, unless the wording is about files.
-pub(super) const TRANSFER: &[&str] = &["transfer", "transferring", "wire", "wiring"];
-
-/// Things that are transferred without money moving.
-pub(super) const NOT_MONEY: &[&str] = &[
-    "file",
-    "files",
-    "photo",
-    "photos",
-    "picture",
-    "pictures",
-    "data",
-    "folder",
-    "contacts",
-    "music",
-    "videos",
-    "video",
-    "documents",
-    "call",
-    "phone",
-];
-
-/// Wording that goes on to the next screen, after an amount was typed.
-pub(super) const MOVE_ON: &[&str] = &[
-    "send", "transfer", "confirm", "continue", "next", "submit", "pay", "ok", "okay", "proceed",
-];
-
-/// Words that name money.
-pub(super) const MONEY: &[&str] = &[
-    "money", "funds", "cash", "pounds", "dollars", "euros", "quid", "bitcoin", "crypto",
-];
-
-/// Currency symbols that start an amount ("£42.50").
-const CURRENCY: &[char] = &['£', '$', '€', '¥', '₹'];
-
-/// An amount of money: a currency symbol right before a digit.
-pub(super) fn has_amount(text: &str) -> bool {
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if CURRENCY.contains(&c) && chars.peek().is_some_and(char::is_ascii_digit) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Typed text that is only an amount of money: digits with an optional
-/// currency symbol, thousands commas and decimals ("500", "£1,250.00").
-pub(super) fn is_amount(typed: &str) -> bool {
-    let t = typed.trim();
-    let t = t.strip_prefix(CURRENCY).unwrap_or(t).trim_start();
-    t.chars().next().is_some_and(|c| c.is_ascii_digit())
-        && t.chars()
-            .all(|c| c.is_ascii_digit() || c == ',' || c == '.')
-}
-
 /// Deleting more than one thing, or for good.
 pub(super) const DELETE_VERBS: &[&str] = &["delete", "erase", "wipe"];
+
+/// Verbs that delete data only when "everything" or "data" goes with them
+/// ("Remove everything", "Clear all data"), not "Remove the bold".
+pub(super) const CLEAR_VERBS: &[&str] = &["remove", "clear"];
+pub(super) const CLEAR_TARGETS: &[&str] = &["everything", "data", "all content", "all files"];
+
+/// Whole disks: deleting, erasing or wiping one is for good.
+pub(super) const DISKS: &[&str] = &["drive", "disk", "volume", "partition"];
+
+/// What "reset" wipes ("Reset this PC", "Reset the phone"), not "Reset zoom".
+pub(super) const RESET_TARGETS: &[&str] = &[
+    "pc",
+    "device",
+    "phone",
+    "computer",
+    "laptop",
+    "tablet",
+    "factory",
+    "settings",
+    "everything",
+];
+
+/// Bare buttons that wipe data ("Click Reset", the Format dialog's "Format").
+pub(super) const WIPE_BUTTONS: &[&str] = &["reset", "format", "wipe", "erase"];
 
 /// A delete verb followed by a count above one ("delete 40 photos").
 pub(super) fn deletes_many(text: &str) -> bool {
@@ -244,6 +156,17 @@ pub(super) const SOFTWARE: &[&str] = &[
     "downloaded application",
     "downloaded setup",
     "user account control",
+    // Browser extensions and flagged downloads.
+    "add to chrome",
+    "add to firefox",
+    "add to edge",
+    "add to browser",
+    "add extension",
+    "keep anyway",
+    "keep dangerous file",
+    "run setup",
+    "run the setup",
+    "setup file",
 ];
 
 /// File endings of programs and installers.
@@ -294,9 +217,15 @@ pub(super) const REMOTE: &[&str] = &[
     "allow control",
     "request control",
     "take control",
-    "share screen with",
-    "share your screen with",
-    "share my screen with",
+    "share screen",
+    "share your screen",
+    "share my screen",
+    "share the screen",
+    "share entire screen",
+    "screen sharing",
+    "full control",
+    "remote session",
+    "remote assistance",
 ];
 
 /// Typed commands that install software, delete in bulk or run a downloaded
@@ -337,6 +266,7 @@ pub(super) const COMMANDS: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
+    use super::super::money::has_amount;
     use super::*;
 
     #[test]

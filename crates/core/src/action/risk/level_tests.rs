@@ -242,8 +242,12 @@ fn other_ways_to_spend_money_are_high() {
 #[test]
 fn a_typed_amount_makes_the_next_send_or_transfer_high() {
     let enter = a(r#"{"action":"key","text":"return"}"#);
+    // A bare number counts as an amount when the typing step says so (see
+    // commit_tests for numbers that are not money).
     for typed in ["500", "£500", "1,250.00", "$ 20"] {
-        let t = a(&format!(r#"{{"action":"type","text":"{typed}"}}"#));
+        let t = a(&format!(
+            r#"{{"action":"type","text":"{typed}","message":"Type the amount"}}"#
+        ));
         for next in [
             "Click Transfer",
             "Click Send",

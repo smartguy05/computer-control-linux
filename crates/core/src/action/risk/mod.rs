@@ -5,12 +5,16 @@
 
 use super::{Action, ActionKind};
 
+mod commit;
+#[cfg(test)]
+mod commit_tests;
 mod context;
 #[cfg(test)]
 mod context_tests;
 mod level;
 #[cfg(test)]
 mod level_tests;
+mod money;
 mod words;
 
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
