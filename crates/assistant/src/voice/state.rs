@@ -51,7 +51,16 @@ impl Voice {
     /// `text` is handed to the speech queue: tell the session's sounds, and
     /// restart the "still working" wait.
     pub(super) fn line_said(&self, text: &str) {
-        if text.trim().is_empty() || !self.says_lines() || self.live_active() {
+        if !self.says_lines() {
+            return;
+        }
+        self.heard_line(text);
+    }
+
+    /// [`line_said`](Self::line_said) whatever `voice.speak_replies` says: a
+    /// spoken question is asked aloud even with replies only shown.
+    pub(super) fn heard_line(&self, text: &str) {
+        if text.trim().is_empty() || self.cfg.voice.mode == VoiceMode::Off || self.live_active() {
             return;
         }
         *self.last_line.lock().unwrap() = Some(tokio::time::Instant::now());

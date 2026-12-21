@@ -61,6 +61,8 @@ impl Voice {
         if self.cfg.voice.mode == VoiceMode::Off || line.trim().is_empty() {
             return Played::Unplayed;
         }
+        // Heard like any line: it restarts the "still working" wait.
+        self.heard_line(line);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(line.to_string());
         drop(tx);

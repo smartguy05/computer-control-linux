@@ -366,8 +366,8 @@ impl Voice {
         };
     }
 
-    /// Stop listening, speaking, any spoken question and any live session.
-    /// Hands-free stays armed.
+    /// Stop listening, speaking, any spoken question, any live session and the
+    /// "still working" timer. Hands-free stays armed.
     pub fn stop(&self) {
         // First, so a question cut off by the interruption below ends as
         // stopped, not as unheard.
@@ -379,6 +379,11 @@ impl Voice {
         }
         *task = Task::Idle;
         *self.follow_up_until.lock().unwrap() = None;
+        // A stopped turn may still wait for its model reply: never "Still
+        // working on it." after the stopped tone.
+        if let Some(timer) = self.working.lock().unwrap().take() {
+            timer.abort();
+        }
         self.state(self.rest_state());
     }
 

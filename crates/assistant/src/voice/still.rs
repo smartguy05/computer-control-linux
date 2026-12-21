@@ -1,8 +1,9 @@
 //! "Still working on it." (SPEC §5.2): when a foreground turn has worked for
 //! [`Patience::first`] with nothing said, say so once, then at most every
-//! [`Patience::every`]. Never over speech, during a question, or for
-//! background work: the session asks [`StillWorking::due`] with `quiet` false
-//! then, and anything said restarts the wait ([`StillWorking::heard`]).
+//! [`Patience::every`]. Never over speech, during a question, while the user
+//! speaks, or for background work: the session asks [`StillWorking::due`] with
+//! `quiet` false then, which also restarts the wait (the silence is counted
+//! from when they end), as does anything said ([`StillWorking::heard`]).
 //!
 //! On `tokio::time::Instant`, so the session's timer runs on tokio's clock and
 //! tests pause it.
@@ -57,10 +58,12 @@ impl StillWorking {
     }
 
     /// Whether to say [`STILL_WORKING`] at `now`. `quiet` is false while
-    /// speech plays, a question is open, or the work is in the background:
-    /// then it is never due. True at most once per wait; it restarts the wait.
+    /// speech plays, a question is open, the user speaks, or the work is in
+    /// the background: then it is never due, and the silence starts again.
+    /// True at most once per wait; it restarts the wait.
     pub fn due(&mut self, now: Instant, quiet: bool) -> bool {
         if !quiet {
+            self.quiet_since = now;
             return false;
         }
         let wait = if self.said {
@@ -151,7 +154,9 @@ mod tests {
         assert_eq!(said.load(Ordering::SeqCst), 1);
         quiet.store(true, Ordering::SeqCst);
         tokio::time::sleep(MS(500)).await;
-        assert_eq!(said.load(Ordering::SeqCst), 2, "20 s have long passed");
+        assert_eq!(said.load(Ordering::SeqCst), 1, "the silence starts again");
+        tokio::time::sleep(MS(20_000)).await;
+        assert_eq!(said.load(Ordering::SeqCst), 2, "20 s of silence since");
         task.abort();
     }
 
@@ -186,8 +191,10 @@ mod tests {
         let mut w = StillWorking::new(Patience::default(), Instant::now());
         assert!(!w.due(at(7_000).await, false));
         assert!(!w.due(at(30_000).await, false));
-        // Once it is quiet again it may speak.
-        assert!(w.due(at(10).await, true));
+        // Quiet again: the silence is counted from then.
+        assert!(!w.due(at(10).await, true));
+        assert!(!w.due(at(5_000).await, true));
+        assert!(w.due(at(1_000).await, true), "6 s after the speech ended");
     }
 
     #[tokio::test(start_paused = true)]
