@@ -15,7 +15,7 @@ use cc_assistant::{
 };
 use cc_core::AgentEvent;
 use cc_core::action::Button;
-use cc_core::config::{ApproveBy, Config, ProviderKind, VoiceMode};
+use cc_core::config::{ApproveBy, Config, ConfirmPolicy, ProviderKind, VoiceMode};
 use cc_core::memory::Memory;
 use cc_core::privacy::Policy;
 use cc_core::testing::{MockBackDesk, MockDesktop, MockLauncher, MockModel};
@@ -178,6 +178,10 @@ pub struct Setup {
     pub approve_by: ApproveBy,
     /// Spoken approvals' speaker and microphone (`Parts::hearing`).
     pub hearing: Option<Arc<ScriptedHearing>>,
+    /// `voice.mode` (off by default; there is never a speaker).
+    pub voice: Option<VoiceMode>,
+    /// `control.confirm` (the default policy otherwise).
+    pub confirm: Option<ConfirmPolicy>,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -210,6 +214,12 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
     cfg.control.allow_actions = setup.control;
     cfg.memory.learn = setup.learn;
     cfg.control.approve_by = setup.approve_by;
+    if let Some(mode) = setup.voice {
+        cfg.voice.mode = mode;
+    }
+    if let Some(confirm) = setup.confirm {
+        cfg.control.confirm = Some(confirm);
+    }
     cfg
 }
 

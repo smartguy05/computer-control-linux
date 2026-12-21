@@ -15,7 +15,6 @@ mod events;
 mod intercept;
 
 use crate::background::Hub;
-use crate::confirm::UiConfirmer;
 use crate::memory::Learner;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
@@ -76,7 +75,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         command_rx: cmd_rx,
         requests: req_rx,
     } = channels;
-    let confirmer = Arc::new(UiConfirmer::new(ui.clone(), cfg.control.review_seconds));
+    let confirmer = Arc::new(approvals::cards(&cfg, &ui));
     let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
     let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &ui, &cmd_tx);
@@ -209,6 +208,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         cmd_tx,
         events_tx,
         confirmer,
+        asker,
         coordinator,
         voice,
         hub,

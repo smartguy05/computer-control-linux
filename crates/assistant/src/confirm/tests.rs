@@ -43,6 +43,21 @@ async fn background_reviews_wait_and_survive_stop() {
 }
 
 #[tokio::test]
+async fn without_a_countdown_no_review_runs_on_its_own() {
+    let (tx, rx) = async_channel::unbounded();
+    let c = std::sync::Arc::new(UiConfirmer::without_countdown(tx));
+    let fg = review(&c, 0).await;
+    match rx.recv().await.unwrap() {
+        UiEvent::Review { id, seconds, .. } => {
+            assert_eq!(seconds, 0, "it waits for a button");
+            c.answer(id, Decision::Skip);
+        }
+        other => panic!("expected a review card: {other:?}"),
+    }
+    assert_eq!(fg.await.unwrap(), Decision::Skip);
+}
+
+#[tokio::test]
 async fn a_hidden_app_is_shown_only_on_allow_once() {
     for (answer, shown) in [
         (Decision::Run, true),

@@ -6,10 +6,11 @@
 mod common;
 
 use cc_assistant::UiEvent;
-use cc_assistant::approve::{Heard, MAX_REPEATS, ScriptedHearing};
+use cc_assistant::approve::{Heard, MAX_REPEATS, ScriptedHearing, UNHEARD_NOTICE};
 use cc_core::CoreError;
 use cc_core::config::{ApproveBy, ConfirmPolicy};
 use cc_core::session::question::{self, NOT_CAUGHT, WONT_DO};
+use cc_core::session::{Ask, Confirmer, Decision};
 use common::approve::*;
 
 const VOICE: ApproveBy = ApproveBy::Voice;
@@ -168,6 +169,55 @@ async fn no_microphone_stt_error_or_speaker_skips_and_never_runs() {
         0,
         "an unheard question is not listened for"
     );
+    let events = v.events();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, UiEvent::Notice(n) if n == UNHEARD_NOTICE)),
+        "the user is told why nothing happened: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_stop_key_ends_an_open_question_at_once_and_says_nothing_more() {
+    let v = voiced(VOICE, ScriptedHearing::held([]), 2);
+    let c = v.confirmer.clone();
+    let asking = tokio::spawn(async move {
+        let step = action(CLICK);
+        c.confirm_step(Ask::new(0, &step, None, None)).await
+    });
+    eventually("the question listening", || v.hearing.listening() == 1).await;
+    // What `Voice::stop` does for the Stop key.
+    v.floor.stop();
+    assert_eq!(asking.await.unwrap(), Decision::Stop);
+    assert_eq!(v.hearing.listening(), 0, "it stopped listening");
+    assert!(!v.floor.is_open() && !v.floor.is_asking());
+    assert_eq!(v.hearing.said().len(), 1, "no WONT_DO after a Stop");
+    assert_eq!(v.stops(), 0, "the Stop key has already stopped the turn");
+}
+
+#[tokio::test]
+async fn the_stop_key_also_ends_a_question_waiting_its_turn() {
+    let v = voiced(VOICE, ScriptedHearing::held([]), 2);
+    let ask = |json: &'static str| {
+        let c = v.confirmer.clone();
+        tokio::spawn(async move {
+            let step = action(json);
+            c.confirm_step(Ask::new(1, &step, None, None)).await
+        })
+    };
+    let first = ask(CLICK);
+    eventually("the first question listening", || {
+        v.hearing.listening() == 1
+    })
+    .await;
+    let second = ask(CLICK2);
+    tokio::task::yield_now().await;
+    v.floor.stop();
+    for asking in [first, second] {
+        assert_eq!(asking.await.unwrap(), Decision::Stop);
+    }
+    assert_eq!(v.hearing.said().len(), 1, "the second was never asked");
 }
 
 #[tokio::test]

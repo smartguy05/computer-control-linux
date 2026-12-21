@@ -5,11 +5,19 @@
 //! - `voice`: the question is spoken ([`converse`](super::converse)) and shown
 //!   as a caption (`UiEvent::Notice` with the question's text) for a helper. No
 //!   card and no countdown: nothing on screen can run the step. Unheard (no
-//!   speaker, no microphone, STT error) is Skip, with `WONT_DO` said if it can be.
+//!   speaker, no microphone, STT error) is Skip, with a notice saying why and
+//!   `WONT_DO` said if it can be.
 //! - `both`: the card goes up as usual (a review's countdown is off, `seconds =
 //!   0`) and the question is spoken at the same time. The first answer wins: a
 //!   card answer drops the listening at once; a spoken answer withdraws the card
 //!   (`UiEvent::DismissCard`). Unheard leaves the card to decide.
+//! - **One question at a time.** Extra foreground assistants share the screen
+//!   and may ask at once, but every `MicHub` subscriber hears the same audio,
+//!   so one "yes" would answer every open question. Spoken questions take
+//!   turns (`turn`, held from the question to its answer); a later one waits,
+//!   and under `both` its card is up and answerable meanwhile.
+//! - The Stop key (`Floor::stop`, from `Voice::stop`) ends a question being
+//!   asked or waiting its turn at once: Stop, nothing more said.
 //! - A spoken Stop calls the stop hook (the session sends `UiCommand::StopAll`,
 //!   the Stop key's path: the coordinator's `CancelFlag`, every foreground card,
 //!   speech) and plays the `stopped` cue.
@@ -19,7 +27,8 @@
 //! - `reveal`: `question::reveal_question`, normal risk; only a clear yes shows
 //!   the app.
 //!
-//! While a question is open its [`Floor`] is open.
+//! While a question is asked the [`Floor`] is marked asking; while it listens
+//! the floor is open.
 
 use super::dialogue::{Question, Rules, Spoken, converse};
 use super::floor::Floor;
@@ -39,6 +48,10 @@ use std::sync::{Arc, OnceLock};
 /// Stop key does.
 pub type StopHook = Arc<dyn Fn() + Send + Sync>;
 
+/// Shown when a question could not be asked aloud or its answer not heard.
+pub const UNHEARD_NOTICE: &str =
+    "I couldn't ask you aloud or hear your answer, so I didn't do that step.";
+
 /// Asks approvals aloud (and on the card under `both`).
 pub struct VoiceConfirmer {
     cards: Arc<UiConfirmer>,
@@ -47,14 +60,16 @@ pub struct VoiceConfirmer {
     by: ApproveBy,
     rules: Rules,
     floor: Floor,
+    /// Held from a spoken question to its answer: one at a time.
+    turn: tokio::sync::Mutex<()>,
     on_stop: OnceLock<StopHook>,
 }
 
 impl VoiceConfirmer {
     /// Approvals by `by` (`Voice` or `Both`; `Card` is treated as `Both`, never
     /// as card-only), shown through `ui` and on `cards`, spoken through `hearing`.
-    /// `floor` is opened while a question is asked; the session shares it with
-    /// the voice's hands-free loop and its interceptor.
+    /// `floor` is marked while a question is asked; the session shares it with
+    /// the voice (its hands-free loop and Stop) and its interceptor.
     pub fn new(
         cards: Arc<UiConfirmer>,
         ui: async_channel::Sender<UiEvent>,
@@ -70,11 +85,12 @@ impl VoiceConfirmer {
             by,
             rules,
             floor,
+            turn: tokio::sync::Mutex::new(()),
             on_stop: OnceLock::new(),
         }
     }
 
-    /// The floor this confirmer opens while it asks.
+    /// The floor this confirmer marks while it asks.
     pub fn floor(&self) -> Floor {
         self.floor.clone()
     }
@@ -113,17 +129,35 @@ impl VoiceConfirmer {
         self.race(card, &q).await.0
     }
 
+    /// The spoken question, after any other question has been answered. `None`
+    /// when the Stop key ended it (or it was waiting its turn then).
+    async fn spoken(&self, q: &Question) -> Option<Spoken> {
+        let mut stops = self.floor.stops();
+        let asked = async {
+            let _turn = self.turn.lock().await;
+            let _asking = self.floor.asking();
+            converse(self.hearing.as_ref(), q, &self.rules, &self.floor).await
+        };
+        tokio::select! {
+            biased;
+            () = stops.stopped() => {
+                tracing::info!("spoken approval: ended by the Stop key");
+                None
+            }
+            s = asked => Some(s),
+        }
+    }
+
     /// `voice`: a caption for a helper, the spoken question, and its answer.
     /// Unheard is Skip.
     async fn by_voice(&self, q: &Question) -> Decision {
         let _ = self.ui.send(UiEvent::Notice(q.text.clone())).await;
-        let spoken = {
-            let _open = self.floor.open();
-            converse(self.hearing.as_ref(), q, &self.rules).await
-        };
-        match spoken {
-            Spoken::Answered(d) => self.decided(d),
-            Spoken::Unheard => {
+        match self.spoken(q).await {
+            // The Stop key has already stopped the turn.
+            None => Decision::Stop,
+            Some(Spoken::Answered(d)) => self.decided(d),
+            Some(Spoken::Unheard) => {
+                let _ = self.ui.send(UiEvent::Notice(UNHEARD_NOTICE.into())).await;
                 // Said if it can be: the speaker may be what failed.
                 self.hearing.say(WONT_DO).await;
                 Decision::Skip
@@ -139,20 +173,21 @@ impl VoiceConfirmer {
         let id = card.id;
         let pressed = card.answer();
         tokio::pin!(pressed);
-        let first = {
-            let _open = self.floor.open();
-            tokio::select! {
-                d = &mut pressed => Err(d),
-                s = converse(self.hearing.as_ref(), q, &self.rules) => Ok(s),
-            }
+        let first = tokio::select! {
+            d = &mut pressed => Err(d),
+            s = self.spoken(q) => Ok(s),
         };
         match first {
             Err(pressed) => (pressed, true),
-            Ok(Spoken::Answered(d)) => {
+            Ok(Some(Spoken::Answered(d))) => {
                 self.cards.withdraw(id).await;
                 (self.decided(d), false)
             }
-            Ok(Spoken::Unheard) => (pressed.await, true),
+            Ok(Some(Spoken::Unheard)) => (pressed.await, true),
+            Ok(None) => {
+                self.cards.withdraw(id).await;
+                (Decision::Stop, false)
+            }
         }
     }
 

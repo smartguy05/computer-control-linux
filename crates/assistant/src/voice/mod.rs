@@ -5,6 +5,7 @@
 
 mod approval;
 mod cue;
+mod ears;
 mod follow_up;
 pub mod gate;
 mod greet;
@@ -78,7 +79,8 @@ pub struct Voice {
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
     /// Where the live session's key comes from.
     secrets: Arc<dyn Secrets>,
-    /// Open while a spoken approval has the microphone (`approve::Floor`).
+    /// Whether a spoken approval is asking or has the microphone, and its
+    /// Stop (`approve::Floor`).
     floor: Floor,
 }
 
@@ -181,8 +183,9 @@ impl Voice {
         })
     }
 
-    /// The floor spoken approvals open while they listen; the hands-free loop
-    /// yields the microphone while it is open.
+    /// The floor spoken approvals mark while they ask and open while they
+    /// listen; the hands-free loop yields the microphone while it is open, and
+    /// [`stop`](Self::stop) ends the question.
     pub fn floor(&self) -> Floor {
         self.floor.clone()
     }
@@ -287,8 +290,12 @@ impl Voice {
         };
     }
 
-    /// Stop listening, speaking and any live session. Hands-free stays armed.
+    /// Stop listening, speaking, any spoken question and any live session.
+    /// Hands-free stays armed.
     pub fn stop(&self) {
+        // First, so a question cut off by the interruption below ends as
+        // stopped, not as unheard.
+        self.floor.stop();
         self.interrupt_speech();
         let mut task = self.task.lock().unwrap();
         if let Task::Listening(h) | Task::Live(h) = &*task {

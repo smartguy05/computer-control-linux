@@ -22,12 +22,6 @@ pub fn opens_at(played: Instant) -> Instant {
     played + GUARD
 }
 
-/// Whether audio captured at `captured` may be part of an answer to a question
-/// whose window opens at `opens`.
-pub fn admits(opens: Instant, captured: Instant) -> bool {
-    captured >= opens
-}
-
 /// Throw away every chunk in `chunks` until `opens`: what queued while the
 /// assistant spoke, and what arrives during the guard. Returns at `opens` (at
 /// once if it has passed, after draining what is queued) with the number of
@@ -91,19 +85,6 @@ mod tests {
         let played = Instant::now();
         assert_eq!(opens_at(played), played + Duration::from_millis(300));
         assert_eq!(GUARD, Duration::from_millis(300));
-    }
-
-    #[test]
-    fn only_audio_from_the_open_window_is_admitted() {
-        let played = Instant::now();
-        let opens = opens_at(played);
-        assert!(!admits(opens, played), "captured while the question played");
-        assert!(
-            !admits(opens, played + Duration::from_millis(299)),
-            "in the guard"
-        );
-        assert!(admits(opens, opens));
-        assert!(admits(opens, opens + Duration::from_secs(3)));
     }
 
     /// A chunk tagged with the millisecond (from `start`) it was captured at.

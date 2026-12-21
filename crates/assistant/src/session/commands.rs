@@ -23,6 +23,8 @@ pub(super) struct Loop {
     pub cmd_tx: mpsc::UnboundedSender<UiCommand>,
     pub events_tx: mpsc::UnboundedSender<AgentEvent>,
     pub confirmer: Arc<UiConfirmer>,
+    /// What every agent asks (the cards, or a voice confirmer around them).
+    pub asker: Arc<dyn Confirmer>,
     pub coordinator: Arc<Coordinator>,
     pub voice: Arc<Voice>,
     pub hub: Option<Arc<Hub>>,
@@ -44,6 +46,7 @@ impl Loop {
             cmd_tx,
             events_tx,
             confirmer,
+            asker,
             coordinator,
             voice,
             hub,
@@ -70,7 +73,7 @@ impl Loop {
                 UiCommand::ToggleVoice => voice.toggle(
                     coordinator.clone(),
                     parts.clone(),
-                    confirmer.clone() as Arc<dyn Confirmer>,
+                    asker.clone(),
                     events_tx.clone(),
                 ),
                 UiCommand::StopAll => {

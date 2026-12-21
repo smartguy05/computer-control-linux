@@ -1,9 +1,11 @@
 //! Requests the session answers itself before they reach an agent: nothing at
-//! all while a spoken approval is open (its answer must not also be a request),
-//! "snooze" or "done" to the reminder just heard, an answer to the one
-//! background step waiting for approval (`approve::background_reply`: the same
-//! rules as a spoken question, so a high-risk step needs "yes, pay it"), "show
-//! me" and "stop the background task".
+//! all while a spoken approval is being asked (its answer must not also be a
+//! request) except a stop, which stops the turn the Stop key's way (a "Juniper,
+//! stop" that cut the question off), "snooze" or "done" to the reminder just
+//! heard, an answer to the one background step waiting for approval
+//! (`approve::background_reply`: the same rules as a spoken question, so a
+//! high-risk step needs "yes, pay it", asked once), "show me" and "stop the
+//! background task".
 
 use crate::UiCommand;
 use crate::approve::{Reply, background_reply};
@@ -11,7 +13,9 @@ use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
-use std::sync::Arc;
+use cc_core::action::risk::Risk;
+use cc_core::session::{Answer, interpret};
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 /// Shown when something is submitted while a spoken question waits for its answer.
@@ -33,10 +37,18 @@ pub(super) fn interceptor(
     let voice = Arc::downgrade(&voice);
     // Weak: the reminders hold the coordinator, which holds this.
     let reminders = reminders.map(Arc::downgrade);
+    // The background step that was last asked "to be sure" (asked once).
+    let sure_asked = Mutex::new(None);
     Arc::new(move |text: &str| {
-        // A spoken question has the floor: whatever arrives now (the hands-free
-        // loop, the panel) is held back, never a new request.
-        if floor.is_open() {
+        // A spoken question is being asked: whatever arrives now (the
+        // hands-free loop, the panel) is held back, never a new request; a stop
+        // stops the turn.
+        if floor.is_asking() {
+            if interpret(text, Risk::Normal) == Answer::Stop {
+                tracing::info!("stopped by a request while a spoken approval is asked");
+                let _ = cmds.send(UiCommand::StopAll);
+                return true;
+            }
             tracing::info!("held back a request while a spoken approval is open");
             if let Some(voice) = voice.upgrade() {
                 voice.notice(WAITING_FOR_ANSWER);
@@ -54,12 +66,17 @@ pub(super) fn interceptor(
         };
         // An answer to the background step that asked aloud.
         if let Some((id, action, previous)) = confirm.only_background_step() {
-            match background_reply(text, &action, previous.as_ref()) {
+            let asked = *sure_asked.lock().unwrap() == Some(id);
+            let reply = background_reply(text, &action, previous.as_ref(), asked);
+            if matches!(reply, Reply::ToBeSure(_)) {
+                *sure_asked.lock().unwrap() = Some(id);
+            }
+            match reply {
                 Reply::Answer(decision) => {
                     let _ = cmds.send(UiCommand::Confirm { id, decision });
                     return true;
                 }
-                Reply::AskAgain(line) => {
+                Reply::AskAgain(line) | Reply::ToBeSure(line) => {
                     if let Some(voice) = voice.upgrade() {
                         voice.notice(line.clone());
                         tokio::spawn(async move { voice.speak(&line).await });

@@ -23,15 +23,19 @@
 //!   the microphone subscription while the assistant spoke, or during the guard,
 //!   is drained and thrown away, and speech already going on when the window
 //!   opens is not the start of an answer ([`window::Onset`]).
+//! - `listen.rs`: [`listen_on`], the order the real listener keeps (subscribe,
+//!   tone, wait for it, discard until the window opens, record, transcribe),
+//!   tested over a channel with a paused clock; `record.rs` records the answer.
 //! - `dialogue.rs`: [`converse`], the ask → listen → interpret loop over a
 //!   [`Hearing`], with Repeat, Explain, the one explicit re-ask at high risk and
 //!   `approve_retries` retries for unclear answers.
 //! - `explain.rs`: the fixed, read-only explanation for "why?" (a model-based one
 //!   is a todo; it must fail closed and can never act).
-//! - `floor.rs`: [`Floor`], shared with the hands-free loop. While a spoken
-//!   question is open the hands-free loop and the follow-up window yield the
-//!   microphone to it, and the session's interceptor holds back anything
-//!   submitted meanwhile, so "yes" is never also a new request.
+//! - `floor.rs`: [`Floor`], shared with the voice and the interceptor. While a
+//!   question is asked the interceptor holds back anything submitted (a stop
+//!   stops the turn), so "yes" is never also a new request; while it listens
+//!   the hands-free loop and the follow-up window yield the microphone to it;
+//!   the Stop key ends it at once.
 //! - `background.rs`: [`background_reply`], the spoken answer to the one
 //!   background step waiting for approval (the session interceptor), with the
 //!   same rules as a foreground question.
@@ -40,9 +44,10 @@
 //!   and shows the question as a caption (a `UiEvent::Notice`), with no card and
 //!   no countdown: a risky step never runs on its own. Under `both` the card is
 //!   shown too (a review's countdown is off: `seconds = 0`), and the first answer
-//!   wins; the other is withdrawn. A spoken "stop" cancels the whole turn the way
-//!   the Stop key does (its stop hook sends `UiCommand::StopAll`). Background
-//!   tasks' steps go to the card as before.
+//!   wins; the other is withdrawn. Spoken questions take turns: only one is
+//!   asked and listened for at a time. A spoken "stop" cancels the whole turn
+//!   the way the Stop key does (its stop hook sends `UiCommand::StopAll`).
+//!   Background tasks' steps go to the card as before.
 //!
 //! The model can never answer its own approval: the only inputs to
 //! `interpret_for` are transcripts of the user's microphone after the question
@@ -54,6 +59,7 @@ mod dialogue;
 mod explain;
 mod floor;
 mod hearing;
+mod listen;
 pub(crate) mod record;
 mod scripted;
 mod voice_hearing;
@@ -63,11 +69,12 @@ pub mod window;
 mod dialogue_tests;
 
 pub use background::{Reply, background_reply};
-pub use confirmer::{StopHook, VoiceConfirmer};
+pub use confirmer::{StopHook, UNHEARD_NOTICE, VoiceConfirmer};
 pub use dialogue::{MAX_REPEATS, Question, Rules, Spoken, converse};
 pub use explain::explanation;
-pub use floor::{Floor, Open};
-pub use hearing::{Heard, Hearing};
+pub use floor::{Asking, Floor, Open, Stops};
+pub use hearing::{Heard, Hearing, Played};
+pub use listen::listen_on;
 pub use scripted::ScriptedHearing;
 pub use voice_hearing::VoiceHearing;
 
@@ -76,6 +83,10 @@ use cc_core::config::{ApproveBy, Config, VoiceMode};
 /// Said (and shown) when spoken approvals are asked for in a live voice session,
 /// where they are not done yet: the card decides instead.
 pub const LIVE_NOTICE: &str = "Spoken approvals don't work in a live voice session yet, so steps wait for the card on screen.";
+
+/// Shown at startup when spoken approvals are asked for but the voice is off:
+/// every step that needs approval is then skipped.
+pub const VOICE_OFF_NOTICE: &str = "Spoken approvals are on, but the voice is off (voice.mode), so I can't ask you aloud and will skip every step that needs your yes.";
 
 /// What the session builds for approvals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,9 +112,37 @@ pub fn wanted(cfg: &Config) -> Wanted {
     }
 }
 
+/// The startup notice for `cfg`, if its approvals cannot be heard: `voice`
+/// with the voice off. (Under `both` the card still decides.)
+pub fn startup_notice(cfg: &Config) -> Option<&'static str> {
+    match wanted(cfg) {
+        Wanted::CardInLive => Some(LIVE_NOTICE),
+        Wanted::Voice(ApproveBy::Voice) if cfg.voice.mode == VoiceMode::Off => {
+            Some(VOICE_OFF_NOTICE)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_user_is_told_when_approvals_cannot_be_heard() {
+        let mut cfg = Config::default();
+        assert_eq!(startup_notice(&cfg), None, "card");
+        cfg.control.approve_by = ApproveBy::Voice;
+        cfg.voice.mode = VoiceMode::Off;
+        assert_eq!(startup_notice(&cfg), Some(VOICE_OFF_NOTICE));
+        cfg.voice.mode = VoiceMode::Pipeline;
+        assert_eq!(startup_notice(&cfg), None);
+        cfg.voice.mode = VoiceMode::Live;
+        assert_eq!(startup_notice(&cfg), Some(LIVE_NOTICE));
+        cfg.control.approve_by = ApproveBy::Both;
+        cfg.voice.mode = VoiceMode::Off;
+        assert_eq!(startup_notice(&cfg), None, "the card decides");
+    }
 
     #[test]
     fn card_is_the_default_and_builds_no_voice_confirmer() {

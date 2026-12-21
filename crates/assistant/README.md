@@ -28,7 +28,7 @@ stops the agents, the back desk and the voice and closes the UI channel). The bi
 - `Channels`: the `UiEvent` sender, a `UiCommand` sender and receiver (spoken shortcuts become commands),
   and a receiver of `Request`s from its IPC and global shortcuts (`Toggle`, `TalkKey`, `Command`).
 Inside: `session/mod.rs` (building it), `approvals.rs` (the confirmer `control.approve_by` asks for),
-`intercept.rs` (nothing while a spoken approval is open, reminder answers, answers to the one waiting
+`intercept.rs` (nothing while a spoken approval is asked, except a stop, reminder answers, answers to the one waiting
 background review via `approve::background_reply`, "show me", "stop the background task"), `events.rs` (fan-out to hub, narrator, turn log
 and learner, voice, UI), `commands.rs` (the command loop and the talk key). `background::ask` runs one
 background task in the terminal (`<app> ask --background`).
@@ -40,7 +40,8 @@ background task in the terminal (`<app> ask --background`).
 - `wiring.rs`: `Parts` (model, tools, settings, memory, schedule, back desk), `agent`,
   `background_agent`, `ask_once`. Adds `web_search` and `generate_image` when their keys exist. The
   demo model gets no memory or schedule.
-- `voice/`: the hands-free loop (`listen`, yields to an open approval), spoken approvals' audio
+- `voice/`: the hands-free loop (`listen`; `ears`, its per-chunk gate, which yields while an approval
+  listens), spoken approvals' audio
   (`approval`), follow-ups (`follow_up`, `intent`), replies (`speak`,
   `stream`), cues, the startup hello (`greet`), pure decisions (`gate`), the turn check (`hear`, `turn`)
   and live sessions (`live`).
@@ -48,10 +49,11 @@ background task in the terminal (`<app> ask --background`).
   agent's events, including shapes and pictures).
 - `approve/`: spoken approvals (SPEC §4): `wanted` (card / voice / both, live falls back to the card),
   `Hearing` (the audio seam: `VoiceHearing`, `ScriptedHearing`), `window` (playback end + 300 ms,
-  draining, `Onset`), `record` (one answer over the VAD), `dialogue` (`converse`: ask, listen,
-  interpret, re-ask), `explain`, `floor` (who has the microphone), `background` (spoken answers to a
+  draining, `Onset`), `listen` (`listen_on`: tone, guard, drain, record, transcribe, in that order),
+  `record` (one answer over the VAD), `dialogue` (`converse`: ask, listen,
+  interpret, re-ask), `explain`, `floor` (asking, listening and the Stop key), `background` (spoken answers to a
   background step), `confirmer` (`VoiceConfirmer`, the card race). `tests/approve_*.rs` and
-  `tests/session_voice.rs` drive them through the real agent loop and session with a scripted voice.
+  `tests/session_voice.rs`/`session_approve.rs` drive them through the real agent loop and session with a scripted voice.
 - `background/`: background tasks (`Hub`), hand-off cards and their buttons.
 - `memory/`: learning from the user's words (`learn`), notes on longer tasks (`howto`), `turns`.
 - `schedule/`: finds what is due (`runner`), delivers it (`deliver`), "snooze" / "done" (`phrases`).

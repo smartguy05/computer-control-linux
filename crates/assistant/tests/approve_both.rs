@@ -63,12 +63,21 @@ async fn the_card_answering_first_withdraws_the_listening() {
         "{card:?}"
     );
     eventually("listening for the answer", || v.hearing.listening() == 1).await;
+    assert!(v.floor.is_asking(), "the interceptor holds requests back");
     v.cards.answer(id, Decision::Run);
     let (result, _a) = running.await.unwrap();
     assert!(result.is_ok());
     assert_eq!(clicks(&desktop), 1, "the card's answer ran the step");
     eventually("listening withdrawn", || v.hearing.listening() == 0).await;
-    assert!(!v.floor.is_open(), "the microphone is given back");
+    assert_eq!(
+        v.hearing.floor_seen(),
+        [true],
+        "the floor was open as it listened"
+    );
+    assert!(
+        !v.floor.is_open() && !v.floor.is_asking(),
+        "the microphone is given back"
+    );
     assert!(
         !v.hearing.said().iter().any(|s| s == WONT_DO),
         "nothing is said about a step the card approved"
@@ -84,6 +93,11 @@ async fn the_voice_answering_first_takes_the_card_down() {
     assert!(dismissed(&v, id).await, "the card is withdrawn");
     assert!(running.await.unwrap().is_ok());
     assert_eq!(clicks(&desktop), 1);
+    assert_eq!(
+        v.hearing.floor_seen(),
+        [true],
+        "the floor was open as it listened"
+    );
     v.cards.answer(id, Decision::Stop);
     assert_eq!(v.stops(), 0, "a late button press does nothing");
 }
@@ -118,19 +132,26 @@ async fn under_both_a_review_card_never_counts_down() {
 
 #[tokio::test]
 async fn under_both_an_unheard_question_leaves_the_card_to_decide() {
-    for hearing in [
-        ScriptedHearing::answers(["yes"]).no_speaker(),
-        ScriptedHearing::heard([Heard::Failed("no microphone".into())]),
+    for (hearing, gave_up) in [
+        (
+            ScriptedHearing::answers(["yes"]).no_speaker(),
+            (|h: &ScriptedHearing| h.says() == 1) as fn(&ScriptedHearing) -> bool,
+        ),
+        (
+            ScriptedHearing::heard([Heard::Failed("no microphone".into())]),
+            |h: &ScriptedHearing| h.listens() == 1 && h.listening() == 0,
+        ),
     ] {
         let v = voiced(BOTH, hearing, 2);
         let (mut a, _, desktop) = agent(&[CLICK, DONE], v.confirmer.clone(), ConfirmPolicy::Every);
         let running = tokio::spawn(async move { turn(&mut a, "send it").await });
         let (id, _) = next_card(&v).await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!running.is_finished(), "a voice failure is not an answer");
-        v.cards.answer(id, Decision::Run);
+        eventually("the question giving up", || gave_up(&v.hearing)).await;
+        // The card decides: Skip, and nothing ran, before or after.
+        assert_eq!(clicks(&desktop), 0, "a voice failure is not an answer");
+        v.cards.answer(id, Decision::Skip);
         assert!(running.await.unwrap().is_ok());
-        assert_eq!(clicks(&desktop), 1);
+        assert_eq!(clicks(&desktop), 0, "the card's Skip decided");
     }
 }
 
@@ -148,6 +169,77 @@ async fn a_stop_by_voice_under_both_stops_the_turn_and_the_card() {
     assert!(running.await.unwrap().is_err());
     assert_eq!(clicks(&desktop), 0);
     assert_eq!(v.stops(), 1);
+}
+
+#[tokio::test]
+async fn two_assistants_asking_at_once_take_turns_and_one_yes_answers_one() {
+    for by in [ApproveBy::Voice, BOTH] {
+        let v = voiced(by, ScriptedHearing::held([]), 2);
+        let ask = |json: &'static str| {
+            let c = v.confirmer.clone();
+            tokio::spawn(async move {
+                let step = action(json);
+                c.confirm_step(Ask::new(1, &step, None, None)).await
+            })
+        };
+        let first = ask(CLICK);
+        eventually("the first question listening", || {
+            v.hearing.listening() == 1
+        })
+        .await;
+        let second = ask(CLICK2);
+        tokio::task::yield_now().await;
+        let said = v.hearing.said();
+        assert_eq!(said.len(), 1, "the second waits its turn: {said:?}");
+        v.hearing.release(Heard::Said("yes".into()));
+        assert_eq!(first.await.unwrap(), Decision::Run, "{by:?}");
+        eventually("the second question listening", || {
+            v.hearing.listening() == 1
+        })
+        .await;
+        assert_eq!(
+            v.hearing.said().len(),
+            2,
+            "asked after the first was answered"
+        );
+        v.hearing.release(Heard::Said("no".into()));
+        assert_eq!(second.await.unwrap(), Decision::Skip, "{by:?}");
+        assert_eq!(
+            v.hearing.most_listening(),
+            1,
+            "never two questions listening to the same microphone"
+        );
+    }
+}
+
+#[tokio::test]
+async fn under_both_a_question_waiting_its_turn_can_be_answered_on_its_card() {
+    let v = voiced(BOTH, ScriptedHearing::held([]), 2);
+    let c = v.confirmer.clone();
+    let first = tokio::spawn(async move {
+        let step = action(CLICK);
+        c.confirm_step(Ask::new(1, &step, None, None)).await
+    });
+    let (first_id, _) = next_card(&v).await;
+    eventually("the first question listening", || {
+        v.hearing.listening() == 1
+    })
+    .await;
+    let c = v.confirmer.clone();
+    let second = tokio::spawn(async move {
+        let step = action(CLICK2);
+        c.confirm_step(Ask::new(2, &step, None, None)).await
+    });
+    let (second_id, _) = next_card(&v).await;
+    v.cards.answer(second_id, Decision::Run);
+    assert_eq!(second.await.unwrap(), Decision::Run);
+    assert_eq!(
+        v.hearing.said().len(),
+        1,
+        "the second was never asked aloud"
+    );
+    v.cards.answer(first_id, Decision::Skip);
+    assert_eq!(first.await.unwrap(), Decision::Skip);
 }
 
 #[tokio::test]

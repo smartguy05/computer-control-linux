@@ -2,19 +2,21 @@
 //!
 //! - `say` goes through the voice's speech queue (so it never talks over
 //!   narration or a reply, and they wait for it) and returns once the speaker
-//!   has finished playing; false when nothing could be played.
-//! - `listen` subscribes to the shared `MicHub`, plays the `waiting` tone, waits
-//!   for it to finish, then [`window::discard_until`](super::window::discard_until)
-//!   playback end + 300 ms, records one utterance whose speech starts after that
-//!   ([`window::Onset`](super::window::Onset) over the VAD, `record.rs`) within
-//!   the window, and transcribes it with the voice's whisper. The raw transcript
-//!   is returned. Audio heard while the assistant speaks again is dropped.
+//!   has finished playing (`Played::Whole`); cut off by the user, or not
+//!   played (wholly), otherwise.
+//! - `listen` subscribes to the shared `MicHub`, plays the `waiting` tone and
+//!   runs [`listen_on`](super::listen_on): wait for the tone to finish, drop
+//!   everything until then + 300 ms, record one utterance whose speech starts
+//!   after a quiet in the window, and transcribe it with the voice's whisper.
+//!   The raw transcript is returned. Audio heard while the assistant speaks
+//!   again is dropped.
 //! - `stopped` plays the `stopped` tone (`voice/approval.rs`).
 //!
-//! Not unit-tested (audio devices); the timing rule is tested in `window.rs`
-//! and the loop over [`ScriptedHearing`](super::ScriptedHearing).
+//! This wrapper is not unit-tested (audio devices); the timing rule is tested
+//! in `listen.rs` and `window.rs`, and the dialogue over
+//! [`ScriptedHearing`](super::ScriptedHearing).
 
-use super::hearing::{Heard, Hearing};
+use super::hearing::{Heard, Hearing, Played};
 use crate::voice::Voice;
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -33,7 +35,7 @@ impl VoiceHearing {
 
 #[async_trait]
 impl Hearing for VoiceHearing {
-    async fn say(&self, line: &str) -> bool {
+    async fn say(&self, line: &str) -> Played {
         self.voice.ask_aloud(line).await
     }
 

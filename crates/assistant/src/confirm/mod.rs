@@ -19,6 +19,7 @@ pub use card::Card;
 /// Sends a request to the panel and waits for the button press.
 pub struct UiConfirmer {
     ui: async_channel::Sender<UiEvent>,
+    /// A foreground review's countdown; 0: it waits for an answer.
     review_seconds: u32,
     next: AtomicU64,
     pending: Mutex<HashMap<ConfirmId, Pending>>,
@@ -53,6 +54,16 @@ impl UiConfirmer {
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             on_background_review: OnceLock::new(),
+        }
+    }
+
+    /// Like [`new`](Self::new), but a foreground review card never counts down:
+    /// it waits for a button like every other card (spoken approvals asked for
+    /// in a live voice session, where risky steps must never run on their own).
+    pub fn without_countdown(ui: async_channel::Sender<UiEvent>) -> Self {
+        Self {
+            review_seconds: 0,
+            ..Self::new(ui, 1)
         }
     }
 
@@ -136,7 +147,8 @@ impl UiConfirmer {
     }
 
     /// A review card: a background task's waits for the user (and is
-    /// announced), a foreground one counts down from `review_seconds`.
+    /// announced), a foreground one counts down from `review_seconds` (or
+    /// waits too, [`without_countdown`](Self::without_countdown)).
     async fn review_with(
         &self,
         worker: WorkerId,

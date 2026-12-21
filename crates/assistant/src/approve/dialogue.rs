@@ -2,9 +2,12 @@
 //! calls for it (SPEC §4.1 steps 1–5).
 //!
 //! [`converse`], in order:
-//! 1. Say the question ([`Question::text`]). If it could not be played the user
-//!    did not hear it: [`Spoken::Unheard`], and nothing is listened for.
-//! 2. Listen for [`Rules::window`]. A microphone or speech-recognition failure
+//! 1. Say the question ([`Question::text`]). If it could not be played (or not
+//!    all of it) the user did not hear it: [`Spoken::Unheard`], and nothing is
+//!    listened for. If the user cut it off (the wake word), it is asked again,
+//!    like a Repeat.
+//! 2. Listen for [`Rules::window`], with the [`Floor`] open (the hands-free
+//!    loop yields the microphone). A microphone or speech-recognition failure
 //!    is [`Spoken::Unheard`]. Nothing said, an empty transcript or a Whisper
 //!    silence artefact (`is_silence_artefact`) is no answer: say `WONT_DO`,
 //!    Skip.
@@ -25,7 +28,8 @@
 //! Never Run on a timeout, an error or doubt.
 
 use super::explain::explanation;
-use super::hearing::{Heard, Hearing};
+use super::floor::Floor;
+use super::hearing::{Heard, Hearing, Played};
 use cc_core::Action;
 use cc_core::action::risk::Risk;
 use cc_core::config::ControlConfig;
@@ -125,16 +129,35 @@ pub enum Spoken {
     Unheard,
 }
 
-/// Ask `q` aloud through `hearing` and decide, as the module docs say.
-pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules) -> Spoken {
+/// Ask `q` aloud through `hearing` and decide, as the module docs say. `floor`
+/// is held open while it listens (not while it speaks, so the wake word can
+/// still cut the question off).
+pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor: &Floor) -> Spoken {
     let mut line = q.text.clone();
     let (mut retries, mut repeats, mut explicit_asked) = (0, 0, false);
     loop {
-        if !hearing.say(&line).await {
-            tracing::warn!("spoken approval: the question could not be played");
-            return Spoken::Unheard;
+        match hearing.say(&line).await {
+            Played::Whole => {}
+            Played::Cut => {
+                // Cut off (the wake word): they did not hear it all. Ask again,
+                // as for "pardon?"; whatever they said goes to the interceptor.
+                tracing::info!("spoken approval: the question was cut off");
+                repeats += 1;
+                if repeats > MAX_REPEATS {
+                    return skip(hearing).await;
+                }
+                continue;
+            }
+            Played::Unplayed => {
+                tracing::warn!("spoken approval: the question could not be played");
+                return Spoken::Unheard;
+            }
         }
-        let raw = match hearing.listen(rules.window).await {
+        let heard = {
+            let _open = floor.open();
+            hearing.listen(rules.window).await
+        };
+        let raw = match heard {
             Heard::Said(t) => t,
             Heard::Nothing => {
                 tracing::info!("spoken approval: no answer in time");

@@ -9,7 +9,7 @@ mod common;
 use cc_assistant::approve::{Heard, ScriptedHearing};
 use cc_assistant::{UiCommand, UiEvent};
 use cc_core::AgentEvent;
-use cc_core::config::ApproveBy;
+use cc_core::config::{ApproveBy, Config};
 use cc_core::session::{Decision, question};
 use cc_core::testing::DesktopCall;
 use cc_core::workers::is_background;
@@ -145,32 +145,45 @@ async fn under_both_a_spoken_answer_takes_the_card_down() {
     s.quit().await;
 }
 
+/// Wait for the interceptor's notice that it held a request back.
+async fn held_back(s: &Running) {
+    s.until(
+        "the request held back",
+        |e| matches!(e, UiEvent::Notice(n) if n.contains("waiting for your answer")),
+    )
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn speech_while_a_question_is_open_is_not_a_request() {
-    let hearing = Arc::new(ScriptedHearing::held([]));
-    let s = session(ApproveBy::Voice, &hearing, vec![CLICK, DONE, DONE]);
-    s.send(UiCommand::Submit("click the button".into()));
-    eventually("the question listening", || hearing.listening() == 1).await;
-    // What the hands-free loop or the panel would submit while the question is open.
-    s.send(UiCommand::Submit("yes please".into()));
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    hearing.release(Heard::Said("no".into()));
-    s.agent("the step skipped", |e| {
-        matches!(e, AgentEvent::Skipped { worker: 0, .. })
-    })
-    .await;
-    s.agent("the turn ending", finished).await;
-    assert!(
-        s.none_within(500, |e| matches!(
-            e,
-            UiEvent::Agent(AgentEvent::Started { prompt, .. }) if prompt.contains("yes please")
-        ))
-        .await,
-        "the answer-like speech never became a request"
-    );
-    assert_eq!(s.model.calls(), 2, "only the approved turn's two steps");
-    assert!(!clicked(&s.desktop.calls()));
-    s.quit().await;
+    for by in [ApproveBy::Voice, ApproveBy::Both] {
+        let hearing = Arc::new(ScriptedHearing::held([]));
+        let s = session(by, &hearing, vec![CLICK, DONE, DONE]);
+        s.send(UiCommand::Submit("click the button".into()));
+        eventually("the question listening", || hearing.listening() == 1).await;
+        // What the hands-free loop or the panel would submit while the question is open.
+        s.send(UiCommand::Submit("yes please".into()));
+        held_back(&s).await;
+        hearing.release(Heard::Said("no".into()));
+        s.agent("the step skipped", |e| {
+            matches!(e, AgentEvent::Skipped { worker: 0, .. })
+        })
+        .await;
+        s.agent("the turn ending", finished).await;
+        assert!(
+            s.none_within(500, |e| matches!(
+                e,
+                UiEvent::Agent(AgentEvent::Started { prompt, .. }) if prompt.contains("yes please")
+            ))
+            .await,
+            "the answer-like speech never became a request ({by:?})"
+        );
+        assert_eq!(s.model.calls(), 2, "only the approved turn's two steps");
+        assert!(!clicked(&s.desktop.calls()));
+        let window = std::time::Duration::from_millis(Config::default().control.approve_window_ms);
+        assert_eq!(hearing.windows(), [window], "control.approve_window_ms");
+        s.quit().await;
+    }
 }
 
 /// A background step that pays money and waits for approval.

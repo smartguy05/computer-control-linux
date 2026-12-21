@@ -1,26 +1,18 @@
 //! Taking spoken commands: on the Talk button, or hands-free after the wake word.
 
 use super::cue::PauseCue;
+use super::ears::Ears;
 use super::gate::{self, Decision};
 use super::{Task, Voice};
 use crate::{UiEvent, VoiceState};
 use cc_audio::wake::{WakeDetector, enroll};
-use cc_audio::{MicHub, Vad, VadConfig, VadEvent, record_utterance_with, tones};
+use cc_audio::{MicHub, VadConfig, VadEvent, record_utterance_with, tones};
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
-
-/// Audio kept from just before the wake word fired or follow-up speech started. The
-/// detector fires a moment after the phrase ends, so this holds the first words of
-/// a command said in the same breath. Leftovers of the phrase are stripped later.
-const PRE_ROLL_MS: usize = 800;
-/// Audio checked by whisper when the detector fires: long enough to hold the whole
-/// phrase plus the detector's delay.
-const VERIFY_MS: usize = 1600;
 
 impl Voice {
     pub(super) fn vad_config(&self) -> VadConfig {
@@ -191,12 +183,12 @@ impl Voice {
         self.state(VoiceState::Armed);
     }
 
-    fn button_listening(&self) -> bool {
+    pub(super) fn button_listening(&self) -> bool {
         matches!(&*self.task.lock().unwrap(),
             Task::Listening(h) | Task::Live(h) if !h.is_finished())
     }
 
-    fn in_follow_up(&self) -> bool {
+    pub(super) fn in_follow_up(&self) -> bool {
         let mut until = self.follow_up_until.lock().unwrap();
         match *until {
             Some(t) if t > Instant::now() => true,
@@ -216,69 +208,23 @@ impl Voice {
         model: Arc<dyn ChatModel>,
     ) {
         let mut rx = hub.subscribe();
-        let vad_cfg = self.vad_config();
-        let frame = vad_cfg.sample_rate as usize / 50;
-        let pre_roll = vad_cfg.sample_rate as usize * PRE_ROLL_MS / 1000;
-        let mut vad = Vad::new(vad_cfg);
-        let mut pending: Vec<i16> = Vec::new();
-        let mut recent: VecDeque<i16> = VecDeque::with_capacity(pre_roll * 2);
-        let verify_len = vad_cfg.sample_rate as usize * VERIFY_MS / 1000;
-        let mut window: VecDeque<i16> = VecDeque::with_capacity(verify_len * 2);
-        let mut was_following = false;
+        let mut ears = Ears::new(self.vad_config());
         tracing::info!("hands-free: listening for the wake word");
         while let Some(chunk) = rx.recv().await {
-            // The Talk button records, or a spoken approval has the floor (its
-            // answer is never also a wake word, a follow-up or a command).
-            if self.button_listening() || self.floor.is_open() {
-                detector.reset();
-                pending.clear();
-                vad = Vad::new(vad_cfg);
-                was_following = false;
-                continue;
-            }
-            let score = detector.push(&chunk);
-            let wake_hit = score.is_some();
-            let speaking = self.is_speaking();
-            let in_follow_up = self.in_follow_up();
-            if was_following && !in_follow_up && !speaking {
-                // The window ran out with nothing for us: back to the wake word.
-                self.state(self.rest_state());
-            }
-            was_following = in_follow_up;
-            let mut speech_started = false;
-            if in_follow_up && !speaking {
-                pending.extend_from_slice(&chunk);
-                while pending.len() >= frame {
-                    let f: Vec<i16> = pending.drain(..frame).collect();
-                    speech_started |= vad.push(&f) == VadEvent::SpeechStart;
-                }
-            } else {
-                pending.clear();
-                vad = Vad::new(vad_cfg);
-            }
-            recent.extend(chunk.iter().copied());
-            while recent.len() > pre_roll {
-                recent.pop_front();
-            }
-            window.extend(chunk.iter().copied());
-            while window.len() > verify_len {
-                window.pop_front();
-            }
-            match gate::decide(wake_hit, speech_started, speaking, in_follow_up) {
+            // Yields while the Talk button records or a spoken approval listens
+            // (its answer is never also a wake word, a follow-up or a command).
+            let (decision, score) = self.gate(&mut ears, &mut detector, &chunk);
+            match decision {
                 Decision::Nothing => continue,
                 Decision::Wake => {
                     let phrase = detector.phrase().to_string();
-                    let prefix: Vec<i16> = recent.iter().copied().collect();
-                    let heard = AudioClip {
-                        samples: window.iter().copied().collect(),
-                        sample_rate: vad_cfg.sample_rate,
-                    };
+                    let prefix = ears.prefix();
+                    let heard = ears.heard();
                     // Audio keeps queueing in `rx` meanwhile, so nothing said is lost.
                     let score = score.unwrap_or_default();
                     if !self.wake_confirmed(&heard, &phrase, score).await {
                         detector.reset();
-                        recent.clear();
-                        window.clear();
+                        ears.forget();
                         continue;
                     }
                     tracing::info!("hands-free: wake word (score {score:.2})");
@@ -305,17 +251,13 @@ impl Voice {
                 Decision::FollowUp => {
                     // The window stays open while this is judged; `follow_up` closes
                     // it only if the speech was meant for us.
-                    let prefix: Vec<i16> = recent.iter().copied().collect();
+                    let prefix = ears.prefix();
                     self.follow_up(&mut rx, prefix, &coordinator, model.as_ref())
                         .await;
                 }
             }
             detector.reset();
-            recent.clear();
-            window.clear();
-            pending.clear();
-            vad = Vad::new(vad_cfg);
-            was_following = self.in_follow_up();
+            ears.restart(self.in_follow_up());
         }
     }
 }

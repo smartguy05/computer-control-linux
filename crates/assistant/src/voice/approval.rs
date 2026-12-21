@@ -3,14 +3,16 @@
 //! listening for one answer on the shared `MicHub`, and the stopped cue.
 //!
 //! Sharing the microphone: the question listens on its own `MicHub`
-//! subscription. While it does, the approval [`Floor`](crate::approve::Floor)
-//! is open and the hands-free loop (`listen.rs`) only resets its wake detector:
-//! no wake word, no follow-up, nothing submitted. A wake word + "stop" is heard
-//! by the question itself (`interpret` gives Stop).
+//! subscription. While it listens, the approval
+//! [`Floor`](crate::approve::Floor) is open and the hands-free loop
+//! (`listen.rs`) only resets its wake detector: no wake word, no follow-up,
+//! nothing submitted. A wake word + "stop" then is heard by the question itself
+//! (`interpret` gives Stop). While the question plays the floor is not open:
+//! the wake word cuts it off as it cuts off any reply.
 
 use super::Voice;
 use crate::VoiceState;
-use crate::approve::{Heard, record, window};
+use crate::approve::{Heard, Played, listen_on};
 use cc_audio::tones;
 use cc_core::config::VoiceMode;
 use std::sync::Arc;
@@ -46,13 +48,16 @@ impl Drop for Hush<'_> {
 }
 
 impl Voice {
-    /// Say `line` after anything already queued, and return true once it has
-    /// played to the very end. False when it could not be played (voice off, no
-    /// speaker, a live session, synthesis failed, interrupted by Stop). Spoken
-    /// even with `voice.speak_replies` off: the user chose to answer by voice.
-    pub(crate) async fn ask_aloud(&self, line: &str) -> bool {
+    /// Say `line` after anything already queued: [`Played::Whole`] once it
+    /// has played completely to the very end; [`Played::Cut`] when the user
+    /// cut it off (the wake word, the mic button, the Stop key bump the speech
+    /// generation); [`Played::Unplayed`] when it could not be played (voice
+    /// off, no speaker, a live session, synthesis failed on any part of it).
+    /// Spoken even with `voice.speak_replies` off: the user chose to answer by
+    /// voice.
+    pub(crate) async fn ask_aloud(&self, line: &str) -> Played {
         if self.cfg.voice.mode == VoiceMode::Off || line.trim().is_empty() {
-            return false;
+            return Played::Unplayed;
         }
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(line.to_string());
@@ -61,12 +66,18 @@ impl Voice {
         let mut hush = Hush(self, true);
         let played = self.play_from(rx, false, generation).await;
         hush.1 = false;
-        played
+        if played {
+            Played::Whole
+        } else if self.speech.load(Ordering::SeqCst) != generation {
+            Played::Cut
+        } else {
+            Played::Unplayed
+        }
     }
 
     /// Play the `waiting` tone, then listen without the wake word for one
     /// answer that starts within `window`, once the tone has finished plus
-    /// `window::GUARD`. What was captured before that is drained and dropped.
+    /// `window::GUARD` (`approve::listen_on`, where the order is tested).
     pub(crate) async fn approval_answer(&self, window: Duration) -> Heard {
         let hub = match self.hub() {
             Ok(h) => h,
@@ -78,25 +89,26 @@ impl Voice {
         let _rest = AtRest(self);
         self.state(VoiceState::Listening);
         self.chime(tones::waiting());
-        if let Some(s) = &self.speaker {
-            s.wait().await;
-        }
-        let opens = window::opens_at(tokio::time::Instant::now());
-        let thrown = window::discard_until(&mut rx, opens).await;
-        tracing::debug!("spoken approval: dropped {thrown} chunks from before the window");
+        let tone = async {
+            if let Some(s) = &self.speaker {
+                s.wait().await;
+            }
+        };
         let mut vad = self.vad_config();
         vad.max_ms = vad.max_ms.min(ANSWER_MAX_MS);
-        let clip = match record::answer(&mut rx, vad, window, || self.is_speaking()).await {
-            Ok(Some(clip)) => clip,
-            Ok(None) => return Heard::Nothing,
-            Err(e) => return Heard::Failed(e),
+        let transcribe = |clip| async move {
+            self.state(VoiceState::Thinking);
+            self.stt.transcribe(&clip).await.map_err(|e| e.to_string())
         };
-        drop(rx);
-        self.state(VoiceState::Thinking);
-        match self.stt.transcribe(&clip).await {
-            Ok(text) => Heard::Said(text),
-            Err(e) => Heard::Failed(e.to_string()),
-        }
+        listen_on(
+            &mut rx,
+            tone,
+            vad,
+            window,
+            || self.is_speaking(),
+            transcribe,
+        )
+        .await
     }
 
     /// The `stopped` cue, just after the Stop key's path has cleared the speaker.

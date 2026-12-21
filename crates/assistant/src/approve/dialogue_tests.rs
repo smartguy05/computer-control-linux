@@ -1,5 +1,6 @@
 //! `converse` and `Question` over a scripted voice answerer (no audio).
 
+use super::floor::Floor;
 use super::*;
 use cc_core::Action;
 use cc_core::action::risk::{Risk, risk_level};
@@ -34,7 +35,7 @@ fn rules(retries: u32) -> Rules {
 }
 
 async fn ask(h: &ScriptedHearing, q: &Question, retries: u32) -> Spoken {
-    converse(h, q, &rules(retries)).await
+    converse(h, q, &rules(retries), &Floor::new()).await
 }
 
 const RUN: Spoken = Spoken::Answered(Decision::Run);
@@ -265,18 +266,18 @@ async fn the_wake_word_is_removed_but_punctuation_is_kept() {
         ..rules(0)
     };
     let h = ScriptedHearing::answers(["Juniper, yes."]);
-    assert_eq!(converse(&h, &q, &wake).await, RUN);
+    assert_eq!(converse(&h, &q, &wake, &Floor::new()).await, RUN);
     let h = ScriptedHearing::answers(["Juniper, yes?"]);
     assert_eq!(
-        converse(&h, &q, &wake).await,
+        converse(&h, &q, &wake, &Floor::new()).await,
         SKIP,
         "a question is not a yes"
     );
     let h = ScriptedHearing::answers(["Juniper, stop"]);
-    assert_eq!(converse(&h, &q, &wake).await, STOP);
+    assert_eq!(converse(&h, &q, &wake, &Floor::new()).await, STOP);
     let h = ScriptedHearing::answers(["Uh... huh"]);
     assert_eq!(
-        converse(&h, &q, &wake).await,
+        converse(&h, &q, &wake, &Floor::new()).await,
         SKIP,
         "pondering is not uh-huh"
     );
@@ -309,4 +310,47 @@ async fn a_yes_in_the_models_own_words_approves_nothing() {
     let q = question_for(&a);
     let h = ScriptedHearing::answers([]);
     assert_eq!(ask(&h, &q, 2).await, SKIP, "only the microphone answers");
+}
+
+#[tokio::test]
+async fn it_listens_for_the_configured_window_with_the_floor_open() {
+    let q = question_for(&send_email());
+    let floor = Floor::new();
+    let h = ScriptedHearing::answers(["the cat", "yes"]).watching(floor.clone());
+    let rules = Rules {
+        window: Duration::from_millis(7_250),
+        ..rules(2)
+    };
+    assert_eq!(converse(&h, &q, &rules, &floor).await, RUN);
+    assert_eq!(h.windows(), [Duration::from_millis(7_250); 2]);
+    assert_eq!(h.floor_seen(), [true, true], "open while it listens");
+    assert!(!floor.is_open(), "and closed after");
+}
+
+#[tokio::test]
+async fn a_question_cut_off_is_asked_again_without_using_a_retry() {
+    let q = question_for(&send_email());
+    let h = ScriptedHearing::answers(["the cat", "yes"]).cut_off(2);
+    assert_eq!(ask(&h, &q, 1).await, RUN);
+    assert_eq!(
+        h.listens(),
+        2,
+        "nothing is listened for after a cut-off line"
+    );
+    let said = h.said();
+    assert_eq!(&said[..3], [q.text.clone(), q.text.clone(), q.text.clone()]);
+    assert!(said[3].starts_with(NOT_CAUGHT), "{said:?}");
+}
+
+#[tokio::test]
+async fn a_question_cut_off_again_and_again_is_skipped() {
+    let q = question_for(&send_email());
+    let h = ScriptedHearing::answers(["yes"]).cut_off(usize::MAX);
+    assert_eq!(ask(&h, &q, 2).await, SKIP);
+    assert_eq!(h.listens(), 0);
+    assert_eq!(
+        h.says(),
+        MAX_REPEATS as usize + 2,
+        "the tries, then WONT_DO"
+    );
 }
