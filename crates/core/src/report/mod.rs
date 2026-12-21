@@ -22,6 +22,7 @@ pub mod deliver;
 pub mod duplicate;
 pub mod marker;
 pub mod outbox;
+mod paths;
 pub mod phrases;
 mod reason;
 mod scrub;

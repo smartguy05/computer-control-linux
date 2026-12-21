@@ -3,8 +3,10 @@
 //! passes through `memory::guard::redact` (keys, card numbers, ID numbers), and
 //! the names of hidden apps are taken out. Only what is listed in [`Facts`] can
 //! reach it: never window titles, clipboard text, memory contents, file
-//! contents or typed text (beyond the steps' labels).
+//! contents or typed text (beyond the steps' labels). File paths keep only
+//! `~` and their extension, web addresses their host (`paths.rs`).
 
+use super::paths::open_target;
 use super::scrub::{clean, cut, names_hidden};
 use super::trouble::Reason;
 use crate::config::Config;
@@ -158,7 +160,7 @@ pub fn build(facts: &Facts) -> Report {
                 .steps
                 .iter()
                 .take(MAX_STEPS)
-                .map(|s| cut(&tidy(s), MAX_STEP))
+                .map(|s| cut(&tidy(&step_label(s)), MAX_STEP))
                 .collect(),
         })
         .collect();
@@ -291,6 +293,15 @@ fn fit(top: String, log: Option<Vec<String>>) -> String {
             return body;
         }
         start += 1;
+    }
+}
+
+/// A step's label with an `open` target cut to what may be shown: a web
+/// address's host, a file's extension ("open *.pdf").
+fn step_label(step: &str) -> String {
+    match step.strip_prefix("open ") {
+        Some(target) => format!("open {}", open_target(target)),
+        None => step.to_string(),
     }
 }
 

@@ -242,3 +242,48 @@ fn flags_show_settings_and_never_secrets() {
     assert!(!text.contains(KEY), "{text}");
     assert!(!text.contains("grandpa@example.com"), "{text}");
 }
+
+#[test]
+fn file_paths_and_addresses_never_name_the_user_or_the_file() {
+    let mut f = facts();
+    f.turns[0].said = "open my will".into();
+    f.turns[0].steps = vec![
+        "open /home/harold/Documents/Last Will - Harold Smith.pdf".into(),
+        r"open C:\Users\Harold\Documents\Taxes 2025.xlsx".into(),
+        "open Harold Smith - medical.docx".into(),
+        "open https://bank.example.com/acct/987654?session=abc123".into(),
+    ];
+    f.turns[0].failure = Some(
+        "(Couldn't finish: tool `open` failed: could not open \
+         /home/harold/Documents/Last Will - Harold Smith.pdf: No such file.) Last steps: …"
+            .into(),
+    );
+    f.turns[1].failure = Some(
+        r"(Couldn't finish: tool `open` failed: C:\Users\Harold\Taxes.xlsx is locked.)".into(),
+    );
+    f.turns[1].ok = false;
+    let r = build(&f);
+    let all = format!("{}\n{}", r.title, r.body);
+    for private in [
+        "harold",
+        "Harold",
+        "Last Will",
+        "Smith",
+        "Taxes",
+        "medical",
+        "acct",
+        "987654",
+        "abc123",
+    ] {
+        assert!(!all.contains(private), "{private:?} survived:\n{all}");
+    }
+    for kept in [
+        "open ~/…/*.pdf",
+        r"open ~\…\*.xlsx",
+        "open *.docx",
+        "open https://bank.example.com/…",
+        "could not open ~/…/*.pdf: No such file",
+    ] {
+        assert!(all.contains(kept), "missing {kept:?}:\n{all}");
+    }
+}

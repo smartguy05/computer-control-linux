@@ -1,6 +1,7 @@
-//! Redaction for problem reports: `memory::guard::redact` (keys, card numbers,
-//! ID numbers) plus keys hidden inside URLs and `name=value` pairs, the names
-//! of hidden apps, and lengths cut to fit.
+//! Redaction for problem reports: file paths and web addresses cut down
+//! (`paths.rs`), `memory::guard::redact` (keys, card numbers, ID numbers) plus
+//! keys hidden inside URLs and `name=value` pairs, the names of hidden apps,
+//! and lengths cut to fit.
 
 use crate::memory::guard::{self, Secret};
 
@@ -12,9 +13,10 @@ const GLUE: &[char] = &[
     '/', '?', '&', '=', ':', ',', ';', '"', '\'', '(', ')', '<', '>', '[', ']', '{', '}', '`', '|',
 ];
 
-/// `text` free of secrets and of the names in `hidden`.
+/// `text` free of paths, secrets and the names in `hidden`.
 pub(super) fn clean(text: &str, hidden: &[String]) -> String {
-    let text = guard::redact(text);
+    let text = super::paths::without_paths(text);
+    let text = guard::redact(&text);
     let text = keys_inside_words(&text);
     let mut text = guard::redact(&text);
     for name in hidden.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
@@ -101,7 +103,8 @@ mod tests {
         let key = "sk-ant-api03-Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0Lz";
         let out = clean(&format!("open https://x.example/?t={key}&a=1"), &[]);
         assert!(!out.contains(key), "{out}");
-        assert!(out.contains("https://x.example/?t="), "{out}");
+        // The address keeps only its host (`paths.rs`).
+        assert!(out.contains("https://x.example/…"), "{out}");
     }
 
     #[test]
