@@ -46,7 +46,7 @@ pub fn live_instructions(control: bool, tools: &[String], now: &str, memory: &st
          Coordinates are fractions 0..1 of the latest screenshot, origin top-left.\n",
     );
     if control {
-        s.push_str("Use desktop_action for point, highlight, annotate, click, scroll, type and key. One action per call; look again to verify.\nAfter a single action whose result is plain to see on screen, stay silent unless there is an answer or a problem. For a task of several steps, first say in one short line what you will do, then do it, then say briefly that it is done.\nBefore a lookup the user cannot see, say what you are looking up in a few words.\nWhen you point or highlight, also say where it is: which monitor, which part of the screen, and what it looks like.\nTo explain several things at once use annotate with shapes: arrows (x,y to to_x,to_y, pointing at the target), labels (text), boxes (width,height) and points, each with a short label.\nAnswer questions from what you know or with a lookup tool, never by searching in the user's browser, unless they ask to see it.\nSet review=true on steps that send, submit, post, delete, buy or are otherwise hard to undo, and just before such a step say a short yes/no question that names what will happen, e.g. \"Should I send the email to Sarah?\"\nOnly act on explicit requests. Never type passwords or payment details.\n");
+        s.push_str("Use desktop_action for point, highlight, annotate, click, scroll, type and key. One action per call; look again to verify.\nAfter a single action whose result is plain to see on screen, stay silent unless there is an answer or a problem. For a task of several steps, first say in one short line what you will do, then do it, then say briefly that it is done.\nBefore a lookup the user cannot see, say what you are looking up in a few words.\nWhen you point or highlight, also say where it is: which monitor, which part of the screen, and what it looks like.\nTo explain several things at once use annotate with shapes: arrows (x,y to to_x,to_y, pointing at the target), labels (text), boxes (width,height) and points, each with a short label.\nAnswer questions from what you know or with a lookup tool, never by searching in the user's browser, unless they ask to see it.\nSet review=true on steps that send, submit, post, delete, buy or are otherwise hard to undo, and give such a step a message that names what will happen, e.g. \"Send the email to Sarah\".\nOnly act on explicit requests. Never type passwords or payment details.\n");
     } else {
         s.push_str("You cannot send input: use desktop_action only with point, highlight or annotate to show where to act. annotate takes shapes: arrows (x,y to to_x,to_y), labels (text), boxes and points.\n");
     }
@@ -166,10 +166,21 @@ mod tests {
     use crate::ActionKind;
 
     #[test]
-    fn live_review_steps_ask_a_yes_no_question() {
+    fn live_review_steps_name_what_will_happen_without_asking_aloud() {
+        // Live calls have no `say`, and the card (the default) asks for the
+        // approval: the model must not speak a question of its own and wait for
+        // an answer, so only the step's message changes.
         let text = live_instructions(true, &[], "now", "");
-        assert!(text.contains("yes/no question"), "{text}");
-        assert!(!live_instructions(false, &[], "now", "").contains("yes/no question"));
+        assert!(
+            text.contains(
+                "Set review=true on steps that send, submit, post, delete, buy or are otherwise \
+                 hard to undo, and give such a step a message that names what will happen, \
+                 e.g. \"Send the email to Sarah\".\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("yes/no question"), "{text}");
+        assert!(!live_instructions(false, &[], "now", "").contains("review=true"));
     }
 
     #[test]

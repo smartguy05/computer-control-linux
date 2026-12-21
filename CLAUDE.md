@@ -101,7 +101,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   card number, ID number or key (`memory::guard::secret_value`) is refused before anything is asked, under
   every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
   pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole
-  answer, High needs "yes, buy it") and `session::question` (the words asked aloud). The voice confirmer that
+  answer, High needs the step's own verb, "yes, buy it", via `interpret_for` + `step_verbs`) and
+  `session::question` (the words asked aloud). Secret values in any step's `message`/`say` are redacted
+  before it is logged or shown (`input::screen`). The voice confirmer that
   uses them is not built yet (`.memories/features/spoken-approvals/`).
 - **Screen**: the RemoteDesktop+ScreenCast session (`portal/remote_desktop.rs`) is used for input
   **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,

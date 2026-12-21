@@ -14,7 +14,8 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
   `guide` (point, highlight, annotate, look), `hide` (asking the user to show a hidden app, what the model is told),
   `History` (8 exchanges), `Confirmer` + `Decision`, `CancelFlag`, `ToolBox`, `live` (function-tool
   bridge for speech-to-speech APIs), `input` (refusing typed secrets, the approval decision, `execute`),
-  `approve` (`Answer`, `interpret`, `needs_explicit_yes`, `without_wake`: spoken answers) and `question`
+  `approve` (`Answer`, `interpret`, `interpret_for` + `step_verbs`, `needs_explicit_yes`, `without_wake`,
+  `is_silence_artefact`: spoken answers) and `question`
   (what is asked aloud: confirm, review, reveal, background, the High-risk re-ask, `read_back`).
 - `workers/`: `Coordinator` (primary queue, background queue, or up to 2 extra assistants without a back desk)
   and `route()` ("in the background …", but "every morning …" goes to the primary, which can schedule).

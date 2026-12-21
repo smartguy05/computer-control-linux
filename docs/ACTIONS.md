@@ -45,6 +45,11 @@ have none. A turn that announced itself and acted but ends with an empty `done` 
 `review` step, `say` must be a yes/no question that names what will happen ("Should I send the email
 to Sarah?"): it is the question asked aloud for a background task's review now, and for every step
 with spoken approvals (`control.approve_by = "voice"`, SPEC §4). The schema itself is unchanged.
+Live voice calls (`session/live.rs`) carry no `say`, and their approval is asked by the assistant, not
+the model, so the live instructions only add that a `review` step's `message` names what will happen
+("Send the email to Sarah"); the model is not told to speak a question or wait for an answer. Secret
+values (card numbers, ID numbers, keys) in any step's `message` or `say` are replaced by their
+description ("a payment card number") before the step is logged, shown or spoken.
 
 Any input action may carry `"review": true`. The model sets it on steps that send, submit, post,
 delete, buy or are otherwise hard to undo. Under `control.confirm = "risky"` those steps pause with a
@@ -59,12 +64,18 @@ emptying the trash, "delete all"), installing or running a program (`.exe`, `.ms
 before Enter) or remote access (AnyDesk, TeamViewer, Quick Assist). It is read from the `message`, the
 `say`, the chord and the step before, never from `review` alone. Under `confirm = "risky"` a High step
 is reviewed even when nothing else flagged it (`risk::risky_review`); under `"never"` nothing is asked.
-A spoken approval of a High step needs a yes plus the action word ("yes, buy it").
+A spoken approval of a High step needs a yes plus the step's own action word ("yes, buy it"); a yes
+naming another action ("yes, delete it" to a purchase) or a neutral one ("yes, continue") is asked
+again. Looking at payments or purchases ("Open payment settings", "View your purchase") is Normal;
+committing ("Pay now", "Check out", "Subscribe") is High, and so is going on (Enter, "Next", "Submit")
+right after typing an amount or into a card form field.
 
-A `type` step whose text holds a payment card number (13 to 19 digits that pass the Luhn check), an
-ID number shaped `123-45-6789` or an API key is refused before anyone is asked, under every policy:
-the model gets `blocked: … looks like a payment card number …` and the typed text is not kept in the
-step history. Phone numbers, dates and order numbers are typed as usual. Passwords are a prompt rule.
+A `type` step whose text holds a payment card number (a card issuer's prefix with that issuer's length,
+and the Luhn check), an ID number shaped `123-45-6789` or an API key is refused before anyone is asked,
+under every policy: the model gets `blocked: … looks like a payment card number …` and the typed text is
+not kept in the step history. A card is found even with an expiry or CVV after it, and a step that would
+complete a card number split over the last few typing steps ("4111", Tab, "1111", …) is refused too.
+Phone numbers, dates, IMEIs and order numbers are typed as usual. Passwords are a prompt rule.
 
 Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=4000`, `MAX_SCROLL=1200`,
 `MAX_MESSAGE_CHARS=4096`.

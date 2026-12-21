@@ -12,3 +12,5 @@
 - [ ] Agent-loop tests with a scripted voice answerer (SPEC §4.6): run, skip, stop, timeout, unclear twice,
       High double check, `both` with the card first; an answer recorded during playback is ignored.
 - [ ] Wire approve_by into the session; with `card` nothing changes.
+- [ ] Only interpret audio with voice activity after the question ended; drop `is_silence_artefact`
+      transcripts; use `interpret_for(t, level, &step_verbs(step, previous))`, never bare `interpret`.

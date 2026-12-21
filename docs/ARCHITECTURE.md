@@ -197,7 +197,9 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
 
 `core/src/session/input.rs` runs every input step:
 ```
-type with a card number / ID / key? ──► refused: "blocked: … payment card number …" (any policy)
+(before logging or any event: secret values in message/say replaced, `input::screen`)
+type with a card number / ID / key, or completing a card split over typing steps?
+                ──► refused: "blocked: … payment card number …" (any policy)
 confirm = never ──► run
 confirm = every ──► Confirmer::confirm
 confirm = risky ──► risk::risky_review(step, previous)  = review_reason  or  a Risk::High reason
@@ -212,8 +214,11 @@ spends money. Should I pay it?", typed text read back before Enter, secrets repl
 number", the fixed "Sorry, I didn't catch that…" and "Okay, I won't do that.") and
 `session::approve::interpret(transcript, Risk) -> Answer` turns the reply into Run, Skip, Stop,
 Repeat, Explain or Unclear. It fails safe: stop-words, then any no or hesitation word, win; Run needs
-the whole reply to be affirmative; High needs a yes plus the action word, and `needs_explicit_yes`
-asks once more. The other half, a voice confirmer in cc-assistant that asks, listens without the wake
+the whole reply to be affirmative; `interpret_for(transcript, Risk, step_verbs(step))` only takes the
+step's own action words, so "yes, delete it" never approves a purchase; High needs a yes plus the step's
+own verb (not "continue" or "go ahead"), and `needs_explicit_yes_for` asks once more. The caller must
+pass only speech heard after the question ended and drop Whisper's silence artefacts
+(`approve::is_silence_artefact`: "[BLANK_AUDIO]", "Thank you.", "you"). The other half, a voice confirmer in cc-assistant that asks, listens without the wake
 word for `approve_window_ms` and retries `approve_retries` times, is not built yet; until then
 `approve_by` changes nothing.
 
