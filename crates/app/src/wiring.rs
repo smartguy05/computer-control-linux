@@ -30,6 +30,16 @@ pub struct Parts {
     pub privacy: Arc<cc_core::privacy::Policy>,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
+    /// What the tools use of this desktop: app launching and the file index.
+    platform: cc_tools::Platform,
+}
+
+/// GNOME's app launcher and file index, for the tools.
+fn platform() -> cc_tools::Platform {
+    cc_tools::Platform {
+        launcher: Arc::new(cc_desktop::apps::Launcher),
+        index: Some(Arc::new(cc_desktop::files::LocalSearch)),
+    }
 }
 
 /// Web search when an OpenAI key is available (it uses OpenAI's hosted search, so
@@ -78,12 +88,13 @@ fn image_tool(cfg: &Config) -> Option<Arc<dyn Tool>> {
 /// what they open and make is counted.
 fn tools(
     cfg: &Config,
+    platform: &cc_tools::Platform,
     search: &Option<Arc<dyn Tool>>,
     memory: &Option<Arc<Memory>>,
     schedule: &Option<Arc<Schedule>>,
     tasks: bool,
 ) -> Vec<Arc<dyn Tool>> {
-    let mut tools = cc_tools::default_tools(&cfg.ui.output_dir);
+    let mut tools = cc_tools::default_tools(&cfg.ui.output_dir, platform);
     tools.extend(search.clone());
     tools.extend(image_tool(cfg));
     if let Some(memory) = memory {
@@ -147,7 +158,8 @@ impl Parts {
             .then(Schedule::open_default)
             .transpose()?
             .map(Arc::new);
-        let tools = tools(cfg, &search, &memory, &schedule, back.is_some());
+        let platform = platform();
+        let tools = tools(cfg, &platform, &search, &memory, &schedule, back.is_some());
         Ok(Self {
             model,
             desktop,
@@ -159,6 +171,7 @@ impl Parts {
             privacy,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
+            platform,
         })
     }
 
@@ -177,7 +190,8 @@ impl Parts {
         let back = self.back.clone()?;
         let mut tools = cc_tools::background_tools(
             &self.output_dir,
-            back.clone(),
+            &self.platform,
+            Arc::new(back.clone()),
             sink,
             Some(self.privacy.clone()),
         );

@@ -1,12 +1,11 @@
-//! Launch apps and open things.
+//! Launch apps and open things, on the user's desktop or the back desk. The
+//! platform comes in as [`AppLauncher`] and [`BackDesk`] trait objects.
 
 use async_trait::async_trait;
-use cc_core::traits::{Tool, ToolOutput};
+use cc_core::traits::{AppLauncher, BackDesk, Tool, ToolOutput};
 use cc_core::{CoreError, Result};
-use cc_desktop::apps;
-use cc_desktop::backdesk::{BackDesk, browser};
-use cc_desktop::shell::focus;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Which desktop apps open on.
 #[derive(Clone, Default)]
@@ -16,50 +15,18 @@ pub enum Target {
     Main,
     /// The back desk (background tasks): its own display and bus, and a fresh
     /// browser profile per task.
-    Back(Arc<BackDesk>),
+    Back(Arc<dyn BackDesk>),
 }
 
 /// `open_app`: launch an installed app by (spoken) name.
-#[derive(Default)]
 pub struct OpenApp {
+    /// Lists, raises and launches the user's apps (also for the back desk: the
+    /// apps installed are the same).
+    pub launcher: Arc<dyn AppLauncher>,
     pub target: Target,
     /// The apps the user has hidden from the model. They are never launched on
     /// the back desk, where nothing could blur them.
     pub hidden: Option<Arc<cc_core::privacy::Policy>>,
-}
-
-/// Launch `entry` on the back desk. Chrome gets the task's fresh profile.
-async fn launch_back(desk: &BackDesk, entry: &apps::DesktopEntry) -> Result<()> {
-    if browser::is_chrome(&entry.id) || browser::is_chrome(&entry.name) {
-        return desk.open_browser(None).await;
-    }
-    let mut cmd = desk.command("gio").await?;
-    cmd.arg("launch").arg(&entry.path);
-    gio(cmd, &entry.name).await
-}
-
-/// Run `gio launch|open` until it exits (once the app has started). Its output
-/// goes to the back desk's `apps.log`: the app inherits it, so it is never piped.
-async fn gio(mut cmd: tokio::process::Command, what: &str) -> Result<()> {
-    let status = cmd
-        .status()
-        .await
-        .map_err(|e| CoreError::Desktop(format!("could not run gio: {e}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(CoreError::Desktop(format!("could not open {what}")))
-    }
-}
-
-/// Open a URL or path on the back desk: web pages in the task's Chrome.
-async fn open_back(desk: &BackDesk, target: &str) -> Result<()> {
-    if target.starts_with("http://") || target.starts_with("https://") {
-        return desk.open_browser(Some(target)).await;
-    }
-    let mut cmd = desk.command("gio").await?;
-    cmd.arg("open").arg(cc_core::config::expand_home(target));
-    gio(cmd, target).await
 }
 
 #[async_trait]
@@ -74,10 +41,7 @@ impl Tool for OpenApp {
         let name = args["name"]
             .as_str()
             .ok_or_else(|| CoreError::tool("open_app", "missing name"))?;
-        let entries = tokio::task::spawn_blocking(apps::installed)
-            .await
-            .unwrap_or_default();
-        let Some(entry) = apps::find_best(&entries, name) else {
+        let Some(entry) = self.launcher.find(name).await else {
             return Err(CoreError::tool(
                 "open_app",
                 format!("no installed app matches `{name}`"),
@@ -97,28 +61,29 @@ impl Tool for OpenApp {
                     ),
                 ));
             }
-            launch_back(desk, entry).await?;
-            tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-            return Ok(ToolOutput {
-                message: format!("Launched {}", entry.name),
-                ..Default::default()
-            });
+            desk.launch(&entry).await?;
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            return Ok(message(format!("Launched {}", entry.name)));
         }
-        if focus::activate_app(&entry.id).await == Some(true) {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            return Ok(ToolOutput {
-                message: format!("Switched to {}, which was already open", entry.name),
-                ..Default::default()
-            });
+        if self.launcher.activate(&entry).await == Some(true) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            return Ok(message(format!(
+                "Switched to {}, which was already open",
+                entry.name
+            )));
         }
-        let raises = focus::focus_next().await;
-        apps::launch(entry).await?;
+        let raises = self.launcher.focus_next().await;
+        self.launcher.launch(&entry).await?;
         // Give the window time to appear before the next screenshot.
-        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-        Ok(ToolOutput {
-            message: launched(&entry.name, raises),
-            ..Default::default()
-        })
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        Ok(message(launched(&entry.name, raises)))
+    }
+}
+
+fn message(message: String) -> ToolOutput {
+    ToolOutput {
+        message,
+        ..Default::default()
     }
 }
 
@@ -136,17 +101,32 @@ fn launched(name: &str, raises: bool) -> String {
 }
 
 /// `open`: a file, folder or http(s) URL with the default handler.
-#[derive(Default)]
 pub struct Open {
+    pub launcher: Arc<dyn AppLauncher>,
     pub target: Target,
+}
+
+fn is_web(target: &str) -> bool {
+    target.starts_with("http://") || target.starts_with("https://")
 }
 
 /// Only local paths and web URLs; never `javascript:`, `file:` tricks or custom schemes.
 pub fn allowed_target(target: &str) -> bool {
-    target.starts_with("https://")
-        || target.starts_with("http://")
-        || target.starts_with('/')
-        || target.starts_with("~/")
+    is_web(target) || is_local(target)
+}
+
+/// An absolute path, or one in the home folder (`~/`, and on Windows `~\`, the
+/// prefixes `expand_home` takes). On Windows that is a drive path (`C:\…`):
+/// `\foo` is relative to the current drive, and network shares (`\\server\…`,
+/// also `\\?\` forms) are refused so opening a file never reaches another machine.
+fn is_local(target: &str) -> bool {
+    if target.starts_with("~/") || (cfg!(windows) && target.starts_with("~\\")) {
+        return true;
+    }
+    if cfg!(windows) && (target.starts_with("\\\\") || target.starts_with("//")) {
+        return false;
+    }
+    std::path::Path::new(target).is_absolute()
 }
 
 #[async_trait]
@@ -168,21 +148,19 @@ impl Tool for Open {
             ));
         }
         if let Target::Back(desk) = &self.target {
-            open_back(desk, target).await?;
-            tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-            return Ok(ToolOutput {
-                message: format!("Opened {target}"),
-                ..Default::default()
-            });
+            if is_web(target) {
+                desk.open_browser(Some(target)).await?;
+            } else {
+                desk.open(target).await?;
+            }
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            return Ok(message(format!("Opened {target}")));
         }
         let path = cc_core::config::expand_home(target);
-        focus::focus_next().await;
-        apps::open_path(&path).await?;
-        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-        Ok(ToolOutput {
-            message: format!("Opened {target}"),
-            ..Default::default()
-        })
+        self.launcher.focus_next().await;
+        self.launcher.open(&path).await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        Ok(message(format!("Opened {target}")))
     }
 }
 
@@ -202,5 +180,33 @@ mod tests {
         assert!(allowed_target("~/Documents"));
         assert!(!allowed_target("javascript:alert(1)"));
         assert!(!allowed_target("ftp://x"));
+        assert!(!allowed_target("file:///etc/passwd"));
+        assert!(!allowed_target("Documents"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_targets_are_absolute_or_tilde_slash() {
+        assert!(allowed_target("/home/u/Report.pdf"));
+        assert!(allowed_target("//srv/x"));
+        // A backslash is a file name character on unix.
+        assert!(!allowed_target("~\\Documents"));
+        assert!(!allowed_target("C:\\Users\\u"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_targets_are_drive_paths_or_tilde() {
+        assert!(allowed_target(r"C:\Users\u\Documents\report.docx"));
+        assert!(allowed_target("C:/Users/u"));
+        assert!(allowed_target(r"~\Documents"));
+        assert!(allowed_target("~/Documents"));
+        // Not absolute: resolved against the current drive or folder.
+        assert!(!allowed_target("/foo"));
+        assert!(!allowed_target(r"C:foo"));
+        // Network shares would reach out to another machine.
+        assert!(!allowed_target(r"\\server\share\x"));
+        assert!(!allowed_target("//server/share/x"));
+        assert!(!allowed_target(r"\\?\C:\x"));
     }
 }

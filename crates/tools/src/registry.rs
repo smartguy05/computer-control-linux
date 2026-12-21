@@ -1,6 +1,6 @@
 //! The default tool set.
 
-use cc_core::traits::Tool;
+use cc_core::traits::{AppLauncher, BackDesk, FileIndex, Tool};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,40 +28,72 @@ pub fn output_dir(configured: &str) -> PathBuf {
     }
 }
 
+/// What the tools need from the platform, as trait objects: `cc-tools` itself
+/// has no platform dependency. `crates/app` builds it from `cc-desktop`.
+#[derive(Clone)]
+pub struct Platform {
+    /// Finds, raises and launches the user's apps and opens files and links.
+    pub launcher: Arc<dyn AppLauncher>,
+    /// The desktop's full-text file index, if it has one (`find_files` then
+    /// also matches words inside files).
+    pub index: Option<Arc<dyn FileIndex>>,
+}
+
+fn find_files(platform: &Platform) -> crate::files::FindFiles {
+    crate::files::FindFiles {
+        index: platform.index.clone(),
+        ..crate::files::FindFiles::new()
+    }
+}
+
 /// All tools. `output_dir` empty means [`default_output_dir`].
-pub fn default_tools(output_dir: &str) -> Vec<Arc<dyn Tool>> {
+pub fn default_tools(output_dir: &str, platform: &Platform) -> Vec<Arc<dyn Tool>> {
     let dir = self::output_dir(output_dir);
+    let launcher = platform.launcher.clone();
     vec![
         Arc::new(crate::calculator::Calculator),
         Arc::new(crate::chart::ChartTool { dir: dir.clone() }),
         Arc::new(crate::diagram::DiagramTool { dir: dir.clone() }),
-        Arc::new(crate::apps::OpenApp::default()),
-        Arc::new(crate::apps::Open::default()),
-        Arc::new(crate::files::FindFiles::new()),
-        Arc::new(crate::drafts::DraftEmail { dir }),
+        Arc::new(crate::apps::OpenApp {
+            launcher: launcher.clone(),
+            target: crate::apps::Target::Main,
+            hidden: None,
+        }),
+        Arc::new(crate::apps::Open {
+            launcher: launcher.clone(),
+            target: crate::apps::Target::Main,
+        }),
+        Arc::new(find_files(platform)),
+        Arc::new(crate::drafts::DraftEmail { dir, launcher }),
     ]
 }
 
 /// Tools for a background task on the back desk: apps open there, nothing opens
-/// on the user's screen (no email drafts), and `hand_off` ends the task.
+/// on the user's screen (no email drafts), and `hand_off` ends the task. Apps in
+/// `hidden` are never opened there.
 pub fn background_tools(
     output_dir: &str,
-    desk: cc_desktop::backdesk::BackDesktop,
+    platform: &Platform,
+    desk: Arc<dyn BackDesk>,
     sink: crate::handoff::HandOffSink,
     hidden: Option<Arc<cc_core::privacy::Policy>>,
 ) -> Vec<Arc<dyn Tool>> {
     let dir = self::output_dir(output_dir);
-    let target = crate::apps::Target::Back(desk.desk().clone());
+    let target = crate::apps::Target::Back(desk.clone());
     vec![
         Arc::new(crate::calculator::Calculator),
         Arc::new(crate::chart::ChartTool { dir: dir.clone() }),
         Arc::new(crate::diagram::DiagramTool { dir }),
         Arc::new(crate::apps::OpenApp {
+            launcher: platform.launcher.clone(),
             target: target.clone(),
             hidden,
         }),
-        Arc::new(crate::apps::Open { target }),
-        Arc::new(crate::files::FindFiles::new()),
+        Arc::new(crate::apps::Open {
+            launcher: platform.launcher.clone(),
+            target,
+        }),
+        Arc::new(find_files(platform)),
         Arc::new(crate::handoff::HandOffTool { desk, sink }),
     ]
 }

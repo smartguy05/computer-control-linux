@@ -9,8 +9,10 @@
   FILE_SHARE_DELETE (some editors). `StoreFile` never keeps it open, and std opens files with that share flag.
   `write_private` closes the temp file before the rename and removes it if the rename fails.
 - Cross `cargo check` from Linux: `cc-providers` fails in the `aws-lc-sys` build script (host `cc` cannot
-  build it for msvc: `pthread_rwlock_t`, no NASM); it needs a real MSVC toolchain. `cc-tools` fails on
-  `libspa-sys` (pipewire through `cc-desktop`) until it stops depending on `cc-desktop` (phase C3).
+  build it for msvc: `pthread_rwlock_t`, no NASM); it needs a real MSVC toolchain. `cc-tools` checks
+  cleanly since C3 (no `cc-desktop`).
 - Test-only temp dir names (`cclinux-chart-…`, `cclinux-wav-…`) still say cclinux; harmless.
 - `cc_capture::entry::is_terminal` lists Linux terminal desktop ids only (it is data). The Windows desktop crate
   must add its own ids (Windows Terminal, conhost, …) before it relies on the paste chord.
+- Paths in tests: on Windows `canonicalize` gives `\\?\C:\…` (verbatim), where `/` is not a separator, so
+  `root.join("a/b")` is a different file. Join one part at a time. `collapse_home` writes `~\` on Windows.

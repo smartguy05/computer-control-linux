@@ -1,17 +1,18 @@
 //! `find_files`: find files in the user's home folder by name, kind, age or contents.
 //!
 //! Read-only. Names are matched by walking the folder (hidden and build folders skipped);
-//! words inside files come from GNOME's index (`localsearch`) when it is available.
+//! words inside files come from the desktop's index ([`FileIndex`]; `localsearch` on GNOME)
+//! when there is one.
 
-pub mod index;
 pub mod recents;
 pub mod search;
 
 use async_trait::async_trait;
-use cc_core::traits::{Tool, ToolOutput};
+use cc_core::traits::{FileIndex, Tool, ToolOutput};
 use cc_core::{CoreError, Result};
 use search::{Hit, Query};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// Most results returned to the model.
@@ -20,17 +21,16 @@ const MAX_RESULTS: usize = 20;
 pub struct FindFiles {
     /// Searches never leave this folder.
     pub home: PathBuf,
-    /// Also ask GNOME's file index (off in tests).
-    pub use_index: bool,
+    /// The desktop's full-text index for words inside files (`None`: names only).
+    pub index: Option<Arc<dyn FileIndex>>,
 }
 
 impl FindFiles {
+    /// Searches the user's home folder, by name only. Set [`FindFiles::index`]
+    /// to also match words inside files.
     pub fn new() -> Self {
         let home = cc_core::home::home_dir().unwrap_or_default();
-        Self {
-            home,
-            use_index: true,
-        }
+        Self { home, index: None }
     }
 
     /// The folder to search: `folder` if given (must be inside home), else home.
@@ -100,8 +100,10 @@ impl Tool for FindFiles {
                 .unwrap_or_default()
         };
         let contents = args["contents"].as_bool().unwrap_or(false);
-        if self.use_index && (contents || hits.is_empty()) {
-            for path in index::search(&query.words, 100).await {
+        if let Some(index) = &self.index
+            && (contents || hits.is_empty())
+        {
+            for path in index.search(&query.words, 100).await {
                 if path.starts_with(&root)
                     && !search::excluded(&path, &root)
                     && query.kind_matches(&path.to_string_lossy())
@@ -188,7 +190,7 @@ mod tests {
         }
         let tool = FindFiles {
             home: dir.path().into(),
-            use_index: false,
+            index: None,
         };
         (dir, tool)
     }
@@ -199,7 +201,8 @@ mod tests {
         let out = tool.run(json!({"query":"budget"})).await.unwrap().message;
         let root = dir.path().canonicalize().unwrap();
         assert!(out.starts_with("1 file(s)"), "{out}");
-        assert!(out.contains(&format!("{}/Documents/Budget 2026.xlsx", root.display())));
+        let budget = root.join("Documents").join("Budget 2026.xlsx");
+        assert!(out.contains(&budget.display().to_string()), "{out}");
         assert!(!out.contains(".ssh"));
     }
 

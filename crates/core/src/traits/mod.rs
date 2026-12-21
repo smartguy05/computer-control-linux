@@ -1,18 +1,24 @@
 //! Traits implemented by the platform crates. `cc-core` depends only on these.
 
+pub mod backdesk;
 pub mod context;
 pub mod desktop;
 pub mod embed;
+pub mod files;
 pub mod judge;
+pub mod launcher;
 pub mod model;
 pub mod realtime;
 pub mod tool;
 pub mod voice;
 
+pub use backdesk::BackDesk;
 pub use context::{ContextParts, TurnContext};
 pub use desktop::{AppInfo, Desktop, MonitorInfo, Screenshot};
 pub use embed::Embedder;
+pub use files::FileIndex;
 pub use judge::Judge;
+pub use launcher::{AppEntry, AppLauncher};
 pub use model::{ChatModel, ChatTurn, ImagePart, Role, StepRequest};
 pub use realtime::{RealtimeConfig, RealtimeEvent, RealtimeModel, RealtimeSession};
 pub use tool::{Tool, ToolOutput};

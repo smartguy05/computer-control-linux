@@ -8,9 +8,8 @@
 pub mod report;
 
 use async_trait::async_trait;
-use cc_core::traits::{Desktop, Tool, ToolOutput};
+use cc_core::traits::{BackDesk, Tool, ToolOutput};
 use cc_core::{CoreError, Result};
-use cc_desktop::backdesk::BackDesktop;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -86,7 +85,8 @@ pub fn parse(args: serde_json::Value) -> Result<HandOff> {
 
 /// The tool. Registered only for background agents.
 pub struct HandOffTool {
-    pub desk: BackDesktop,
+    /// The back desk the task ran on: its browser's page and a last screenshot.
+    pub desk: Arc<dyn BackDesk>,
     pub sink: HandOffSink,
 }
 
@@ -101,7 +101,7 @@ impl Tool for HandOffTool {
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let mut h = parse(args)?;
         if h.url.is_none() {
-            h.url = self.desk.desk().current_url().await;
+            h.url = self.desk.current_url().await;
         }
         h.screenshot = self.desk.screenshot().await.ok().map(|s| s.jpeg);
         let summary = h.summary.clone();

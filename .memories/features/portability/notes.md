@@ -23,3 +23,7 @@
   `tests/portable.rs` fails if its Cargo.toml names a platform crate. `cc-desktop` keeps the old paths with
   `pub use cc_capture::{geometry, layout}` (lib.rs), `{frame, redact}` (capture/mod.rs), `entry` (input/mod.rs).
   Check: `cargo check -p cc-capture --target x86_64-pc-windows-msvc`.
+- cc-tools is platform-neutral (C3): `cc_tools::Platform { launcher, index }` and `Arc<dyn BackDesk>` are
+  built in `app/src/wiring.rs`. `tests/portable.rs` fails if Cargo.toml names cc-desktop or `src/` runs
+  gio/localsearch/xdg-open; `tests/contract.rs` pins tool names, order and usage text. Check:
+  `cargo check -p cc-tools --target x86_64-pc-windows-msvc`.

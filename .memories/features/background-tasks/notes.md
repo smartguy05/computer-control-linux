@@ -19,6 +19,9 @@ logged out each task; risky steps wait for approval with **no timeout**.
     NotifyPointerMotionAbsolute(stream, x, y) in monitor pixels, NotifyPointerButton(evdev), NotifyPointerAxisDiscrete,
     NotifyKeyboardKeysym. `capture::ScreenCapture::start_default` reads the node from the user's PipeWire daemon.
   - `desktop.rs`: `BackDesktop` implements `Desktop`; also used by the peek window (move_pixels, button, keysym, wheel).
+  - `tools.rs`: `BackDesktop` implements `cc_core::traits::BackDesk` (open_browser, open, launch, current_url,
+    task lifecycle) for the tools: `background_tools` and `hand_off` take `Arc<dyn BackDesk>`, so cc-tools has
+    no cc-desktop dependency. The hub (`app/src/background/`) still holds the concrete `BackDesk`.
   - `browser.rs`: Chrome with `--user-data-dir=backdesk/profiles/PID-N`, `--remote-debugging-port=0`; the URL comes from
     `DevToolsActivePort` + `GET /json/list` (HTTP/1.1, read by Content-Length).
   - `mod.rs`: `BackDesk` — ensure/start, `command()` (app env + shell's process group, output → `apps.log`),

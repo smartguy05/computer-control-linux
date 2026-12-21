@@ -7,12 +7,15 @@ pub use eml::build_eml;
 
 use crate::registry::file_stem;
 use async_trait::async_trait;
-use cc_core::traits::{Tool, ToolOutput};
+use cc_core::traits::{AppLauncher, Tool, ToolOutput};
 use cc_core::{CoreError, Result};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 pub struct DraftEmail {
     pub dir: PathBuf,
+    /// Opens the saved draft in the default mail app.
+    pub launcher: Arc<dyn AppLauncher>,
 }
 
 #[async_trait]
@@ -49,7 +52,7 @@ impl Tool for DraftEmail {
         std::fs::create_dir_all(&self.dir)?;
         let path = self.dir.join(format!("{}.eml", file_stem(&get("subject"))));
         std::fs::write(&path, eml)?;
-        if let Err(e) = cc_desktop::apps::open_path(&path).await {
+        if let Err(e) = self.launcher.open(&path).await {
             tracing::warn!("could not open draft: {e}");
         }
         Ok(ToolOutput {

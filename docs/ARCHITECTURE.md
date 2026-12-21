@@ -22,8 +22,14 @@
 `cc-core` has no platform code. Everything outside it is an adapter. That keeps the agent loop fully
 testable with `cc_core::testing` mocks.
 
-`cc-core`, `cc-audio`, `cc-embed` and `cc-capture` also build on Windows (the `windows` CI job), for a
-Windows binary that shares them. `cc-capture` holds the platform-neutral screen and input helpers that
+`cc-core`, `cc-audio`, `cc-embed`, `cc-capture` and `cc-tools` also build on Windows (the `windows` CI job), for a
+Windows binary that shares them. `cc-tools` reaches the desktop only through `cc-core` traits:
+`AppLauncher` (find, raise, launch, open with the default app), `BackDesk` (the back desk as a `Desktop`
+plus its browser, opening and launching there, the current URL and the task lifecycle) and the optional
+`FileIndex` (words inside files). `cc-desktop` implements them (`apps::Launcher`, `BackDesktop`,
+`files::LocalSearch`) and `app/src/wiring.rs` passes them in as `cc_tools::Platform` and `Arc<dyn BackDesk>`.
+The fuzzy app matcher is `cc_core::app_match::find_best` over `AppEntry`s, so a Windows launcher listing
+Start-menu `.lnk` shortcuts matches spoken names by the same rules. `cc-capture` holds the platform-neutral screen and input helpers that
 `cc-desktop` used to own (geometry, monitor layout, composing frames, the hidden-app blur, type or paste),
 so a Windows desktop crate can reuse them; `cc-desktop` re-exports them at their old paths. Shared code names things after `cc_core::app::current()` (cclinux unless a binary
 chooses another) and finds the home folder through `cc_core::home`, never `$HOME`.
@@ -47,7 +53,7 @@ that share the screen (at most 3 in total).
 
 ## The back desk (background tasks)
 ```text
-"in the background, …" ─► Coordinator background queue ─► Agent{BackDesktop, background_tools}
+"in the background, …" ─► Coordinator background queue ─► Agent{BackDesktop, background_tools(Arc<dyn BackDesk>)}
                                                               │ screenshots / input
                          dbus-run-session ── gnome-shell --headless --virtual-monitor
                            (private bus, XDG_RUNTIME_DIR, keyfile settings)
