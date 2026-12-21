@@ -12,6 +12,7 @@ pub mod anthropic;
 pub mod catalog;
 pub mod demo;
 pub mod gemini;
+pub mod github;
 mod http;
 pub mod image;
 pub mod openai;
