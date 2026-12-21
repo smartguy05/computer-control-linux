@@ -161,3 +161,19 @@ async fn flush_sends_a_queued_picture() {
         t.calls()
     );
 }
+
+#[test]
+fn the_detector_memory_is_kept_with_the_outbox() {
+    use crate::report::trouble::Remembered;
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    assert_eq!(o.remembered(), Remembered::default());
+    let kept = Remembered {
+        quiet_until: Some(at(60)),
+        offers: vec![at(1), at(2)],
+    };
+    o.remember(&kept).unwrap();
+    assert_eq!(Outbox::open(dir.path()).remembered(), kept);
+    o.push(&report("a"), None, at(3)).unwrap();
+    assert_eq!(o.remembered(), kept, "queueing keeps it");
+}

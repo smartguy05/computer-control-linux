@@ -119,6 +119,30 @@ pub fn is_complaint(text: &str) -> bool {
     COMPLAINTS.iter().any(|c| said.contains(&format!(" {c} ")))
 }
 
+/// Words that may go with a complaint without making it a request.
+const COMPLAINT_FILLERS: &[&str] = &[
+    "that", "this", "it", "it's", "that's", "oh", "no", "nope", "sorry", "still", "again", "just",
+    "you", "i", "think", "really", "at", "all", "well", "hmm", "um", "uh", "dear", "hey", "ok",
+    "okay", "is", "was", "please",
+];
+
+/// Whether `text` is nothing but a complaint ("that didn't work", "no, that's
+/// wrong"): a complaint with other words ("my printer isn't working, can you
+/// help", "it didn't work, try again") is an ordinary request.
+pub fn is_whole_complaint(text: &str) -> bool {
+    let said = format!(" {} ", normalize(text));
+    let Some(found) = COMPLAINTS
+        .iter()
+        .filter(|c| said.contains(&format!(" {c} ")))
+        .max_by_key(|c| c.len())
+    else {
+        return false;
+    };
+    let rest = said.replacen(&format!(" {found} "), " ", 1);
+    rest.split_whitespace()
+        .all(|w| COMPLAINT_FILLERS.contains(&w) || is_complaint(w))
+}
+
 /// Words that do not make a request a different one.
 const SOFT: &[&str] = &[
     "please", "again", "can", "could", "would", "will", "you", "hey", "ok", "okay", "now", "just",
@@ -257,6 +281,31 @@ mod tests {
             "",
         ] {
             assert!(!is_complaint(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_whole_complaint_is_nothing_but_a_complaint() {
+        for text in [
+            "that didn't work",
+            "That's not right.",
+            "no, that's wrong",
+            "you keep getting it wrong",
+            "this isn't working",
+            "it's still not working",
+            "oh no it didn't work again",
+        ] {
+            assert!(is_whole_complaint(text), "{text:?}");
+        }
+        for text in [
+            "My printer isn't working, can you help me fix it?",
+            "It didn't work, try again please",
+            "that's not right, the blue one",
+            "the sound is not working on my computer",
+            "open my email",
+            "",
+        ] {
+            assert!(!is_whole_complaint(text), "{text:?}");
         }
     }
 

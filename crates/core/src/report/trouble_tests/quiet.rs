@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-fn never_while_a_question_or_a_reminder_is_going_on() {
+fn never_while_a_question_a_reminder_or_a_turn_is_going_on() {
     for busy in [
         Moment {
             asking: true,
@@ -16,6 +16,10 @@ fn never_while_a_question_or_a_reminder_is_going_on() {
         },
         Moment {
             retry_open: true,
+            ..free()
+        },
+        Moment {
+            turn: true,
             ..free()
         },
     ] {
@@ -126,4 +130,51 @@ fn reasons_have_short_stable_words_and_plain_sentences() {
         Reason::SameFailure(Trouble::StepLimit).short(),
         Reason::SameFailure(Trouble::Model).short()
     );
+}
+
+#[test]
+fn the_cool_down_and_the_offers_survive_a_restart() {
+    let mut d = Detector::new(Rules::new(2));
+    failed(&mut d, "a", Trouble::Model, 0);
+    failed(&mut d, "b", Trouble::Model, 1);
+    assert!(d.offer(at(1), free()).is_some());
+    d.declined(at(1));
+    let kept = d.remembered();
+    let json = serde_json::to_string(&kept).unwrap();
+    let mut again = Detector::recalled(Rules::new(2), serde_json::from_str(&json).unwrap());
+    failed(&mut again, "c", Trouble::Model, 5);
+    failed(&mut again, "d", Trouble::Model, 6);
+    assert_eq!(
+        again.offer(at(6), free()),
+        None,
+        "still quiet after a restart"
+    );
+
+    // Offers that became no report still count after a restart.
+    let mut d = Detector::new(Rules::new(1));
+    failed(&mut d, "a", Trouble::Model, 0);
+    failed(&mut d, "b", Trouble::Model, 1);
+    assert!(d.offer(at(1), free()).is_some());
+    let mut again = Detector::recalled(Rules::new(1), d.remembered());
+    failed(&mut again, "c", Trouble::Model, 2);
+    failed(&mut again, "d", Trouble::Model, 3);
+    assert_eq!(again.offer(at(3), free()), None, "the cap counts it");
+    assert_eq!(
+        Detector::recalled(Rules::new(1), Remembered::default()).remembered(),
+        Remembered::default()
+    );
+}
+
+#[test]
+fn an_offer_that_sent_nothing_still_counts() {
+    // `reported` is only for a report sent or queued (the outbox counts it);
+    // otherwise the offer stays counted.
+    let mut d = Detector::new(Rules::new(1));
+    failed(&mut d, "a", Trouble::Model, 0);
+    failed(&mut d, "b", Trouble::Model, 1);
+    assert!(d.offer(at(1), free()).is_some());
+    d.not_sent(at(1));
+    failed(&mut d, "c", Trouble::Model, 2);
+    failed(&mut d, "d", Trouble::Model, 3);
+    assert_eq!(d.offer(at(3), free()), None);
 }

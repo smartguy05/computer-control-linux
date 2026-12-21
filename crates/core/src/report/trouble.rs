@@ -10,11 +10,13 @@
 //!   [`Rules::not_caught`] "I didn't catch that"s in a row.
 //! - A turn the user stopped is not a failure. Background failures count only
 //!   once a hand-off says the task failed.
-//! - Never while a question is open, a reminder is being delivered or the
-//!   retry offer waits for its answer ([`Moment`]): the retry is offered first;
-//!   a report only after it failed or was declined.
+//! - Never while a question is open, a reminder is being delivered, the
+//!   retry offer waits for its answer or a foreground turn runs ([`Moment`]):
+//!   the retry is offered first; a report only after it failed or was declined.
 //! - After a declined offer, nothing for [`Rules::cool_down`]; never more than
 //!   [`Rules::max_per_day`] offers (or reports sent or queued) in 24 hours.
+//!   Both survive a restart: [`Detector::remembered`] is kept with the outbox
+//!   and read back with [`Detector::recalled`].
 
 use super::phrases::{is_complaint, same_request};
 pub use super::reason::{Ended, Reason, RetryEnd, Trouble};
@@ -86,8 +88,12 @@ pub enum Signal {
 /// What is going on right now, from the session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Moment {
-    /// A spoken question is being asked or listened for (the approval floor).
+    /// Another question is open: a spoken one being asked or listened for
+    /// (the approval floor), a background step waiting for its answer, or a
+    /// hand-off that can still be answered.
     pub asking: bool,
+    /// A foreground turn is running (its approvals may ask at any moment).
+    pub turn: bool,
     /// A reminder is being delivered.
     pub reminder: bool,
     /// The stronger-model retry offer waits for its answer.
@@ -104,10 +110,20 @@ pub struct Offer {
     pub evidence: Vec<String>,
 }
 
+/// What the detector keeps across a restart: the cool-down after a no, and
+/// the offers in the last day that did not become a report.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Remembered {
+    pub quiet_until: Option<Timestamp>,
+    pub offers: Vec<Timestamp>,
+}
+
 /// Follows what happens and decides when to offer a report.
 ///
-/// State lives in memory only: a restart forgets failures and the cool-down
-/// (the daily cap survives through the outbox's count, [`Moment::reports_today`]).
+/// Failures live in memory only (a restart forgets them); the cool-down and
+/// the offers are [`Remembered`], and reports sent or queued are counted by
+/// the outbox ([`Moment::reports_today`]).
 #[derive(Debug)]
 pub struct Detector {
     rules: Rules,
@@ -130,6 +146,11 @@ pub struct Detector {
 
 impl Detector {
     pub fn new(rules: Rules) -> Self {
+        Self::recalled(rules, Remembered::default())
+    }
+
+    /// A detector that goes on from `kept` (after a restart).
+    pub fn recalled(rules: Rules, kept: Remembered) -> Self {
         Self {
             rules,
             failures: Vec::new(),
@@ -138,9 +159,17 @@ impl Detector {
             crashed: false,
             retry_failed: false,
             complained: false,
-            offers: Vec::new(),
+            offers: kept.offers,
             open_offer: None,
-            quiet_until: None,
+            quiet_until: kept.quiet_until,
+        }
+    }
+
+    /// What to keep for the next run.
+    pub fn remembered(&self) -> Remembered {
+        Remembered {
+            quiet_until: self.quiet_until,
+            offers: self.offers.clone(),
         }
     }
 
@@ -181,7 +210,7 @@ impl Detector {
     /// An offer, if one is due and `moment` allows it. A returned offer counts
     /// towards the daily cap and its trouble is not offered again.
     pub fn offer(&mut self, now: Timestamp, moment: Moment) -> Option<Offer> {
-        if moment.asking || moment.reminder || moment.retry_open {
+        if moment.asking || moment.turn || moment.reminder || moment.retry_open {
             return None;
         }
         if self.quiet_until.is_some_and(|q| now < q) {
@@ -216,6 +245,14 @@ impl Detector {
         {
             self.offers.remove(i);
         }
+        self.clear();
+    }
+
+    /// The user said yes at `now` but nothing was sent or queued (reporting
+    /// is not set up, or the report was refused): the offer stays counted.
+    pub fn not_sent(&mut self, now: Timestamp) {
+        let _ = now;
+        self.open_offer = None;
         self.clear();
     }
 

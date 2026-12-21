@@ -7,6 +7,7 @@
 
 use super::build::Report;
 use super::deliver::{Delivered, deliver};
+use super::trouble::Remembered;
 use crate::error::{CoreError, Result};
 use crate::store_file::{Format, StoreFile, write_private};
 use crate::traits::{IssueTracker, SendFailure};
@@ -54,6 +55,8 @@ struct Book {
     queued: Vec<Queued>,
     /// When reports were sent, for the daily count (only the last day is kept).
     sent: Vec<Timestamp>,
+    /// The trouble detector's cool-down and offers.
+    detector: Remembered,
 }
 
 const DAY: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
@@ -125,6 +128,19 @@ impl Outbox {
             b.sent.retain(|t| *t > now - DAY);
             b.sent.push(now);
         })
+    }
+
+    /// What the trouble detector kept here.
+    pub fn remembered(&self) -> Remembered {
+        self.file.get().detector
+    }
+
+    /// Keep `kept` for the trouble detector's next run.
+    pub fn remember(&self, kept: &Remembered) -> Result<()> {
+        if self.file.get().detector == *kept {
+            return Ok(());
+        }
+        self.file.update(|b| b.detector = kept.clone())
     }
 
     /// Report `id` failed to send because of `why`.

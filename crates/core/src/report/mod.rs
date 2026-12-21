@@ -39,5 +39,7 @@ pub use deliver::{Delivered, deliver, picture_path};
 pub use duplicate::duplicate;
 pub use marker::{LastRun, RunMarker};
 pub use outbox::{Flushed, Kept, MAX_TRIES, Outbox, Queued, flush};
-pub use phrases::{is_complaint, is_report_request, same_request};
-pub use trouble::{Detector, Ended, Moment, Offer, Reason, RetryEnd, Rules, Signal, Trouble};
+pub use phrases::{is_complaint, is_report_request, is_whole_complaint, same_request};
+pub use trouble::{
+    Detector, Ended, Moment, Offer, Reason, Remembered, RetryEnd, Rules, Signal, Trouble,
+};

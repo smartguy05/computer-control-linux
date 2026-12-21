@@ -45,6 +45,11 @@ impl MockModel {
         self
     }
 
+    /// Add `reply` after the ones still waiting.
+    pub fn push(&self, reply: impl Into<String>) {
+        self.replies.lock().unwrap().push_back(reply.into());
+    }
+
     /// Number of requests made so far.
     pub fn calls(&self) -> usize {
         self.requests.lock().unwrap().len()

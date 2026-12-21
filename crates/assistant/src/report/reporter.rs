@@ -257,6 +257,7 @@ impl Reporter {
             reminder: other.reminder,
             retry_open: other.retry_open,
             reports_today: self.sender.as_ref().map_or(0, Sender::today),
+            ..Moment::default()
         };
         if self.busy.swap(true, Ordering::SeqCst) {
             return false;
