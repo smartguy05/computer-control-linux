@@ -178,3 +178,31 @@ fn an_offer_that_sent_nothing_still_counts() {
     failed(&mut d, "d", Trouble::Model, 3);
     assert_eq!(d.offer(at(3), free()), None);
 }
+
+/// The clock was a year fast when offers were made and a no was said, then
+/// it was put right: neither the cap nor the cool-down stays full for a year.
+#[test]
+fn offers_and_a_cool_down_from_a_clock_that_was_ahead_do_not_last() {
+    let year = 365 * 24 * 60;
+    let kept = Remembered {
+        quiet_until: Some(at(year + 6 * 60)),
+        offers: vec![at(year), at(year + 1), at(year + 2)],
+    };
+    let mut d = Detector::recalled(Rules::new(3), kept);
+    failed(&mut d, "a", Trouble::Model, 0);
+    failed(&mut d, "b", Trouble::Model, 1);
+    assert!(
+        d.offer(at(2), free()).is_some(),
+        "the clock is right again: {:?}",
+        d.remembered()
+    );
+    // Offers a few seconds ahead (two clocks a little apart) still count.
+    let kept = Remembered {
+        quiet_until: None,
+        offers: vec![at(1), at(1), at(1)],
+    };
+    let mut d = Detector::recalled(Rules::new(3), kept);
+    failed(&mut d, "a", Trouble::Model, 0);
+    failed(&mut d, "b", Trouble::Model, 0);
+    assert_eq!(d.offer(at(0), free()), None);
+}

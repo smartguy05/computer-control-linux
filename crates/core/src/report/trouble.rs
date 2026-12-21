@@ -18,13 +18,11 @@
 //!   Both survive a restart: [`Detector::remembered`] is kept with the outbox
 //!   and read back with [`Detector::recalled`].
 
+use super::outbox::within_day;
 use super::phrases::{is_complaint, same_request};
 pub use super::reason::{Ended, Reason, RetryEnd, Trouble};
 use jiff::Timestamp;
 use std::time::Duration;
-
-/// Offers (and reports) are counted over this long for the daily cap.
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The detector's thresholds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,11 +211,18 @@ impl Detector {
         if moment.asking || moment.turn || moment.reminder || moment.retry_open {
             return None;
         }
+        // A cool-down that ends further off than a whole one is from a clock
+        // that was ahead: it is over.
+        if self
+            .quiet_until
+            .is_some_and(|q| q > now + self.rules.cool_down)
+        {
+            self.quiet_until = None;
+        }
         if self.quiet_until.is_some_and(|q| now < q) {
             return None;
         }
-        let since = now - DAY;
-        self.offers.retain(|t| *t > since);
+        self.offers.retain(|t| within_day(*t, now));
         let used = self.offers.len() as u64 + u64::from(moment.reports_today);
         if used >= u64::from(self.rules.max_per_day) {
             return None;

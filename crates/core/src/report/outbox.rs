@@ -3,8 +3,13 @@
 //! screenshot is a file next to it with private permissions. Retried on start
 //! (everything) and now and then (what is due), oldest first, backing off: 15
 //! minutes after the first failure, then hourly, then every 6 hours once it
-//! has waited a day. A report is given up when it has waited [`MAX_AGE`]
-//! (the caller tells the helper); being offline overnight loses nothing. A
+//! has waited a day. A report is given up when it has waited [`MAX_AGE`] and
+//! one more try after that failed and waited its turn (the caller tells the
+//! helper); being offline overnight loses nothing. The clock may be changed:
+//! times ahead of now are put back to now (a queued report's age starts
+//! again; a retry is never further off than the slowest back-off), so a clock
+//! that was wrong never fills the daily count, and a jump ahead never drops a
+//! report at once. A
 //! report the tracker will never take (bad token, no such repository) is
 //! dropped at once and the user is told once that reporting is not set up.
 
@@ -26,6 +31,8 @@ const FIRST_RETRY: jiff::SignedDuration = jiff::SignedDuration::from_mins(15);
 const HOURLY: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
 /// Retries after that.
 const SLOW: jiff::SignedDuration = jiff::SignedDuration::from_hours(6);
+/// Times this far ahead of now are two clocks a little apart, not a change.
+pub(super) const SLACK: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
 
 /// Which queued reports a [`flush`] tries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +55,9 @@ pub struct Queued {
     /// When it is tried next (`None`: whenever).
     #[serde(default)]
     pub next: Option<Timestamp>,
+    /// A try failed after it had waited [`MAX_AGE`].
+    #[serde(default)]
+    pub late: bool,
 }
 
 /// What became of a report that failed to send.
@@ -130,6 +140,7 @@ impl Outbox {
             queued: now,
             // It was just tried (and failed) when it was agreed.
             next: Some(now + FIRST_RETRY),
+            late: false,
         };
         self.file.update(|b| b.queued.push(queued))?;
         Ok(id)
@@ -151,7 +162,7 @@ impl Outbox {
     /// A report sent straight away (never queued), for the daily count.
     pub fn record_sent(&self, now: Timestamp) -> Result<()> {
         self.file.update(|b| {
-            b.sent.retain(|t| *t > now - DAY);
+            b.sent.retain(|t| within_day(*t, now));
             b.sent.push(now);
         })
     }
@@ -183,6 +194,7 @@ impl Outbox {
         self.file.update(|b| {
             if let Some(q) = b.queued.iter_mut().find(|q| q.id == id) {
                 q.tries += 1;
+                q.late |= now - q.queued >= MAX_AGE;
                 // The first retry was set when it was queued.
                 let wait = if now - q.queued < DAY { HOURLY } else { SLOW };
                 q.next = Some(now + wait);
@@ -192,12 +204,14 @@ impl Outbox {
     }
 
     /// Take out (with their pictures) the reports that have waited
-    /// [`MAX_AGE`] at `now`, and return them.
+    /// [`MAX_AGE`] at `now`, and failed a try after that whose next try is
+    /// due, and return them.
     pub fn give_up_old(&self, now: Timestamp) -> Vec<Queued> {
+        self.after_clock_change(now);
         let old: Vec<Queued> = self
             .pending()
             .into_iter()
-            .filter(|q| now - q.queued >= MAX_AGE)
+            .filter(|q| now - q.queued >= MAX_AGE && q.late && q.next.is_none_or(|t| t <= now))
             .collect();
         for q in &old {
             if let Err(e) = self.remove(&q.id) {
@@ -207,21 +221,63 @@ impl Outbox {
         old
     }
 
+    /// Times ahead of `now` (the clock was put back) made `now`: a queued
+    /// report waits [`MAX_AGE`] from now, and is tried at the next flush when
+    /// its next try is further off than [`SLOW`]; sends ahead are forgotten.
+    fn after_clock_change(&self, now: Timestamp) {
+        let b = self.file.get();
+        let ahead = |t: Timestamp| t > now + SLACK;
+        let changed = b.sent.iter().any(|t| ahead(*t))
+            || b.queued
+                .iter()
+                .any(|q| ahead(q.queued) || q.next.is_some_and(|t| t > now + SLOW));
+        if !changed {
+            return;
+        }
+        tracing::info!("outbox: the clock was put back; times ahead of now are now");
+        let updated = self.file.update(|b| {
+            b.sent.retain(|t| !ahead(*t));
+            for q in &mut b.queued {
+                if ahead(q.queued) {
+                    q.queued = now;
+                    q.late = false;
+                }
+                if q.next.is_some_and(|t| t > now + SLOW) {
+                    q.next = Some(now);
+                }
+            }
+        });
+        if let Err(e) = updated {
+            tracing::warn!("outbox: {e}");
+        }
+    }
+
     /// Reports sent in the 24 hours before `now`, plus those queued in them
     /// (the daily cap counts both).
     pub fn today(&self, now: Timestamp) -> u32 {
         let b = self.file.get();
-        let queued = b.queued.iter().filter(|q| q.queued > now - DAY).count();
-        u32::try_from(self.sent_in(&b, now) + queued).unwrap_or(u32::MAX)
+        count(Self::sent_in(&b, now) + Self::queued_in(&b, now))
     }
 
     /// Reports actually sent in the 24 hours before `now`.
     pub fn sent_today(&self, now: Timestamp) -> u32 {
-        u32::try_from(self.sent_in(&self.file.get(), now)).unwrap_or(u32::MAX)
+        count(Self::sent_in(&self.file.get(), now))
     }
 
-    fn sent_in(&self, b: &Book, now: Timestamp) -> usize {
-        b.sent.iter().filter(|t| **t > now - DAY).count()
+    /// Reports queued in the 24 hours before `now` and still waiting.
+    pub fn queued_today(&self, now: Timestamp) -> u32 {
+        count(Self::queued_in(&self.file.get(), now))
+    }
+
+    fn sent_in(b: &Book, now: Timestamp) -> usize {
+        b.sent.iter().filter(|t| within_day(**t, now)).count()
+    }
+
+    fn queued_in(b: &Book, now: Timestamp) -> usize {
+        b.queued
+            .iter()
+            .filter(|q| within_day(q.queued, now))
+            .count()
     }
 
     /// Take report `id` and its picture out of the queue.
@@ -235,6 +291,16 @@ impl Outbox {
         }
         Ok(())
     }
+}
+
+/// Whether `t` is in the 24 hours before `now` (and not ahead of it: a clock
+/// that was wrong).
+pub(super) fn within_day(t: Timestamp, now: Timestamp) -> bool {
+    t > now - DAY && t <= now + SLACK
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// Try to send what is queued (`which`), oldest first, through `tracker`,

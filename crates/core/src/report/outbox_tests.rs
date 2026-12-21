@@ -100,7 +100,17 @@ fn a_report_is_given_up_by_age_not_by_tries() {
     let week = MAX_AGE.as_mins();
     assert!(o.give_up_old(at(week - 1)).is_empty(), "not a week yet");
     assert_eq!(o.pending().len(), 1);
-    let gone = o.give_up_old(at(week + 1));
+    assert!(
+        o.give_up_old(at(week + 1)).is_empty(),
+        "a week, but not tried since"
+    );
+    o.failed(&id, SendFailure::Unreachable, at(week + 1))
+        .unwrap();
+    assert!(
+        o.give_up_old(at(week + 2)).is_empty(),
+        "that try's wait is not over"
+    );
+    let gone = o.give_up_old(at(week + 1 + 6 * 60));
     assert_eq!(gone.len(), 1);
     assert_eq!(gone[0].id, id);
     assert!(o.pending().is_empty());
@@ -149,15 +159,18 @@ async fn flush_gives_up_on_week_old_reports_and_says_so() {
     o.push(&report("old"), None, at(0)).unwrap();
     o.push(&report("new"), None, at(MAX_AGE.as_mins() - 60))
         .unwrap();
-    let t = MockTracker::new().failing([SendFailure::Unreachable]);
-    let f = flush(&o, &t, at(MAX_AGE.as_mins() + 1), Which::All).await;
+    let t = MockTracker::new().failing([SendFailure::Unreachable; 2]);
+    let week = MAX_AGE.as_mins();
+    let f = flush(&o, &t, at(week + 1), Which::All).await;
+    assert_eq!(f.given_up, 0, "tried once more first");
+    let f = flush(&o, &t, at(week + 1 + 6 * 60), Which::Due).await;
     assert_eq!(f.given_up, 1);
     let pending = o.pending();
     assert_eq!(pending.len(), 1);
     assert!(pending[0].report.title.ends_with("new"));
     assert!(
         !t.filed().iter().any(|i| i.title.ends_with("old")),
-        "the old one is not tried"
+        "the old one was never filed"
     );
 }
 
@@ -251,4 +264,64 @@ fn the_detector_memory_is_kept_with_the_outbox() {
     assert_eq!(Outbox::open(dir.path()).remembered(), kept);
     o.push(&report("a"), None, at(3)).unwrap();
     assert_eq!(o.remembered(), kept, "queueing keeps it");
+}
+
+const YEAR: i64 = 365 * 24 * 60;
+
+/// Sent and queued while the clock was a year fast, then the clock was put
+/// right: they do not fill the daily cap for a year.
+#[test]
+fn counts_from_a_clock_that_was_ahead_do_not_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    for n in 0..3 {
+        o.record_sent(at(YEAR + n)).unwrap();
+    }
+    o.push(&report("a"), None, at(YEAR + 5)).unwrap();
+    assert_eq!(o.today(at(YEAR + 10)), 4);
+    assert_eq!(
+        o.today(at(30 * 24 * 60)),
+        0,
+        "a month after it was put right"
+    );
+    assert_eq!(o.sent_today(at(30 * 24 * 60)), 0);
+    assert_eq!(o.queued_today(at(30 * 24 * 60)), 0);
+    // Sending now forgets the ones from the future.
+    o.record_sent(at(0)).unwrap();
+    assert_eq!(o.sent_today(at(1)), 1);
+}
+
+/// Queued while the clock was a year fast: once it is right, the report is
+/// tried at the next regular flush and waits a week from then.
+#[tokio::test]
+async fn a_report_queued_with_the_clock_ahead_is_tried_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    o.push(&report("a"), None, at(YEAR)).unwrap();
+    let t = MockTracker::new().failing([SendFailure::Unreachable; 3]);
+    let f = flush(&o, &t, at(0), Which::Due).await;
+    assert_eq!(t.calls().len(), 1, "tried at once: {f:?}");
+    let q = &o.pending()[0];
+    assert_eq!(q.queued, at(0), "its age starts again");
+    assert!(q.next.is_some_and(|n| n <= at(6 * 60)), "{q:?}");
+    let f = flush(&o, &t, at(MAX_AGE.as_mins() - 60), Which::All).await;
+    assert_eq!(f.given_up, 0);
+    assert_eq!(o.pending().len(), 1);
+}
+
+/// The clock jumps a year ahead: a report queued minutes ago is tried again
+/// before it is given up, not dropped at once.
+#[tokio::test]
+async fn a_jump_ahead_does_not_give_up_a_new_report_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = Outbox::open(dir.path());
+    o.push(&report("a"), None, at(0)).unwrap();
+    let t = MockTracker::new().failing([SendFailure::Unreachable; 5]);
+    let f = flush(&o, &t, at(YEAR), Which::Due).await;
+    assert_eq!(f.given_up, 0, "not at once");
+    assert_eq!(t.calls().len(), 1, "it was tried");
+    let f = flush(&o, &t, at(YEAR + 15), Which::Due).await;
+    assert_eq!(f.given_up, 0, "not a quarter of an hour later either");
+    let f = flush(&o, &t, at(YEAR + 6 * 60), Which::Due).await;
+    assert_eq!(f.given_up, 1, "after a retry that waited its turn");
 }
