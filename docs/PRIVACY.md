@@ -93,7 +93,9 @@ decision.
 **Where it goes**: an issue in the helper's private GitHub repository (`report.repo`), over HTTPS
 with the token from the keyring or `CCLINUX_GITHUB_TOKEN`. Before the first request to each
 repository the assistant asks GitHub whether it is private; nothing is sent to one that is not. A screenshot, only after a second yes
-each time, is committed to a second private repository (`report.files_repo`) and linked.
+each time, is committed to a second private repository (`report.files_repo`) and linked (a plain
+link to its page there, never an address carrying a token). A "stop" or the Stop key at that second
+question sends nothing at all.
 
 **What it contains** (everything passes through the secrets redaction: keys and tokens, card
 numbers, ID numbers are replaced, also inside URLs):
@@ -103,18 +105,28 @@ numbers, ID numbers are replaced, also inside URLs):
 - the user's own words for the last few requests (at most five), whether each finished, and for a
   failed one the error ("it used all 20 steps"), not the steps' details;
 - the steps' labels ("click Send", "type the text", "open_app Firefox"); never typed text or
-  coordinates;
+  coordinates. A file opened shows only its extension ("open *.pdf"), a web page only its site
+  ("open https://bank.example/…");
+- file paths anywhere (steps, errors, the log) keep only where they start and the file's extension:
+  `/home/harold/Documents/Last Will.pdf` becomes `~/…/*.pdf`, `C:\Users\Harold\Taxes.xlsx` becomes
+  `~\…\*.xlsx`; web addresses keep only their scheme and host (their path and query can carry
+  tokens and private ids);
 - the provider and model ids and a few settings (voice mode, approvals, whether actions and the
   screen are on, how many apps are hidden: not which); never keys, the endpoint URL or the email;
-- the last 100 lines of the log file, when there is one (cclinux logs to the terminal only, so the
-  report says no log file is known).
+- the last 100 shareable lines of the log file, when there is one (cclinux logs to the terminal
+  only, so the report says no log file is known). Shareable means warnings and errors, and a short
+  list of INFO lines that carry no user content (timings, state changes, start-up, devices,
+  versions); every other line is left out, so transcripts of what was heard (also speech not meant
+  for the assistant) and the model's replies never go in. Quoted text in a kept line becomes `"…"`.
 
 **What it never contains**: names of hidden apps (taken out wherever they appear; a log line that
 mentions one is left out whole), window titles or content of hidden apps, clipboard text, what is
 remembered (memory), file contents, API keys or the GitHub token. A screenshot is taken through the
-same path as the model's (hidden apps blurred), at the moment of the yes, never from the back desk.
+same path as the model's, at the moment of the yes, never from the back desk, with **every** hidden
+app blurred, even one the user allowed for a while or for a request (`Policy::strict` while it is
+taken).
 
 **Kept on this computer**: reports that could not be sent yet wait in
 `~/.local/share/cclinux/reports/` (redacted, 0600, with their screenshot) until sent or given up
-after 5 tries; the count of reports sent in the last day; with reports on, a run marker
+after 7 days (the helper gets a notice); the count of reports sent in the last day; with reports on, a run marker
 (`run-marker`) that tells a crash on the last run apart from a clean exit.

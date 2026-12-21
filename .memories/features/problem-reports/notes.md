@@ -24,7 +24,11 @@ Phase G, test-first (2026-12-21). The tests define the API; the implementer fill
   blocks the text), then `find_open([reporter label, auto-report])` → `duplicate` (7 days, same
   `[name] reason:` title prefix) → comment, else file.
 - **Outbox** `report::outbox` (private JSON + picture files): `push/pending/done/record_sent/
-  failed/today`, `flush` stops at the first retryable failure; `NotSetUp` drops and reports once.
+  failed(id, why, now)/give_up_old/today/sent_today`, `flush(outbox, tracker, now, Which)` gives up
+  reports older than `MAX_AGE` (7 days; `Flushed::given_up`), then tries `Which::All` (at start) or
+  `Which::Due` (each `Queued::next`: +15 min when queued, hourly in its first day, then 6 h) and stops
+  at the first retryable failure; `NotSetUp` drops and reports once. Tries are counted, never a
+  reason to give up. `today` = sent in 24 h + queued in 24 h (older queued reports leave room).
 - **Errors**: `CoreError::Tracker(SendFailure, String)`; `SendFailure::{Unreachable, Busy,
   NotSetUp, Rejected}`, `retry()`.
 - **Crash marker** `report::marker::RunMarker::begin(path) -> (RunMarker, LastRun)`; only
@@ -58,3 +62,32 @@ Phase G, test-first (2026-12-21). The tests define the API; the implementer fill
 - Real tracker: `cc_providers::github::GitHub` with `Secrets::named("github")`; outbox in
   `config::data_dir()/reports`; flushed 8 s after start and every 15 minutes.
 - crates/app: marker `data_dir()/run-marker`, only with reports on (no behaviour change otherwise).
+
+## Follow-up fixes (2026-12-21, plan owner's review)
+
+- **Picture blur**: `Policy::strict()` (a guard; `is_hidden` ignores every allowance while one
+  lives, `snapshot` still shows them) is held around the report's `desktop.screenshot()`. Both
+  desktops (Linux shield, Windows `desktop-win/src/desktop/shots.rs`) call `Policy::is_hidden` at
+  capture time, so no `Desktop` trait change was needed. `MockDesktop::shots()` records the apps
+  blurred per screenshot. Side effect while the guard lives (one capture): input to an allowed
+  sensitive app is refused too.
+- **Paths** `report/paths.rs`: `without_paths` (in `scrub::clean`, so said, steps, failure text and
+  log lines) and `open_target` (an `open` step's target, in `build::step_label`). Roots: `~`,
+  `/home/<x>`, `/Users/<x>`, `/var/home/<x>`, `/root`, `C:\Users\<x>` → `~`; else `/`, `D:\`, `\\`.
+  A path runs to a quote, `<>|?`, a line end or ": "; an apostrophe inside a word does not end it.
+- **Log** `report/log.rs::shareable`, used by `facts.rs::log_tail` before the last 100 are taken
+  (not by `build`, whose tests use short fake lines): WARN/ERROR (minus `WARN_WITH_CONTENT`) and
+  `SAFE_INFO` prefixes / `SAFE_INFO_EXACT`; quoted text → `"…"`. A new INFO log line is left out of
+  reports until it is added to the allowlist.
+- **Phrases**: `DIRECT` (whole), `tell <p> [that] <whole complaint>` or `tell <p> about this`,
+  `<whole complaint> [connectives] tell <p> [about it]` or `… report it`. `WHOLE_ONLY` complaints
+  ("stuck", "nothing happened", "went wrong", "something's wrong") count only on their own;
+  `is_complaint` = anywhere(COMPLAINTS) || `is_whole_complaint`. Overlaps ("gone wrong" + "wrong
+  again") are covered by trying each removal (memoised, at most 12 words).
+- **Queue lines**: `waiting_line(helper)` when the cap is full but nothing was sent in 24 h;
+  `GAVE_UP_NOTICE` (UiEvent::Notice, not spoken) when the flush gives one up.
+- **Picture link**: `Report::with_picture(link, path)` writes `[Open the picture of the screen](…)`
+  plus the path, with anything after `?`/`#` dropped; `GitHub::attach` uses `content.html_url` only
+  when it is `https://github.com/<files repo>/blob/…` without a query, else `blob/HEAD/<path>`.
+- Stop at the picture question was already handled by the previous run (`Said::Stopped` → `Err`);
+  this run added the session tests (`tests/session_report_picture.rs`, mutation-checked).

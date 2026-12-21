@@ -25,7 +25,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   uri.rs            percent_decode, file:// URI lines
   session/          Agent::run_turn (observe→plan→confirm→act), input (typed-secret block, approval, execute), history, confirm,
                     cancel, live bridge, hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
-  privacy/          hidden ("sensitive") apps: Policy (marked, allowed), regions (windows → areas to blur)
+  privacy/          hidden ("sensitive") apps: Policy (marked, allowed; strict: all hidden while a report's picture is taken),
+                    regions (windows → areas to blur)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths, tuning (model effort, priority)
@@ -33,8 +34,9 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
-  report/           problem reports, pure: trouble (detector), phrases, build (redacted report), duplicate,
-                    deliver, outbox (private queue), marker (crash on the last run); traits/issues.rs: IssueTracker
+  report/           problem reports, pure: trouble (detector), phrases, build (redacted report; paths: file paths
+                    and addresses cut down), log (shareable log lines), duplicate, deliver, outbox (private
+                    queue, backs off, gives up after 7 days), marker (crash on the last run); traits/issues.rs: IssueTracker
   store_file.rs     locked, atomic, hand-editable data files
   testing/          MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test;
                     platform.rs: MockLauncher, MockBackDesk, MockFileIndex (call logs LaunchCall, BackCall)

@@ -27,3 +27,9 @@
   is asked: a test that sends two requests after a failure must wait for the offer or use two sessions.
 - A fine-grained token always has Metadata read, so `GET /repos/{o}/{n}` (the privacy check) works
   with only Issues/Contents granted; wiremock tests mount it (`server()` in `tests/github.rs`).
+- The reporter's outbox flush first runs 8 s after start (`START_DELAY`): a session test that needs
+  it (the give-up notice) waits that long; `PATIENCE` is 10 s.
+- `common/mod.rs` is at the 400-line limit: put new report test seams in `tests/common/report.rs`
+  (`seed` for the outbox, `screen` for a hidden app on a `MockDesktop`).
+- `report::log::shareable` drops every INFO line not on its allowlist: when adding an INFO log line
+  that carries no user content and helps the helper, add its prefix to `SAFE_INFO`.

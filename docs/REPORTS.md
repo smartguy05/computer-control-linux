@@ -4,7 +4,10 @@ The assistant's user may not be able to describe a bug or use GitHub. With probl
 assistant notices when things keep going wrong, offers aloud to tell you ("That's gone wrong a few
 times. Should I let Anthony know so it can be fixed?"), and only on a clear spoken **yes** files an
 issue in your **private** GitHub repository. The user can also ask at any time: "report a problem",
-"send a bug report", "tell Anthony it's broken", "something is wrong, tell my grandson".
+"send a bug report", "report this", "tell Anthony it's broken", "tell Anthony about this",
+"something is wrong, tell my grandson", "it's gone wrong again, can you tell Anthony". Only those
+shapes, said on their own, count: "tell Anthony I'll be late" or "report on the news" are ordinary
+requests.
 
 Reports are **off by default**. Nothing is ever sent without the user's yes (or your own
 `cclinux report` command). What a report contains is listed in [PRIVACY.md](PRIVACY.md#problem-reports).
@@ -17,7 +20,10 @@ Reports are **off by default**. Nothing is ever sent without the user's yes (or 
    a public repository, then fails safe with a "not set up" notice instead of publishing his words).
 2. **Optional, for screenshots**: a second private repository, e.g. `you/grandpa-report-files`. The
    issues API cannot take pictures, so a picture is committed there (`reports/<date>/<id>.jpg`) and
-   linked from the issue. Leave `files_repo` empty and no picture is ever offered.
+   the issue links to its page in that repository (a plain link with the path; it opens for whoever
+   can see the private repository, never through an address carrying a token). Leave `files_repo`
+   empty and no picture is ever offered. The picture blurs every app marked as hidden, even one
+   the user allowed for a while.
 3. **Create a fine-grained personal access token** (GitHub › Settings › Developer settings ›
    Fine-grained tokens):
    - *Repository access*: only the report repository (and the files repository, if any).
@@ -42,7 +48,7 @@ Reports are **off by default**. Nothing is ever sent without the user's yes (or 
    reporter = "Grandpa"                      # title prefix and label
    reporter_email = ""                       # optional, put in the body
    helper_name = "Anthony"                   # "Should I let Anthony know?"; empty: "your helper"
-   max_per_day = 3                           # most offered or sent in a day (queued count too)
+   max_per_day = 3                           # most offered or sent in a day (queued today count too)
    ```
 6. **Check it**: `cclinux report --dry-run "testing the setup"` prints the report as it would be sent
    (nothing is sent, the token is not read). `cclinux report "testing the setup"` files a real one.
@@ -69,16 +75,24 @@ added as a comment on the open issue instead of a new one (matched by the labels
   another question (a spoken approval, a background step waiting for its yes, a fresh hand-off), a
   reminder or the stronger-model retry offer is waiting. The retry is always offered first. Never
   when reporting is not set up, and not again that session once GitHub refused the token.
-- A complaint is taken as one only when it is all that was said ("that didn't work"); "my printer
-  isn't working, can you help?" is an ordinary request, and an offer it makes due waits for its end.
-- After a "no" (or Stop): quiet for six hours. At most `max_per_day` offers and reports in 24 hours.
-  Both are kept across restarts (in the outbox's file).
-- The offer is said and shown; if it cannot be played or heard it becomes a card. The Stop key ends
-  it at once, with nothing sent.
+- A complaint is taken as one only when it is all that was said ("that didn't work", "it's stuck",
+  "nothing happened"); "my printer isn't working, can you help?" is an ordinary request, and an
+  offer it makes due waits for its end. Some complaints count only on their own: "nothing happened
+  in the news today" is no complaint.
+- After a "no" (or Stop): quiet for six hours. At most `max_per_day` offers and reports in 24 hours
+  (reports sent, and reports queued, in that day). Both are kept across restarts (in the outbox's
+  file).
+- The offer is said and shown; if it cannot be played or heard it becomes a card. The Stop key, or a
+  spoken "stop", ends it at once with nothing sent, also at the picture question (that counts as a
+  no); "no" to the picture sends the note alone.
 
 ## When it cannot send
 
 Offline, a GitHub error (5xx) or a rate limit (429, or a 403 that says so or gives `retry-after`):
 the report waits (redacted, in
-`~/.local/share/cclinux/reports/`, private files) and is tried again at start-up and every 15 minutes,
-oldest first, at most 5 times. The user hears "I couldn't reach the internet, so I'll send it later."
+`~/.local/share/cclinux/reports/`, private files) and is tried again at start-up, then 15 minutes
+after it was queued, then hourly, then every 6 hours once it has waited a day, oldest first. The user
+hears "I couldn't reach the internet, so I'll send it later." A report that still has not gone after
+**7 days** is given up: you get a notice on screen and a warning in the log. If he asks for a report
+while only unsent reports fill the day's limit, he hears that notes are waiting to be sent, never
+that you were told.

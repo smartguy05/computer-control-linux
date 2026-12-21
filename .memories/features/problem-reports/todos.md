@@ -11,3 +11,8 @@
       dry run never reads the token or calls GitHub); the check happens before the first real send.
 - [ ] Between a submit and its turn's `Started` event the reporter does not yet know a turn is
       coming (the flush loop or "didn't catch that" could offer in that gap; tiny window).
+- [ ] A failure's text can still quote the model's reply after repeated parse errors (`CoreError::Parse`
+      carries "… in {json}"): the "(Couldn't finish: …)" head goes in the report (paths and secrets
+      cut, the reply's words not). Consider a fixed wording for parse failures.
+- [ ] A WARN/ERROR log site that writes heard text or model output unquoted would reach a report;
+      only the two known ones are blocked (`WARN_WITH_CONTENT`). Keep new sites to `{:?}` or debug.

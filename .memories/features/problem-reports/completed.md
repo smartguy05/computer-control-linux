@@ -34,3 +34,8 @@
   `reported`; notice removed; unheard → no instead of card; picture no says WONT_DO; detector not
   recalled from the outbox. Not caught by a session test: `Consent::hold` returning no turn (the
   turn contract is tested at the floor/`VoiceConfirmer` level in `approve_voice.rs`).
+- 2026-12-21: plan owner's follow-up fixes: report pictures blur every sensitive app
+  (`Policy::strict`); file paths and addresses cut down (`report/paths.rs`); only shareable log
+  lines (`report/log.rs`); Stop at the picture question tested end to end; more natural phrases by
+  shape; outbox gives up by age (7 days), backs off, counts only the last day's queued reports and
+  says "waiting" rather than "told"; picture as a plain link with its path.
