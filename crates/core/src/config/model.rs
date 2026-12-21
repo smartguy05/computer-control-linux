@@ -331,6 +331,10 @@ pub struct Config {
     pub image: super::ImageConfig,
     pub privacy: super::PrivacyConfig,
     pub report: super::ReportConfig,
+    /// What reading the file found worth telling the user (a `profile` key
+    /// inside a table, which does nothing). Not a setting: never written.
+    #[serde(skip)]
+    pub warnings: Vec<String>,
 }
 
 #[cfg(test)]

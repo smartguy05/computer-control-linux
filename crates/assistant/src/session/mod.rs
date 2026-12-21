@@ -76,6 +76,10 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         command_rx: cmd_rx,
         requests: req_rx,
     } = channels;
+    // A `profile` inside a table does nothing (`config::parse`): say so once.
+    for w in &cfg.warnings {
+        tracing::warn!("config: {w}");
+    }
     let confirmer = Arc::new(approvals::cards(&cfg, &ui));
     // `voice.narrate_steps`: each unasked step waits for its announcement.
     let cues = cfg.voice.narrate_steps.then(|| {

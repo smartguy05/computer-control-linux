@@ -27,11 +27,32 @@ pub enum Profile {
 }
 
 impl Profile {
+    /// Every profile there is.
+    pub const ALL: [Profile; 1] = [Profile::EyesFree];
+
     /// How the config file names it (`"eyes_free"`).
     pub fn name(self) -> &'static str {
         match self {
             Self::EyesFree => "eyes_free",
         }
+    }
+
+    /// The profile a config file's `profile` value names, or an error that
+    /// lists the names there are.
+    fn named(value: &toml::Value) -> Result<Profile> {
+        Self::ALL
+            .into_iter()
+            .find(|p| value.as_str() == Some(p.name()))
+            .ok_or_else(|| {
+                let names: Vec<String> = Self::ALL
+                    .iter()
+                    .map(|p| format!("\"{}\"", p.name()))
+                    .collect();
+                CoreError::Config(format!(
+                    "profile = {value} is not a profile; the profiles are: {}",
+                    names.join(", ")
+                ))
+            })
     }
 }
 
@@ -78,17 +99,49 @@ high_contrast = true
 "#;
 
 /// Parse a config file's text: its `profile`'s defaults under the keys the
-/// text sets. Text without `profile` parses exactly as before.
+/// text sets. Text without `profile` parses exactly as before. An unknown
+/// profile name is an error; a `profile` key inside a table is ignored, as it
+/// always was, but becomes one of [`Config::warnings`].
 pub fn parse(text: &str) -> Result<Config> {
     let file: toml::Table = text.parse().map_err(config_error)?;
+    let mut warnings = Vec::new();
+    misplaced(&file, "", &mut warnings);
     let merged = match file.get("profile") {
         None => file,
-        Some(name) => {
-            let profile: Profile = name.clone().try_into().map_err(config_error)?;
-            under(defaults(profile), file)
-        }
+        Some(name) => under(defaults(Profile::named(name)?), file),
     };
-    toml::Value::Table(merged).try_into().map_err(config_error)
+    let mut config: Config = toml::Value::Table(merged)
+        .try_into()
+        .map_err(config_error)?;
+    config.warnings = warnings;
+    Ok(config)
+}
+
+/// A warning for each `profile` key below the top level of the file. TOML
+/// puts a line written after `[voice]` into that table, where it does nothing.
+fn misplaced(table: &toml::Table, path: &str, warnings: &mut Vec<String>) {
+    for (key, value) in table {
+        let here = if path.is_empty() {
+            key.clone()
+        } else {
+            format!("{path}.{key}")
+        };
+        if key == "profile" && !path.is_empty() {
+            warnings.push(format!(
+                "`profile` under [{path}] does nothing: put `profile = {value}` at the top \
+                 of the file, before any [section]"
+            ));
+        }
+        match value {
+            toml::Value::Table(t) => misplaced(t, &here, warnings),
+            toml::Value::Array(items) => {
+                for t in items.iter().filter_map(|v| v.as_table()) {
+                    misplaced(t, &here, warnings);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn config_error(e: impl std::fmt::Display) -> CoreError {
@@ -122,16 +175,21 @@ fn merge(base: &mut toml::Table, file: toml::Table) {
     }
 }
 
-/// What `<app> config` prints: the resolved settings as TOML, headed by a
-/// comment that says which profile is on (nothing about profiles when none is).
+/// What `<app> config --show` prints: the resolved settings as TOML, headed by
+/// a comment that says which profile is on (nothing about profiles when none
+/// is) and one for each of the file's [`Config::warnings`].
 pub fn describe(config: &Config) -> String {
     let body = toml::to_string_pretty(config).unwrap_or_default();
-    match config.profile {
-        None => body,
-        Some(p) => format!(
-            "# The {} profile is on: it supplies the values your file does not set.\n\
-             # These are the resolved settings.\n{body}",
-            p.name()
-        ),
+    let mut head = String::new();
+    for w in &config.warnings {
+        head.push_str(&format!("# Warning: {w}.\n"));
     }
+    if let Some(p) = config.profile {
+        head.push_str(&format!(
+            "# The {} profile is on: it supplies the values your file does not set.\n\
+             # These are the resolved settings.\n",
+            p.name()
+        ));
+    }
+    head + &body
 }

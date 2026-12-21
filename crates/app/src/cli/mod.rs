@@ -308,6 +308,11 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
         Command::Report { what, dry_run } => report::run(&cfg, &what.join(" "), dry_run),
         Command::Config { init, show } => {
             let path = config::config_path()?;
+            if !show {
+                for w in &cfg.warnings {
+                    eprintln!("warning: {w}");
+                }
+            }
             if show {
                 print!("{}", config::describe(&cfg));
             } else if init && !path.exists() {

@@ -65,6 +65,15 @@ pub async fn run(
     background: bool,
 ) -> anyhow::Result<()> {
     let mut r = Report { problems: 0 };
+    if !cfg.warnings.is_empty() {
+        println!("Config");
+        for w in &cfg.warnings {
+            r.warn(
+                w,
+                &format!("edit {}", cc_core::config::config_path()?.display()),
+            );
+        }
+    }
     println!("Session");
     let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
     r.check(
