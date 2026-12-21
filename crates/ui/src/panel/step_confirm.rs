@@ -127,6 +127,14 @@ impl ConfirmBar {
         self.refresh();
     }
 
+    /// The request `id` was answered another way (a spoken answer): take it
+    /// off the bar, so the next one shows.
+    pub fn dismiss(&self, id: ConfirmId) {
+        if withdraw(&mut self.queue.borrow_mut(), id) {
+            self.refresh();
+        }
+    }
+
     pub fn pending(&self) -> bool {
         !self.queue.borrow().is_empty()
     }
@@ -139,5 +147,32 @@ impl ConfirmBar {
             }
             None => self.root.set_reveal_child(false),
         }
+    }
+}
+
+/// Remove `id` from `queue`; whether it was there.
+fn withdraw(queue: &mut VecDeque<(ConfirmId, String)>, id: ConfirmId) -> bool {
+    let before = queue.len();
+    queue.retain(|(i, _)| *i != id);
+    queue.len() != before
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_withdrawn_request_leaves_the_queue_and_the_next_one_shows() {
+        let mut queue: VecDeque<(ConfirmId, String)> = [
+            (1, "Allow: click Send?".into()),
+            (2, "Allow: click Next?".into()),
+        ]
+        .into();
+        assert!(withdraw(&mut queue, 1));
+        assert_eq!(queue.front().map(|(i, _)| *i), Some(2));
+        assert!(!withdraw(&mut queue, 1), "already gone");
+        assert!(!withdraw(&mut queue, 7), "never there");
+        assert!(withdraw(&mut queue, 2));
+        assert!(queue.is_empty());
     }
 }

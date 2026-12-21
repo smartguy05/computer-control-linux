@@ -65,7 +65,9 @@ impl Panel {
             UiEvent::HandOff { title, summary, .. } => self
                 .transcript
                 .add(Kind::Assistant, &format!("[background] {title}: {summary}")),
-            UiEvent::DismissCard(_) | UiEvent::Privacy(_) => {}
+            // Answered another way (a spoken answer): take the card off the bar.
+            UiEvent::DismissCard(id) => self.confirm.dismiss(id),
+            UiEvent::Privacy(_) => {}
             UiEvent::Background(n) => {
                 if n > 0 {
                     self.status
