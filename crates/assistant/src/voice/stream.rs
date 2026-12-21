@@ -47,16 +47,26 @@ impl Voice {
     }
 }
 
+/// What [`synthesize`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Synthesized {
+    /// All the text received.
+    pub text: String,
+    /// Every piece was synthesized (false when the voice failed on any of it:
+    /// what played, if anything, was not the whole line).
+    pub whole: bool,
+}
+
 /// Synthesize the text arriving on `text` into `audio`, see the module docs.
-/// Returns all the text received.
 pub(super) async fn synthesize(
     tts: &dyn TextToSpeech,
     mut text: UnboundedReceiver<String>,
     audio: UnboundedSender<AudioClip>,
-) -> String {
+) -> Synthesized {
     let mut sentences = Sentences::new();
     let mut ready: Vec<String> = Vec::new();
     let mut heard = String::new();
+    let mut whole = true;
     let mut open = true;
     loop {
         // Wait for a whole sentence (or the end), then take whatever else is there.
@@ -88,12 +98,13 @@ pub(super) async fn synthesize(
         let batch = speakable(&std::mem::take(&mut ready).join(" "));
         if let Err(e) = tts.stream(&batch, audio.clone()).await {
             tracing::warn!("text to speech failed: {e}");
+            whole = false;
         }
         if !open {
             break;
         }
     }
-    heard
+    Synthesized { text: heard, whole }
 }
 
 #[cfg(test)]
@@ -131,7 +142,8 @@ mod tests {
         tx.send("One. Two! **Three**".to_string()).unwrap();
         drop(tx);
         let heard = synthesize(&tts, rx, audio).await;
-        assert_eq!(heard, "One. Two! **Three**");
+        assert_eq!(heard.text, "One. Two! **Three**");
+        assert!(heard.whole);
         assert_eq!(*tts.said.lock().unwrap(), ["One. Two! Three"]);
         assert!(clips.recv().await.is_some());
     }
@@ -154,7 +166,7 @@ mod tests {
             tx.send(piece.to_string()).unwrap();
         }
         drop(tx);
-        let heard = speaking.await.unwrap();
+        let heard = speaking.await.unwrap().text;
         assert_eq!(heard, "It is sunny. Highs of 21. Lows of 9. Bring a hat");
         assert_eq!(
             *tts.said.lock().unwrap(),
@@ -168,7 +180,44 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel::<String>();
         let (audio, _clips) = mpsc::unbounded_channel();
         drop(tx);
-        assert_eq!(synthesize(&tts, rx, audio).await, "");
+        let heard = synthesize(&tts, rx, audio).await;
+        assert_eq!(heard.text, "");
         assert!(tts.said.lock().unwrap().is_empty());
+    }
+
+    /// Says the first piece, then fails (a connection that drops mid-line).
+    #[derive(Default)]
+    struct Drops(Mutex<usize>);
+
+    #[async_trait]
+    impl TextToSpeech for Drops {
+        async fn synthesize(&self, _text: &str) -> cc_core::Result<AudioClip> {
+            let mut calls = self.0.lock().unwrap();
+            *calls += 1;
+            if *calls > 1 {
+                return Err(cc_core::CoreError::Audio("the connection dropped".into()));
+            }
+            Ok(AudioClip {
+                samples: vec![1; 8],
+                sample_rate: 16_000,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_voice_failing_part_of_the_way_is_not_the_whole_line() {
+        let tts = Arc::new(Drops::default());
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (audio, mut clips) = mpsc::unbounded_channel();
+        let speaking = {
+            let tts = tts.clone();
+            tokio::spawn(async move { synthesize(tts.as_ref(), rx, audio).await })
+        };
+        tx.send("I'm about to pay £20. ".to_string()).unwrap();
+        assert!(clips.recv().await.is_some(), "the first part played");
+        tx.send("Should I pay it?".to_string()).unwrap();
+        drop(tx);
+        let heard = speaking.await.unwrap();
+        assert!(!heard.whole, "the question was cut off: {heard:?}");
     }
 }

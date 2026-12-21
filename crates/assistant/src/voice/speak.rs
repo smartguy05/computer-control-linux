@@ -65,7 +65,8 @@ impl Voice {
     }
 
     /// [`speak_from`](Self::speak_from) whether or not replies are spoken; true
-    /// when the line played to its end (not interrupted, something played).
+    /// when the whole line played to its end (not interrupted, something
+    /// played, and the voice did not fail on any part of it).
     pub(super) async fn play_from(
         &self,
         text: tokio::sync::mpsc::UnboundedReceiver<String>,
@@ -125,7 +126,7 @@ impl Voice {
                 }
                 (heard, started)
             }
-            () = cancelled() => (String::new(), false),
+            () = cancelled() => (super::stream::Synthesized { text: String::new(), whole: false }, false),
         };
         self.talking.store(false, Ordering::SeqCst);
         if !current() {
@@ -133,13 +134,14 @@ impl Voice {
             return false;
         }
         if follow_up {
-            self.last_exchange.lock().unwrap().1 = cc_audio::tts::speakable(&heard);
+            self.last_exchange.lock().unwrap().1 = cc_audio::tts::speakable(&heard.text);
             self.open_follow_up();
         }
         if started {
             self.state(self.rest_state());
         }
-        started
+        // A line the voice failed on part of the way was not heard whole.
+        started && heard.whole
     }
 
     /// The hello at startup, naming the wake word. Written by `model` (a stock
