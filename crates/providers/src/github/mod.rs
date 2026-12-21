@@ -10,9 +10,17 @@
 //! `X-GitHub-Api-Version: 2022-11-28`, the app's user agent and the token in
 //! `Authorization: Bearer …` only. The token never appears in an error, a log
 //! line or `Debug`. Failures are `CoreError::Tracker` with a [`SendFailure`]:
-//! no connection → `Unreachable`; 5xx, 429, or 403 with
-//! `x-ratelimit-remaining: 0` → `Busy`; 401, other 403s and 404 → `NotSetUp`;
-//! other 4xx → `Rejected`. Nothing is retried here: the outbox does that.
+//! no connection → `Unreachable`; 5xx, 429, or a 403 that is a rate limit
+//! (`x-ratelimit-remaining: 0`, `retry-after`, or a message saying so) →
+//! `Busy`; 401, other 403s and 404 → `NotSetUp`; other 4xx → `Rejected`.
+//! Nothing is retried here: the outbox does that.
+//!
+//! **Private repositories only.** Before the first request to a repository,
+//! `GET /repos/{owner}/{repo}` must say `"private": true` (every fine-grained
+//! token can read a repository's metadata). Otherwise nothing is sent there:
+//! `NotSetUp`, "… is not private". A typo in `report.repo`, or a classic token
+//! that reaches the app's own public repository, can then never publish the
+//! user's words or a picture of the screen. A yes is kept for the session.
 
 mod request;
 
@@ -22,6 +30,7 @@ use cc_core::traits::{IssueRef, IssueTracker, NewIssue, SendFailure};
 use cc_core::{CoreError, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
+use std::sync::Mutex;
 
 /// The API root.
 pub const API: &str = "https://api.github.com";
@@ -41,6 +50,8 @@ pub struct GitHub {
     issues: String,
     /// The same for the screenshots' repository, and its `owner/name`.
     files: Option<(String, String)>,
+    /// Repository roots seen to be private.
+    private: Mutex<Vec<String>>,
 }
 
 impl GitHub {
@@ -70,7 +81,31 @@ impl GitHub {
             token,
             issues: format!("{base}/repos/{owner}/{name}"),
             files,
+            private: Mutex::new(Vec::new()),
         })
+    }
+
+    /// `Ok` only when the repository at `root` (`…/repos/{owner}/{name}`) is
+    /// private; asked once, and a yes kept.
+    async fn must_be_private(&self, root: &str) -> Result<()> {
+        if self.private.lock().unwrap().iter().any(|r| r == root) {
+            return Ok(());
+        }
+        let repo = self
+            .call(Method::GET, root, None, "look up the repository")
+            .await?;
+        if repo["private"].as_bool() != Some(true) {
+            let name = root.rsplit("/repos/").next().unwrap_or(root);
+            return Err(CoreError::Tracker(
+                SendFailure::NotSetUp,
+                format!(
+                    "the GitHub repository {name} is not private: nothing is sent to it \
+                     (docs/REPORTS.md)"
+                ),
+            ));
+        }
+        self.private.lock().unwrap().push(root.to_string());
+        Ok(())
     }
 
     async fn call(
@@ -145,6 +180,7 @@ fn issue_ref(v: &Value) -> Option<IssueRef> {
 #[async_trait]
 impl IssueTracker for GitHub {
     async fn find_open(&self, labels: &[String]) -> Result<Vec<IssueRef>> {
+        self.must_be_private(&self.issues).await?;
         let wanted: Vec<String> = labels.iter().map(|l| request::encode(l)).collect();
         let url = format!(
             "{}/issues?labels={}&state=open&sort=created&direction=desc&per_page=50",
@@ -159,6 +195,7 @@ impl IssueTracker for GitHub {
     }
 
     async fn file(&self, issue: &NewIssue) -> Result<IssueRef> {
+        self.must_be_private(&self.issues).await?;
         let labelled = self.ensure_labels(&issue.labels).await?;
         let mut body = json!({ "title": issue.title, "body": issue.body });
         if labelled {
@@ -177,6 +214,7 @@ impl IssueTracker for GitHub {
     }
 
     async fn comment(&self, number: u64, body: &str) -> Result<()> {
+        self.must_be_private(&self.issues).await?;
         let url = format!("{}/issues/{number}/comments", self.issues);
         self.call(
             Method::POST,
@@ -206,6 +244,7 @@ impl IssueTracker for GitHub {
                 format!("not a picture path: {path:?}"),
             ));
         }
+        self.must_be_private(root).await?;
         let url = format!("{root}/contents/{path}");
         let body = json!({
             "message": format!("Add a problem report's screenshot ({path})"),

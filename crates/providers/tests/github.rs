@@ -1,7 +1,7 @@
 //! The GitHub issue tracker against a local mock server (never the real API):
 //! each call's method, path, headers and body, label creation and its refusal,
-//! duplicates, screenshots, every failure kind, and that the token never
-//! appears in an error.
+//! duplicates, screenshots, and that the token never appears in an error
+//! (`github_setup.rs`: private repositories only, and every failure kind).
 
 use cc_core::CoreError;
 use cc_core::traits::{IssueTracker, NewIssue, SendFailure};
@@ -11,6 +11,23 @@ use wiremock::matchers::{body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const TOKEN: &str = "github_pat_11ABCDEFG0123456789_SuperSecretTokenValue42";
+
+/// A mock server where both repositories are private (checked before the
+/// first send).
+async fn server() -> MockServer {
+    let server = MockServer::start().await;
+    for repo in ["reports", "report-files"] {
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/helper/{repo}")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"full_name": format!("helper/{repo}"), "private": true})),
+            )
+            .mount(&server)
+            .await;
+    }
+    server
+}
 
 fn github(server: &MockServer) -> GitHub {
     GitHub::new(
@@ -85,7 +102,7 @@ async fn bodies(server: &MockServer, method_name: &str, p: &str) -> Vec<Value> {
 
 #[tokio::test]
 async fn filing_an_issue_sends_the_documented_headers_and_labels() {
-    let server = MockServer::start().await;
+    let server = server().await;
     labels_ok(&server).await;
     let agent = format!("cclinux/{}", env!("CARGO_PKG_VERSION"));
     Mock::given(method("POST"))
@@ -119,7 +136,7 @@ async fn filing_an_issue_sends_the_documented_headers_and_labels() {
 
 #[tokio::test]
 async fn when_labels_cannot_be_created_the_issue_is_filed_without_them() {
-    let server = MockServer::start().await;
+    let server = server().await;
     Mock::given(method("POST"))
         .and(path("/repos/helper/reports/labels"))
         .respond_with(
@@ -153,7 +170,7 @@ async fn when_labels_cannot_be_created_the_issue_is_filed_without_them() {
 
 #[tokio::test]
 async fn open_issues_are_found_by_labels_and_pull_requests_skipped() {
-    let server = MockServer::start().await;
+    let server = server().await;
     Mock::given(method("GET"))
         .and(path("/repos/helper/reports/issues"))
         .and(query_param("labels", "reporter: Grandpa,auto-report"))
@@ -192,7 +209,7 @@ async fn open_issues_are_found_by_labels_and_pull_requests_skipped() {
 
 #[tokio::test]
 async fn a_comment_goes_on_the_issue() {
-    let server = MockServer::start().await;
+    let server = server().await;
     Mock::given(method("POST"))
         .and(path("/repos/helper/reports/issues/5/comments"))
         .and(header("accept", "application/vnd.github+json"))
@@ -210,7 +227,7 @@ async fn a_comment_goes_on_the_issue() {
 
 #[tokio::test]
 async fn a_screenshot_is_committed_to_the_files_repository() {
-    let server = MockServer::start().await;
+    let server = server().await;
     let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
     Mock::given(method("PUT"))
         .and(path("/repos/helper/report-files/contents/reports/2026-12-21/r-9.jpg"))
@@ -268,65 +285,9 @@ async fn a_repository_that_is_not_owner_and_name_is_refused() {
     }
 }
 
-/// Every call fails with `status` (and `headers`): the failure kind each gives.
-async fn kind_of(status: u16, headers: &[(&str, &str)]) -> SendFailure {
-    let server = MockServer::start().await;
-    let mut response = ResponseTemplate::new(status)
-        .set_body_json(json!({"message": format!("Bad credentials for {TOKEN}")}));
-    for (k, v) in headers {
-        response = response.insert_header(*k, *v);
-    }
-    Mock::given(wiremock::matchers::any())
-        .respond_with(response)
-        .mount(&server)
-        .await;
-    let g = github(&server);
-    let errors = [
-        g.file(&issue()).await.unwrap_err(),
-        g.find_open(&["auto-report".to_string()]).await.unwrap_err(),
-        g.comment(5, "again").await.unwrap_err(),
-        g.attach("reports/x.jpg", &[1]).await.unwrap_err(),
-    ];
-    let kinds: Vec<SendFailure> = errors.iter().map(failure).collect();
-    for e in &errors {
-        let text = format!("{e} {e:?}");
-        assert!(!text.contains(TOKEN), "the token leaked: {text}");
-        assert!(
-            !text.contains("SuperSecret"),
-            "part of the token leaked: {text}"
-        );
-    }
-    assert!(kinds.iter().all(|k| *k == kinds[0]), "{status}: {kinds:?}");
-    kinds[0]
-}
-
-#[tokio::test]
-async fn a_bad_token_or_repository_is_not_set_up() {
-    assert_eq!(kind_of(401, &[]).await, SendFailure::NotSetUp);
-    assert_eq!(kind_of(404, &[]).await, SendFailure::NotSetUp);
-    assert_eq!(
-        kind_of(403, &[("x-ratelimit-remaining", "12")]).await,
-        SendFailure::NotSetUp
-    );
-}
-
-#[tokio::test]
-async fn server_errors_and_rate_limits_are_busy() {
-    assert_eq!(kind_of(500, &[]).await, SendFailure::Busy);
-    assert_eq!(kind_of(502, &[]).await, SendFailure::Busy);
-    assert_eq!(
-        kind_of(429, &[("retry-after", "60")]).await,
-        SendFailure::Busy
-    );
-    assert_eq!(
-        kind_of(403, &[("x-ratelimit-remaining", "0")]).await,
-        SendFailure::Busy
-    );
-}
-
 #[tokio::test]
 async fn a_refused_report_is_rejected() {
-    let server = MockServer::start().await;
+    let server = server().await;
     labels_ok(&server).await;
     Mock::given(method("POST"))
         .and(path("/repos/helper/reports/issues"))
@@ -368,7 +329,7 @@ async fn debug_never_shows_the_token() {
 
 #[tokio::test]
 async fn a_picture_already_stored_by_an_earlier_try_is_linked() {
-    let server = MockServer::start().await;
+    let server = server().await;
     Mock::given(method("PUT"))
         .and(path(
             "/repos/helper/report-files/contents/reports/2026-12-21/r-9.jpg",
