@@ -779,6 +779,8 @@ dependencies = [
  "rustpotter",
  "tokio",
  "tracing",
+ "tracing-subscriber",
+ "windows",
 ]
 
 [[package]]

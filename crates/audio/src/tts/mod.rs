@@ -1,10 +1,13 @@
-//! Text-to-speech engines. [`Fallback`] tries piper first, then espeak-ng.
+//! Text-to-speech engines. [`Fallback`] tries piper first, then the system voice
+//! ([`system_voice`]: espeak-ng, or OneCore on Windows).
 
 mod espeak;
+pub mod onecore;
 mod piper;
 mod sentences;
 
 pub use espeak::Espeak;
+pub use onecore::OneCore;
 pub use piper::Piper;
 pub use sentences::Sentences;
 
@@ -20,6 +23,28 @@ pub fn speakable(text: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The platform's last-resort voice, so callers build a [`Fallback`] without `cfg`:
+/// espeak-ng (`Espeak::default()`) everywhere but Windows, OneCore there.
+pub fn system_voice() -> Box<dyn TextToSpeech> {
+    #[cfg(windows)]
+    {
+        Box::new(OneCore::default())
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(Espeak::default())
+    }
+}
+
+/// What [`system_voice`] is, for `doctor` and logs.
+pub fn system_voice_name() -> &'static str {
+    if cfg!(windows) {
+        "Windows OneCore"
+    } else {
+        "espeak-ng"
+    }
 }
 
 /// Try engines in order until one works.
@@ -131,6 +156,33 @@ mod tests {
         let tts = Fallback(vec![Box::new(Failing)]);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert!(tts.stream("hi", tx).await.is_err());
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn the_system_voice_is_espeak_off_windows() {
+        assert_eq!(system_voice_name(), "espeak-ng");
+        let _voice: Box<dyn TextToSpeech> = system_voice();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_system_voice_is_onecore_on_windows() {
+        assert_eq!(system_voice_name(), "Windows OneCore");
+        let _voice: Box<dyn TextToSpeech> = system_voice();
+    }
+
+    /// A failing engine comes first, so only the system voice can answer. Windows
+    /// only: on Linux, `wav::read` of espeak-ng's streamed WAV (data length
+    /// 0x7FFFF000) is far too slow for a test.
+    #[tokio::test]
+    #[cfg(windows)]
+    #[ignore = "needs OneCore voices"]
+    async fn the_system_voice_can_end_a_fallback() {
+        let tts = Fallback(vec![Box::new(Failing), system_voice()]);
+        let clip = tts.synthesize("hello").await.unwrap();
+        assert!(!clip.samples.is_empty());
+        assert!(clip.sample_rate > 0);
     }
 
     #[test]
