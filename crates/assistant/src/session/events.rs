@@ -29,7 +29,8 @@ pub(super) async fn fan_out(
         waiting,
         cues,
     } = after;
-    // Step announcements that would pile up are dropped.
+    // The primary assistant's step announcements (the only ones, `Narrator`)
+    // that would pile up are dropped.
     let mut pacer = crate::narrate::steps::StepPacer::default();
     let mut turns = TurnLog::default();
     // The foreground request now running, for the retry offer.

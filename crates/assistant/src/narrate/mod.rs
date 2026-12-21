@@ -12,6 +12,8 @@
 //!   asks the user to say it another way.
 //! - Background tasks announce their start and any failure; the hand-off speaks
 //!   the end. Their steps stay quiet.
+//! - With `voice.narrate_steps`, each step of the primary (foreground)
+//!   assistant is announced; an extra assistant's steps are not.
 //!
 //! Single visible steps (open a tab, move a window) stay silent.
 
@@ -24,6 +26,9 @@ use cc_core::action::{Action, ActionKind};
 use cc_core::event::{AgentEvent, StepPlan, WorkerId};
 use cc_core::workers::{is_background, is_scheduled};
 use std::collections::{HashMap, HashSet};
+
+/// The foreground assistant, the only one whose steps are announced.
+const PRIMARY: WorkerId = 0;
 
 /// Longest search query read out, in words.
 const QUERY_WORDS: usize = 10;
@@ -113,7 +118,9 @@ impl Narrator {
     }
 
     fn planned(&mut self, worker: WorkerId, action: &Action, plan: StepPlan) -> Option<String> {
-        let steps = self.steps;
+        // Only the assistant he is waiting for: an extra one sharing the
+        // screen keeps its steps to itself (background ones never get here).
+        let steps = self.steps && worker == PRIMARY;
         let t = self.turns.entry(worker).or_default();
         if action.action == ActionKind::Tool {
             let name = action.name.clone().unwrap_or_default();

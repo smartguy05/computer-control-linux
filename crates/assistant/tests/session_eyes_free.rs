@@ -195,3 +195,34 @@ async fn without_narrate_steps_a_step_is_not_announced() {
     );
     s.quit().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_tasks_steps_are_never_announced() {
+    // It acts on the hidden back desk; its hand-off says how it went.
+    let (s, sounds) = heard(Setup {
+        replies: vec![CLICK, leak(reply(""))],
+        control: true,
+        back: true,
+        confirm: Some(ConfirmPolicy::Never),
+        tweak: Some(|c: &mut Config| c.voice.narrate_steps = true),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit(
+        "in the background, click the button".into(),
+    ));
+    s.agent("the background step planned", |e| {
+        matches!(e, AgentEvent::Planned { worker, .. } if cc_core::workers::is_background(*worker))
+    })
+    .await;
+    s.agent("the background step ran", |e| {
+        matches!(e, AgentEvent::Executed { worker, .. } if cc_core::workers::is_background(*worker))
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !sounds.lines().iter().any(|l| l.starts_with("Clicking")),
+        "{:?}",
+        sounds.lines()
+    );
+    s.quit().await;
+}

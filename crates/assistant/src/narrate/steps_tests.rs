@@ -209,6 +209,42 @@ fn background_steps_are_never_announced() {
 }
 
 #[test]
+fn only_the_primary_assistants_steps_are_announced() {
+    // An extra assistant shares the screen, but two voices narrating clicks
+    // at once would be noise: only the one he is waiting for is heard.
+    let mut n = Narrator::with_steps();
+    for worker in [1, cc_core::workers::MAX_WORKERS - 1] {
+        n.line(&AgentEvent::Started {
+            worker,
+            prompt: "x".into(),
+        });
+        let e = AgentEvent::Planned {
+            worker,
+            action: click("Click Reply"),
+            at: None,
+            plan: StepPlan::Runs,
+        };
+        assert_eq!(n.line(&e), None, "worker {worker}");
+        assert!(!n.was_step());
+    }
+    // The model's own `say` for an extra assistant is spoken as before.
+    let mut first = click("Click Reply");
+    first.say = Some("I'll reply to Sarah.".into());
+    let e = AgentEvent::Planned {
+        worker: 1,
+        action: first,
+        at: None,
+        plan: StepPlan::Runs,
+    };
+    assert_eq!(n.line(&e).as_deref(), Some("I'll reply to Sarah."));
+    n.line(&start());
+    assert_eq!(
+        n.line(&planned(click("Click Reply"))).as_deref(),
+        Some("Clicking Reply.")
+    );
+}
+
+#[test]
 fn a_fast_run_of_steps_does_not_pile_up() {
     let t0 = Instant::now();
     let ms = |n| t0 + Duration::from_millis(n);
