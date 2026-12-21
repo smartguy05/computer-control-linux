@@ -1,0 +1,80 @@
+//! What the voice makes heard, told to the session's [`Sounds`] (see
+//! `sound.rs`): the state tones through [`Voice::chime`], and each spoken line
+//! as it is handed to the speech queue.
+
+use super::{Sound, Sounds, Tone, Voice};
+use cc_audio::tones;
+use cc_core::config::VoiceMode;
+use cc_core::traits::AudioClip;
+use std::sync::Arc;
+
+/// The sound for each state.
+fn clip(tone: Tone) -> AudioClip {
+    match tone {
+        Tone::Listening => tones::listening(),
+        Tone::Heard => tones::heard(),
+        Tone::Working => tones::working(),
+        Tone::Waiting => tones::waiting(),
+        Tone::Done => tones::done(),
+        Tone::Failed => tones::failed(),
+        Tone::Stopped => tones::stopped(),
+    }
+}
+
+impl Voice {
+    /// Hear what the voice makes heard (`Parts::sounds`). Set once.
+    pub fn set_sounds(&self, sounds: Arc<dyn Sounds>) {
+        let _ = self.sounds.set(sounds);
+    }
+
+    /// A state tone at `voice.cue_volume`. None at all with `voice.cues`
+    /// off or a volume of 0 (the pill still shows the state).
+    pub(crate) fn chime(&self, tone: Tone) {
+        let volume = self.cfg.voice.cue_volume;
+        if !self.cfg.voice.cues || volume <= 0.0 || self.cfg.voice.mode == VoiceMode::Off {
+            return;
+        }
+        self.touch();
+        if let Some(sounds) = self.sounds.get() {
+            sounds.heard(Sound::Tone(tone));
+        }
+        if let Some(s) = &self.speaker {
+            s.play(&tones::scaled(clip(tone), volume));
+        }
+    }
+
+    /// Whether spoken lines are made heard at all (a speaker aside).
+    pub(super) fn says_lines(&self) -> bool {
+        self.cfg.voice.speak_replies && self.cfg.voice.mode != VoiceMode::Off
+    }
+
+    /// `text` is handed to the speech queue: tell the session's sounds, and
+    /// restart the "still working" wait.
+    pub(super) fn line_said(&self, text: &str) {
+        if text.trim().is_empty() || !self.says_lines() || self.live_active() {
+            return;
+        }
+        *self.last_line.lock().unwrap() = Some(tokio::time::Instant::now());
+        self.touch();
+        if let Some(sounds) = self.sounds.get() {
+            sounds.heard(Sound::Line(text.to_string()));
+        }
+    }
+
+    /// Something was said, heard or done now (the idle reminder's clock).
+    pub(crate) fn touch(&self) {
+        *self.activity.lock().unwrap() = tokio::time::Instant::now();
+    }
+
+    /// When a line was last handed to the voice.
+    pub(super) fn last_line_at(&self) -> Option<tokio::time::Instant> {
+        *self.last_line.lock().unwrap()
+    }
+
+    /// Whether the OS cancels echo for the speaker in use (`None` until the
+    /// microphone has been opened; always false on Linux). Nothing depends on
+    /// it yet: barge-in comes later.
+    pub fn os_echo_cancel(&self) -> Option<bool> {
+        self.echo_cancel.get().copied()
+    }
+}

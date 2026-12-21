@@ -33,7 +33,6 @@ impl Default for Patience {
 
 /// One foreground turn's "still working" timer.
 #[derive(Debug)]
-#[expect(dead_code, reason = "red phase: read once implemented")]
 pub struct StillWorking {
     patience: Patience,
     /// When the current silence began (the turn's start, or the last thing said).
@@ -44,29 +43,117 @@ pub struct StillWorking {
 impl StillWorking {
     /// A turn that started at `now`.
     pub fn new(patience: Patience, now: Instant) -> Self {
-        let _ = (patience, now);
-        todo!("StillWorking::new")
+        Self {
+            patience,
+            quiet_since: now,
+            said: false,
+        }
     }
 
     /// Something was said or played at `now` (a narration, a question, a tone
     /// does not count): the silence starts again.
     pub fn heard(&mut self, now: Instant) {
-        let _ = now;
-        todo!("StillWorking::heard")
+        self.quiet_since = now;
     }
 
     /// Whether to say [`STILL_WORKING`] at `now`. `quiet` is false while
     /// speech plays, a question is open, or the work is in the background:
     /// then it is never due. True at most once per wait; it restarts the wait.
     pub fn due(&mut self, now: Instant, quiet: bool) -> bool {
-        let _ = (now, quiet);
-        todo!("StillWorking::due")
+        if !quiet {
+            return false;
+        }
+        let wait = if self.said {
+            self.patience.every
+        } else {
+            self.patience.first
+        };
+        if now.saturating_duration_since(self.quiet_since) < wait {
+            return false;
+        }
+        self.said = true;
+        self.quiet_since = now;
+        true
+    }
+}
+
+/// How often [`watch`] looks at the clock.
+pub const TICK: Duration = Duration::from_millis(250);
+
+/// Run one turn's timer until dropped: `say` "Still working on it." when it is
+/// due. `last_line` is when a line was last handed to the voice (anything said
+/// restarts the wait); `quiet` is false over speech or a question.
+pub async fn watch<F: std::future::Future<Output = ()>>(
+    patience: Patience,
+    last_line: impl Fn() -> Option<Instant>,
+    quiet: impl Fn() -> bool,
+    say: impl Fn() -> F,
+) {
+    let mut timer = StillWorking::new(patience, Instant::now());
+    let mut seen = last_line();
+    loop {
+        tokio::time::sleep(TICK).await;
+        let latest = last_line();
+        if latest != seen {
+            if let Some(at) = latest {
+                timer.heard(at);
+            }
+            seen = latest;
+        }
+        if timer.due(Instant::now(), quiet()) {
+            say().await;
+            seen = last_line();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[tokio::test(start_paused = true)]
+    async fn the_watch_speaks_when_due_and_hears_what_was_said() {
+        let said = Arc::new(AtomicUsize::new(0));
+        let quiet = Arc::new(AtomicBool::new(true));
+        let line: Arc<Mutex<Option<Instant>>> = Arc::default();
+        let task = {
+            let (said, quiet, line) = (said.clone(), quiet.clone(), line.clone());
+            tokio::spawn(async move {
+                watch(
+                    Patience::default(),
+                    || *line.lock().unwrap(),
+                    || quiet.load(Ordering::SeqCst),
+                    || {
+                        said.fetch_add(1, Ordering::SeqCst);
+                        *line.lock().unwrap() = Some(Instant::now());
+                        async {}
+                    },
+                )
+                .await;
+            })
+        };
+        tokio::time::sleep(MS(5_000)).await;
+        // A narration at 5 s restarts the wait.
+        *line.lock().unwrap() = Some(Instant::now());
+        tokio::time::sleep(MS(5_000)).await;
+        assert_eq!(
+            said.load(Ordering::SeqCst),
+            0,
+            "only 5 s since the narration"
+        );
+        tokio::time::sleep(MS(1_500)).await;
+        assert_eq!(said.load(Ordering::SeqCst), 1);
+        // Over speech or a question: nothing.
+        quiet.store(false, Ordering::SeqCst);
+        tokio::time::sleep(MS(60_000)).await;
+        assert_eq!(said.load(Ordering::SeqCst), 1);
+        quiet.store(true, Ordering::SeqCst);
+        tokio::time::sleep(MS(500)).await;
+        assert_eq!(said.load(Ordering::SeqCst), 2, "20 s have long passed");
+        task.abort();
+    }
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
 

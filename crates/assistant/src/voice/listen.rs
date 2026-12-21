@@ -3,10 +3,10 @@
 use super::cue::PauseCue;
 use super::ears::Ears;
 use super::gate::{self, Decision};
-use super::{Task, Voice};
+use super::{Task, Tone, Voice};
 use crate::{UiEvent, VoiceState};
 use cc_audio::wake::{WakeDetector, enroll};
-use cc_audio::{MicHub, VadConfig, VadEvent, record_utterance_with, tones};
+use cc_audio::{MicHub, VadConfig, VadEvent, record_utterance_with};
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
@@ -35,7 +35,7 @@ impl Voice {
         };
         // Talk button or key: a soft tock says it is listening, so the user need not
         // look at the pill. It is quiet and short; whisper ignores it.
-        self.chime(tones::listening());
+        self.chime(Tone::Listening);
         self.command(
             &mut rx,
             Vec::new(),
@@ -71,7 +71,7 @@ impl Voice {
             let result = async {
                 let on_frame = |f: &[i16], e: VadEvent| {
                     if pause.as_mut().is_some_and(|p| p.push(f, e)) {
-                        self.chime(tones::listening());
+                        self.chime(Tone::Listening);
                     }
                 };
                 let mut clip = record_utterance_with(rx, vad, wait, on_frame).await?;
@@ -103,6 +103,8 @@ impl Voice {
                 }
             };
             if !gate::is_noise(&text) {
+                // The end of what they said was accepted.
+                self.chime(Tone::Heard);
                 self.last_exchange.lock().unwrap().0 = text.clone();
                 let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
                 coordinator.submit(&text);
@@ -248,7 +250,7 @@ impl Voice {
                         )
                         .await
                     {
-                        self.chime(tones::done());
+                        self.chime(Tone::Done);
                     }
                 }
                 Decision::FollowUp => {

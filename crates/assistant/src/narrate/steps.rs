@@ -16,7 +16,7 @@
 //! Under `control.pace = "guided"` the announcement plays during the pause
 //! before input; the step does not also wait for the speech.
 
-use cc_core::action::Action;
+use cc_core::action::{Action, ActionKind};
 use std::time::{Duration, Instant};
 
 /// Most words in an announcement.
@@ -27,8 +27,128 @@ pub const MIN_GAP: Duration = Duration::from_millis(1500);
 
 /// What to say before `action` runs, if it is an on-screen step.
 pub fn step_line(action: &Action) -> Option<String> {
-    let _ = action;
-    todo!("narrate::steps::step_line")
+    let message = action.message.as_deref().unwrap_or("");
+    let line = match action.action {
+        ActionKind::Click => described(message, "Clicking"),
+        // Never the text: it may be a message, a password or a secret.
+        ActionKind::Type => "Typing".to_string(),
+        ActionKind::Scroll => match action.pixels {
+            Some(p) if p < 0 => "Scrolling down".to_string(),
+            Some(p) if p > 0 => "Scrolling up".to_string(),
+            _ => "Scrolling".to_string(),
+        },
+        ActionKind::Key => described(message, "Pressing"),
+        ActionKind::Tool if action.name.as_deref() == Some("open_app") => {
+            let name = action
+                .args
+                .as_ref()
+                .and_then(|a| a["name"].as_str())
+                .map(|n| object(n, MAX_WORDS - 1))
+                .unwrap_or_default();
+            if name.is_empty() {
+                "Opening the app".to_string()
+            } else {
+                format!("Opening {name}")
+            }
+        }
+        _ => return None,
+    };
+    Some(format!("{line}."))
+}
+
+/// The verbs a step's message starts with, and how they are announced.
+const VERBS: &[(&str, &str)] = &[
+    ("click", "Clicking"),
+    ("double-click", "Double-clicking"),
+    ("tap", "Tapping"),
+    ("press", "Pressing"),
+    ("open", "Opening"),
+    ("close", "Closing"),
+    ("select", "Selecting"),
+    ("choose", "Choosing"),
+    ("pick", "Picking"),
+    ("check", "Checking"),
+    ("uncheck", "Unchecking"),
+    ("expand", "Expanding"),
+    ("go", "Going"),
+    ("switch", "Switching"),
+    ("focus", "Focusing"),
+    ("start", "Starting"),
+    ("play", "Playing"),
+    ("pause", "Pausing"),
+    ("search", "Searching"),
+];
+
+/// "Click the Send button." as "Clicking the Send button": the message's verb
+/// as an -ing word, then its object cut short. A message that does not start
+/// with a known verb is not read at all (`fallback` alone).
+fn described(message: &str, fallback: &str) -> String {
+    let safe = cc_core::memory::guard::redact(message);
+    let mut words = safe.split_whitespace();
+    let Some(first) = words.next() else {
+        return fallback.to_string();
+    };
+    let verb = first
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
+        .to_lowercase();
+    let ing = VERBS
+        .iter()
+        .find(|(v, _)| *v == verb)
+        .map(|(_, ing)| (*ing).to_string())
+        .or_else(|| {
+            // Already "Clicking …".
+            (verb.len() > 4 && verb.ends_with("ing")).then(|| capitalized(&verb))
+        });
+    let Some(ing) = ing else {
+        return fallback.to_string();
+    };
+    let rest: Vec<&str> = words.collect();
+    let what = object(&rest.join(" "), MAX_WORDS - 1);
+    if what.is_empty() {
+        ing
+    } else {
+        format!("{ing} {what}")
+    }
+}
+
+/// At most `max` words of `text`, without numbers that may be coordinates
+/// (and the "at" before them), quotes or a trailing full stop.
+fn object(text: &str, max: usize) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        let clean: String = word
+            .chars()
+            .filter(|c| !matches!(c, '\'' | '"' | '‘' | '’' | '“' | '”'))
+            .collect();
+        let bare = clean.trim_matches(|c: char| !c.is_alphanumeric());
+        if bare.is_empty() {
+            continue;
+        }
+        if bare.chars().any(|c| c.is_ascii_digit()) && bare.contains(['.', ',']) || is_number(bare)
+        {
+            if kept.last().is_some_and(|w| w.eq_ignore_ascii_case("at")) {
+                kept.pop();
+            }
+            continue;
+        }
+        kept.push(clean.trim_end_matches([',', ';', ':']).to_string());
+    }
+    kept.truncate(max);
+    kept.join(" ")
+        .trim_end_matches(['.', '!', '?', ',', ':', ';'])
+        .to_string()
+}
+
+fn is_number(word: &str) -> bool {
+    word.chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))
+}
+
+fn capitalized(word: &str) -> String {
+    let mut c = word.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 /// Drops announcements that would pile up.
@@ -46,8 +166,17 @@ impl StepPacer {
     /// Whether an announcement may be spoken at `now`; `speaking` is true while
     /// the voice is still saying something (the queue is behind).
     pub fn admit(&mut self, now: Instant, speaking: bool) -> bool {
-        let _ = (now, speaking, self.gap, self.last);
-        todo!("StepPacer::admit")
+        if speaking {
+            return false;
+        }
+        if self
+            .last
+            .is_some_and(|last| now.saturating_duration_since(last) < self.gap)
+        {
+            return false;
+        }
+        self.last = Some(now);
+        true
     }
 }
 

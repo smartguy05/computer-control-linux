@@ -115,11 +115,14 @@ pub enum Command {
         #[command(subcommand)]
         action: KeyAction,
     },
-    /// Show or create the config file.
+    /// Show or create the config file (CCLINUX_CONFIG names another one).
     Config {
         /// Write a config file with all defaults if none exists.
         #[arg(long)]
         init: bool,
+        /// Print the settings in effect (with a profile's defaults filled in).
+        #[arg(long)]
+        show: bool,
     },
 }
 
@@ -303,13 +306,21 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
         Command::Schedule { action } => stores::schedule(action),
         Command::Key { action } => keys::run(action),
         Command::Report { what, dry_run } => report::run(&cfg, &what.join(" "), dry_run),
-        Command::Config { init } => {
+        Command::Config { init, show } => {
             let path = config::config_path()?;
-            if init && !path.exists() {
+            if show {
+                print!("{}", config::describe(&cfg));
+            } else if init && !path.exists() {
                 config::save_to(&path, &cfg)?;
                 println!("wrote {}", path.display());
             } else {
                 println!("{}", path.display());
+                if let Some(profile) = cfg.profile {
+                    println!(
+                        "The {} profile is on: `cclinux config --show` prints the settings in effect.",
+                        profile.name()
+                    );
+                }
             }
             Ok(())
         }

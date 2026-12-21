@@ -52,6 +52,8 @@ pub struct Parts {
     /// The last run crashed (the binary's run marker said so): a problem
     /// report is offered once, when reports are on.
     pub crashed: bool,
+    /// Added to the user message of later requests ("shorter answers").
+    pub note: crate::note::RequestNote,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -190,14 +192,21 @@ impl Parts {
             about: crate::report::About::default(),
             reports: None,
             crashed: false,
+            note: crate::note::RequestNote::default(),
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })
     }
 
     fn context(&self) -> Option<Arc<dyn TurnContext>> {
-        let memory = self.memory.clone()?;
-        Some(Arc::new(memory))
+        let memory = self
+            .memory
+            .clone()
+            .map(|m| Arc::new(m) as Arc<dyn TurnContext>);
+        Some(Arc::new(crate::note::Noted {
+            inner: memory,
+            note: self.note.clone(),
+        }))
     }
 
     /// A fresh background agent on the back desk (`None` without one). Its risky

@@ -3,7 +3,7 @@
 use super::Voice;
 use crate::VoiceState;
 use cc_core::config::VoiceMode;
-use cc_core::traits::{AudioClip, ChatModel};
+use cc_core::traits::ChatModel;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -32,6 +32,17 @@ impl Voice {
         }
     }
 
+    /// Announce an on-screen step ("Clicking Reply.", `voice.narrate_steps`):
+    /// the same queue as replies, no follow-up window.
+    pub async fn announce(&self, text: &str) {
+        self.say(text, false).await;
+    }
+
+    /// Whether the voice is still saying something (announcements wait).
+    pub(crate) fn is_busy(&self) -> bool {
+        self.is_speaking()
+    }
+
     /// Whether replies are spoken at all.
     pub(super) fn speaks(&self) -> bool {
         self.speaker.is_some()
@@ -39,9 +50,13 @@ impl Voice {
             && self.cfg.voice.mode != VoiceMode::Off
     }
 
-    async fn say(&self, text: &str, follow_up: bool) {
+    pub(super) async fn say(&self, text: &str, follow_up: bool) {
         if text.trim().is_empty() {
             return;
+        }
+        self.line_said(text);
+        if follow_up {
+            self.remember_reply(text);
         }
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(text.to_string());
@@ -106,7 +121,13 @@ impl Voice {
                     self.state(VoiceState::Speaking);
                     started = true;
                 }
-                speaker.play(&clip);
+                let gain = self.gain();
+                if gain == 1.0 {
+                    speaker.play(&clip);
+                } else {
+                    // "Louder" / "quieter", within safe bounds (`adjust::GAIN_RANGE`).
+                    speaker.play(&cc_audio::tones::scaled(clip, gain));
+                }
             }
             started
         };
@@ -161,21 +182,11 @@ impl Voice {
         self.say(&line, false).await;
     }
 
-    /// A short cue at `voice.cue_volume` (0 = none; the pill still shows the state).
-    pub(super) fn chime(&self, clip: AudioClip) {
-        let volume = self.cfg.voice.cue_volume;
-        if let Some(s) = &self.speaker
-            && volume > 0.0
-        {
-            s.play(&cc_audio::tones::scaled(clip, volume));
-        }
-    }
-
     /// `<app> say --cue`: the listening tock, then the "didn't catch that" note.
     pub async fn preview_cues(&self) {
         let Some(speaker) = &self.speaker else { return };
-        for clip in [cc_audio::tones::listening(), cc_audio::tones::done()] {
-            self.chime(clip);
+        for tone in [super::Tone::Listening, super::Tone::Done] {
+            self.chime(tone);
             speaker.wait().await;
             tokio::time::sleep(Duration::from_millis(700)).await;
         }

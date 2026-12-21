@@ -10,10 +10,9 @@
 //! (`interpret` gives Stop). While the question plays the floor is not open:
 //! the wake word cuts it off as it cuts off any reply.
 
-use super::Voice;
+use super::{Tone, Voice};
 use crate::VoiceState;
 use crate::approve::{Heard, Played, listen_on};
-use cc_audio::tones;
 use cc_core::config::VoiceMode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -25,6 +24,9 @@ const ANSWER_MAX_MS: u32 = 10_000;
 /// How long the stopped cue waits, so the Stop key's path (which clears the
 /// speaker) has run first.
 const STOPPED_CUE_DELAY: Duration = Duration::from_millis(250);
+
+/// Stops asked for within this long are one stop (one tone).
+const STOPPED_ONCE: Duration = Duration::from_secs(2);
 
 /// Puts the voice state back to rest when listening ends or is dropped.
 struct AtRest<'a>(&'a Voice);
@@ -88,7 +90,7 @@ impl Voice {
         *self.follow_up_until.lock().unwrap() = None;
         let _rest = AtRest(self);
         self.state(VoiceState::Listening);
-        self.chime(tones::waiting());
+        self.chime(Tone::Waiting);
         let tone = async {
             if let Some(s) = &self.speaker {
                 s.wait().await;
@@ -112,11 +114,20 @@ impl Voice {
     }
 
     /// The `stopped` cue, just after the Stop key's path has cleared the speaker.
+    /// Once per stop: a spoken "stop" to a question plays it here and then
+    /// stops the turn the Stop key's way, which asks again.
     pub(crate) fn stopped_cue(self: &Arc<Self>) {
+        {
+            let mut last = self.last_stopped.lock().unwrap();
+            if last.is_some_and(|t| t.elapsed() < STOPPED_ONCE) {
+                return;
+            }
+            *last = Some(std::time::Instant::now());
+        }
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(STOPPED_CUE_DELAY).await;
-            me.chime(tones::stopped());
+            me.chime(Tone::Stopped);
         });
     }
 }

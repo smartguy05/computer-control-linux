@@ -18,8 +18,13 @@ pub enum Engine {
 
 /// The voices for `cfg`, in the order they are tried.
 pub fn plan(cfg: &Config, has_openai_key: bool) -> Vec<Engine> {
-    let _ = (cfg, has_openai_key);
-    todo!("voice::engines::plan")
+    let mut plan = Vec::with_capacity(3);
+    if cfg.voice.tts == cc_core::config::TtsEngine::OpenAi && has_openai_key {
+        plan.push(Engine::OpenAi);
+    }
+    plan.push(Engine::Piper);
+    plan.push(Engine::System);
+    plan
 }
 
 #[cfg(test)]

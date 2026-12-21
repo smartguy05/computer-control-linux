@@ -5,7 +5,8 @@
 //! heard, an answer to the one background step waiting for approval
 //! (`approve::background_reply`: the same rules as a spoken question, so a
 //! high-risk step needs "yes, pay it", asked once), "show me" and "stop the
-//! background task".
+//! background task", and the spoken adjustments ("talk slower", "say that
+//! again", `voice::adjust`), which never fire while a question is open.
 
 use super::retry::Taken;
 use crate::UiCommand;
@@ -92,6 +93,14 @@ pub(super) fn interceptor(
         if let Some(r) = &reporter
             && r.intercept(text)
         {
+            return true;
+        }
+        // "Talk slower", "say that again", "shorter answers": after every
+        // spoken question above, answered here without a model call.
+        if let Some(command) = crate::voice::voice_command(text)
+            && let Some(voice) = voice.upgrade()
+        {
+            voice.adjust(command);
             return true;
         }
         // "Snooze" / "done" answers the reminder just heard.

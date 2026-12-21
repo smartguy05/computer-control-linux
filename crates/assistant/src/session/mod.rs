@@ -78,6 +78,11 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
     } = channels;
     let confirmer = Arc::new(approvals::cards(&cfg, &ui));
     let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
+    if let Some(sounds) = parts.sounds.clone() {
+        voice.set_sounds(sounds);
+    }
+    // "Shorter answers" reaches every later request through it.
+    voice.set_request_note(parts.note.clone());
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
     let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &ui, &cmd_tx);
     let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();
@@ -177,6 +182,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         reporter.clone(),
     ));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
+    voice.start_idle_reminder();
     {
         let (voice, model) = (voice.clone(), parts.model.clone());
         tokio::spawn(async move { voice.greet(model).await });
@@ -245,6 +251,11 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
                 open: std::time::Duration::from_millis(cfg.voice.follow_up_ms.into()),
             }),
             reporter: reporter.clone(),
+            narrator: narrator(&cfg),
+            waiting: {
+                let cards = Arc::downgrade(&confirmer);
+                Arc::new(move || cards.upgrade().is_some_and(|c| c.foreground_waiting()))
+            },
         },
     ));
 
@@ -265,6 +276,16 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
     }
     .run(cmd_rx, req_rx)
     .await;
+}
+
+/// The narrator: with `voice.narrate_steps`, each on-screen step is announced
+/// too, except the ones the confirm policy asks about.
+fn narrator(cfg: &Config) -> crate::narrate::Narrator {
+    if cfg.voice.narrate_steps {
+        crate::narrate::Narrator::with_steps(cfg.control.confirm_policy())
+    } else {
+        crate::narrate::Narrator::default()
+    }
 }
 
 /// The problem reporter when `report.enabled`: its questions aloud when there

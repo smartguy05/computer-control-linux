@@ -6,8 +6,20 @@
 /// The start-up log line for whether the OS cancels echo for `output_device`
 /// (empty = the default speaker).
 pub fn startup_line(os_echo_cancel: bool, output_device: &str) -> String {
-    let _ = (os_echo_cancel, output_device);
-    todo!("voice::echo::startup_line")
+    let device = output_device.trim();
+    let speaker = if device.is_empty() {
+        "the default speaker".to_string()
+    } else {
+        format!("\"{device}\"")
+    };
+    if os_echo_cancel {
+        format!("The system's echo cancellation is on for {speaker}.")
+    } else {
+        format!(
+            "The system has no echo cancellation for {speaker}: \
+             the assistant's own voice may reach the microphone."
+        )
+    }
 }
 
 #[cfg(test)]

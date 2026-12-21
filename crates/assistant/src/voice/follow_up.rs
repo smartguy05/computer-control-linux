@@ -22,6 +22,11 @@ impl Voice {
         if self.speaks() && !reply.trim().is_empty() {
             self.speak(reply).await;
         } else {
+            // No speaker: the line is still what would have been said.
+            self.line_said(reply);
+            if !reply.trim().is_empty() {
+                self.remember_reply(reply);
+            }
             self.finish_quietly(reply).await;
         }
     }
@@ -122,6 +127,7 @@ impl Voice {
             }
         };
         tracing::info!("hands-free: follow-up");
+        self.chime(super::Tone::Heard);
         *self.follow_up_until.lock().unwrap() = None;
         self.state(self.rest_state());
         self.last_exchange.lock().unwrap().0 = text.clone();

@@ -85,6 +85,13 @@ impl UiConfirmer {
         pending.values().any(|p| is_background(p.worker))
     }
 
+    /// Whether a foreground step waits on its card ("still working" would be
+    /// wrong then: the user is being asked).
+    pub fn foreground_waiting(&self) -> bool {
+        let pending = self.pending.lock().unwrap();
+        pending.values().any(|p| !is_background(p.worker))
+    }
+
     /// [`only_background_review`](Self::only_background_review), with its step
     /// and the step before it (`None` for a question that is not about a step).
     pub fn only_background_step(&self) -> Option<(ConfirmId, Action, Option<Action>)> {

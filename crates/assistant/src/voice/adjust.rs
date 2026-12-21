@@ -27,8 +27,149 @@ pub enum VoiceCommand {
 
 /// The command `text` is, if it is one.
 pub fn voice_command(text: &str) -> Option<VoiceCommand> {
-    let _ = text;
-    todo!("voice_command")
+    let words = core_words(text);
+    let said = words.join(" ");
+    PHRASES
+        .iter()
+        .find(|(_, phrases)| phrases.contains(&said.as_str()))
+        .map(|(command, _)| *command)
+}
+
+/// The whole commands, after [`core_words`].
+const PHRASES: &[(VoiceCommand, &[&str])] = &[
+    (
+        VoiceCommand::Slower,
+        &[
+            "slower",
+            "talk slower",
+            "speak slower",
+            "slow down",
+            "more slowly",
+            "speak more slowly",
+            "talk more slowly",
+            "speak slowly",
+            "talk slowly",
+        ],
+    ),
+    (
+        VoiceCommand::Faster,
+        &[
+            "faster",
+            "talk faster",
+            "speak faster",
+            "quicker",
+            "speak quicker",
+            "talk quicker",
+            "speak more quickly",
+            "talk more quickly",
+            "speed up",
+        ],
+    ),
+    (
+        VoiceCommand::Louder,
+        &["louder", "speak up", "speak louder", "talk louder"],
+    ),
+    (
+        VoiceCommand::Quieter,
+        &[
+            "quieter",
+            "not so loud",
+            "too loud",
+            "speak quieter",
+            "talk quieter",
+            "speak more quietly",
+            "softer",
+            "speak softer",
+        ],
+    ),
+    (
+        VoiceCommand::Repeat,
+        &[
+            "say that again",
+            "say it again",
+            "repeat that",
+            "repeat it",
+            "repeat yourself",
+            "what did you say",
+            "pardon",
+            "come again",
+        ],
+    ),
+    (
+        VoiceCommand::Shorter,
+        &[
+            "shorter answers",
+            "shorter replies",
+            "keep it short",
+            "keep it brief",
+            "keep your answers short",
+            "be brief",
+        ],
+    ),
+];
+
+/// Polite openings dropped before matching ("could you …", "okay, …").
+const OPENINGS: &[&str] = &[
+    "could you",
+    "can you",
+    "would you",
+    "will you",
+    "please",
+    "okay",
+    "ok",
+    "oh",
+    "um",
+    "uh",
+];
+/// Polite endings dropped before matching ("…, please").
+const ENDINGS: &[&str] = &["please", "thanks", "thank you"];
+/// Softeners dropped anywhere ("a bit faster").
+const SOFTENERS: &[&str] = &["a bit", "a little", "a lot", "bit", "little", "even"];
+
+/// The folded words of `text`: lower case, punctuation gone, an address
+/// ("Juniper, …": one word before a comma) and polite words dropped.
+fn core_words(text: &str) -> Vec<String> {
+    let text = text.trim();
+    let text = match text.split_once(',') {
+        Some((first, rest)) if first.split_whitespace().count() == 1 => rest,
+        _ => text,
+    };
+    let mut words: Vec<String> = text
+        .split_whitespace()
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric() || *c == '\'')
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|w| !w.is_empty())
+        .collect();
+    let starts = |words: &[String], p: &str| {
+        let p: Vec<&str> = p.split(' ').collect();
+        words.len() >= p.len() && words.iter().zip(&p).all(|(w, p)| w == p)
+    };
+    while let Some(p) = OPENINGS.iter().find(|p| starts(&words, p)) {
+        words.drain(..p.split(' ').count());
+    }
+    while let Some(p) = ENDINGS.iter().find(|p| {
+        let n = p.split(' ').count();
+        words.len() >= n && starts(&words[words.len() - n..], p)
+    }) {
+        let n = p.split(' ').count();
+        words.truncate(words.len() - n);
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        match SOFTENERS.iter().find(|p| starts(&words[i..], p)) {
+            Some(p) => i += p.split(' ').count(),
+            None => {
+                out.push(words[i].clone());
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 /// One step of "slower" / "faster".
@@ -52,16 +193,73 @@ pub struct Tuning {
 impl Tuning {
     /// Starting from the config: `voice.speech_rate` (clamped), gain 1.0.
     pub fn new(rate: f32) -> Self {
-        let _ = rate;
-        todo!("Tuning::new")
+        Self {
+            rate: cc_core::traits::rate::clamp(rate),
+            gain: 1.0,
+            short: false,
+        }
     }
 
     /// Apply `command` and return what to say ("Okay, I'll speak more slowly.",
     /// or that it is already as slow as it goes). `None` for
     /// [`VoiceCommand::Repeat`], which changes nothing.
     pub fn apply(&mut self, command: VoiceCommand) -> Option<String> {
-        let _ = command;
-        todo!("Tuning::apply")
+        use cc_core::traits::RATE_RANGE;
+        let line = match command {
+            VoiceCommand::Slower => {
+                if step(&mut self.rate, -RATE_STEP, RATE_RANGE) {
+                    "Okay, I'll speak more slowly."
+                } else {
+                    "I'm already speaking as slowly as I can."
+                }
+            }
+            VoiceCommand::Faster => {
+                if step(&mut self.rate, RATE_STEP, RATE_RANGE) {
+                    "Okay, I'll speak a little faster."
+                } else {
+                    "I'm already speaking as fast as I can."
+                }
+            }
+            VoiceCommand::Louder => {
+                if step(&mut self.gain, GAIN_STEP, GAIN_RANGE) {
+                    "Okay, a little louder."
+                } else {
+                    "I'm already as loud as I can safely be."
+                }
+            }
+            VoiceCommand::Quieter => {
+                if step(&mut self.gain, -GAIN_STEP, GAIN_RANGE) {
+                    "Okay, a little quieter."
+                } else {
+                    "I'm already as quiet as I go."
+                }
+            }
+            VoiceCommand::Repeat => return None,
+            VoiceCommand::Shorter => {
+                self.short = true;
+                "Okay, I'll keep my answers short."
+            }
+        };
+        Some(line.to_string())
+    }
+}
+
+/// Move `value` by `by` within `range`, rounded to hundredths. False when it
+/// was already at that end.
+fn step(value: &mut f32, by: f32, range: (f32, f32)) -> bool {
+    let next = (((*value + by) * 100.0).round() / 100.0).clamp(range.0, range.1);
+    if (next - *value).abs() < 1e-6 {
+        return false;
+    }
+    *value = next;
+    true
+}
+
+impl Tuning {
+    /// The line added to the user message of later requests, if any.
+    pub fn request_note(&self) -> Option<&'static str> {
+        self.short
+            .then_some("(The user asked for short answers: answer in one or two sentences.)")
     }
 }
 

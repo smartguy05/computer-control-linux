@@ -4,7 +4,7 @@
 use crate::UiEvent;
 use crate::background::Hub;
 use crate::memory::{Learner, TurnLog};
-use crate::voice::Voice;
+use crate::voice::{Patience, Tone, Voice};
 use cc_core::AgentEvent;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -20,14 +20,26 @@ pub(super) async fn fan_out(
     announce: bool,
     after: After,
 ) {
-    let After { retry, reporter } = after;
-    let mut narrator = crate::narrate::Narrator::default();
+    let After {
+        retry,
+        reporter,
+        mut narrator,
+        waiting,
+    } = after;
+    // Step announcements that would pile up are dropped.
+    let mut pacer = crate::narrate::steps::StepPacer::default();
     let mut turns = TurnLog::default();
     // The foreground request now running, for the retry offer.
     let mut request = String::new();
     while let Some(event) = events_rx.recv().await {
-        if let AgentEvent::Started { worker: 0, prompt } = &event {
-            request.clone_from(prompt);
+        match &event {
+            AgentEvent::Started { worker: 0, prompt } => {
+                request.clone_from(prompt);
+                // The working tone (once), and "Still working on it." later.
+                voice.turn_started(Patience::default(), waiting.clone());
+            }
+            AgentEvent::Finished { worker: 0 } => voice.turn_ended(),
+            _ => {}
         }
         // A foreground request that did not finish says so (and may offer a retry
         // on the stronger model). Spoken as a reply: a plain "yes" works after it.
@@ -36,6 +48,8 @@ pub(super) async fn fan_out(
                 && r.offer.make(&request, &error_text(&event), r.open)
         });
         if let Some(line) = crate::narrate::failure::line(&event, offered) {
+            // The tone first, then the words (never in place of them).
+            voice.chime(Tone::Failed);
             let voice = voice.clone();
             tokio::spawn(async move { voice.finish(&line).await });
         }
@@ -65,7 +79,11 @@ pub(super) async fn fan_out(
             && !quiet
         {
             let voice = voice.clone();
-            tokio::spawn(async move { voice.narrate(&line).await });
+            if !narrator.was_step() {
+                tokio::spawn(async move { voice.narrate(&line).await });
+            } else if pacer.admit(std::time::Instant::now(), voice.is_busy()) {
+                tokio::spawn(async move { voice.announce(&line).await });
+            }
         }
         // A foreground answer is spoken as the model writes it; its `Reply`
         // then only ends that line.
@@ -80,7 +98,12 @@ pub(super) async fn fan_out(
         }
         if let AgentEvent::Reply { text, .. } = &event
             && !quiet
-            && !voice.end_stream()
+            && voice.end_stream()
+        {
+            // Spoken as it streamed: it finishes by itself.
+            voice.reply_streamed(text);
+        } else if let AgentEvent::Reply { text, .. } = &event
+            && !quiet
         {
             let (voice, text) = (voice.clone(), text.clone());
             // Only what the user is waiting for keeps the microphone open
@@ -100,10 +123,15 @@ pub(super) async fn fan_out(
     }
 }
 
-/// What follows a turn's end: the retry offer, then the problem reporter.
+/// What follows a turn's end (the retry offer, then the problem reporter), and
+/// what is said while it runs.
 pub(super) struct After {
     pub retry: Option<Retry>,
     pub reporter: Option<Arc<crate::report::Reporter>>,
+    /// Narrates out-of-sight work, and the steps with `voice.narrate_steps`.
+    pub narrator: crate::narrate::Narrator,
+    /// A foreground step waits on its card (no "still working" then).
+    pub waiting: crate::voice::Waiting,
 }
 
 /// The retry offer after a request runs out of steps, and how long it stays open.

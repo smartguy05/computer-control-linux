@@ -19,13 +19,17 @@ mod listen;
 mod live;
 pub mod sound;
 mod speak;
+mod state;
 pub mod still;
 mod stream;
+mod tune;
 mod turn;
+mod working;
 
 pub use adjust::{Tuning, VoiceCommand, voice_command};
 pub use sound::{RecordingSounds, Sound, Sounds, Tone};
 pub use still::{Patience, STILL_WORKING, StillWorking};
+pub use working::Waiting;
 
 use crate::Parts;
 use crate::approve::Floor;
@@ -34,11 +38,11 @@ use crate::{UiEvent, VoiceState};
 use cc_audio::MicHub;
 use cc_audio::Speaker;
 use cc_audio::stt::WhisperCli;
-use cc_audio::tts::{Espeak, Fallback, Piper};
+use cc_audio::tts::{Fallback, Piper};
 use cc_core::AgentEvent;
 use cc_core::config::{Config, ProviderKind, TtsEngine, VoiceMode, expand_home};
 use cc_core::session::Confirmer;
-use cc_core::traits::{Judge, SpeechToText, TextToSpeech};
+use cc_core::traits::{Judge, SpeechRate, SpeechToText, TextToSpeech};
 use cc_core::workers::Coordinator;
 use cc_providers::openai::Decisions;
 use cc_providers::realtime::openai::RealtimeTts;
@@ -94,51 +98,88 @@ pub struct Voice {
     /// Whether a spoken approval is asking or has the microphone, and its
     /// Stop (`approve::Floor`).
     floor: Floor,
+    /// Told every line and tone made heard (`Parts::sounds`; tests).
+    sounds: OnceLock<Arc<dyn Sounds>>,
+    /// `voice.speech_rate`, shared with every engine ("talk slower").
+    rate: SpeechRate,
+    /// The session's spoken adjustments (rate, gain, short answers).
+    tuning: Mutex<Tuning>,
+    /// The last reply spoken, for "say that again".
+    last_reply: Mutex<String>,
+    /// When a line was last handed to the voice (the "still working" wait).
+    last_line: Mutex<Option<tokio::time::Instant>>,
+    /// When anything was last said, heard or done (the idle reminder).
+    activity: Mutex<tokio::time::Instant>,
+    /// The foreground turn's "still working" timer.
+    working: Mutex<Option<JoinHandle<()>>>,
+    /// Whether the OS cancels echo for the speaker in use, once the
+    /// microphone is open (always false on Linux).
+    echo_cancel: OnceLock<bool>,
+    /// Where "shorter answers" is noted for later requests (`Parts::note`).
+    note: OnceLock<crate::note::RequestNote>,
+    /// When the stopped tone was last asked for (once per stop).
+    last_stopped: Mutex<Option<Instant>>,
 }
 
-/// Reply voices in preference order: OpenAI (if chosen and a key exists), piper, espeak.
-fn tts_engines(cfg: &Config, secrets: &dyn Secrets) -> Vec<Box<dyn TextToSpeech>> {
-    let mut engines: Vec<Box<dyn TextToSpeech>> = Vec::new();
-    if cfg.voice.tts == TtsEngine::OpenAi {
-        match secrets.get(ProviderKind::OpenAi) {
-            Some(key) => {
-                let voice = (!cfg.voice.tts_voice.is_empty()).then(|| cfg.voice.tts_voice.clone());
-                engines.push(Box::new(RealtimeTts::new(
-                    key,
-                    None,
-                    voice,
-                    &cfg.voice.tts_style,
-                )));
-            }
-            None => tracing::warn!(
-                "voice.tts = openai needs `{}`; using piper",
-                cc_core::app::current().command("key set openai")
-            ),
-        }
-    }
-    engines.push(Box::new(Piper {
-        bin: cfg.voice.piper_bin.clone(),
-        voice: expand_home(&cfg.voice.piper_voice),
-        rate: cc_core::traits::SpeechRate::default(),
-    }));
-    engines.push(Box::new(Espeak::default()));
-    engines
-}
-
-/// The turn check, when it is on and an OpenAI key exists.
-fn turn_judge(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Judge>> {
-    if cfg.voice.turn_check == cc_core::config::TurnCheck::Off {
-        return None;
-    }
-    let Some(key) = secrets.get(ProviderKind::OpenAi) else {
+/// Reply voices in preference order ([`engines::plan`]): OpenAI (if chosen
+/// and a key exists), piper, then the system voice (espeak-ng; OneCore on
+/// Windows). Each follows the shared `rate`.
+fn tts_engines(
+    cfg: &Config,
+    secrets: &dyn Secrets,
+    rate: &SpeechRate,
+) -> Vec<Box<dyn TextToSpeech>> {
+    let key = secrets.get(ProviderKind::OpenAi);
+    if cfg.voice.tts == TtsEngine::OpenAi && key.is_none() {
         tracing::warn!(
-            "voice.turn_check needs `{}`; pauses end commands",
+            "voice.tts = openai needs `{}`; using piper",
             cc_core::app::current().command("key set openai")
         );
+    }
+    engines::plan(cfg, key.is_some())
+        .into_iter()
+        .map(|engine| -> Box<dyn TextToSpeech> {
+            match engine {
+                engines::Engine::OpenAi => {
+                    let voice =
+                        (!cfg.voice.tts_voice.is_empty()).then(|| cfg.voice.tts_voice.clone());
+                    Box::new(
+                        RealtimeTts::new(
+                            key.clone().unwrap_or_default(),
+                            None,
+                            voice,
+                            &cfg.voice.tts_style,
+                        )
+                        .with_rate(rate.clone()),
+                    )
+                }
+                engines::Engine::Piper => Box::new(Piper {
+                    bin: cfg.voice.piper_bin.clone(),
+                    voice: expand_home(&cfg.voice.piper_voice),
+                    rate: rate.clone(),
+                }),
+                engines::Engine::System => cc_audio::tts::system_voice_at(rate),
+            }
+        })
+        .collect()
+}
+
+/// The turn check, when it is on and an OpenAI key exists. `"if_key"` (the
+/// eyes-free profile) is quietly off without a key; `true` warns.
+fn turn_judge(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Judge>> {
+    use cc_core::config::TurnCheck;
+    let key = secrets.get(ProviderKind::OpenAi);
+    if !cfg.voice.turn_check.wanted(key.is_some()) {
+        if cfg.voice.turn_check == TurnCheck::On {
+            tracing::warn!(
+                "voice.turn_check needs `{}`; pauses end commands",
+                cc_core::app::current().command("key set openai")
+            );
+        }
         return None;
-    };
+    }
     let model = ProviderKind::OpenAi.default_decision_model()?.to_string();
-    Some(Arc::new(Decisions::new(key, model, None)))
+    Some(Arc::new(Decisions::new(key?, model, None)))
 }
 
 impl Voice {
@@ -166,6 +207,7 @@ impl Voice {
             )
             .with_prompt(wake_phrase.clone()),
         );
+        let rate = SpeechRate::new(cfg.voice.speech_rate);
         Arc::new(Self {
             cfg: cfg.clone(),
             ui,
@@ -177,7 +219,7 @@ impl Voice {
                     expand_home(&cfg.voice.whisper_model),
                 )) as Arc<dyn SpeechToText>
             }),
-            tts: Arc::new(Fallback(tts_engines(cfg, secrets.as_ref()))),
+            tts: Arc::new(Fallback(tts_engines(cfg, secrets.as_ref(), &rate))),
             judge: turn_judge(cfg, secrets.as_ref()),
             task: Mutex::new(Task::Idle),
             hub: Mutex::new(None),
@@ -194,6 +236,16 @@ impl Voice {
             on_not_caught: OnceLock::new(),
             secrets,
             floor: Floor::new(),
+            sounds: OnceLock::new(),
+            tuning: Mutex::new(Tuning::new(rate.get())),
+            rate,
+            last_reply: Mutex::new(String::new()),
+            last_line: Mutex::new(None),
+            activity: Mutex::new(tokio::time::Instant::now()),
+            working: Mutex::new(None),
+            echo_cancel: OnceLock::new(),
+            last_stopped: Mutex::new(None),
+            note: OnceLock::new(),
         })
     }
 
@@ -258,6 +310,11 @@ impl Voice {
             return Ok(h.clone());
         }
         let h = MicHub::start(&self.cfg.voice.input_device, cc_audio::stt::whisper::RATE)?;
+        let output = &self.cfg.voice.output_device;
+        let cancels = h.os_echo_cancel_for(output);
+        if self.echo_cancel.set(cancels).is_ok() {
+            tracing::info!("{}", echo::startup_line(cancels, output));
+        }
         *hub = Some(h.clone());
         Ok(h)
     }

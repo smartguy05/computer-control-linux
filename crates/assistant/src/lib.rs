@@ -16,6 +16,7 @@ pub mod host;
 pub mod memory;
 mod messages;
 pub mod narrate;
+pub mod note;
 pub mod overlay;
 pub mod peek;
 pub mod privacy;

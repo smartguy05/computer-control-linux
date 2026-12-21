@@ -39,6 +39,13 @@ impl Voice {
         self.streaming.lock().unwrap().take().is_some()
     }
 
+    /// The reply that was spoken as it streamed, whole (for the session's
+    /// sounds and "say that again").
+    pub fn reply_streamed(&self, text: &str) {
+        self.line_said(text);
+        self.remember_reply(text);
+    }
+
     /// What was streamed is not the answer after all: stop saying it.
     pub fn reply_abandoned(&self) {
         if self.streaming.lock().unwrap().take().is_some() {

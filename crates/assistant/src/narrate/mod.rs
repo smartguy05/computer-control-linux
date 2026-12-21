@@ -35,6 +35,8 @@ struct TurnState {
     tools: HashSet<String>,
     said: bool,
     acted: bool,
+    /// The step before, for deciding which steps are asked about.
+    previous: Option<Action>,
 }
 
 /// Remembers each worker's turn, so lines are not repeated.
@@ -43,20 +45,30 @@ pub struct Narrator {
     turns: HashMap<WorkerId, TurnState>,
     /// `voice.narrate_steps`: announce on-screen steps, except the ones asked
     /// about under this policy (see [`steps`]).
-    #[expect(dead_code, reason = "red phase: read once implemented")]
     steps: Option<cc_core::config::ConfirmPolicy>,
+    /// The last line returned was a step announcement (paced by the caller).
+    announced: bool,
 }
 
 impl Narrator {
     /// A narrator that also announces each on-screen step before it runs
     /// (`voice.narrate_steps`), except steps `policy` asks about anyway.
     pub fn with_steps(policy: cc_core::config::ConfirmPolicy) -> Self {
-        let _ = policy;
-        todo!("Narrator::with_steps")
+        Self {
+            steps: Some(policy),
+            ..Self::default()
+        }
+    }
+
+    /// Whether the last line [`line`](Self::line) gave was a step announcement
+    /// ([`steps::StepPacer`] may drop it when speech is behind).
+    pub fn was_step(&self) -> bool {
+        self.announced
     }
 
     /// The line to speak for `event`, if any.
     pub fn line(&mut self, event: &AgentEvent) -> Option<String> {
+        self.announced = false;
         let worker = event.worker();
         match event {
             AgentEvent::Started { .. } => {
@@ -102,12 +114,18 @@ impl Narrator {
     }
 
     fn planned(&mut self, worker: WorkerId, action: &Action) -> Option<String> {
+        let steps = self.steps;
         let t = self.turns.entry(worker).or_default();
+        let previous = t.previous.replace(action.clone());
         if action.action == ActionKind::Tool {
             let name = action.name.clone().unwrap_or_default();
             let line = match &action.say {
                 Some(say) => Some(say.clone()),
-                None => tool_line(&name, action.args.as_ref()),
+                None => tool_line(&name, action.args.as_ref()).or_else(|| {
+                    let line = steps.and_then(|_| steps::step_line(action));
+                    self.announced = line.is_some();
+                    line
+                }),
             }?;
             if !t.tools.insert(name) {
                 return None;
@@ -122,10 +140,35 @@ impl Narrator {
         match &action.say {
             Some(say) if !t.said => {
                 t.said = true;
-                Some(say.clone())
+                return Some(say.clone());
             }
-            _ => None,
+            _ => {}
         }
+        // `narrate_steps`: announce it, unless the question will say it.
+        let policy = steps?;
+        if asked(policy, action, previous.as_ref()) {
+            return None;
+        }
+        let line = steps::step_line(action)?;
+        t.said = true;
+        self.announced = true;
+        Some(line)
+    }
+}
+
+/// Whether `policy` asks about `action` before it runs (the agent loop's rule
+/// in `cc_core::session::input`): every input step under `every`, the
+/// reviewed and high-risk ones under `risky`.
+fn asked(
+    policy: cc_core::config::ConfirmPolicy,
+    action: &Action,
+    previous: Option<&Action>,
+) -> bool {
+    use cc_core::config::ConfirmPolicy;
+    match policy {
+        ConfirmPolicy::Every => action.action.needs_input(),
+        ConfirmPolicy::Risky => cc_core::action::risk::risky_review(action, previous).is_some(),
+        ConfirmPolicy::Never => false,
     }
 }
 

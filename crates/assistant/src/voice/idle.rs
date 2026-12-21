@@ -9,13 +9,24 @@ use tokio::time::Instant;
 /// The reminder for the enrolled wake phrase. `None` without one (hands-free
 /// off): there is nothing to remind of.
 pub fn reminder(phrase: Option<&str>) -> Option<String> {
-    let _ = phrase;
-    todo!("idle::reminder")
+    let phrase = phrase?.trim();
+    if phrase.is_empty() {
+        return None;
+    }
+    let name: Vec<String> = phrase
+        .split_whitespace()
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    Some(format!("Say '{}' when you need me.", name.join(" ")))
 }
 
 /// When the reminder is due.
 #[derive(Debug)]
-#[expect(dead_code, reason = "red phase: read once implemented")]
 pub struct IdleReminder {
     after: Option<Duration>,
     last: Instant,
@@ -24,20 +35,26 @@ pub struct IdleReminder {
 impl IdleReminder {
     /// From `voice.idle_reminder_minutes` (0 = never), counting from `now`.
     pub fn new(minutes: u32, now: Instant) -> Self {
-        let _ = (minutes, now);
-        todo!("IdleReminder::new")
+        Self {
+            after: (minutes > 0).then(|| Duration::from_secs(u64::from(minutes) * 60)),
+            last: now,
+        }
     }
 
     /// Something was said or done at `now` (by the user or the assistant).
     pub fn activity(&mut self, now: Instant) {
-        let _ = now;
-        todo!("IdleReminder::activity")
+        self.last = now;
     }
 
     /// Whether to remind at `now`; it counts as activity when it is.
     pub fn due(&mut self, now: Instant) -> bool {
-        let _ = now;
-        todo!("IdleReminder::due")
+        match self.after {
+            Some(after) if now.saturating_duration_since(self.last) >= after => {
+                self.last = now;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
