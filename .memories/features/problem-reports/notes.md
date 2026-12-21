@@ -51,6 +51,10 @@ Phase G, test-first (2026-12-21). The tests define the API; the implementer fill
   `Reporter::intercept` after the retry offer's answer and before reminders; `Taken::Declined` calls
   `retry_declined`. A retried turn is recognised by `retry::RETRY_NOTE` in its prompt.
 - Direct requests also respect the daily cap ("I've already told … today").
+- Review fixes (2026-12-21): `Moment { asking, turn, reminder, retry_open, reports_today }`;
+  `Elsewhere { reminder, retry_open, question }`; `Consent::{hold, ask -> Said}`; `exchange.rs`
+  holds `run`; offers only with a sender and before any NotSetUp (`told`); `Remembered` in the
+  outbox; `offer_question(helper, Reason)`.
 - Real tracker: `cc_providers::github::GitHub` with `Secrets::named("github")`; outbox in
   `config::data_dir()/reports`; flushed 8 s after start and every 15 minutes.
 - crates/app: marker `data_dir()/run-marker`, only with reports on (no behaviour change otherwise).

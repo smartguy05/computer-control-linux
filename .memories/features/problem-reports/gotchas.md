@@ -19,3 +19,11 @@
   failed); background turns otherwise never count.
 - `cclinux report --dry-run` must not read the keyring (the CLI test runs with temp XDG folders but
   the real session bus), so it checks the setup with `has_token = true`.
+- The coordinator clears its running flag only after `run_turn` returns, i.e. after `Finished` was
+  sent: the reporter tracks running foreground turns from the events itself (`follow.rs`), or the
+  offer after a turn's end would see the turn still running.
+- `ScriptedHearing::held` keeps `listen` waiting: use it to test the Stop key during a question.
+- After a turn that leaves an offer due, the next submit is held back by the floor while the offer
+  is asked: a test that sends two requests after a failure must wait for the offer or use two sessions.
+- A fine-grained token always has Metadata read, so `GET /repos/{o}/{n}` (the privacy check) works
+  with only Issues/Contents granted; wiremock tests mount it (`server()` in `tests/github.rs`).

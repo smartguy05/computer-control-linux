@@ -277,7 +277,8 @@ clear yes ("yes", "yes, show it") shows the app.
 The `Hearing` trait is the seam: `VoiceHearing` over the session's `Voice` (`voice/approval.rs`:
 `ask_aloud` plays to the end even with `speak_replies` off, `approval_answer` listens on its own
 `MicHub` subscription) and `ScriptedHearing` for tests (`Parts::hearing`). Every `MicHub` subscriber
-hears the same audio, so spoken questions take turns (`VoiceConfirmer`'s turn lock): one "yes" can
+hears the same audio, so spoken questions take turns (`Floor::turn`, held by `VoiceConfirmer` and by
+problem reports' questions): one "yes" can
 answer only the question just asked. While the floor is open (listening) the hands-free loop only
 resets its wake detector (`voice/ears.rs`, the per-chunk gate), so a "yes" is never also a wake word,
 follow-up or command; while a question is asked at all `session/intercept.rs` holds back anything
@@ -341,8 +342,9 @@ AgentEvents ──► Reporter::on_event (TurnLog + the turn's error) ──┐
 submits ──► interceptor ──► Reporter::intercept ──────────────────┤ Signal
 retry offer declined, "I didn't catch that", last run crashed ────┘   │
                                                                       ▼
-                    report::trouble::Detector (pure, fake clock in tests) ─ Moment (asking, reminder,
-                                                                      │     retry open, reports today)
+                    report::trouble::Detector (pure, fake clock in tests) ─ Moment (asking, turn,
+                                                                      │     reminder, retry open,
+                                                                      │     reports today)
                                                     Offer {reason, evidence}, or "report a problem"
                                                                       ▼
    Consent: aloud through approve::converse (interpret_for, Risk::Normal; only Run is a yes)
@@ -358,7 +360,16 @@ retry offer declined, "I didn't catch that", last run crashed ────┘   
 - A user's Stop is a cancelled turn, never a failure (`Trouble::of`). A background task that ended in
   an error counts as a failed hand-off.
 - Only the user's submitted words reach `Reporter::intercept` (the coordinator's interceptor); a
-  model's reply, `say` and tool output never do. There is no tool for reports.
+  model's reply, `say` and tool output never do. There is no tool for reports. It swallows only a
+  direct request, or a whole complaint ("that didn't work") that starts an offer while no turn runs;
+  any other text still runs, and a due offer follows its turn.
+- No offer while another question is open (`Moment::asking`: the floor, `UiConfirmer::background_waiting`,
+  `Hub::handoff_waiting`), a foreground turn runs (`Moment::turn`, from Started/Finished events), or
+  reporting is not set up or was refused. Questions hold the floor's turn and end on the Stop key
+  (`Floor::stops`, cards too); an unheard question falls back to the card.
+- The detector's cool-down and offers are `Remembered` in `outbox.json` (survive a restart).
+- `cc_providers::github` checks `GET /repos/{owner}/{repo}` says `private: true` before its first
+  request to each repository (`NotSetUp` otherwise).
 - `crates/app` writes the run marker (`report::marker`, only with reports on) and installs a panic
   hook that marks it `panicked`; `Parts::crashed` tells the session. `cclinux report [--dry-run]`
   builds the same report without the voice.

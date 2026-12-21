@@ -17,3 +17,20 @@
   a failure; the cool-down off; the daily cap off by one.
 - 2026-12-21: cc-core, cc-providers and cc-assistant tests green on the Windows VM (C:\src\reports,
   own CARGO_TARGET_DIR, over ssh, no desktop session, no audio).
+- 2026-12-21: review fixes. Report questions hold `Floor::turn` (now shared with `VoiceConfirmer`)
+  and end on the Stop key (spoken and card); the question is shown as a notice and an unheard one
+  becomes a card. No offer while a foreground turn runs (`Moment::turn`, from Started/Finished),
+  a background step waits (`UiConfirmer::background_waiting`), a hand-off is fresh
+  (`Hub::handoff_waiting`), reporting is not set up, or after a NotSetUp in the session.
+  `Reporter::intercept` swallows only a direct request or a whole complaint (`is_whole_complaint`)
+  that starts an offer; other text runs. An offer that sent nothing stays counted
+  (`Detector::not_sent`). Cool-down and offers persist (`Remembered` in `outbox.json`). Offer
+  wording by `Reason`, "so it can be fixed", no "Nothing private"; "Okay, just the note then."
+  after no to the picture. GitHub: repos must be `private: true` (checked once each), a 403 with
+  `retry-after` or a rate-limit message is Busy. Hidden Windows names (`.lnk`, `.exe`, AUMID).
+  Mutations tried, all caught by `tests/session_report_guard.rs` / `session_report.rs`: turn check
+  off; background-question check off; offers without a sender; Stop race removed (voice and card);
+  every text swallowed again; `told` check removed; direct-request cap off; `declined` →
+  `reported`; notice removed; unheard → no instead of card; picture no says WONT_DO; detector not
+  recalled from the outbox. Not caught by a session test: `Consent::hold` returning no turn (the
+  turn contract is tested at the floor/`VoiceConfirmer` level in `approve_voice.rs`).

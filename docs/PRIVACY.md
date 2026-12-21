@@ -91,7 +91,8 @@ report: there is no tool for it, and nothing from a page, a tool or the model's 
 decision.
 
 **Where it goes**: an issue in the helper's private GitHub repository (`report.repo`), over HTTPS
-with the token from the keyring or `CCLINUX_GITHUB_TOKEN`. A screenshot, only after a second yes
+with the token from the keyring or `CCLINUX_GITHUB_TOKEN`. Before the first request to each
+repository the assistant asks GitHub whether it is private; nothing is sent to one that is not. A screenshot, only after a second yes
 each time, is committed to a second private repository (`report.files_repo`) and linked.
 
 **What it contains** (everything passes through the secrets redaction: keys and tokens, card

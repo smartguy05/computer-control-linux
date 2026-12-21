@@ -157,13 +157,17 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   model must go through `Desktop`. See `docs/PRIVACY.md`.
 - **Problem reports** (`[report]`, off by default; `docs/REPORTS.md`): `cc_core::report::trouble::Detector`
   (pure, `now` passed in) is told finished turns, the retry offer's end, the user's own words, "didn't
-  catch that" and a crash on the last run; it offers only after trouble, never during another question,
-  a reminder or the open retry offer (the retry goes first), with a cool-down and a daily cap.
+  catch that" and a crash on the last run; it offers only after trouble, never during another question
+  (the floor, a background step, a fresh hand-off), a running turn, a reminder or the open retry offer
+  (the retry goes first), with a cool-down and a daily cap kept across restarts. Report questions take
+  the floor's turn (`Floor::turn`, shared with `VoiceConfirmer`) and end on the Stop key. Only a direct
+  request or a whole complaint is swallowed by `Reporter::intercept`; anything else still runs.
   `cc_assistant::report::Reporter` asks aloud through `approve::converse` (only a clear yes sends,
   whatever `approve_by` says) or on a card, asks again for a screenshot, builds the redacted report
   (`report::build`) and files it through `IssueTracker` (`cc_providers::github`), else queues it
   (`report::outbox`). **The model can never cause, word or answer a report**: no tool, and only submitted
-  user text reaches `Reporter::intercept`. Tests: `assistant/tests/session_report.rs`, `providers/tests/github.rs`.
+  user text reaches `Reporter::intercept`. GitHub must say a repository is private before anything is
+  sent to it. Tests: `assistant/tests/session_report{,_guard}.rs`, `providers/tests/github{,_setup}.rs`.
 - **Schedule**: the `schedule` tool writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
