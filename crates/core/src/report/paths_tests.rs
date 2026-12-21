@@ -171,3 +171,79 @@ fn open_targets_keep_at_most_their_extension() {
         assert_private(&out);
     }
 }
+
+/// Windows shapes beyond a drive and a share: verbatim, rooted without a
+/// drive, environment variables; and a path that starts at a folder.
+#[test]
+fn more_path_shapes_are_cut() {
+    for (text, want) in [
+        (
+            r"cannot open \\?\C:\Users\Harold\Documents\SECRETA Will.pdf",
+            r"cannot open ~\…\*.pdf",
+        ),
+        (r"\\.\C:\Taxes\SECRETA.xlsx", r"C:\…\*.xlsx"),
+        (r"\\?\UNC\nas\harold\SECRETA.pdf", r"\\…\*.pdf"),
+        (r"\Users\Harold\SECRETB.pdf", r"~\…\*.pdf"),
+        (r"\Taxes\SECRETB.pdf", r"\…\*.pdf"),
+        (r"%USERPROFILE%\Documents\SECRETC.pdf", r"~\…\*.pdf"),
+        (r"%APPDATA%\Smith\SECRETC.json", r"…\*.json"),
+        ("$HOME/Documents/SECRETC.pdf", "~/…/*.pdf"),
+        (r"$env:USERPROFILE\Documents\SECRETC.pdf", r"~\…\*.pdf"),
+        ("${HOME}/SECRETC.pdf", "~/…/*.pdf"),
+        ("Documents/SECRETD Smith.pdf", "…/*.pdf"),
+        (r"Documents\SECRETD Smith.pdf", r"…\*.pdf"),
+        ("cannot read Desktop/SECRETD", "cannot read …"),
+        ("reports/2026/SECRETD", "…"),
+    ] {
+        let out = without_paths(text);
+        assert_eq!(out, want, "{text:?}");
+        assert!(!out.contains("SECRET"), "{text:?} → {out}");
+        assert_private(&out);
+    }
+}
+
+/// An address without a scheme is still an address.
+#[test]
+fn web_addresses_without_a_scheme_keep_their_host() {
+    for (text, want) in [
+        (
+            "go to www.bank.example/reset?token=SECRETH",
+            "go to www.bank.example/…",
+        ),
+        (
+            "could not load bank.example/login?session=SECRETI",
+            "could not load bank.example/…",
+        ),
+        ("www.bbc.co.uk", "www.bbc.co.uk"),
+        ("mail.example.com?u=SECRETJ", "mail.example.com/…"),
+    ] {
+        let out = without_paths(text);
+        assert_eq!(out, want, "{text:?}");
+        assert!(!out.contains("SECRET"), "{text:?} → {out}");
+    }
+    for text in ["api.openai.com timed out", "version 1.2.3", "e.g. this"] {
+        assert_eq!(without_paths(text), text, "{text:?}");
+    }
+}
+
+/// An address opened keeps only its scheme and host, whatever follows it
+/// (a query with spaces in it).
+#[test]
+fn an_opened_address_keeps_nothing_after_its_host() {
+    for (target, want) in [
+        (
+            "https://www.google.com?q=harold smith cancer",
+            "https://www.google.com/…",
+        ),
+        (
+            "https://www.google.com/search?q=harold SECRET cancer",
+            "https://www.google.com/…",
+        ),
+        ("www.google.com/search?q=harold smith", "www.google.com/…"),
+    ] {
+        let out = open_target(target);
+        assert_eq!(out, want, "{target:?}");
+        assert_private(&out);
+        assert!(!out.contains("cancer"), "{out}");
+    }
+}

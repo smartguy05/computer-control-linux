@@ -18,6 +18,7 @@
 //! takes model output, and there is no tool for it. The voice half (asking,
 //! the consent rules) is `cc_assistant::report`.
 
+mod addresses;
 pub mod build;
 mod complaints;
 pub mod deliver;
