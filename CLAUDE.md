@@ -68,7 +68,7 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
                                 engines,state,sound,still,working,idle,adjust,tune,echo}, note (later requests' user-message line),
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps), confirm/ (UiConfirmer, Card), privacy (pill menu),
+                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
