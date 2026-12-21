@@ -81,6 +81,36 @@ impl OneCore {
     }
 }
 
+/// A [`OneCore`] voice that reads the shared `voice.speech_rate` each time it
+/// speaks, so "talk slower" applies to the next line.
+#[derive(Debug, Clone)]
+pub struct AtRate {
+    voice: OneCore,
+    rate: cc_core::traits::SpeechRate,
+}
+
+impl AtRate {
+    pub fn new(voice: OneCore, rate: cc_core::traits::SpeechRate) -> Self {
+        Self { voice, rate }
+    }
+
+    /// The voice as it would speak now.
+    pub fn current(&self) -> OneCore {
+        OneCore {
+            rate: clamp_rate(f64::from(self.rate.get())),
+            ..self.voice.clone()
+        }
+    }
+}
+
+#[cfg(windows)]
+#[async_trait::async_trait]
+impl cc_core::traits::TextToSpeech for AtRate {
+    async fn synthesize(&self, text: &str) -> Result<AudioClip> {
+        cc_core::traits::TextToSpeech::synthesize(&self.current(), text).await
+    }
+}
+
 #[cfg(windows)]
 mod winrt;
 
@@ -101,6 +131,17 @@ impl cc_core::traits::TextToSpeech for OneCore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_rate_is_read_when_it_speaks() {
+        let rate = cc_core::traits::SpeechRate::new(1.0);
+        let voice = AtRate::new(OneCore::default().with_voice("Zira"), rate.clone());
+        assert_eq!(voice.current().rate, 1.0);
+        rate.set(0.9);
+        let now = voice.current();
+        assert!((now.rate - 0.9).abs() < 1e-6, "{}", now.rate);
+        assert_eq!(now.voice.as_deref(), Some("Zira"), "the voice is kept");
+    }
 
     fn wav(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
         let spec = hound::WavSpec {

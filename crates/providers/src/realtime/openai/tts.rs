@@ -6,7 +6,7 @@
 use super::{DEFAULT_VOICE, RATE, TTS_MODEL, URL, events};
 use crate::realtime::WsSession;
 use async_trait::async_trait;
-use cc_core::traits::{AudioClip, RealtimeEvent, TextToSpeech};
+use cc_core::traits::{AudioClip, RealtimeEvent, SpeechRate, TextToSpeech};
 use cc_core::{CoreError, Result};
 use std::time::Duration;
 use tokio::sync::{Mutex, mpsc};
@@ -24,7 +24,12 @@ pub struct RealtimeTts {
     key: String,
     model: String,
     voice: String,
-    instructions: String,
+    style: String,
+    /// `voice.speech_rate`: there is no rate parameter, so it becomes words in
+    /// the instructions ([`super::pace`]).
+    rate: SpeechRate,
+    /// The instructions the open socket was set up with.
+    sent: std::sync::Mutex<String>,
     url: String,
     conn: Mutex<Option<Conn>>,
 }
@@ -32,21 +37,34 @@ pub struct RealtimeTts {
 impl RealtimeTts {
     /// `style` is extra delivery guidance, e.g. "warm and upbeat, a little brisk".
     pub fn new(key: String, model: Option<String>, voice: Option<String>, style: &str) -> Self {
-        let mut instructions = BASE_INSTRUCTIONS.to_string();
-        let style = style.trim();
-        instructions.push_str(" Speak naturally, like a friendly person talking.");
-        if !style.is_empty() {
-            instructions.push_str(&format!(" Delivery: {style}"));
-        }
         let model = model.unwrap_or_else(|| TTS_MODEL.into());
         Self {
             url: format!("{URL}?model={model}"),
             key,
             model,
             voice: voice.unwrap_or_else(|| DEFAULT_VOICE.into()),
-            instructions,
+            style: style.trim().to_string(),
+            rate: SpeechRate::default(),
+            sent: std::sync::Mutex::new(String::new()),
             conn: Mutex::new(None),
         }
+    }
+
+    /// Follow the shared speaking rate ("talk slower" changes the next reply).
+    pub fn with_rate(mut self, rate: SpeechRate) -> Self {
+        self.rate = rate;
+        self
+    }
+
+    /// The voice's instructions at the rate now.
+    pub fn instructions(&self) -> String {
+        let mut instructions = BASE_INSTRUCTIONS.to_string();
+        instructions.push_str(" Speak naturally, like a friendly person talking.");
+        let delivery = super::pace::paced_style(&self.style, self.rate.get());
+        if !delivery.is_empty() {
+            instructions.push_str(&format!(" Delivery: {delivery}"));
+        }
+        instructions
     }
 
     /// Point at another server (tests).
@@ -58,12 +76,14 @@ impl RealtimeTts {
     async fn connect(&self) -> Result<Conn> {
         let headers = [("authorization", format!("Bearer {}", self.key))];
         let mut ws = WsSession::connect(&self.url, &headers, events::map_event).await?;
+        let instructions = self.instructions();
         ws.send(&events::tts_session_update(
             &self.model,
             &self.voice,
-            &self.instructions,
+            &instructions,
         ))
         .await?;
+        *self.sent.lock().unwrap_or_else(|e| e.into_inner()) = instructions;
         let rx = ws.take_events();
         Ok((ws, rx))
     }
@@ -151,6 +171,12 @@ impl RealtimeTts {
         text: &str,
         out: &mpsc::UnboundedSender<AudioClip>,
     ) -> Result<()> {
+        // The rate changed since the socket was set up: start a fresh one.
+        if guard.is_some()
+            && *self.sent.lock().unwrap_or_else(|e| e.into_inner()) != self.instructions()
+        {
+            *guard = None;
+        }
         for attempt in 0..2 {
             if guard.is_none() {
                 *guard = Some(self.connect().await?);
@@ -238,6 +264,34 @@ mod tests {
         );
         // Same socket: the next message is the second request, not a new session.
         assert_eq!(seen.recv().await.unwrap()["type"], "response.create");
+    }
+
+    #[tokio::test]
+    async fn a_new_rate_reaches_the_next_reply() {
+        let (url, mut seen) = fake_server().await;
+        let rate = SpeechRate::new(1.0);
+        let tts = RealtimeTts::new("k".into(), None, None, "calm")
+            .with_rate(rate.clone())
+            .with_url(&url);
+        let normal = tts.instructions();
+        assert!(!normal.contains("slowly"), "{normal}");
+        tts.synthesize("Hello").await.unwrap();
+        rate.set(0.7);
+        tts.synthesize("Again").await.unwrap();
+        let mut instructions = Vec::new();
+        while let Ok(Some(v)) = tokio::time::timeout(Duration::from_millis(200), seen.recv()).await
+        {
+            if v["type"] == "session.update" {
+                instructions.push(v["session"]["instructions"].as_str().unwrap().to_string());
+            }
+        }
+        assert_eq!(instructions.len(), 2, "a fresh session for the new rate");
+        assert_eq!(instructions[0], normal);
+        assert!(
+            instructions[1].contains("calm. Speak more slowly"),
+            "{}",
+            instructions[1]
+        );
     }
 
     /// A server whose first reply stalls after one audio delta.

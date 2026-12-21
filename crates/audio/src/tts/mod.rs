@@ -42,8 +42,17 @@ pub fn system_voice() -> Box<dyn TextToSpeech> {
 /// [`system_voice`] speaking at the shared `rate` (`voice.speech_rate`, changed
 /// by "talk slower"): espeak-ng's `-s`, or OneCore's rate on Windows.
 pub fn system_voice_at(rate: &cc_core::traits::SpeechRate) -> Box<dyn TextToSpeech> {
-    let _ = rate;
-    todo!("system_voice_at")
+    #[cfg(windows)]
+    {
+        Box::new(onecore::AtRate::new(OneCore::default(), rate.clone()))
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(Espeak {
+            rate: rate.clone(),
+            ..Espeak::default()
+        })
+    }
 }
 
 /// What [`system_voice`] is, for `doctor` and logs.

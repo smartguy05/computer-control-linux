@@ -6,14 +6,27 @@
 /// The sentence added to the voice's instructions for `rate` (clamped to
 /// 0.5..2.0): empty at normal speed (0.95..1.05), so nothing changes then.
 pub fn pace(rate: f32) -> String {
-    let _ = rate;
-    todo!("realtime::openai::pace")
+    let rate = cc_core::traits::rate::clamp(rate);
+    let words = match rate {
+        r if r < 0.65 => "Speak much more slowly than usual, with clear pauses.",
+        r if r < 0.8 => "Speak more slowly than usual.",
+        r if r < 0.95 => "Speak a little more slowly than usual.",
+        r if r <= 1.05 => "",
+        r if r <= 1.25 => "Speak a little faster than usual.",
+        r if r <= 1.6 => "Speak faster than usual.",
+        _ => "Speak much faster than usual.",
+    };
+    words.to_string()
 }
 
 /// `style` with the pace for `rate` added, as the voice is told it.
 pub fn paced_style(style: &str, rate: f32) -> String {
-    let _ = (style, rate);
-    todo!("realtime::openai::paced_style")
+    let (style, pace) = (style.trim(), pace(rate));
+    match (style.is_empty(), pace.is_empty()) {
+        (_, true) => style.to_string(),
+        (true, false) => pace,
+        (false, false) => format!("{}. {pace}", style.trim_end_matches('.')),
+    }
 }
 
 #[cfg(test)]

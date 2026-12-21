@@ -25,7 +25,15 @@ impl Espeak {
     /// The command line after the program name: `--stdout -v <voice> --stdin`,
     /// plus `-s <words per minute>` when the rate is not 1.0.
     pub fn args(&self) -> Vec<String> {
-        todo!("Espeak::args")
+        let mut args: Vec<String> = ["--stdout", "-v", &self.voice, "--stdin"]
+            .map(String::from)
+            .into();
+        let rate = self.rate.get();
+        if rate != 1.0 {
+            args.push("-s".into());
+            args.push(super::rate::espeak_words_per_minute(rate).to_string());
+        }
+        args
     }
 }
 
@@ -33,7 +41,7 @@ impl Espeak {
 impl TextToSpeech for Espeak {
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
         let mut cmd = tokio::process::Command::new(crate::exe::program("espeak-ng"));
-        cmd.args(["--stdout", "-v", &self.voice, "--stdin"]);
+        cmd.args(self.args());
         wav::read(&run(&mut cmd, &speakable(text)).await?)
     }
 }

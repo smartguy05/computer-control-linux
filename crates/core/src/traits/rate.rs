@@ -38,7 +38,7 @@ impl SpeechRate {
 }
 
 /// `rate` within [`RATE_RANGE`]; anything that is not a finite number is 1.0.
-fn clamp(rate: f32) -> f32 {
+pub fn clamp(rate: f32) -> f32 {
     if rate.is_finite() {
         rate.clamp(RATE_RANGE.0, RATE_RANGE.1)
     } else {

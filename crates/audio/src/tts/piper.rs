@@ -18,8 +18,18 @@ impl Piper {
     /// The command line after the program name, writing to `out`: `-m <voice>
     /// -f <out>`, plus `--length_scale` when the rate is not 1.0.
     pub fn args(&self, out: &std::path::Path) -> Vec<String> {
-        let _ = out;
-        todo!("Piper::args")
+        let mut args = vec![
+            "-m".to_string(),
+            self.voice.display().to_string(),
+            "-f".to_string(),
+            out.display().to_string(),
+        ];
+        let rate = self.rate.get();
+        if rate != 1.0 {
+            args.push("--length_scale".into());
+            args.push(super::rate::arg(super::rate::piper_length_scale(rate)));
+        }
+        args
     }
 }
 
@@ -34,7 +44,7 @@ impl TextToSpeech for Piper {
         }
         let out = cc_core::app::current().temp_path("tts", "wav");
         let mut cmd = tokio::process::Command::new(crate::exe::program(&self.bin));
-        cmd.arg("-m").arg(&self.voice).arg("-f").arg(&out);
+        cmd.args(self.args(&out));
         let result = run(&mut cmd, &speakable(text)).await;
         let bytes = std::fs::read(&out);
         let _ = std::fs::remove_file(&out);

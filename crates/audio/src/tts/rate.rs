@@ -8,20 +8,25 @@
 //!
 //! At 1.0 no option is passed at all, so Linux behaviour is unchanged.
 
+use cc_core::traits::rate::clamp;
+
 /// espeak-ng's normal speed, in words per minute.
 pub const ESPEAK_WPM: f32 = 175.0;
 
 /// piper's `--length_scale` for `rate` (clamped like
 /// [`SpeechRate`](cc_core::traits::SpeechRate)): 1 / rate.
 pub fn piper_length_scale(rate: f32) -> f32 {
-    let _ = rate;
-    todo!("piper_length_scale")
+    1.0 / clamp(rate)
 }
 
 /// espeak-ng's `-s` for `rate` (clamped): 175 × rate, rounded.
 pub fn espeak_words_per_minute(rate: f32) -> u32 {
-    let _ = rate;
-    todo!("espeak_words_per_minute")
+    (ESPEAK_WPM * clamp(rate)).round() as u32
+}
+
+/// A number for a command line: at most three decimals, no trailing zeros.
+pub(crate) fn arg(value: f32) -> String {
+    ((value * 1000.0).round() / 1000.0).to_string()
 }
 
 #[cfg(test)]
