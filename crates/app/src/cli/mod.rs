@@ -1,5 +1,9 @@
 //! Command-line interface.
 
+mod keys;
+pub mod report;
+mod stores;
+
 use crate::{daemon, doctor, ipc, secrets};
 use anyhow::{Context, bail};
 use cc_core::config::{self, ProviderKind};
@@ -97,7 +101,16 @@ pub enum Command {
         #[command(subcommand)]
         action: ScheduleAction,
     },
-    /// Manage API keys in the GNOME keyring.
+    /// Send a problem report to the helper's GitHub repository, or print it
+    /// with --dry-run (to check the [report] setup; no voice).
+    Report {
+        /// What happened, in a few words.
+        what: Vec<String>,
+        /// Print the report and send nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Manage API keys (and the `github` token) in the GNOME keyring.
     Key {
         #[command(subcommand)]
         action: KeyAction,
@@ -169,21 +182,13 @@ pub enum ScheduleAction {
 
 #[derive(Subcommand, Debug)]
 pub enum KeyAction {
-    /// Store a key (read from stdin, never from the command line).
+    /// Store a key (read from stdin, never from the command line): a
+    /// provider, or `github` for problem reports.
     Set { provider: String },
     /// Remove a stored key.
     Clear { provider: String },
     /// Show which keys are available.
     Status,
-}
-
-fn provider(name: &str) -> anyhow::Result<ProviderKind> {
-    Ok(match name.to_ascii_lowercase().as_str() {
-        "anthropic" | "claude" => ProviderKind::Anthropic,
-        "openai" | "gpt" => ProviderKind::OpenAi,
-        "gemini" | "google" => ProviderKind::Gemini,
-        other => bail!("unknown provider `{other}` (anthropic, openai, gemini)"),
-    })
 }
 
 pub fn dispatch(args: Args) -> anyhow::Result<()> {
@@ -294,26 +299,10 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
                 app.as_deref(),
             )),
         },
-        Command::Memory { action } => memory(&cfg, action),
-        Command::Schedule { action } => schedule(action),
-        Command::Key { action } => match action {
-            KeyAction::Set { provider: p } => secrets::set_interactive(provider(&p)?),
-            KeyAction::Clear { provider: p } => secrets::clear(provider(&p)?),
-            KeyAction::Status => {
-                for p in [
-                    ProviderKind::Anthropic,
-                    ProviderKind::OpenAi,
-                    ProviderKind::Gemini,
-                ] {
-                    let state = match secrets::source(p) {
-                        Some(s) => format!("available ({s})"),
-                        None => "missing".into(),
-                    };
-                    println!("{:<10} {state}", p.key_name());
-                }
-                Ok(())
-            }
-        },
+        Command::Memory { action } => stores::memory(&cfg, action),
+        Command::Schedule { action } => stores::schedule(action),
+        Command::Key { action } => keys::run(action),
+        Command::Report { what, dry_run } => report::run(&cfg, &what.join(" "), dry_run),
         Command::Config { init } => {
             let path = config::config_path()?;
             if init && !path.exists() {
@@ -325,67 +314,6 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             Ok(())
         }
     }
-}
-
-fn memory(cfg: &config::Config, action: MemoryAction) -> anyhow::Result<()> {
-    let memory = cc_assistant::memory::open(cfg)?;
-    match action {
-        MemoryAction::List => {
-            let entries = memory.entries();
-            if entries.is_empty() {
-                println!("Nothing is remembered yet.");
-            }
-            for e in &entries {
-                println!("{:>3}  {:<10} {}", e.id, format!("{:?}", e.kind), e.line());
-            }
-            let used = memory.used();
-            if !used.is_empty() {
-                println!("\nMost used:");
-                for u in used.iter().take(15) {
-                    println!("     {:<11} {}", u.kind.word(), u.name);
-                }
-            }
-            if let Some(p) = memory.take_problem() {
-                bail!("{p}");
-            }
-        }
-        MemoryAction::Forget { ids } => {
-            let gone = memory.forget(&ids)?;
-            for e in &gone {
-                println!("forgot: {}", e.line());
-            }
-            if gone.len() < ids.len() {
-                bail!("some ids were not found (see `cclinux memory list`)");
-            }
-        }
-        MemoryAction::Path => println!("{}", memory.path().display()),
-        MemoryAction::Clear { yes } => {
-            if !yes {
-                bail!("this forgets everything for good: add --yes to go ahead");
-            }
-            memory.clear()?;
-            println!("forgot everything");
-        }
-    }
-    Ok(())
-}
-
-fn schedule(action: ScheduleAction) -> anyhow::Result<()> {
-    let schedule = cc_core::schedule::Schedule::open_default()?;
-    match action {
-        ScheduleAction::List => {
-            let now = jiff::ZonedDateTime::now();
-            println!("{}", cc_tools::schedule::list(&schedule, &now));
-            if let Some(p) = schedule.take_problem() {
-                bail!("{p}");
-            }
-        }
-        ScheduleAction::Cancel { id } => match schedule.cancel(id)? {
-            Some(job) => println!("cancelled: {}", job.text),
-            None => bail!("nothing is scheduled with id {id}"),
-        },
-    }
-    Ok(())
 }
 
 fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {

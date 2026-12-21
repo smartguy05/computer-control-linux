@@ -73,8 +73,12 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     ));
     // With the overlay, the panel is an optional history window (tray › Show).
     let show = show && overlay.is_none();
-    let parts = Parts::new(&cfg, crate::host::build(&cfg)?)?;
+    let mut parts = Parts::new(&cfg, crate::host::build(&cfg)?)?;
     tracing::info!("model: {}", parts.model.name());
+    parts.about = crate::cli::report::about();
+    // Only with problem reports on: did the last run crash?
+    let marker = cfg.report.enabled.then(crash_marker).flatten();
+    parts.crashed = marker.as_ref().is_some_and(|(_, crashed)| *crashed);
     if cfg.ui.tray {
         // Not awaited: at login the tray host may take a while to appear.
         rt.spawn(cc_ui::tray::spawn(cmd_tx.clone()));
@@ -97,7 +101,34 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     let _ = cc_ui::run(ui_rx, cmd_tx, show);
     socket.remove();
     rt.shutdown_timeout(std::time::Duration::from_secs(1));
+    if let Some((marker, _)) = marker {
+        marker.end();
+    }
     Ok(())
+}
+
+/// Mark this run as running (and as panicked from the panic hook), and say
+/// whether the last one crashed. A power loss or kill is only logged: see
+/// `cc_core::report::marker`.
+fn crash_marker() -> Option<(Arc<cc_core::report::RunMarker>, bool)> {
+    use cc_core::report::{LastRun, RunMarker};
+    let path = cc_core::config::data_dir().ok()?.join("run-marker");
+    let (marker, last) = RunMarker::begin(&path);
+    match last {
+        LastRun::Crashed => tracing::warn!("the last run crashed"),
+        LastRun::Unclean => {
+            tracing::info!("the last run did not exit cleanly (power off or killed?)")
+        }
+        LastRun::Clean => {}
+    }
+    let marker = Arc::new(marker);
+    let hook_marker = marker.clone();
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        hook_marker.panicked();
+        previous(info);
+    }));
+    Some((marker, last == LastRun::Crashed))
 }
 
 /// Global shortcut (GNOME 48+); falls back to `cclinux toggle` bound in GNOME settings.

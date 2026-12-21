@@ -1,4 +1,5 @@
-//! API keys: environment variable first, then the Secret Service (GNOME keyring).
+//! API keys and named secrets (the `github` token for problem reports):
+//! environment variable first, then the Secret Service (GNOME keyring).
 //! Keys are never written to the config file or logged.
 
 use anyhow::Context;
@@ -18,6 +19,71 @@ pub struct KeyStore;
 impl cc_assistant::Secrets for KeyStore {
     fn get(&self, provider: ProviderKind) -> Option<String> {
         get(provider)
+    }
+
+    fn named(&self, name: &str) -> Option<String> {
+        named(name)
+    }
+}
+
+/// A named secret's keyring entry (`github`: the problem reports' token).
+fn named_entry(name: &str) -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(SERVICE, name)
+}
+
+/// A named secret (`github`): `CCLINUX_GITHUB_TOKEN`, then the keyring.
+pub fn named(name: &str) -> Option<String> {
+    if let Ok(v) = std::env::var(cc_core::app::current().secret_var(name))
+        && !v.trim().is_empty()
+    {
+        return Some(v.trim().to_string());
+    }
+    named_entry(name)
+        .ok()?
+        .get_password()
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+}
+
+/// Where a named secret comes from (never the secret itself).
+pub fn named_source(name: &str) -> Option<&'static str> {
+    let var = cc_core::app::current().secret_var(name);
+    if std::env::var(var).is_ok_and(|v| !v.trim().is_empty()) {
+        return Some("environment");
+    }
+    named_entry(name)
+        .ok()?
+        .get_password()
+        .ok()
+        .filter(|k| !k.is_empty())
+        .map(|_| "keyring")
+}
+
+/// Read a named secret (`github`) from stdin into the keyring.
+pub fn set_named_interactive(name: &str) -> anyhow::Result<()> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        print!("Paste the {name} token and press Enter: ");
+        std::io::stdout().flush()?;
+    }
+    let mut line = String::new();
+    stdin.lock().read_line(&mut line)?;
+    let token = line.trim();
+    anyhow::ensure!(!token.is_empty(), "no token entered");
+    named_entry(name)?
+        .set_password(token)
+        .context("saving to the keyring (is gnome-keyring running?)")?;
+    println!("Saved the {name} token in your keyring.");
+    Ok(())
+}
+
+pub fn clear_named(name: &str) -> anyhow::Result<()> {
+    match named_entry(name)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => {
+            println!("Removed the {name} token.");
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
     }
 }
 
