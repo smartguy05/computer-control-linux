@@ -1,0 +1,41 @@
+//! The seam between spoken approvals and the audio: say a line and wait until it
+//! has been heard; listen for one answer. The real one is
+//! [`VoiceHearing`](super::VoiceHearing) (the session's `Voice`, its speech queue
+//! and `MicHub`); tests use [`ScriptedHearing`](super::ScriptedHearing), so the
+//! dialogue and the confirmer are tested without audio devices.
+
+use async_trait::async_trait;
+use std::time::Duration;
+
+/// What listening for one answer gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// The raw transcript (punctuation kept, wake word not removed) of one
+    /// utterance whose speech started after the window opened (playback end +
+    /// [`GUARD`](super::window::GUARD)).
+    Said(String),
+    /// Nobody started speaking within the window.
+    Nothing,
+    /// The microphone or speech recognition failed (the reason, for the log).
+    Failed(String),
+}
+
+/// Speaking and listening for spoken approvals.
+#[async_trait]
+pub trait Hearing: Send + Sync {
+    /// Say `line` through the speech queue (after any narration or reply already
+    /// playing, never over it) and return once playback has **completely**
+    /// finished. False when it could not be played (no speaker, voice off,
+    /// synthesis failed, interrupted): the user may not have heard it.
+    async fn say(&self, line: &str) -> bool;
+
+    /// Play the `waiting` tone, then listen without the wake word for at most
+    /// `window` for one answer. Audio from before playback end + `GUARD`,
+    /// including the tone and anything said while the assistant spoke, never
+    /// counts. Cancel-safe: dropping the future stops listening at once.
+    async fn listen(&self, window: Duration) -> Heard;
+
+    /// The turn was stopped by voice: play the `stopped` tone (or a short spoken
+    /// confirmation).
+    fn stopped(&self);
+}

@@ -4,7 +4,10 @@
 
 #![allow(dead_code)]
 
+pub mod approve;
+
 use async_trait::async_trait;
+use cc_assistant::approve::{Hearing, ScriptedHearing};
 use cc_assistant::session::{self, Channels, Request, Shell};
 use cc_assistant::{
     BackDeskLife, BackHost, Host, NoSecrets, Notifier, OverlayCaps, OverlaySink, Parts, PeekFrame,
@@ -12,7 +15,7 @@ use cc_assistant::{
 };
 use cc_core::AgentEvent;
 use cc_core::action::Button;
-use cc_core::config::{Config, ProviderKind, VoiceMode};
+use cc_core::config::{ApproveBy, Config, ProviderKind, VoiceMode};
 use cc_core::memory::Memory;
 use cc_core::privacy::Policy;
 use cc_core::testing::{MockBackDesk, MockDesktop, MockLauncher, MockModel};
@@ -171,6 +174,10 @@ pub struct Setup {
     pub cards: bool,
     /// The overlay's `show_entry` never returns.
     pub overlay_hangs: bool,
+    /// `control.approve_by` (card by default).
+    pub approve_by: ApproveBy,
+    /// Spoken approvals' speaker and microphone (`Parts::hearing`).
+    pub hearing: Option<Arc<ScriptedHearing>>,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -202,6 +209,7 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
     cfg.control.screen_context = setup.control;
     cfg.control.allow_actions = setup.control;
     cfg.memory.learn = setup.learn;
+    cfg.control.approve_by = setup.approve_by;
     cfg
 }
 
@@ -230,6 +238,7 @@ pub fn start(setup: Setup) -> Running {
     };
     let mut parts = Parts::new(&cfg, host).unwrap();
     parts.model = model.clone();
+    parts.hearing = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
     let memory = setup
         .learn
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));

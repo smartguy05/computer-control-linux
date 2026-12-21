@@ -34,6 +34,10 @@ pub struct Parts {
     pub secrets: Arc<dyn Secrets>,
     /// What the tools use of this desktop: app launching and the file index.
     pub platform: cc_tools::Platform,
+    /// Spoken approvals' speaker and microphone. `None` (the default): the
+    /// session's own voice (`approve::VoiceHearing`). Tests put a scripted one
+    /// here. Used only when `control.approve_by` is `voice` or `both`.
+    pub hearing: Option<Arc<dyn crate::approve::Hearing>>,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -167,6 +171,7 @@ impl Parts {
             privacy,
             secrets,
             platform,
+            hearing: None,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })

@@ -9,6 +9,7 @@
 //! cc-desktop, cc-ui, GTK, D-Bus or keyring) and builds on Windows;
 //! `tests/portable.rs` keeps it that way.
 
+pub mod approve;
 pub mod background;
 pub mod confirm;
 pub mod host;

@@ -97,3 +97,23 @@
   gotchas.
   Typed prose before Enter ("how do I install Python") is Normal; only commands (winget/apt/pip install,
   rm -rf, `| sh`, .exe/.msi) and remote-access names are High.
+
+## Part 2 API (C6b, fixed by the red tests)
+- cc-core: `session::Ask { worker, action, previous, reason, risk }` (`Ask::new` works out the risk) and
+  `Confirmer::{confirm_step, review_step}(Ask)`, defaulting to `confirm`/`review`; `input.rs` must call
+  them (`tests/ask_context.rs`). Every old confirmer keeps working unchanged.
+- cc-assistant `approve/`: `wanted(cfg)` (Card | Voice(by) | CardInLive + `LIVE_NOTICE`); `Hearing`
+  (`say` → played to the end, `listen(window)` → `Heard::{Said, Nothing, Failed}`, `stopped`),
+  `VoiceHearing` (real, over `Voice`), `ScriptedHearing` (tests: `answers`, `heard`, `held` + `release`,
+  `no_speaker`, `watching(floor)`); `window` (GUARD 300 ms, `opens_at`, `admits`, `discard_until`,
+  `Onset` + QUIET_FRAMES); `Question::{step, reveal}`, `Rules::from_config`, `converse` → `Spoken::{
+  Answered(Decision), Unheard}`, MAX_REPEATS 3; `explanation` (fixed line); `Floor`/`Open`;
+  `background_reply` → `Reply::{Answer, AskAgain, NotAnAnswer}`; `VoiceConfirmer::new(cards, ui,
+  hearing, by, rules, floor)` + `on_stop(hook)`.
+- `UiConfirmer::{show_confirm, show_review(seconds), show_reveal, withdraw}` → `confirm::Card { id }` +
+  `answer()`, so `both` can race a card. `Parts::hearing` overrides the voice in session tests.
+- Decisions taken in the tests: under `voice` the question is a `UiEvent::Notice` caption, no card;
+  under `both` a review card has `seconds = 0`; Unheard under `both` leaves the card to decide; silence
+  artefacts and timeouts are Skip, not retried; the explicit re-ask uses no retry, and a second bare yes
+  is Skip; Repeat/Explain use no retry but are capped together; while the floor is open the interceptor
+  holds back anything submitted; a background "stop" is `Decision::Stop` for that step.
