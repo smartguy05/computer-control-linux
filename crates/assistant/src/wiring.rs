@@ -38,6 +38,10 @@ pub struct Parts {
     /// session's own voice (`approve::VoiceHearing`). Tests put a scripted one
     /// here. Used only when `control.approve_by` is `voice` or `both`.
     pub hearing: Option<Arc<dyn crate::approve::Hearing>>,
+    /// Told every line and state tone the voice makes heard
+    /// (`voice::Sounds`). `None` (the default) in the binaries; tests put a
+    /// `voice::RecordingSounds` here to hear the session without a speaker.
+    pub sounds: Option<Arc<dyn crate::voice::Sounds>>,
     /// The binary's version and log file, for problem reports (the binary sets
     /// it after [`Parts::new`]; empty by default).
     pub about: crate::report::About,
@@ -182,6 +186,7 @@ impl Parts {
             secrets,
             platform,
             hearing: None,
+            sounds: None,
             about: crate::report::About::default(),
             reports: None,
             crashed: false,

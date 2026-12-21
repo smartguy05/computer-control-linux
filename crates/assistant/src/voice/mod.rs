@@ -3,19 +3,29 @@
 //! The microphone is opened once ([`MicHub`]) and kept open, so a Bluetooth headset
 //! is not flipped into call mode and back on every utterance.
 
+pub mod adjust;
 mod approval;
 mod cue;
 mod ears;
+pub mod echo;
+pub mod engines;
 mod follow_up;
 pub mod gate;
 mod greet;
 mod hear;
+pub mod idle;
 mod intent;
 mod listen;
 mod live;
+pub mod sound;
 mod speak;
+pub mod still;
 mod stream;
 mod turn;
+
+pub use adjust::{Tuning, VoiceCommand, voice_command};
+pub use sound::{RecordingSounds, Sound, Sounds, Tone};
+pub use still::{Patience, STILL_WORKING, StillWorking};
 
 use crate::Parts;
 use crate::approve::Floor;

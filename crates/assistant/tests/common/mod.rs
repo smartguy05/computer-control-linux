@@ -5,11 +5,15 @@
 #![allow(dead_code)]
 
 pub mod approve;
+mod recorder;
 pub mod report;
+
+pub use recorder::Recorder;
 
 use async_trait::async_trait;
 use cc_assistant::approve::{Hearing, ScriptedHearing};
 use cc_assistant::session::{self, Channels, Request, Shell};
+use cc_assistant::voice::{RecordingSounds, Sounds};
 use cc_assistant::{
     About, BackDeskLife, BackHost, Host, NoSecrets, Notifier, OverlayCaps, OverlaySink, Parts,
     PeekFrame, PeekSource, ReportHost, UiCommand, UiEvent,
@@ -72,74 +76,6 @@ impl PeekSource for NoPeek {
     }
 }
 
-/// An overlay that records the calls it gets, by name.
-#[derive(Default)]
-pub struct Recorder {
-    calls: Mutex<Vec<String>>,
-    /// `show_entry` never returns (an overlay that stopped answering).
-    hang_entry: bool,
-}
-
-impl Recorder {
-    pub fn calls(&self) -> Vec<String> {
-        self.calls.lock().unwrap().clone()
-    }
-    fn log(&self, call: &str) -> cc_core::Result<()> {
-        self.calls.lock().unwrap().push(call.to_string());
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl OverlaySink for Recorder {
-    async fn set_state(&self, _: &str) -> cc_core::Result<()> {
-        self.log("set_state")
-    }
-    async fn caption(&self, _: &str, _: &str) -> cc_core::Result<()> {
-        self.log("caption")
-    }
-    async fn highlight(&self, _: f64, _: f64, _: f64, _: f64, _: &str) -> cc_core::Result<()> {
-        self.log("highlight")
-    }
-    async fn pointer(&self, _: f64, _: f64) -> cc_core::Result<()> {
-        self.log("pointer")
-    }
-    async fn clear_annotations(&self) -> cc_core::Result<()> {
-        self.log("clear_annotations")
-    }
-    async fn review(&self, _: u64, _: &str, _: &str, _: u32) -> cc_core::Result<()> {
-        self.log("review")
-    }
-    async fn ask(&self, _: u64, _: &str, _: &str) -> cc_core::Result<()> {
-        self.log("ask")
-    }
-    async fn dismiss(&self, _: u64) -> cc_core::Result<()> {
-        self.log("dismiss")
-    }
-    async fn show_entry(&self) -> cc_core::Result<()> {
-        self.log("show_entry")?;
-        if self.hang_entry {
-            std::future::pending::<()>().await;
-        }
-        Ok(())
-    }
-    async fn card(&self, _: u64, _: &str, _: &str, _: &[String]) -> cc_core::Result<()> {
-        self.log("card")
-    }
-    async fn set_background(&self, _: u32) -> cc_core::Result<()> {
-        self.log("set_background")
-    }
-    async fn annotate(&self, _: &str) -> cc_core::Result<()> {
-        self.log("annotate")
-    }
-    async fn show_image(&self, _: u64, _: &str, _: &str) -> cc_core::Result<()> {
-        self.log("show_image")
-    }
-    async fn set_privacy(&self, _: &str) -> cc_core::Result<()> {
-        self.log("set_privacy")
-    }
-}
-
 /// A notifier that records the titles it is asked to show and dismisses them.
 #[derive(Default)]
 pub struct Notes(pub Mutex<Vec<String>>);
@@ -199,6 +135,10 @@ pub struct Setup {
     pub hidden_app: bool,
     /// `report.max_per_day` (the default otherwise).
     pub max_per_day: Option<u32>,
+    /// Hear the session's lines and tones (`Parts::sounds`).
+    pub sounds: Option<Arc<RecordingSounds>>,
+    /// A last change to the config (after everything above).
+    pub tweak: Option<fn(&mut Config)>,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -238,6 +178,9 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
         cfg.control.confirm = Some(confirm);
     }
     report::configure(setup, &mut cfg);
+    if let Some(tweak) = setup.tweak {
+        tweak(&mut cfg);
+    }
     cfg
 }
 
@@ -266,6 +209,7 @@ pub fn start(setup: Setup) -> Running {
     let mut parts = Parts::new(&cfg, host).unwrap();
     parts.model = model.clone();
     parts.hearing = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
+    parts.sounds = setup.sounds.clone().map(|s| s as Arc<dyn Sounds>);
     parts.about = About {
         version: "9.9.9".into(),
         log: None,
@@ -280,10 +224,7 @@ pub fn start(setup: Setup) -> Running {
         .learn
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));
     parts.memory = memory.clone();
-    let overlay = Arc::new(Recorder {
-        hang_entry: setup.overlay_hangs,
-        ..Recorder::default()
-    });
+    let overlay = Arc::new(Recorder::new(setup.overlay_hangs));
     let notes = Arc::new(Notes::default());
     let shell = Shell {
         overlay: setup

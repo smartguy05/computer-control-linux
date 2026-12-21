@@ -1,0 +1,128 @@
+//! "Still working on it." (SPEC §5.2): when a foreground turn has worked for
+//! [`Patience::first`] with nothing said, say so once, then at most every
+//! [`Patience::every`]. Never over speech, during a question, or for
+//! background work: the session asks [`StillWorking::due`] with `quiet` false
+//! then, and anything said restarts the wait ([`StillWorking::heard`]).
+//!
+//! On `tokio::time::Instant`, so the session's timer runs on tokio's clock and
+//! tests pause it.
+
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// What is said.
+pub const STILL_WORKING: &str = "Still working on it.";
+
+/// How long to wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Patience {
+    /// Silence at the start of a turn before the first "Still working on it."
+    pub first: Duration,
+    /// Silence between later ones.
+    pub every: Duration,
+}
+
+impl Default for Patience {
+    fn default() -> Self {
+        Self {
+            first: Duration::from_secs(6),
+            every: Duration::from_secs(20),
+        }
+    }
+}
+
+/// One foreground turn's "still working" timer.
+#[derive(Debug)]
+#[expect(dead_code, reason = "red phase: read once implemented")]
+pub struct StillWorking {
+    patience: Patience,
+    /// When the current silence began (the turn's start, or the last thing said).
+    quiet_since: Instant,
+    said: bool,
+}
+
+impl StillWorking {
+    /// A turn that started at `now`.
+    pub fn new(patience: Patience, now: Instant) -> Self {
+        let _ = (patience, now);
+        todo!("StillWorking::new")
+    }
+
+    /// Something was said or played at `now` (a narration, a question, a tone
+    /// does not count): the silence starts again.
+    pub fn heard(&mut self, now: Instant) {
+        let _ = now;
+        todo!("StillWorking::heard")
+    }
+
+    /// Whether to say [`STILL_WORKING`] at `now`. `quiet` is false while
+    /// speech plays, a question is open, or the work is in the background:
+    /// then it is never due. True at most once per wait; it restarts the wait.
+    pub fn due(&mut self, now: Instant, quiet: bool) -> bool {
+        let _ = (now, quiet);
+        todo!("StillWorking::due")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    async fn at(ms: u64) -> Instant {
+        tokio::time::advance(MS(ms)).await;
+        Instant::now()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_before_six_seconds_then_once() {
+        let mut w = StillWorking::new(Patience::default(), Instant::now());
+        assert!(!w.due(at(5_900).await, true));
+        assert!(w.due(at(200).await, true), "6.1 s of silence");
+        assert!(!w.due(at(100).await, true), "once, not every tick");
+        assert!(!w.due(at(19_000).await, true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn then_at_most_every_twenty_seconds() {
+        let mut w = StillWorking::new(Patience::default(), Instant::now());
+        assert!(w.due(at(6_000).await, true));
+        assert!(!w.due(at(19_900).await, true));
+        assert!(w.due(at(100).await, true), "20 s after the first");
+        assert!(!w.due(at(1_000).await, true));
+        assert!(w.due(at(19_000).await, true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn never_over_speech_a_question_or_background_work() {
+        let mut w = StillWorking::new(Patience::default(), Instant::now());
+        assert!(!w.due(at(7_000).await, false));
+        assert!(!w.due(at(30_000).await, false));
+        // Once it is quiet again it may speak.
+        assert!(w.due(at(10).await, true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn anything_said_restarts_the_wait() {
+        let mut w = StillWorking::new(Patience::default(), Instant::now());
+        w.heard(at(5_000).await);
+        assert!(
+            !w.due(at(5_000).await, true),
+            "only 5 s since the narration"
+        );
+        assert!(w.due(at(1_100).await, true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_waits_are_configurable() {
+        let patience = Patience {
+            first: MS(1_000),
+            every: MS(2_000),
+        };
+        let mut w = StillWorking::new(patience, Instant::now());
+        assert!(w.due(at(1_000).await, true));
+        assert!(!w.due(at(1_500).await, true));
+        assert!(w.due(at(500).await, true));
+    }
+}
