@@ -4,7 +4,7 @@
 
 use super::About;
 use cc_core::config::Config;
-use cc_core::report::{Facts, LOG_LINES, Reason, TurnFacts, flags};
+use cc_core::report::{Facts, LOG_LINES, Reason, TurnFacts, flags, log::shareable};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -95,7 +95,9 @@ fn machine_name() -> String {
         .unwrap_or_else(|| "this computer".to_string())
 }
 
-/// The last [`LOG_LINES`] lines of the log at `path` (`None` if it cannot be read).
+/// The last [`LOG_LINES`] lines of the log at `path` that may be shared
+/// (`report::log::shareable`: no transcripts, no model output), or `None` if
+/// it cannot be read.
 fn log_tail(path: &Path) -> Option<Vec<String>> {
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
@@ -108,8 +110,9 @@ fn log_tail(path: &Path) -> Option<Vec<String>> {
     if start > 0 && !lines.is_empty() {
         lines.remove(0); // Most likely cut in the middle.
     }
-    let from = lines.len().saturating_sub(LOG_LINES);
-    Some(lines[from..].iter().map(|l| l.to_string()).collect())
+    let kept: Vec<String> = lines.iter().filter_map(|l| shareable(l)).collect();
+    let from = kept.len().saturating_sub(LOG_LINES);
+    Some(kept[from..].to_vec())
 }
 
 #[cfg(test)]
@@ -120,12 +123,33 @@ mod tests {
     fn the_log_tail_is_its_last_lines() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.log");
-        let text: String = (0..500).map(|i| format!("line {i}\n")).collect();
+        let text: String = (0..500)
+            .map(|i| format!("2026-12-21T10:00:00Z  WARN cc_x: line {i}\n"))
+            .collect();
         std::fs::write(&path, text).unwrap();
         let tail = log_tail(&path).unwrap();
         assert_eq!(tail.len(), LOG_LINES);
-        assert_eq!(tail.last().unwrap(), "line 499");
+        assert_eq!(
+            tail.last().unwrap(),
+            "2026-12-21T10:00:00Z  WARN cc_x: line 499"
+        );
         assert_eq!(log_tail(&dir.path().join("none.log")), None);
+    }
+
+    #[test]
+    fn the_log_tail_leaves_out_what_was_heard() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.log");
+        let heard = "my PIN is the same as my birthday, 0412";
+        let text = format!(
+            "2026-12-21T10:00:00Z  INFO cc_assistant::voice::follow_up: hands-free: follow-up not for me: {heard:?}\n\
+             2026-12-21T10:00:01Z  INFO cc_assistant::voice::turn: turn check: 0.90 finished for {heard:?}\n\
+             2026-12-21T10:00:02Z  WARN cc_assistant::voice::stream: text to speech failed: reset\n"
+        );
+        std::fs::write(&path, text).unwrap();
+        let tail = log_tail(&path).unwrap();
+        assert_eq!(tail.len(), 1, "{tail:?}");
+        assert!(tail[0].ends_with("text to speech failed: reset"));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 //! - [`duplicate`]: adding to an open issue instead of opening another.
 //! - [`deliver`]: one report through an `IssueTracker`.
 //! - [`outbox`]: the private queue for reports that could not be sent yet.
+//! - [`log`]: which log lines may go in (no transcripts, no model output).
 //! - [`marker`]: whether the last run crashed.
 //!
 //! The model can never cause, word, attach to or answer a report: nothing here
@@ -20,6 +21,7 @@
 pub mod build;
 pub mod deliver;
 pub mod duplicate;
+pub mod log;
 pub mod marker;
 pub mod outbox;
 mod paths;
