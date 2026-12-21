@@ -38,6 +38,13 @@ pub struct Parts {
     /// session's own voice (`approve::VoiceHearing`). Tests put a scripted one
     /// here. Used only when `control.approve_by` is `voice` or `both`.
     pub hearing: Option<Arc<dyn crate::approve::Hearing>>,
+    /// The binary's version and log file, for problem reports (the binary sets
+    /// it after [`Parts::new`]; empty by default).
+    pub about: crate::report::About,
+    /// Problem reports' tracker and outbox folder. `None` (the default): built
+    /// from `[report]` and the `github` token when reports are on. Tests put a
+    /// `MockTracker` here. Never used while `report.enabled` is false.
+    pub reports: Option<crate::report::ReportHost>,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -172,6 +179,8 @@ impl Parts {
             secrets,
             platform,
             hearing: None,
+            about: crate::report::About::default(),
+            reports: None,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })

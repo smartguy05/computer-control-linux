@@ -11,6 +11,15 @@ pub trait Secrets: Send + Sync {
     /// The key for `provider`, if there is one. `None` for
     /// [`ProviderKind::Demo`]. Never log the result or put it in an error.
     fn get(&self, provider: ProviderKind) -> Option<String>;
+
+    /// A secret that is not a provider's key, by name (`"github"`: the token
+    /// problem reports are filed with). `None` by default, so implementors that
+    /// keep no such secrets need not change. Never log the result or put it in
+    /// an error.
+    fn named(&self, name: &str) -> Option<String> {
+        let _ = name;
+        None
+    }
 }
 
 /// No keys at all (the demo, and tests).
@@ -20,5 +29,16 @@ pub struct NoSecrets;
 impl Secrets for NoSecrets {
     fn get(&self, _provider: ProviderKind) -> Option<String> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_secrets_has_no_named_ones_either() {
+        assert_eq!(NoSecrets.named("github"), None);
+        assert_eq!(NoSecrets.get(ProviderKind::OpenAi), None);
     }
 }

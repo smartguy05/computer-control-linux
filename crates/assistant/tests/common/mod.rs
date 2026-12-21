@@ -10,16 +10,16 @@ use async_trait::async_trait;
 use cc_assistant::approve::{Hearing, ScriptedHearing};
 use cc_assistant::session::{self, Channels, Request, Shell};
 use cc_assistant::{
-    BackDeskLife, BackHost, Host, NoSecrets, Notifier, OverlayCaps, OverlaySink, Parts, PeekFrame,
-    PeekSource, UiCommand, UiEvent,
+    About, BackDeskLife, BackHost, Host, NoSecrets, Notifier, OverlayCaps, OverlaySink, Parts,
+    PeekFrame, PeekSource, ReportHost, UiCommand, UiEvent,
 };
 use cc_core::AgentEvent;
 use cc_core::action::Button;
 use cc_core::config::{ApproveBy, Config, ConfirmPolicy, ProviderKind, VoiceMode};
 use cc_core::memory::Memory;
 use cc_core::privacy::Policy;
-use cc_core::testing::{MockBackDesk, MockDesktop, MockLauncher, MockModel};
-use cc_core::traits::Desktop;
+use cc_core::testing::{MockBackDesk, MockDesktop, MockLauncher, MockModel, MockTracker};
+use cc_core::traits::{Desktop, IssueTracker};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -182,6 +182,12 @@ pub struct Setup {
     pub voice: Option<VoiceMode>,
     /// `control.confirm` (the default policy otherwise).
     pub confirm: Option<ConfirmPolicy>,
+    /// `[report]` on: repo `helper/reports`, reporter "Grandpa", helper "Anthony".
+    pub report: bool,
+    /// `report.files_repo` set too (a screenshot can be offered).
+    pub files_repo: bool,
+    /// Problem reports' tracker (`Parts::reports`, the outbox in `dir/reports`).
+    pub tracker: Option<Arc<MockTracker>>,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -220,6 +226,15 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
     if let Some(confirm) = setup.confirm {
         cfg.control.confirm = Some(confirm);
     }
+    if setup.report {
+        cfg.report.enabled = true;
+        cfg.report.repo = "helper/reports".into();
+        cfg.report.reporter = "Grandpa".into();
+        cfg.report.helper_name = "Anthony".into();
+    }
+    if setup.files_repo {
+        cfg.report.files_repo = "helper/report-files".into();
+    }
     cfg
 }
 
@@ -249,6 +264,14 @@ pub fn start(setup: Setup) -> Running {
     let mut parts = Parts::new(&cfg, host).unwrap();
     parts.model = model.clone();
     parts.hearing = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
+    parts.about = About {
+        version: "9.9.9".into(),
+        log: None,
+    };
+    parts.reports = setup.tracker.clone().map(|t| ReportHost {
+        tracker: t as Arc<dyn IssueTracker>,
+        dir: dir.path().join("reports"),
+    });
     let memory = setup
         .learn
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));
