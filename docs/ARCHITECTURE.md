@@ -201,10 +201,13 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
 type with a card number / ID / key, or completing a card split over typing steps?
                 ──► refused: "blocked: … payment card number …" (any policy)
 confirm = never ──► run
-confirm = every ──► Confirmer::confirm
+confirm = every ──► Confirmer::confirm_step(Ask)
 confirm = risky ──► risk::risky_review(step, previous)  = review_reason  or  a Risk::High reason
-                    Some(reason) ──► Confirmer::review   None ──► run
+                    Some(reason) ──► Confirmer::review_step(Ask)   None ──► run
 ```
+An `Ask` carries the step, the step before it (typed text is read back before Enter), the reason and
+`risk_level`. `confirm_step`/`review_step` fall back to the old `confirm`/`review`, so a confirmer
+that only shows a card implements just those.
 `action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
 
@@ -220,9 +223,53 @@ determiner object must be a noun the step names ("send the email", not "send the
 step's own action words, so "yes, delete it" never approves a purchase; High needs a yes plus the step's
 own verb (not "continue" or "go ahead"), and `needs_explicit_yes_for` asks once more. The caller must
 pass only speech heard after the question ended and drop Whisper's silence artefacts
-(`approve::is_silence_artefact`: "[BLANK_AUDIO]", "Thank you.", "you"). The other half, a voice confirmer in cc-assistant that asks, listens without the wake
-word for `approve_window_ms` and retries `approve_retries` times, is not built yet; until then
-`approve_by` changes nothing.
+(`approve::is_silence_artefact`: "[BLANK_AUDIO]", "Thank you.", "you").
+
+### Spoken approvals (cc-assistant `approve/`)
+With `approve_by = "card"` (the default) the session's agents ask the `UiConfirmer` exactly as
+before and no voice confirmer is built (`approve::wanted`). With `voice` or `both`,
+`session/approvals.rs` wraps it in a `VoiceConfirmer`:
+```
+step needs approval (foreground)          background step: its card, as before
+  │                                         (spoken answers: the interceptor, below)
+  ├─ voice: Notice caption with the question (no card, no countdown)
+  ├─ both:  the card too (review card with seconds = 0); the card and the voice race
+  ▼
+Floor opened ── hands-free loop yields the mic; interceptor holds back every submit
+  ▼
+dialogue::converse(Hearing, Question, Rules)
+  say(question)                    the speech queue: after narration, never over it; false = unheard
+  listen(approve_window_ms)        `waiting` tone ─► tone finished + 300 ms (window::GUARD)
+                                   queued audio drained (window::discard_until)
+                                   an utterance whose speech starts after a quiet (window::Onset,
+                                   record.rs); anything while the assistant speaks is dropped
+                                   ─► whisper ─► raw transcript
+  without_wake ─► interpret_for(raw, risk, step_verbs(step, previous))
+     Run ─► Run          Skip / nothing / silence artefact ─► "Okay, I won't do that." Skip
+     Stop ─► StopAll (the Stop key's path) + `stopped` tone, Stop
+     Repeat / Explain ─► ask again (fixed read-only explanation), at most MAX_REPEATS (3)
+     Unclear: bare yes at High ─► "To be sure: should I buy it? Say 'yes, buy it'." (once)
+              else "Sorry, I didn't catch that…" up to approve_retries, then Skip
+  Unheard (no speaker, microphone or whisper failure): voice ─► Skip; both ─► the card decides
+```
+Under `both` the first answer wins: a card button drops the listening future (cancel-safe, the floor
+closes), a spoken answer withdraws the card (`UiConfirmer::withdraw` → `DismissCard`; a late button
+press does nothing). `Confirmer::reveal` asks `reveal_question` the same way at normal risk; only a
+clear yes ("yes", "yes, show it") shows the app.
+
+The `Hearing` trait is the seam: `VoiceHearing` over the session's `Voice` (`voice/approval.rs`:
+`ask_aloud` plays to the end even with `speak_replies` off, `approval_answer` listens on its own
+`MicHub` subscription) and `ScriptedHearing` for tests (`Parts::hearing`). While the floor is open the
+hands-free loop only resets its wake detector, so a "yes" is never also a wake word, follow-up or
+command, and `session/intercept.rs` holds back anything submitted (typed panel text included). A wake
+word + "stop" is heard by the question itself; the Stop key always works.
+
+A spoken or typed reply to the one background step waiting for approval goes through
+`approve::background_reply` with that step's risk and own words (a high-risk step needs "yes, pay
+it"; a bare yes is asked again). The model never answers an approval: only the microphone after the
+question and the card's buttons reach `interpret_for`. In a live voice session (`voice.mode = "live"`)
+`voice`/`both` fall back to the card, and the user is told (`approve::LIVE_NOTICE`). The model-based
+"why?" and an LLM judge for unclear answers are todos; both must fail closed.
 
 ## Overlay (GNOME Shell extension)
 `extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,

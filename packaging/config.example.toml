@@ -45,8 +45,13 @@ screen_context = true           # send a screenshot with each request
 allow_actions = false           # let the model click/type/scroll/press keys
 confirm = "every"               # every | risky (pause only before send/delete/buy…) | never
 review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
-# Spoken approvals (being built): answer "Should I send it?" by voice instead of the card.
-# approve_by = "card"           # card (default) | voice | both (voice and card at once, first answer wins)
+# Spoken approvals: answer "Should I send it?" by voice (needs voice.mode = "pipeline").
+# voice: asked aloud, shown as a caption, no card, no countdown (risky steps never run on their own).
+# both: the card too (with no countdown); whichever answers first wins and the other is withdrawn.
+# Silence, noise, an unclear answer, no microphone or speaker: the step is not done.
+# A purchase or payment needs its own verb: "yes, buy it". "Stop" stops the whole request.
+# In a live voice session (voice.mode = "live") steps wait for the card instead.
+# approve_by = "card"           # card (default) | voice | both
 # approve_window_ms = 15000     # how long to listen for the answer; no answer means no
 # approve_retries = 2           # "Sorry, I didn't catch that" this many times, then no
 pace = "standard"               # responsive | standard | guided

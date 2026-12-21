@@ -26,4 +26,22 @@
   High. Do not fix a false alarm by deleting a money word: add a context rule (`risk/commit.rs`).
 - Danger has no "sell" or "top up" verb: those are Money, so the re-ask says "should I send it?". The step's
   own `say` is the main question; a better verb per phrase is a todo.
-- Unverified on a real desktop: nothing here touches audio yet.
+- Voice half unverified on a real desktop and microphone: only scripted (`ScriptedHearing`) and pure
+  timing tests (`approve/window.rs`, `approve/record.rs`). `VoiceHearing` itself is untested.
+- `VoiceHearing::listen` subscribes to the MicHub before the `waiting` tone so the tone's echo queues up
+  and is drained; the window opens when the speaker has drained + `GUARD`. Do not subscribe later.
+- An answer must start after `QUIET_FRAMES` frames with `rms <= min_rms` inside the window: someone who
+  talks into the guard and keeps talking is not heard (fail safe; the brief's rule).
+- The stopped cue waits 250 ms (`voice/approval.rs`), because `StopAll` → `voice.stop()` clears the
+  speaker queue and would cut it.
+- `Voice::ask_aloud` speaks even with `voice.speak_replies = false` (the user chose to answer by voice),
+  but returns false with `voice.mode = "off"`: under `voice` every step is then skipped.
+- Under `both`, `race` drops the `converse` future when the card wins: everything in `Hearing::listen`
+  must be cancel-safe (the floor's `Open` guard, `AtRest` in voice/approval.rs).
+- The interceptor now answers a background step through `background_reply` under every `approve_by`
+  (card too): a bare "yes" to a High background step is asked again, not run (changed in C6b).
+- A dropped question (`both`, the card won) interrupts speech (`Hush` in voice/approval.rs), which also
+  cuts a narration it was queued behind; `Talking` in speak.rs clears `is_speaking` on drop, or the
+  hands-free loop would think the assistant talks forever.
+- Barge-in is out of scope: a wake word + "stop" said while the question plays is ignored (the floor is
+  open and playback audio is dropped); it works in the listening window, and the Stop key always works.

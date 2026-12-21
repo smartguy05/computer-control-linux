@@ -5,8 +5,17 @@ use crate::VoiceState;
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+/// Clears `Voice::talking` when a line ends, however it ends.
+struct Talking<'a>(&'a AtomicBool);
+
+impl Drop for Talking<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
 
 impl Voice {
     /// Speak a reply (pipeline mode), then listen for a follow-up. Does nothing in
@@ -78,6 +87,8 @@ impl Voice {
             return false;
         }
         self.talking.store(true, Ordering::SeqCst);
+        // Also when this future is dropped (a spoken question the card answered).
+        let _talking = Talking(&self.talking);
         let asked = std::time::Instant::now();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let play = async {

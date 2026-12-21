@@ -33,6 +33,18 @@ impl Drop for AtRest<'_> {
     }
 }
 
+/// Stops a question still playing when it is no longer wanted (under `both`
+/// the card answered first and the question's future was dropped).
+struct Hush<'a>(&'a Voice, bool);
+
+impl Drop for Hush<'_> {
+    fn drop(&mut self) {
+        if self.1 {
+            self.0.interrupt_speech();
+        }
+    }
+}
+
 impl Voice {
     /// Say `line` after anything already queued, and return true once it has
     /// played to the very end. False when it could not be played (voice off, no
@@ -46,7 +58,10 @@ impl Voice {
         let _ = tx.send(line.to_string());
         drop(tx);
         let generation = self.speech.load(Ordering::SeqCst);
-        self.play_from(rx, false, generation).await
+        let mut hush = Hush(self, true);
+        let played = self.play_from(rx, false, generation).await;
+        hush.1 = false;
+        played
     }
 
     /// Play the `waiting` tone, then listen without the wake word for one

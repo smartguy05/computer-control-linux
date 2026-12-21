@@ -2,6 +2,13 @@
 
 > Done items, newest first.
 
+- 2026-12-21: C6b, the voice half: `Ask` + `Confirmer::{confirm_step, review_step}` (input.rs passes
+  previous step, reason, risk); cc-assistant `approve/` (wanted, Hearing/VoiceHearing/ScriptedHearing,
+  window + record: playback end + 300 ms, draining, Onset; converse with Repeat/Explain/explicit re-ask/
+  retries; VoiceConfirmer: voice caption, `both` card race with withdraw; reveal by voice; Floor;
+  background_reply in the interceptor replacing `background::approval`); `voice/approval.rs`; session
+  wiring (`session/approvals.rs`); hands-free loop yields while the floor is open; docs.
+
 - 2026-12-21: C6a second review fixes (15 findings): two-word sounds joined only across one space or
   hyphen, "hm" is hesitation, answers trailing off on filler and transcripts with any symbol or foreign
   question mark are not Run, a determiner object must be a noun the step names, "I didn't catch that" is

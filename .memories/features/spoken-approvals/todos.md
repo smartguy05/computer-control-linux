@@ -1,20 +1,15 @@
 # spoken-approvals: Todos
 
-> Part 2 (cc-assistant) and follow-ups.
+> Follow-ups after part 2 (C6b).
 
-- [ ] VoiceConfirmer wrapping UiConfirmer: ask (question::*), wait for playback end + 300 ms, listen without
-      the wake word for approve_window_ms, `without_wake` then `interpret`, Repeat/Explain/Unclear loop up to
-      approve_retries, timeout or still unclear = Skip + WONT_DO; `both` races the card.
-- [ ] Confirmer trait passes no `previous` step and no Risk: extend it (or carry them) so the voice confirmer
-      can read back typed text before Enter and know High risk.
-- [ ] Explain: one read-only model call, then ask again.
+- [ ] Explain: one read-only model call ("what's on the screen?"), then ask again. Today a fixed line
+      from the step (`approve/explain.rs`). Must fail closed to that line.
 - [ ] Fail-closed `traits::Judge` for Unclear answers (timeout/error stays Unclear).
-- [ ] Agent-loop tests with a scripted voice answerer (SPEC §4.6): run, skip, stop, timeout, unclear twice,
-      High double check, `both` with the card first; an answer recorded during playback is ignored.
-- [ ] Wire approve_by into the session; with `card` nothing changes.
-- [ ] Only interpret audio with voice activity after the question ended; drop `is_silence_artefact`
-      transcripts; use `interpret_for(t, level, &step_verbs(step, previous))`, never bare `interpret`.
+- [ ] Spoken approvals in live voice (`voice.mode = "live"`): today `voice`/`both` fall back to the card
+      with `approve::LIVE_NOTICE`.
+- [ ] Barge-in keyword detection while the assistant talks (later phase); today speech during playback
+      and the 300 ms guard is dropped.
 - [ ] Danger verbs for "sell", "top up", "withdraw" (now Money, so the re-ask says "send"); maybe a Danger
       per family, with `step_verbs` synonyms to match.
-- [ ] The voice loop must pass the raw transcript punctuation to `interpret_for` (it uses '?', ellipses and
-      commas: "Uh... huh" is not "uh huh"); do not strip punctuation before calling it.
+- [ ] Try on a real desktop with a real microphone (Linux and Windows): the onset rule's
+      `rms > min_rms` "voiced" test in a noisy room (a TV that never pauses means no answer, fail safe).

@@ -27,9 +27,13 @@ The list is empty by default, and then nothing changes.
 - **Pill menu**: **5 min**, **30 min** or **Until I hide it**, with a countdown and **Hide again**.
   The shield becomes an eye, and the pill stays on screen, while anything is shown.
 - Every allow ends when cclinux restarts.
-- With spoken approvals (planned, `control.approve_by = "voice"`) the card's question is also asked
-  aloud: "Signal is hidden. Should I show it until we're done?" (`cc_core::session::question::reveal_question`).
-  Only the user's answer shows it; the model still has no way to.
+- With spoken approvals (`control.approve_by = "voice"` or `"both"`) the question is asked aloud:
+  "Signal is hidden. Should I show it until we're done?" (`cc_core::session::question::reveal_question`).
+  Only a clear spoken yes (or the card's **Allow once** under `both`) shows it; silence, an unclear
+  answer or a missing microphone keeps it hidden. The model still has no way to.
+- Spoken answers are recorded only after the question has finished playing (plus 300 ms), on the
+  same local microphone stream as the wake word, and transcribed by the local whisper. Nothing is
+  kept.
 
 ## How it works
 | step | where |

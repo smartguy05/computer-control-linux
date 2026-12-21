@@ -27,8 +27,9 @@ stops the agents, the back desk and the voice and closes the UI channel). The bi
   only when the overlay has no cards.
 - `Channels`: the `UiEvent` sender, a `UiCommand` sender and receiver (spoken shortcuts become commands),
   and a receiver of `Request`s from its IPC and global shortcuts (`Toggle`, `TalkKey`, `Command`).
-Inside: `session/mod.rs` (building it), `intercept.rs` (reminder answers, "yes"/"no" to the one waiting
-background review, "show me", "stop the background task"), `events.rs` (fan-out to hub, narrator, turn log
+Inside: `session/mod.rs` (building it), `approvals.rs` (the confirmer `control.approve_by` asks for),
+`intercept.rs` (nothing while a spoken approval is open, reminder answers, answers to the one waiting
+background review via `approve::background_reply`, "show me", "stop the background task"), `events.rs` (fan-out to hub, narrator, turn log
 and learner, voice, UI), `commands.rs` (the command loop and the talk key). `background::ask` runs one
 background task in the terminal (`<app> ask --background`).
 
@@ -39,15 +40,22 @@ background task in the terminal (`<app> ask --background`).
 - `wiring.rs`: `Parts` (model, tools, settings, memory, schedule, back desk), `agent`,
   `background_agent`, `ask_once`. Adds `web_search` and `generate_image` when their keys exist. The
   demo model gets no memory or schedule.
-- `voice/`: the hands-free loop (`listen`), follow-ups (`follow_up`, `intent`), replies (`speak`,
+- `voice/`: the hands-free loop (`listen`, yields to an open approval), spoken approvals' audio
+  (`approval`), follow-ups (`follow_up`, `intent`), replies (`speak`,
   `stream`), cues, the startup hello (`greet`), pure decisions (`gate`), the turn check (`hear`, `turn`)
   and live sessions (`live`).
 - `overlay/`: `forward`, `apply` and `bridge/`, the pure `UiEvent` to `Call` mapping (`agent.rs`: an
   agent's events, including shapes and pictures).
-- `background/`: background tasks (`Hub`), hand-off cards and their buttons, spoken approvals.
+- `approve/`: spoken approvals (SPEC §4): `wanted` (card / voice / both, live falls back to the card),
+  `Hearing` (the audio seam: `VoiceHearing`, `ScriptedHearing`), `window` (playback end + 300 ms,
+  draining, `Onset`), `record` (one answer over the VAD), `dialogue` (`converse`: ask, listen,
+  interpret, re-ask), `explain`, `floor` (who has the microphone), `background` (spoken answers to a
+  background step), `confirmer` (`VoiceConfirmer`, the card race). `tests/approve_*.rs` and
+  `tests/session_voice.rs` drive them through the real agent loop and session with a scripted voice.
+- `background/`: background tasks (`Hub`), hand-off cards and their buttons.
 - `memory/`: learning from the user's words (`learn`), notes on longer tasks (`howto`), `turns`.
 - `schedule/`: finds what is due (`runner`), delivers it (`deliver`), "snooze" / "done" (`phrases`).
-- `narrate.rs`, `confirm.rs` (`UiConfirmer`, `TerminalConfirmer`), `privacy.rs` (the pill's menu).
+- `narrate.rs`, `confirm/` (`UiConfirmer` and its raceable `Card`s, `TerminalConfirmer`), `privacy.rs` (the pill's menu).
 
 User-facing hints name the running app through `cc_core::app::current()`, never `cclinux`. Errors are
 `cc_core::CoreError`. Test: `cargo test -p cc-assistant` (`tests/turn.rs` runs a demo turn with no

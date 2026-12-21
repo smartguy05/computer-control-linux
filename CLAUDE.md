@@ -58,10 +58,11 @@ crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch,
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
-                                session/ (run: the daemon's orchestration; Request, Shell, Channels; intercept, events, commands),
-                                wiring (Parts, agents, ask_once), voice/{listen,speak,live,gate,cue,follow_up,intent,greet,hear,turn},
+                                session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, commands),
+                                wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn},
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate, confirm, privacy (pill menu).
+                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate, confirm/ (UiConfirmer, Card), privacy (pill menu),
+                                approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray.
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
@@ -102,11 +103,18 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
   pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole
   answer, High needs the step's own verb, "yes, buy it", via `interpret_for` + `step_verbs`) and
-  `session::question` (the words asked aloud). Secret values in any step's `message`/`say`/tool `args` are
+  `session::question` (the words asked aloud). The agent loop asks `Confirmer::{confirm_step, review_step}`
+  with an `Ask` (previous step, reason, risk; they default to `confirm`/`review`). The voice half is
+  `assistant/src/approve/`: with `voice`/`both` the session wraps the `UiConfirmer` in a `VoiceConfirmer`
+  (`card` builds none). It asks aloud, listens without the wake word only after playback ended + 300 ms
+  (`approve/window.rs`), interprets the raw transcript with `interpret_for`, and fails safe: silence,
+  noise, a timeout, no mic/speaker/STT = Skip, never Run; under `voice` there is no card or countdown,
+  under `both` the card (no countdown) races the voice. A spoken "stop" sends `StopAll`. While a question
+  is open its `Floor` makes the hands-free loop yield and the interceptor hold back submits. Live voice
+  falls back to the card. Tests drive it through `approve::Hearing` (`ScriptedHearing`). Secret values in any step's `message`/`say`/tool `args` are
   redacted before it is logged or shown (`input::screen`), and so are streamed `done` answers
   (`DoneMessage` holds back an unfinished number), parse errors and `say`/shape text before they are cut
-  to length. The voice confirmer that
-  uses them is not built yet (`.memories/features/spoken-approvals/`).
+  to length. See `.memories/features/spoken-approvals/`.
 - **Screen**: the RemoteDesktop+ScreenCast session (`portal/remote_desktop.rs`) is used for input
   **and** for silent screenshots. `capture/stream.rs` reads its PipeWire nodes on a dedicated thread,
   and `capture/src/frame.rs` (cc-capture) composes the monitors. The Screenshot portal (which flashes and plays a sound)

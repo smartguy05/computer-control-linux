@@ -14,6 +14,10 @@ use crate::voice::Voice;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
+/// Shown when something is submitted while a spoken question waits for its answer.
+const WAITING_FOR_ANSWER: &str =
+    "I'm waiting for your answer to my question first. Say yes or no, or press Stop.";
+
 /// The coordinator's interceptor: true when `text` was answered here (as a
 /// command sent on `cmds`) and must not start a turn.
 pub(super) fn interceptor(
@@ -34,6 +38,9 @@ pub(super) fn interceptor(
         // loop, the panel) is held back, never a new request.
         if floor.is_open() {
             tracing::info!("held back a request while a spoken approval is open");
+            if let Some(voice) = voice.upgrade() {
+                voice.notice(WAITING_FOR_ANSWER);
+            }
             return true;
         }
         // "Snooze" / "done" answers the reminder just heard.

@@ -98,6 +98,24 @@
   Typed prose before Enter ("how do I install Python") is Normal; only commands (winget/apt/pip install,
   rm -rf, `| sh`, .exe/.msi) and remote-access names are High.
 
+## Part 2 (C6b): how it is built
+- Files: `assistant/src/approve/{mod,hearing,voice_hearing,scripted,window,record,dialogue,explain,floor,
+  background,confirmer}.rs`, `assistant/src/voice/approval.rs` (ask_aloud, approval_answer, stopped_cue),
+  `assistant/src/session/approvals.rs` (which confirmer), `confirm/{mod,card}.rs` (raceable cards,
+  `only_background_step` keeps a background review's step and previous for the interceptor).
+- Mic sharing: one MicHub; the approval listens on its own subscription while `Floor` is open; the
+  hands-free loop (`voice/listen.rs`) resets its detector and VAD while open (no wake, follow-up or
+  command); the interceptor returns true (held back) for every submit while open. Voice owns the Floor
+  (`Voice::floor`); the confirmer and interceptor share it.
+- Background "stop" (≤ 6 words, `background_reply`) is Stop for that step. Lines over 6 words are never
+  answers (they are new requests). `background::approval` (the loose yes/no matcher) was removed.
+- Mutation-checked in C6b: admits boundary, Onset `>=`, discard_until's final drain, record's run onset and
+  speaking reset, explicit re-ask once, repeats not using retries, the repeat cap, silence artefacts,
+  timeout never Run, `both` card first / Unheard leaves the card / withdraw, review seconds 0, stop hook,
+  background delegation, withdraw forgetting the answer, interceptor floor check, background risk,
+  session wiring and `wanted(Card)`. `biased;` in discard_until is an equivalent mutation (the drain
+  after the sleep covers it).
+
 ## Part 2 API (C6b, fixed by the red tests)
 - cc-core: `session::Ask { worker, action, previous, reason, risk }` (`Ask::new` works out the risk) and
   `Confirmer::{confirm_step, review_step}(Ask)`, defaulting to `confirm`/`review`; `input.rs` must call
