@@ -13,9 +13,24 @@ const PORTAL_PAUSE: std::time::Duration = std::time::Duration::from_secs(20);
 pub const TOGGLE: &str = "toggle";
 pub const STOP: &str = "stop";
 
+/// The stop shortcut suggested when `ui.stop_hotkey` is empty.
+pub const DEFAULT_STOP: &str = "<Super><Alt>Escape";
+
+/// The stop shortcut to suggest for `ui.stop_hotkey` (empty = [`DEFAULT_STOP`]).
+pub fn stop_trigger(configured: &str) -> &str {
+    match configured.trim() {
+        "" => DEFAULT_STOP,
+        _ => configured.trim(),
+    }
+}
+
 /// Bind shortcuts and forward activations (by id) to the returned channel.
 /// GNOME shows a dialog where the user confirms or changes the keys.
-pub async fn listen(toggle_trigger: &str) -> Result<mpsc::UnboundedReceiver<String>> {
+/// `stop_trigger` is `ui.stop_hotkey` (empty = [`DEFAULT_STOP`]).
+pub async fn listen(
+    toggle_trigger: &str,
+    stop_trigger: &str,
+) -> Result<mpsc::UnboundedReceiver<String>> {
     // Right after login the portal service can take minutes to come up.
     let portal = retry::until_ok(PORTAL_TRIES, PORTAL_PAUSE, GlobalShortcuts::new)
         .await
@@ -27,7 +42,8 @@ pub async fn listen(toggle_trigger: &str) -> Result<mpsc::UnboundedReceiver<Stri
     let shortcuts = [
         NewShortcut::new(TOGGLE, "Show or hide the assistant / push to talk")
             .preferred_trigger(toggle_trigger),
-        NewShortcut::new(STOP, "Stop the assistant").preferred_trigger("<Super><Alt>Escape"),
+        NewShortcut::new(STOP, "Stop the assistant")
+            .preferred_trigger(self::stop_trigger(stop_trigger)),
     ];
     portal
         .bind_shortcuts(&session, &shortcuts, None, Default::default())
@@ -51,4 +67,24 @@ pub async fn listen(toggle_trigger: &str) -> Result<mpsc::UnboundedReceiver<Stri
         }
     });
     Ok(rx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stop_shortcut_comes_from_the_config_and_empty_means_the_default() {
+        assert_eq!(stop_trigger("<Ctrl>Escape"), "<Ctrl>Escape");
+        assert_eq!(stop_trigger("  "), DEFAULT_STOP);
+        assert_eq!(stop_trigger(""), "<Super><Alt>Escape");
+    }
+
+    #[test]
+    fn the_default_stop_shortcut_is_the_configs_default() {
+        assert_eq!(
+            DEFAULT_STOP,
+            cc_core::config::Config::default().ui.stop_hotkey
+        );
+    }
 }

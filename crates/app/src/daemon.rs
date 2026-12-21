@@ -83,7 +83,11 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
         // Not awaited: at login the tray host may take a while to appear.
         rt.spawn(cc_ui::tray::spawn(cmd_tx.clone()));
     }
-    rt.spawn(hotkeys(cfg.ui.hotkey.clone(), req_tx));
+    rt.spawn(hotkeys(
+        cfg.ui.hotkey.clone(),
+        cfg.ui.stop_hotkey.clone(),
+        req_tx,
+    ));
     let (sink, caps) = overlay::sink(overlay.as_ref());
     let shell = Shell {
         overlay: sink,
@@ -132,11 +136,14 @@ fn crash_marker() -> Option<(Arc<cc_core::report::RunMarker>, bool)> {
 }
 
 /// Global shortcut (GNOME 48+); falls back to `cclinux toggle` bound in GNOME settings.
-async fn hotkeys(hotkey: String, requests: mpsc::UnboundedSender<Request>) {
+async fn hotkeys(hotkey: String, stop: String, requests: mpsc::UnboundedSender<Request>) {
     use cc_desktop::portal::global_shortcuts;
-    match global_shortcuts::listen(&hotkey).await {
+    match global_shortcuts::listen(&hotkey, &stop).await {
         Ok(mut rx) => {
-            tracing::info!("global shortcut ready (talk: {hotkey})");
+            tracing::info!(
+                "global shortcut ready (talk: {hotkey}, stop: {})",
+                global_shortcuts::stop_trigger(&stop)
+            );
             while let Some(id) = rx.recv().await {
                 let _ = requests.send(if id == global_shortcuts::STOP {
                     Request::Command(UiCommand::StopAll)
