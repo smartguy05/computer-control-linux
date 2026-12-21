@@ -145,7 +145,10 @@ async fn a_private_repository_is_checked_once() {
 
 /// Every call fails with `status` (and `headers`): the failure kind each gives.
 async fn kind_of(status: u16, headers: &[(&str, &str)]) -> SendFailure {
-    let server = MockServer::start().await;
+    // A server of its own, not one from wiremock's pool: the shared HTTP
+    // client could otherwise reuse a kept-alive connection to a pooled server
+    // that was reset meanwhile and see no reply at all (Unreachable).
+    let server = MockServer::builder().start().await;
     let mut response = ResponseTemplate::new(status)
         .set_body_json(json!({"message": format!("Bad credentials for {TOKEN}")}));
     for (k, v) in headers {

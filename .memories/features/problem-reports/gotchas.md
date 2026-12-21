@@ -33,3 +33,7 @@
   (`seed` for the outbox, `screen` for a hidden app on a `MockDesktop`).
 - `report::log::shareable` drops every INFO line not on its allowlist: when adding an INFO log line
   that carries no user content and helps the helper, add its prefix to `SAFE_INFO`.
+- `github_setup.rs::kind_of` flaked (about 1 run in 3: one call Unreachable) with pooled
+  `MockServer::start()` servers and the shared `http::client()`; a server of its own
+  (`MockServer::builder().start()`) fixed it (20 of 20 runs). Use that where many servers are
+  started one after another in one test.
