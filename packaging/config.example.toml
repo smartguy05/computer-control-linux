@@ -9,7 +9,7 @@
 # the OpenAI voice with a calm style at speech_rate 0.9, narrate_steps, describe_for_listening,
 # louder cues (1.5), turn_check = "if_key", and ui.big_key = "Scroll_Lock" (scale 2.0,
 # high_contrast for platforms that use them). It never shortens silence_ms or long_pause_ms.
-# `cclinux config` prints the resolved settings.
+# `cclinux config --show` prints the resolved settings.
 # profile = "eyes_free"
 
 [model]
