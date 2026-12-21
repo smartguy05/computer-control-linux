@@ -70,7 +70,7 @@ mod dialogue_tests;
 
 pub use background::{Reply, background_reply};
 pub use confirmer::{StopHook, UNHEARD_NOTICE, VoiceConfirmer};
-pub use dialogue::{MAX_REPEATS, Question, Rules, Spoken, converse};
+pub use dialogue::{MAX_REPEATS, Question, Rules, Spoken, converse, converse_with};
 pub use explain::explanation;
 pub use floor::{Asking, Floor, Open, Stops};
 pub use hearing::{Heard, Hearing, Played};

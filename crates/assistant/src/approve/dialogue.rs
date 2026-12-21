@@ -133,6 +133,18 @@ pub enum Spoken {
 /// is held open while it listens (not while it speaks, so the wake word can
 /// still cut the question off).
 pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor: &Floor) -> Spoken {
+    converse_with(hearing, q, rules, floor, WONT_DO).await
+}
+
+/// [`converse`], saying `declined` instead of `WONT_DO` when the answer is no
+/// (a report's picture question: "Okay, just the note then.").
+pub async fn converse_with(
+    hearing: &dyn Hearing,
+    q: &Question,
+    rules: &Rules,
+    floor: &Floor,
+    declined: &str,
+) -> Spoken {
     let mut line = q.text.clone();
     let (mut retries, mut repeats, mut explicit_asked) = (0, 0, false);
     loop {
@@ -144,7 +156,7 @@ pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor:
                 tracing::info!("spoken approval: the question was cut off");
                 repeats += 1;
                 if repeats > MAX_REPEATS {
-                    return skip(hearing).await;
+                    return skip(hearing, declined).await;
                 }
                 continue;
             }
@@ -161,7 +173,7 @@ pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor:
             Heard::Said(t) => t,
             Heard::Nothing => {
                 tracing::info!("spoken approval: no answer in time");
-                return skip(hearing).await;
+                return skip(hearing, declined).await;
             }
             Heard::Failed(e) => {
                 tracing::warn!("spoken approval: could not hear the answer: {e}");
@@ -175,18 +187,18 @@ pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor:
         };
         if said.trim().is_empty() || is_silence_artefact(&said) {
             tracing::info!("spoken approval: only silence was heard");
-            return skip(hearing).await;
+            return skip(hearing, declined).await;
         }
         let answer = interpret_for(&said, q.risk, &q.verbs);
         tracing::info!("spoken approval: {answer:?}");
         match answer {
             Answer::Run => return Spoken::Answered(Decision::Run),
             Answer::Stop => return Spoken::Answered(Decision::Stop),
-            Answer::Skip => return skip(hearing).await,
+            Answer::Skip => return skip(hearing, declined).await,
             Answer::Repeat | Answer::Explain => {
                 repeats += 1;
                 if repeats > MAX_REPEATS {
-                    return skip(hearing).await;
+                    return skip(hearing, declined).await;
                 }
                 if answer == Answer::Explain {
                     line = format!("{} {}", q.explain, q.text);
@@ -200,11 +212,11 @@ pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor:
                         line = explicit.clone();
                     }
                     // A second bare yes: they never said what it does.
-                    _ if bare_yes => return skip(hearing).await,
+                    _ if bare_yes => return skip(hearing, declined).await,
                     _ => {
                         retries += 1;
                         if retries > rules.retries {
-                            return skip(hearing).await;
+                            return skip(hearing, declined).await;
                         }
                         line = format!("{NOT_CAUGHT} {}", q.text);
                     }
@@ -214,8 +226,8 @@ pub async fn converse(hearing: &dyn Hearing, q: &Question, rules: &Rules, floor:
     }
 }
 
-/// Say `WONT_DO` and skip the step.
-async fn skip(hearing: &dyn Hearing) -> Spoken {
-    hearing.say(WONT_DO).await;
+/// Say `declined` (`WONT_DO`) and skip the step.
+async fn skip(hearing: &dyn Hearing, declined: &str) -> Spoken {
+    hearing.say(declined).await;
     Spoken::Answered(Decision::Skip)
 }
