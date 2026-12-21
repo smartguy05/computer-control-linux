@@ -18,6 +18,9 @@
 //!   itself (`interpret` gives Stop).
 //! - **Stops** ([`Floor::stop`]): the Stop key (`Voice::stop`) ends any
 //!   question being asked or waiting its turn, at once.
+//! - **The turn** ([`Floor::turn`]): held from a spoken question to its
+//!   answer, by approvals and problem reports alike. Every `MicHub` subscriber
+//!   hears the same audio, so one "yes" would answer every question listening.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,6 +37,8 @@ struct Inner {
     open: AtomicUsize,
     /// Bumped by every [`Floor::stop`].
     stops: watch::Sender<u64>,
+    /// Held by the one spoken question asked now.
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Default for Floor {
@@ -42,6 +47,7 @@ impl Default for Floor {
             asking: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
             stops: watch::channel(0).0,
+            turn: Arc::default(),
         }))
     }
 }
@@ -105,6 +111,11 @@ impl Floor {
     /// Whether a spoken question is being asked (or listening) now.
     pub fn is_asking(&self) -> bool {
         self.0.asking.load(Ordering::SeqCst) > 0 || self.is_open()
+    }
+
+    /// Wait for the turn to ask aloud; others wait while the guard lives.
+    pub async fn turn(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.0.turn.clone().lock_owned().await
     }
 
     /// The Stop key: end every question being asked or waiting its turn.

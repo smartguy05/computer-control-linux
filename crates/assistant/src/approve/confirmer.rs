@@ -14,8 +14,9 @@
 //! - **One question at a time.** Extra foreground assistants share the screen
 //!   and may ask at once, but every `MicHub` subscriber hears the same audio,
 //!   so one "yes" would answer every open question. Spoken questions take
-//!   turns (`turn`, held from the question to its answer); a later one waits,
-//!   and under `both` its card is up and answerable meanwhile.
+//!   turns (`Floor::turn`, held from the question to its answer, shared with
+//!   problem reports' questions); a later one waits, and under `both` its card
+//!   is up and answerable meanwhile.
 //! - The Stop key (`Floor::stop`, from `Voice::stop`) ends a question being
 //!   asked or waiting its turn at once: Stop, nothing more said.
 //! - A spoken Stop calls the stop hook (the session sends `UiCommand::StopAll`,
@@ -60,8 +61,6 @@ pub struct VoiceConfirmer {
     by: ApproveBy,
     rules: Rules,
     floor: Floor,
-    /// Held from a spoken question to its answer: one at a time.
-    turn: tokio::sync::Mutex<()>,
     on_stop: OnceLock<StopHook>,
 }
 
@@ -85,7 +84,6 @@ impl VoiceConfirmer {
             by,
             rules,
             floor,
-            turn: tokio::sync::Mutex::new(()),
             on_stop: OnceLock::new(),
         }
     }
@@ -134,7 +132,7 @@ impl VoiceConfirmer {
     async fn spoken(&self, q: &Question) -> Option<Spoken> {
         let mut stops = self.floor.stops();
         let asked = async {
-            let _turn = self.turn.lock().await;
+            let _turn = self.floor.turn().await;
             let _asking = self.floor.asking();
             converse(self.hearing.as_ref(), q, &self.rules, &self.floor).await
         };

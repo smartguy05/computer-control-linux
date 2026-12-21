@@ -299,3 +299,21 @@ async fn the_floor_is_open_while_listening_and_closed_after() {
     );
     assert!(!v.floor.is_open(), "closed once answered");
 }
+
+#[tokio::test]
+async fn a_question_waits_while_another_on_the_same_floor_has_the_turn() {
+    // A problem report's question takes the floor's turn too: one microphone,
+    // one answer, so a "yes" can never answer both.
+    let v = voiced(VOICE, ScriptedHearing::answers(["yes"]), 2);
+    let report = v.floor.turn().await;
+    let c = v.confirmer.clone();
+    let asking = tokio::spawn(async move {
+        let step = action(CLICK);
+        c.confirm_step(Ask::new(0, &step, None, None)).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(v.hearing.says(), 0, "not asked while the turn is held");
+    drop(report);
+    assert_eq!(asking.await.unwrap(), Decision::Run);
+    assert_eq!(v.hearing.listens(), 1);
+}
