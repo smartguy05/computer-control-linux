@@ -46,7 +46,16 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
 
 ## Threads and runtimes (`crates/app/src/daemon.rs`)
 - **Main thread**: the GTK4 main loop (`cc_ui::panel::run`).
-- **Background Tokio runtime**: providers, desktop portals, IPC socket, global shortcuts, voice.
+- **Background Tokio runtime**: providers, desktop portals, IPC socket, global shortcuts, voice, and the
+  session (`cc_assistant::session::run`), which owns the coordinator, the event fan-out and the command loop.
+  The daemon only connects the platform to it:
+  ```text
+   tray / panel / overlay signals ──UiCommand──┐
+   IPC socket / GlobalShortcuts ───Request─────┴► session::run ──UiEvent──► overlay::forward ─► overlay, panel
+  ```
+  `Request` is `Toggle` (IPC `toggle`), `TalkKey` (the talk shortcut: voice on → listen, otherwise the
+  overlay's text box or the panel) and `Command(UiCommand)` (`talk`, `stop`, `show`, `quit`, `ask …`, the
+  stop shortcut). `Shell` carries the overlay sink, its caps and the notifier (used only without cards).
 - **Audio threads**: the microphone backend and cpal's output stream run on their own threads and talk
   through channels. `Microphone` runs a `MicSource` (`audio/io/source.rs`) on its thread: cpal on Linux,
   raw WASAPI on Windows (`audio/io/wasapi/`), which opens a Communications-category stream, asks the
@@ -221,6 +230,7 @@ captured while an app is marked. The model cannot change the policy. Details and
   call it registers as `dev.cclinux.Assistant` (`desktop/src/portal/mod.rs`), which GlobalShortcuts needs.
 - `cclinux toggle|talk|stop`: send one line over IPC to the running daemon.
 - `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon. It learns too.
+  `ask --background` builds the back desk and runs `cc_assistant::background::ask` (one task, report written).
 - `cclinux memory` / `cclinux schedule`: read and change the data files directly; a running daemon notices.
 - `cclinux doctor`: environment checks.
 

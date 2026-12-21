@@ -140,14 +140,15 @@ pub async fn run(
             Err(e) => tracing::warn!("overlay signals: {e}"),
         }
     }
-    let caps = caps(overlay.as_ref().map_or(0, |o| o.version));
-    let sink = overlay.map(|o| Arc::new(DbusOverlay(o)) as Arc<dyn OverlaySink>);
+    let (sink, caps) = sink(overlay.as_ref());
     cc_assistant::overlay::forward(sink, caps, events, panel).await;
 }
 
-/// Ask the overlay to open its text box (hotkey with voice off).
-pub async fn show_entry(o: &Overlay) {
-    let _ = o.proxy.show_entry().await;
+/// The connected extension (if any) as an [`OverlaySink`], and what it can show.
+pub fn sink(overlay: Option<&Overlay>) -> (Option<Arc<dyn OverlaySink>>, OverlayCaps) {
+    let caps = caps(overlay.map_or(0, |o| o.version));
+    let sink = overlay.map(|o| Arc::new(DbusOverlay(o.clone())) as Arc<dyn OverlaySink>);
+    (sink, caps)
 }
 
 #[cfg(test)]

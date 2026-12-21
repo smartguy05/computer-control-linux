@@ -56,13 +56,14 @@ crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch,
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
+                                session/ (run: the daemon's orchestration; Request, Shell, Channels; intercept, events, commands),
                                 wiring (Parts, agents, ask_once), voice/{listen,speak,live,gate,cue,follow_up,intent,greet,hear,turn},
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs), peek/ (types, PeekSource, stream), narrate, confirm, privacy (pill menu).
+                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate, confirm, privacy (pill menu).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray.
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
-crates/app        cclinux       the Linux binary: cli, daemon, host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
+crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
                                 back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
                                 wakeword, ipc, secrets (KeyStore), doctor
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
@@ -79,6 +80,12 @@ trait (`AppLauncher`, `BackDesk`, `FileIndex`) that `cc-desktop` implements, `ap
 never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`gio`, `localsearch`, …) there. `ui` talks to the rest through `UiEvent`/`UiCommand` over async-channel.
 
 ## How the pieces connect (read several files to see this)
+- **Session**: `cc_assistant::session::run(cfg, parts, shell, channels)` is the running assistant on every OS: it
+  builds the hub, reminders, voice, learner and coordinator, answers spoken shortcuts first (`session/intercept.rs`),
+  fans agent events out (`session/events.rs`) and carries out `UiCommand`s and `Request`s (`session/commands.rs`)
+  until `Quit`. `app/src/daemon.rs` only makes the runtime and channels, connects the overlay (`Shell`), and starts
+  the IPC socket and GlobalShortcuts portal, which send `Request::{Toggle, TalkKey, Command}`, the tray and GTK.
+  Tests: `assistant/tests/session*.rs` (mocks, voice off).
 - **UI events**: everything sends `UiEvent`s (`assistant/src/messages.rs`) to one channel. `cc_assistant::overlay::forward`
   sends them to the overlay through an `OverlaySink` and to the GTK panel; on Linux the sink is
   `app/src/overlay/mod.rs` (D-Bus `dev.cclinux.Overlay1` v6, XML in `extension/.../dbus.js`), with
