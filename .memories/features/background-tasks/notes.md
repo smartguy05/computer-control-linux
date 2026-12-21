@@ -21,7 +21,7 @@ logged out each task; risky steps wait for approval with **no timeout**.
   - `desktop.rs`: `BackDesktop` implements `Desktop`; also used by the peek window (move_pixels, button, keysym, wheel).
   - `tools.rs`: `BackDesktop` implements `cc_core::traits::BackDesk` (open_browser, open, launch, current_url,
     task lifecycle) for the tools: `background_tools` and `hand_off` take `Arc<dyn BackDesk>`, so cc-tools has
-    no cc-desktop dependency. The hub (`app/src/background/`) still holds the concrete `BackDesk`.
+    no cc-desktop dependency. The hub (`assistant/src/background/`) still holds the concrete `BackDesk`.
   - `browser.rs`: Chrome with `--user-data-dir=backdesk/profiles/PID-N`, `--remote-debugging-port=0`; the URL comes from
     `DevToolsActivePort` + `GET /json/list` (HTTP/1.1, read by Content-Length).
   - `mod.rs`: `BackDesk` — ensure/start, `command()` (app env + shell's process group, output → `apps.log`),
@@ -35,12 +35,17 @@ logged out each task; risky steps wait for approval with **no timeout**.
 - `crates/core/src/prompt/templates/background.md`: browsing allowed, logged out, never ask, finish with `hand_off`.
 - `crates/tools/src/handoff/`: the `hand_off` tool (sink callback runs before the Reply event) and `report.rs`
   (self-contained, escaped, CSP, embedded JPEG). `apps::Target::Back` launches on the back desk.
-- `crates/app/src/background/`: `Hub` (on_event: Started → begin_task, a Reply without a hand-off → hand off the answer,
-  Finished → finish_task + chip count), `handoff.rs` (ids from `HANDOFF_BASE` = 2^40, buttons, "show me", notify-send
-  fallback), `peek.rs` (frames every 200 ms, input, take-over → pause).
+- `crates/assistant/src/background/`: `Hub` (on_event: Started → begin_task, a Reply without a hand-off → hand off the answer,
+  Finished → finish_task + chip count), `handoff.rs` (ids from `HANDOFF_BASE` = 2^40, buttons, "show me" through
+  `AppLauncher::focus_next` + `open`). Since C5 the hub takes a `BackHost` (`desk`: cc-core `BackDesk`, `life`:
+  `BackDeskLife`, `peek`: `PeekSource`) and an optional `Notifier` (cclinux: `app/src/notify.rs`, notify-send) for
+  hand-offs without cards. `crates/assistant/src/peek/stream.rs`: frames every 200 ms, input, take-over → pause.
+  cclinux's adapters over `BackDesktop` are `app/src/back/adapters.rs`; `app/src/back/mod.rs::host` builds the BackHost.
 - Overlay v3: `Card(t id, s title, s detail, as "key=Label")` → `CardResult(t, s)`; `SetBackground(u count, s text)` chip
   → `BackgroundClicked`. Card cards are sticky: `Dismiss(0)` leaves them. "peek" doesn't close a card.
-- `wiring::back_desk_wanted`: background.enabled && Wayland && vision model && screen_context && allow_actions.
+- `cc_assistant::back_desk_wanted(cfg, desktop, vision)`: background.enabled && a desktop (Wayland on cclinux) && vision
+  model && screen_context && allow_actions. `app/src/host.rs` builds the back desk when it could be wanted (vision
+  assumed); `Parts::new` drops it unless the model can see.
 - Background agents: confirm forced to Risky; `UiConfirmer` sends seconds 0 for background workers; the panel's bar
   treats 0 as "wait"; v2 overlays get an Ask card (never a countdown).
 

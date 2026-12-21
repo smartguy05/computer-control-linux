@@ -6,8 +6,8 @@ Tools the model can call with `{"action":"tool","name":…,"args":{…}}`. Each 
 
 The crate has no platform dependency and builds on Windows. What tools need from the desktop comes in as
 `cc-core` trait objects: `Platform { launcher: Arc<dyn AppLauncher>, index: Option<Arc<dyn FileIndex>> }`
-and `Arc<dyn BackDesk>` for the back desk. `crates/app` builds them from `cc-desktop`; tests use
-`cc_core::testing::{MockLauncher, MockBackDesk, MockFileIndex}`. `app/src/wiring.rs` adds `web_search` and `generate_image` (both in `cc-providers`), `recall` and `schedule`.
+and `Arc<dyn BackDesk>` for the back desk. `crates/app` builds them from `cc-desktop` and `cc-assistant` passes them in; tests use
+`cc_core::testing::{MockLauncher, MockBackDesk, MockFileIndex}`. `assistant/src/wiring.rs` adds `web_search` and `generate_image` (both in `cc-providers`), `recall` and `schedule`.
 
 | file | tool |
 |---|---|

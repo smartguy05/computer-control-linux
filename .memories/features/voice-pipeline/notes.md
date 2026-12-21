@@ -1,13 +1,13 @@
 # voice-pipeline: Notes
 
-> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice/.
+> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/assistant/src/voice/.
 
 - Flow: Microphone (16 kHz) → Vad → record_utterance (300 ms pre-roll) → WAV temp file → `whisper-cli -nt -np -l auto` → text.
 - TTS: piper `-m voice -f out.wav` with text on stdin. Fallback is `espeak-ng --stdout -v en-us --stdin`. `speakable()` strips markdown and code.
 - Models are downloaded by scripts/download-models.sh into ~/.local/share/cclinux/{models,voices}.
 
 ## Narration of unseen work (2026-12-16)
-- `app/src/narrate.rs` (`Narrator`, pure, tested) picks a spoken line for work the user can't see:
+- `assistant/src/narrate.rs` (`Narrator`, pure, tested) picks a spoken line for work the user can't see:
   web_search ("Searching the web for <query>"), find_files, draft_email, chart, diagram, unknown tools,
   and the start of a background task. Clicks/typing/open/open_app/calculator/hand_off stay quiet.
   Once per tool per turn; background workers only announce their start (hand-off speaks the end).
@@ -83,6 +83,7 @@
   OpenAI's Decisions API (`POST /v1/decisions`, one `predicate`, model in `default_decision_model`) whether the
   words so far are finished; under 0.5 it waits `thinking_pause_ms` (4000) for more. Fails to "finished" after 2 s.
 - `traits::Judge` is the seam; `providers/src/openai/decisions.rs` implements it. Off by default (sends words to OpenAI).
+- Since C5 voice lives in `crates/assistant/src/voice/` (cc-assistant). `Voice::new(cfg, ui, secrets)` takes the keys from a `Secrets`; the greeting's local hour comes from `jiff::ZonedDateTime::now()` (was `date +%H`); hints use `cc_core::app::current().command(..)`.
 
 ## Microphone backends and system voice (2026-12-20, phase C4)
 - `Microphone` now runs a `MicSource` backend (`audio/io/source.rs`); on Linux it is the same cpal code, moved to

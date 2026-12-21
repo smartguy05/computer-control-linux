@@ -36,8 +36,8 @@ The list is empty by default, and then nothing changes.
 | window list from the shell (`Windows`, top-most first) | `extension/.../privacy.js`, `desktop/src/shell/shield.rs` |
 | blur and label, before scaling and JPEG | `capture/src/redact.rs` (cc-capture), called from `desktop/src/wayland.rs` |
 | input refused (`CoreError::Hidden`) | `desktop/src/wayland.rs` (`guard_point`, `guard_keys`) |
-| asking you, telling the model | `core/src/session/hide.rs`, `Confirmer::reveal`, `app/src/confirm.rs` |
-| pill menu | `extension/.../privacy.js`, `app/src/privacy.rs` |
+| asking you, telling the model | `core/src/session/hide.rs`, `Confirmer::reveal`, `assistant/src/confirm.rs` |
+| pill menu | `extension/.../privacy.js`, `assistant/src/privacy.rs` |
 
 The window list is read before and after the frame is grabbed and both are blurred, so a window that
 moves in between is covered in both places. The panel preview, hand-off reports and

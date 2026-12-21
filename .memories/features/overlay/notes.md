@@ -4,7 +4,7 @@
 
 - Normal Wayland apps can't draw always-on-top or over other windows on GNOME, so the shell draws it.
 - D-Bus: the extension owns `dev.cclinux.Overlay` at `/dev/cclinux/Overlay` (interface `dev.cclinux.Overlay1`, XML in `dbus.js`). The Rust proxy is in `desktop/src/shell/overlay.rs`.
-- `app/src/overlay/{mod,bridge}.rs`: every UiEvent goes through the bridge. `Bridge::map` (pure, tested) turns it into overlay calls. With the overlay up, Confirm/Review go only to the overlay, and the GTK panel starts hidden (tray › Show, or the pill's history button).
+- Every UiEvent goes through `cc_assistant::overlay::forward` (`assistant/src/overlay/`): `Bridge::map` (`bridge/`, pure, tested) turns it into `Call`s and `apply` makes them on an `OverlaySink`. `Bridge::new` takes `OverlayCaps { cards, marks, privacy }`; cclinux's `app/src/overlay/mod.rs` is the D-Bus sink (`DbusOverlay`), `caps(version)` (v3 cards, v4 marks, v5 privacy) and the signal pump. With the overlay up, Confirm/Review go only to the overlay, and the GTK panel starts hidden (tray › Show, or the pill's history button).
 - Coordinates are fractions of the whole stage. Actions are fractions of the last screenshot, so core converts them first (see the 2026-12-17 note below).
 - Esc Esc: `global.display.grab_accelerator('Escape')` only while state is thinking/acting, released otherwise.
 - Install: `scripts/install-extension.sh` (pack + install + enable). New extensions load only after log out/in on Wayland.

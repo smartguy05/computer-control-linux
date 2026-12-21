@@ -1,0 +1,42 @@
+# cc-assistant
+
+The platform-neutral assistant behind `cclinux`, shared with a Windows binary: the UI messages, voice,
+narration, confirmation, memory learning, the schedule runner, background tasks, the overlay mapping and
+the wiring of model, tools and agents. It builds on Windows (the `windows` CI job) and depends on no
+platform crate: no `cc-desktop`, `cc-ui`, GTK, D-Bus, PipeWire or keyring. `tests/portable.rs` keeps it
+that way (manifests, followed through the workspace crates, and source).
+
+## What the binary passes in
+- `Host` (`host.rs`): the desktop (`Option<Arc<dyn Desktop>>`), the back desk (`Option<BackHost>`), the
+  tools' `cc_tools::Platform`, the `Secrets` and the hidden-apps `Policy`. `Parts::new(&cfg, host)` keeps
+  the back desk only when `back_desk_wanted(cfg, desktop, vision)` says so.
+- `BackHost`: the back desk as `Arc<dyn cc_core::traits::BackDesk>` (the agent's desktop and tools),
+  `Arc<dyn BackDeskLife>` (reap leftovers, idle watch, stop) and `Arc<dyn PeekSource>` (raw frames out,
+  pixel input in, for the peek window).
+- `Secrets` (`secrets.rs`): a key by provider. Never log a key or put it in an error. `NoSecrets` for
+  the demo and tests.
+- `OverlaySink` and `OverlayCaps` (`overlay/sink.rs`): one method per overlay operation, and what the
+  connected overlay can show (cards, marks, the hidden-apps menu). `overlay::forward` drives it.
+- `Notifier` (`host.rs`): notifications with buttons, for hand-offs and reminders when the overlay has
+  no cards. "Show me" opens pages through `AppLauncher` (`focus_next`, then `open`).
+
+## Modules
+- `messages.rs`: `UiEvent`, `UiCommand`, `VoiceState`, `ConfirmId` (cc-ui re-exports them).
+- `peek/`: the peek types (cc-ui re-exports them), `PeekSource` and `stream` (frames at about 5 fps,
+  take-over pauses the background task).
+- `wiring.rs`: `Parts` (model, tools, settings, memory, schedule, back desk), `agent`,
+  `background_agent`, `ask_once`. Adds `web_search` and `generate_image` when their keys exist. The
+  demo model gets no memory or schedule.
+- `voice/`: the hands-free loop (`listen`), follow-ups (`follow_up`, `intent`), replies (`speak`,
+  `stream`), cues, the startup hello (`greet`), pure decisions (`gate`), the turn check (`hear`, `turn`)
+  and live sessions (`live`).
+- `overlay/`: `forward`, `apply` and `bridge/`, the pure `UiEvent` to `Call` mapping (`agent.rs`: an
+  agent's events, including shapes and pictures).
+- `background/`: background tasks (`Hub`), hand-off cards and their buttons, spoken approvals.
+- `memory/`: learning from the user's words (`learn`), notes on longer tasks (`howto`), `turns`.
+- `schedule/`: finds what is due (`runner`), delivers it (`deliver`), "snooze" / "done" (`phrases`).
+- `narrate.rs`, `confirm.rs` (`UiConfirmer`, `TerminalConfirmer`), `privacy.rs` (the pill's menu).
+
+User-facing hints name the running app through `cc_core::app::current()`, never `cclinux`. Errors are
+`cc_core::CoreError`. Test: `cargo test -p cc-assistant` (`tests/turn.rs` runs a demo turn with no
+desktop and a fake key store).

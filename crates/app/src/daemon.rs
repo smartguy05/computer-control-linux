@@ -5,14 +5,14 @@
 //!                                                   └──► Voice (listen once / live session)
 //! ```
 
-use crate::background::{Hub, Intercepted};
-use crate::confirm::UiConfirmer;
 use crate::ipc::{self, Request};
-use crate::memory::{Learner, TurnLog};
 use crate::overlay;
-use crate::schedule::Reminders;
-use crate::voice::Voice;
-use crate::wiring::Parts;
+use cc_assistant::Parts;
+use cc_assistant::background::{Hub, Intercepted};
+use cc_assistant::confirm::UiConfirmer;
+use cc_assistant::memory::{Learner, TurnLog};
+use cc_assistant::schedule::Reminders;
+use cc_assistant::voice::Voice;
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::session::{Confirmer, Decision};
@@ -71,7 +71,7 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     ));
     // With the overlay, the panel is an optional history window (tray › Show).
     let show = show && overlay.is_none();
-    let parts = Parts::new(&cfg)?;
+    let parts = Parts::new(&cfg, crate::host::build(&cfg)?)?;
     tracing::info!("model: {}", parts.model.name());
     {
         let (ui, cmds) = (ui_tx.clone(), cmd_tx.clone());
@@ -109,12 +109,15 @@ async fn background(
         Arc::new(move || parts.agent(confirmer.clone() as Arc<dyn Confirmer>))
     };
     // Background tasks run on the back desk, a hidden desktop of their own.
-    let cards = overlay
-        .as_ref()
-        .is_some_and(|o| o.version >= cc_desktop::shell::overlay::CARDS_VERSION);
-    let hub = parts.back.clone().map(|d| {
+    let cards = overlay::caps(overlay.as_ref().map_or(0, |o| o.version)).cards;
+    // Without overlay cards, hand-offs and reminders become notifications.
+    let notifier =
+        (!cards).then(|| Arc::new(crate::notify::NotifySend) as Arc<dyn cc_assistant::Notifier>);
+    let hub = parts.back.clone().map(|back| {
         Hub::new(
-            d,
+            back,
+            parts.platform.launcher.clone(),
+            notifier.clone(),
             ui.clone(),
             cc_tools::output_dir(&cfg.ui.output_dir),
             cards,
@@ -133,7 +136,7 @@ async fn background(
         background_factory,
         events_tx.clone(),
     ));
-    let voice = Voice::new(&cfg, ui.clone());
+    let voice = Voice::new(&cfg, ui.clone(), parts.secrets.clone());
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,
@@ -142,14 +145,14 @@ async fn background(
             voice.clone(),
             coordinator.clone(),
             hub.clone(),
-            cards,
+            notifier.clone(),
         )
     });
     if let Some(hub) = &hub {
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
-        hub.desk.reap_leftovers().await;
-        hub.desk.watch_idle();
+        hub.back.life.reap_leftovers().await;
+        hub.back.life.watch_idle();
     }
     {
         let (weak, cmds, confirm) = (
@@ -170,7 +173,7 @@ async fn background(
                 return false;
             };
             // "Yes" / "no" answers the background step that asked aloud.
-            if let Some(yes) = crate::background::approval(text)
+            if let Some(yes) = cc_assistant::background::approval(text)
                 && let Some(id) = confirm.only_background_review()
             {
                 let decision = if yes { Decision::Run } else { Decision::Skip };
@@ -203,7 +206,10 @@ async fn background(
     if hub.is_some() && cfg.background.announce {
         let voice = voice.clone();
         confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
-            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+            let (voice, question) = (
+                voice.clone(),
+                cc_assistant::confirm::review_question(action),
+            );
             tokio::spawn(async move { voice.speak(&question).await });
         }));
     }
@@ -223,7 +229,7 @@ async fn background(
         r.start_runner();
     }
     // The pill's hidden-apps menu follows the policy.
-    crate::privacy::watch(parts.privacy.clone(), ui.clone());
+    cc_assistant::privacy::watch(parts.privacy.clone(), ui.clone());
     let learner = parts.memory.clone().map(|memory| {
         // Load the search model now, so the first request does not wait for it.
         let m = memory.clone();
@@ -231,7 +237,8 @@ async fn background(
         if let Some(problem) = memory.take_problem() {
             let _ = ui.try_send(UiEvent::Notice(problem));
         }
-        let model = crate::memory::learning_model(&cfg, &parts.model);
+        let model =
+            cc_assistant::memory::learning_model(&cfg, &parts.model, &crate::secrets::KeyStore);
         Arc::new(Learner::new(memory, model))
     });
     let learner = learner.filter(|_| cfg.memory.learn);
@@ -251,14 +258,14 @@ async fn background(
             cfg.background.announce,
         );
         tokio::spawn(async move {
-            let mut narrator = crate::narrate::Narrator::default();
+            let mut narrator = cc_assistant::narrate::Narrator::default();
             let mut turns = TurnLog::default();
             while let Some(event) = events_rx.recv().await {
                 if let Some(hub) = &hub {
                     hub.on_event(&event).await;
                 }
                 let quiet = cc_core::workers::is_background(event.worker()) && !announce;
-                if let Some(line) = crate::narrate::scheduled(&event) {
+                if let Some(line) = cc_assistant::narrate::scheduled(&event) {
                     let voice = voice.clone();
                     tokio::spawn(async move { voice.speak(&line).await });
                 }
@@ -418,11 +425,15 @@ async fn background(
                 action,
                 seconds,
             } => {
-                if let Some(note) = crate::privacy::apply(&parts.privacy, &app, &action, seconds) {
+                if let Some(note) =
+                    cc_assistant::privacy::apply(&parts.privacy, &app, &action, seconds)
+                {
                     let _ = ui.send(UiEvent::Notice(note)).await;
                 }
                 let _ = ui
-                    .send(UiEvent::Privacy(crate::privacy::snapshot(&parts.privacy)))
+                    .send(UiEvent::Privacy(cc_assistant::privacy::snapshot(
+                        &parts.privacy,
+                    )))
                     .await;
             }
             UiCommand::ShowPanel => {
@@ -432,7 +443,7 @@ async fn background(
                 coordinator.cancel_all();
                 coordinator.cancel_background();
                 if let Some(hub) = &hub {
-                    hub.desk.stop().await;
+                    hub.back.life.stop().await;
                 }
                 voice.shutdown();
                 ui.close();
