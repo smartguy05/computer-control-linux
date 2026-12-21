@@ -8,6 +8,7 @@
 //!
 //! Input steps (secrets, approval, execution) are in `input.rs`.
 
+use super::input;
 use super::timing::StepTiming;
 use super::{CancelFlag, Confirmer, History, ToolBox};
 use crate::action::{Action, ActionKind, Pace, parse_action};
@@ -181,7 +182,7 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let action = action.validated()?;
+        let (action, refused) = input::screen(action.validated()?, &[]);
         let at = self.desktop_point(&action).await;
         let mut turn = Turn {
             worker,
@@ -198,19 +199,21 @@ impl Agent {
             action: action.clone(),
             at,
         });
-        Ok(match self.apply(&mut turn, action).await? {
-            Some(answer) => {
-                if answer.is_empty() {
-                    "shown to the user".into()
-                } else {
-                    answer
+        Ok(
+            match self.apply_screened(&mut turn, action, refused).await? {
+                Some(answer) => {
+                    if answer.is_empty() {
+                        "shown to the user".into()
+                    } else {
+                        answer
+                    }
                 }
-            }
-            None => turn
-                .steps
-                .last()
-                .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
-        })
+                None => turn
+                    .steps
+                    .last()
+                    .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
+            },
+        )
     }
 
     async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
@@ -302,13 +305,15 @@ impl Agent {
                 }
                 Err(e) => return Err(e),
             };
+            // Secret values out of the wording before anything logs or shows it.
+            let (action, refused) = input::screen(action, &turn.steps);
             tracing::info!("step: {}", action.summary());
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),
                 at: self.desktop_point(&action).await,
             });
-            let applied = self.apply(turn, action).await;
+            let applied = self.apply_screened(turn, action, refused).await;
             timing.mark("act (with any review)");
             tracing::info!("{}", timing.line(step));
             timing = StepTiming::start();
@@ -354,7 +359,11 @@ impl Agent {
     }
 
     /// Apply one action. Returns `Some(answer)` when the turn is over.
-    async fn apply(&self, turn: &mut Turn<'_>, action: Action) -> Result<Option<String>> {
+    pub(super) async fn apply(
+        &self,
+        turn: &mut Turn<'_>,
+        action: Action,
+    ) -> Result<Option<String>> {
         match action.action {
             ActionKind::Done => Ok(Some(action.message.unwrap_or_default())),
             ActionKind::Point | ActionKind::Highlight | ActionKind::Annotate => {
@@ -367,35 +376,6 @@ impl Agent {
             ActionKind::Tool => self.run_tool(turn, action).await,
             _ => {
                 self.run_input(turn, action).await?;
-                Ok(None)
-            }
-        }
-    }
-
-    async fn run_tool(&self, turn: &mut Turn<'_>, action: Action) -> Result<Option<String>> {
-        let name = action.name.clone().unwrap_or_default();
-        let Some(tool) = self.tools.get(&name) else {
-            let known = self.tools.names().join(", ");
-            turn.record(action, format!("unknown tool; available: {known}"));
-            return Ok(None);
-        };
-        turn.status(&format!("Using {name}…"));
-        let args = action.args.clone().unwrap_or(serde_json::Value::Null);
-        match tool.run(args).await {
-            Ok(out) => {
-                turn.emit(AgentEvent::ToolOutput {
-                    worker: turn.worker,
-                    name: name.clone(),
-                    message: out.message.clone(),
-                    files: out.files.clone(),
-                });
-                let finish = out.finish;
-                let message = out.message.clone();
-                turn.record(action, format!("ok: {message}"));
-                Ok(finish.then_some(message))
-            }
-            Err(e) => {
-                turn.record(action, format!("failed: {e}"));
                 Ok(None)
             }
         }

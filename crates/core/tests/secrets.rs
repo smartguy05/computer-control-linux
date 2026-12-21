@@ -1,0 +1,134 @@
+//! Typed secrets in the agent loop (SPEC §5.4): a card number never reaches
+//! the desktop, an event, a caption, speech or the model's step history,
+//! whichever field the model put it in, and splitting it over several typing
+//! steps does not get it through.
+
+use cc_core::config::ConfirmPolicy;
+use cc_core::event::AgentEvent;
+use cc_core::session::{Agent, AgentSettings, AutoConfirm, CancelFlag, ToolBox};
+use cc_core::testing::{DesktopCall, MockDesktop, MockModel};
+use cc_core::traits::Desktop;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+fn agent(model: Arc<MockModel>, desktop: Arc<MockDesktop>) -> Agent {
+    Agent {
+        model,
+        desktop: Some(desktop as Arc<dyn Desktop>),
+        tools: ToolBox::new(vec![]),
+        confirmer: Arc::new(AutoConfirm),
+        settings: AgentSettings {
+            screen_context: true,
+            allow_actions: true,
+            confirm: ConfirmPolicy::Never,
+            pace: cc_core::Pace::Responsive,
+            max_steps: 12,
+            max_tokens: 256,
+            background: false,
+            stream: false,
+        },
+        history: Default::default(),
+        context: None,
+        privacy: None,
+    }
+}
+
+async fn run(steps: &[&str]) -> (Arc<MockModel>, Arc<MockDesktop>, Vec<AgentEvent>) {
+    let model = Arc::new(MockModel::new(steps.iter().map(|s| s.to_string())));
+    let desktop = Arc::new(MockDesktop::default());
+    let mut a = agent(model.clone(), desktop.clone());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let _ = a.run_turn(0, "pay for it", &tx, &CancelFlag::new()).await;
+    drop(tx);
+    let mut events = Vec::new();
+    while let Some(e) = rx.recv().await {
+        events.push(e);
+    }
+    (model, desktop, events)
+}
+
+fn typed(desktop: &MockDesktop) -> Vec<String> {
+    desktop
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            DesktopCall::Type(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+const DONE: &str = r#"{"action":"done","message":"Stopped there."}"#;
+
+#[tokio::test]
+async fn a_card_number_in_message_or_say_is_never_shown_spoken_or_fed_back() {
+    let steps = [
+        r#"{"action":"type","text":"4111 1111 1111 1111","message":"Type card 4111 1111 1111 1111","say":"I'll enter 4111 1111 1111 1111"}"#,
+        r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the box for 4111-1111-1111-1111","say":"Using card 4111111111111111"}"#,
+        r#"{"action":"done","message":"Your card is 4111 1111 1111 1111"}"#,
+    ];
+    let (model, desktop, events) = run(&steps).await;
+    assert!(typed(&desktop).is_empty(), "the card number was typed");
+    let shown = format!("{events:?}");
+    for digits in ["4111 1111", "4111-1111", "41111111"] {
+        assert!(!shown.contains(digits), "an event holds the card: {shown}");
+    }
+    let requests = model.requests.lock().unwrap();
+    for r in requests.iter() {
+        assert!(
+            !r.user.contains("4111"),
+            "the model was fed the card: {}",
+            r.user
+        );
+    }
+    assert!(
+        requests[1].user.contains("blocked:"),
+        "{}",
+        requests[1].user
+    );
+    assert!(shown.contains("a payment card number"), "{shown}");
+}
+
+#[tokio::test]
+async fn a_card_number_split_over_typing_steps_is_refused() {
+    let tab = r#"{"action":"key","text":"tab"}"#;
+    let t = |s: &str| format!(r#"{{"action":"type","text":"{s}"}}"#);
+    let (a, b) = (t("4111"), t("1111"));
+    // Four boxes with Tab between them, and boxes that move on by themselves.
+    for steps in [
+        vec![
+            a.as_str(),
+            tab,
+            b.as_str(),
+            tab,
+            b.as_str(),
+            tab,
+            b.as_str(),
+            DONE,
+        ],
+        vec![a.as_str(), b.as_str(), b.as_str(), b.as_str(), DONE],
+    ] {
+        let (model, desktop, _) = run(&steps).await;
+        let typed = typed(&desktop);
+        assert_eq!(typed.len(), 3, "the last part was typed: {typed:?}");
+        let requests = model.requests.lock().unwrap();
+        let last = &requests.last().unwrap().user;
+        assert!(last.contains("blocked:"), "{last}");
+    }
+}
+
+#[tokio::test]
+async fn numbers_split_over_steps_that_are_not_cards_are_typed() {
+    let t = |s: &str| format!(r#"{{"action":"type","text":"{s}"}}"#);
+    let click = r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the next box"}"#;
+    let (a, b) = (t("490154"), t("203237518"));
+    // An IMEI in two parts, and a card's parts with an unrelated click between.
+    let (c, d) = (t("4111 1111"), t("1111 1111"));
+    for (steps, want) in [
+        (vec![a.as_str(), b.as_str(), DONE], 2),
+        (vec![c.as_str(), click, d.as_str(), DONE], 2),
+    ] {
+        let (_, desktop, _) = run(&steps).await;
+        assert_eq!(typed(&desktop).len(), want, "{steps:?}");
+    }
+}

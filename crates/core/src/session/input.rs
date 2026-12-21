@@ -10,7 +10,10 @@
 //!
 //! Before any of that, a `type` step holding a secret value (a card number, an
 //! ID number, a key; `memory::guard::secret_value`) is refused under every
-//! policy, and the model is told why, as for hidden apps.
+//! policy, and the model is told why, as for hidden apps. So is one that would
+//! complete a card number split over the last few typing steps ("4111", Tab,
+//! "1111", …). [`screen`] does this, and redacts secret values in every step's
+//! `message` and `say`, before the step is logged or shown.
 
 use super::turn::Turn;
 use super::{Agent, Decision};
@@ -19,6 +22,7 @@ use crate::config::ConfirmPolicy;
 use crate::error::{CoreError, Result};
 use crate::event::AgentEvent;
 use crate::memory::guard;
+use crate::prompt::StepRecord;
 use crate::traits::Desktop;
 
 /// The outcome the model gets for a refused secret, e.g. "blocked: that text
@@ -32,22 +36,110 @@ pub(super) fn secret_blocked(secret: guard::Secret) -> String {
     )
 }
 
-/// The secret a `type` step would type, if any.
-fn typed_secret(action: &Action) -> Option<guard::Secret> {
-    (action.action == ActionKind::Type)
-        .then(|| guard::secret_value(action.text.as_deref().unwrap_or("")))
-        .flatten()
+/// How many typing steps before this one may hold earlier parts of a number
+/// split over several boxes ("4111", Tab, "1111", …).
+const SPLIT_STEPS: usize = 6;
+
+/// Whether typed text is only digits, whitespace and hyphens: a part of a
+/// number.
+fn is_number_part(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_digit())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_whitespace() || c == '-')
+}
+
+/// The number parts typed just before this step, oldest first: the run of
+/// recent `type` steps of only digits, with nothing between them but Tab.
+/// Anything else (a click, other text, a refused step) ends the run.
+fn parts_before(steps: &[StepRecord]) -> Vec<&str> {
+    let mut parts = Vec::new();
+    for step in steps.iter().rev() {
+        let a = &step.action;
+        let text = a.text.as_deref().unwrap_or("");
+        match a.action {
+            ActionKind::Type if is_number_part(text) && step.outcome == "ok" => parts.push(text),
+            ActionKind::Key
+                if matches!(text.trim().to_lowercase().as_str(), "tab" | "shift+tab") => {}
+            _ => break,
+        }
+        if parts.len() == SPLIT_STEPS {
+            break;
+        }
+    }
+    parts.reverse();
+    parts
+}
+
+/// The secret a `type` step would type, if any: in its own text, or a card
+/// number it would complete after the number parts typed just before it.
+fn typed_secret(action: &Action, steps: &[StepRecord]) -> Option<guard::Secret> {
+    if action.action != ActionKind::Type {
+        return None;
+    }
+    let text = action.text.as_deref().unwrap_or("");
+    guard::secret_value(text).or_else(|| {
+        if !is_number_part(text) {
+            return None;
+        }
+        let mut joined = parts_before(steps).join(" ");
+        joined.push(' ');
+        joined.push_str(text);
+        (guard::secret_value(&joined) == Some(guard::Secret::Card)).then_some(guard::Secret::Card)
+    })
+}
+
+/// `action` made safe to log, show, speak and feed back to the model, and the
+/// secret it would type if it is a refused `type` step. Secret values in its
+/// `message` and `say` are replaced by their description ("a payment card
+/// number") on every kind of step; a refused step's text becomes
+/// "[a payment card number]". Runs before the step is logged or any event is
+/// sent about it.
+pub(super) fn screen(mut action: Action, steps: &[StepRecord]) -> (Action, Option<guard::Secret>) {
+    let secret = typed_secret(&action, steps);
+    if let Some(s) = secret {
+        action.text = Some(format!("[{}]", s.describe()));
+    }
+    for field in [&mut action.message, &mut action.say] {
+        if let Some(text) = field.as_mut() {
+            *text = guard::redact(text);
+        }
+    }
+    (action, secret)
+}
+
+/// Record a `type` step refused by [`screen`], telling the model why.
+fn refuse(turn: &mut Turn<'_>, action: Action, secret: guard::Secret) {
+    tracing::warn!("refused to type {}", secret.describe());
+    turn.record(action, secret_blocked(secret));
 }
 
 impl Agent {
+    /// Apply a step that went through [`screen`]: a refused `type` step is only
+    /// recorded; anything else is applied. `Some(answer)` ends the turn.
+    pub(super) async fn apply_screened(
+        &self,
+        turn: &mut Turn<'_>,
+        action: Action,
+        refused: Option<guard::Secret>,
+    ) -> Result<Option<String>> {
+        match refused {
+            Some(secret) => {
+                refuse(turn, action, secret);
+                Ok(None)
+            }
+            None => self.apply(turn, action).await,
+        }
+    }
+
     /// Run one input step (click, scroll, type, key).
     pub(super) async fn run_input(&self, turn: &mut Turn<'_>, mut action: Action) -> Result<()> {
         let worker = turn.worker;
-        if let Some(secret) = typed_secret(&action) {
-            tracing::warn!("refused to type {}", secret.describe());
-            // The secret is not kept in the step history sent back to the model.
-            action.text = Some(format!("[{}]", secret.describe()));
-            turn.record(action, secret_blocked(secret));
+        // `screen` ran before the step was logged; this catches any other caller.
+        let (screened, secret) = screen(action, &turn.steps);
+        action = screened;
+        if let Some(secret) = secret {
+            refuse(turn, action, secret);
             return Ok(());
         }
         let Some(desktop) = self.desktop.clone().filter(|_| self.settings.allow_actions) else {
@@ -156,13 +248,13 @@ mod tests {
     fn only_typed_secret_values_are_refused() {
         let a = |json: &str| serde_json::from_str::<Action>(json).unwrap();
         let card = a(r#"{"action":"type","text":"4111 1111 1111 1111"}"#);
-        assert_eq!(typed_secret(&card), Some(guard::Secret::Card));
+        assert_eq!(typed_secret(&card, &[]), Some(guard::Secret::Card));
         for ok in [
             r#"{"action":"type","text":"07700 900123"}"#,
             r#"{"action":"type","text":"I forgot my password"}"#,
             r#"{"action":"click","x":0.1,"y":0.1,"message":"4111 1111 1111 1111"}"#,
         ] {
-            assert_eq!(typed_secret(&a(ok)), None, "{ok}");
+            assert_eq!(typed_secret(&a(ok), &[]), None, "{ok}");
         }
         let line = secret_blocked(guard::Secret::Card);
         assert!(line.starts_with("blocked:") && line.contains("card number"));
