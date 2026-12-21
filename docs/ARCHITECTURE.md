@@ -213,8 +213,10 @@ in cc-core and done: `session::question` builds what is asked ("Next I'll pay £
 spends money. Should I pay it?", typed text read back before Enter, secrets replaced by "a payment card
 number", the fixed "Sorry, I didn't catch that…" and "Okay, I won't do that.") and
 `session::approve::interpret(transcript, Risk) -> Answer` turns the reply into Run, Skip, Stop,
-Repeat, Explain or Unclear. It fails safe: stop-words, then any no or hesitation word, win; Run needs
-the whole reply to be affirmative; `interpret_for(transcript, Risk, step_verbs(step))` only takes the
+Repeat, Explain or Unclear. It fails safe: stop-words, then any no or hesitation word, win (only a
+whole request to hear it again, "I didn't catch that", comes first); Run needs the whole reply to be
+affirmative, finished (not "yes and…" or "yes, um…") and free of question marks and symbols, and a
+determiner object must be a noun the step names ("send the email", not "send the photos"); `interpret_for(transcript, Risk, step_verbs(step))` only takes the
 step's own action words, so "yes, delete it" never approves a purchase; High needs a yes plus the step's
 own verb (not "continue" or "go ahead"), and `needs_explicit_yes_for` asks once more. The caller must
 pass only speech heard after the question ended and drop Whisper's silence artefacts

@@ -2,9 +2,10 @@
 
 > SPEC §4 (ccwin repo) and §5.4. Pure half in cc-core (phase C6a); the voice confirmer in cc-assistant is part 2.
 
-- Files: `core/src/action/risk/{mod,level,words,context}.rs` (Risk, Danger, risk_level, risky_review;
-  context = clauses, looking verbs, card forms, bare "Run"),
-  `core/src/session/approve/{mod,words,step,heard}.rs` (Answer, interpret, interpret_for, step_verbs,
+- Files: `core/src/action/risk/{mod,level,words,money,context,commit}.rs` (Risk, Danger, risk_level,
+  risky_review; context = clauses, looking verbs, card forms, bare "Run"; commit = "order", "check out",
+  typed amounts, bare buttons, "let … control"; money = the money word lists),
+  `core/src/session/approve/{mod,words,normal,step,heard}.rs` (Answer, interpret, interpret_for, step_verbs,
   needs_explicit_yes(_for), without_wake, is_silence_artefact),
   `core/src/session/question/{mod,describe}.rs` (question builders, read_back, NOT_CAUGHT, WONT_DO),
   `core/src/session/input.rs` (typed-secret block + approval decision, moved out of turn.rs),
@@ -15,10 +16,12 @@
   `every` and `never` are unchanged. A typed card/ID/key is refused under every policy (before the
   allow_actions check), the model gets "blocked: that text looks like a payment card number …", and the
   recorded action's text becomes "[a payment card number]".
-- `interpret` order: empty → Unclear; stop phrase anywhere → Stop; any NO word anywhere → Skip; whole
-  Explain phrase → Explain; whole Repeat phrase → Repeat; whole utterance affirmative (grammar of YES /
-  AGREE / VERB+object / GLUE / JOIN), no '?', ≤ 12 words, not ending on JOIN ("and", "then") → Run (High
-  also needs a YES word and one of the step's own, non-neutral verbs); else Unclear.
+- `interpret` order: empty → Unclear; stop phrase anywhere (or "enough" alone) → Stop; whole Repeat phrase
+  → Repeat (before the no-words, so "I didn't catch that" asks again); any NO word or WAIT phrase anywhere →
+  Skip; whole Explain phrase → Explain; whole utterance affirmative (grammar of YES / AGREE / VERB+object /
+  GLUE / JOIN), only words and ordinary punctuation (no '?' of any script, no emoji or symbol), ≤ 12
+  words, not ending on JOIN ("and", "then") or on a filler ("yes, um") → Run (High also needs a YES word
+  and one of the step's own, non-neutral verbs); else Unclear.
 - Caller contract (part 2): only pass transcripts of audio with voice activity detected after the question
   finished playing; Whisper invents "Okay."/"Yes." on silence and `interpret` cannot know. Drop
   `is_silence_artefact` transcripts ("[BLANK_AUDIO]", "(music)", "Thank you.", "Thanks for watching!",
@@ -39,7 +42,18 @@
 - Unclear: "right" alone, "I know", "know", "yesterday", "yes?", "send it?", "okay?", "hey yes",
   "yes sir, the dog", any sentence with an unknown word, more than 12 words.
 - Repeat: "what", "sorry", "pardon", "huh", "come again", "what was that" (whole answer only).
-- Explain: "why", "which one", "what will happen", "what do you mean" (whole answer only). "why not" → Skip.
+- Explain: "why", "which one", "what will happen", "what do you mean" (whole answer only). "why not" → Skip
+  (a colloquial yes, but it holds "not" and a no-word always wins; the fuzz property depends on it).
+- Repeat also: "I didn't catch that", "I didn't hear you/that", "I didn't get that", "I can't hear you",
+  "say again" (whole answer, checked before the no-words). "no, say again" is still Skip.
+- Two-word sounds join only across one space or hyphen ("uh huh", "mm-hmm"); "Uh... huh", "Hm, hmm.",
+  "mm. hmm" stay apart (pondering + a confused "huh" → Repeat/Skip). "hm" is hesitation like "hmm", and
+  "hm hmm" is not joined. An answer ending on filler ("yes, um", "okay, well") is cut off → Unclear.
+- More yes at Normal: "aye", "alrighty", "okey dokey", "yes indeed", "yes ma'am", "you bet", "by all means",
+  "sounds good to me", "fine by me", "that works (for me)", "yes go"/"okay go" ("go" only after a yes-word:
+  bare "go" may be a misheard "no"). Bare "right", "yes right", "yeah right" stay Unclear (sarcasm).
+  Stop: "halt", "that's enough", "enough" alone ("good enough" → Unclear). Wait (Skip): "one moment",
+  "just a second", "one sec", "a minute", "give me a second".
 - High: only yes-word + the step's own verb (+ "it/them/that", "them all", "pay for it") runs: "yes, buy it",
   "yes buy that", "yes go ahead and pay". "yes, continue", "yes, confirm", "yes, go ahead", "yes, do it",
   "buy it", "yeah" → Unclear + `needs_explicit_yes_for` (the re-ask). Judgement: a neutral word does not show
@@ -48,25 +62,38 @@
   send → Unclear. `step_verbs`: High = its Danger's synonyms (purchase: buy/purchase/order/pay; money:
   send/transfer/wire/pay; deletion: delete/remove/erase; software: install/run; remote: allow/accept);
   Normal = verbs named in message/say, type/enter for typing, send/submit for the Enter after typing.
-- Objects: High only "it/them/that"; Normal also determiner + one known noun ("send the email"). "yes, buy
-  the cheaper one", "yes send it to John" → Unclear; "…instead", "yes but only if…" → Skip.
+- Objects: High only "it/them/that"; Normal also determiner + one known noun that the step itself names
+  (`step_verbs` adds the NOUNS in message/say, with their family: email/mail/message/letter/reply/…,
+  photo/picture, file/document, item/order). "send the photos" or "send the money" to an email step →
+  Unclear. "yes, buy the cheaper one", "yes send it to John" → Unclear; "…instead", "yes but only if…" → Skip.
 - Everyday: "mm hmm", "uh huh" (joined before filler stripping), "that's fine", "fine", "all right",
   "please do", "go for it", "sure thing", "yes sir/dear" → Run at Normal, never explicit enough at High.
   "nope", "nay", "uh uh", "nuh uh", "cant/wont/isnt", "don t", "leave it", "I'll pass", "decline", "pause"
   → Skip. "uh huh?" → Unclear (question).
-- High-risk words: "order" counts only as a verb phrase ("place order", "order now"), not "sort order" or
-  "track your order"; "orders", "reorder", "PayPal", "display" are not purchases. Looking verbs (open, view,
-  show, go, see, find, track, sort, …) make "payment"/"purchase" Normal in that clause. Commit phrases are
+- High-risk words: "order" (`commit::orders`) is High ("Click Order", "the Order button") unless it is an
+  arrangement ("sort order", "in order", "the order of the slides", "your order") or a page ("order
+  history/details/status/date/number"); "orders", "reorder", "display" are not purchases. "payments" and
+  "purchases" are High ("Make payments", "Confirm purchases"). Looking verbs (open, view, show, go, see, find,
+  track, sort, …) make the nouns payment(s)/purchase(s) and "order" Normal in that clause. "check out" is a
+  purchase only alone or before now/cart/basket/with/… ("Check out this video" is Normal). Commit phrases are
   High: pay now, place order, complete purchase, check out/checkout, subscribe, donate, free trial, book
-  now, place bid, renew, reserve, rent, upgrade to. A price on a button is a payment. Going on (Enter,
-  next/continue/submit/send/pay/ok) after typing a bare amount → Money; after typing into a card form field
+  now/it, confirm/complete booking, confirm/submit bid, place bid, start trial, try free, give now, tip the
+  driver, top up, add funds/money, withdraw, sell/swap/convert with money words (or as a bare button), send
+  with gift card/Zelle/Venmo/Cash App/PayPal, renew, reserve, rent, upgrade to. A price on a button is a
+  payment. Going on after typing a number → Money only with money context: a money shape (£500, 12.50,
+  1,250), typing wording about money ("Type the amount"), or a next step that moves money (Send, Transfer,
+  Pay); a zip code, year or code then Enter/Continue is Normal. After typing into a card form field
   (message names card/CVV/expiry/security code/billing/sort code/IBAN) → Payment. SmartScreen "Run anyway",
   a bare "Run" button, UAC ("allow this app to make changes", "User Account Control"), downloaded
-  program/installer/app, Teams/Zoom "give/allow/request control", "share screen with" → High. Wiping:
-  reset this PC, factory reset, format + drive/disk/usb/…, clear browsing data, delete/close account,
-  "delete 40 photos" → High.
+  program/installer/app, Add to Chrome/Firefox, Add extension, Keep anyway, Run setup, setup file,
+  Teams/Zoom "give/allow/request/full control", "let/allow … control", share (your/my) screen, remote
+  session → High. Wiping: reset this PC, factory reset, reset + pc/phone/device/settings, a bare Reset or
+  Format button, format + drive/disk/usb/…, delete/erase/wipe + drive/disk/volume/partition, remove/clear +
+  everything/data, clear browsing data, delete/close account, "delete 40 photos" → High.
 - Card numbers: issuer prefix + that issuer's length + Luhn (Visa 4: 13/16/19; MC 51-55 and 2221-2720: 16;
   Amex 34/37: 15; Diners, JCB, Discover, UnionPay, Maestro, RuPay ranges). IMEIs and Luhn-valid order numbers
-  pass. Split over steps: see gotchas.
+  pass. Groups are joined only in printed card shapes (4-4-4-4, 4-4-4-4-1..3, 4-4-4-1, 4-6-5, 4-6-4) or one
+  unbroken run, so a phone number + ZIP ("602-555-1236 85001-1234") is not a card. Split over steps: see
+  gotchas.
   Typed prose before Enter ("how do I install Python") is Normal; only commands (winget/apt/pip install,
   rm -rf, `| sh`, .exe/.msi) and remote-access names are High.

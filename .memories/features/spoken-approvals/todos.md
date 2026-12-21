@@ -14,3 +14,7 @@
 - [ ] Wire approve_by into the session; with `card` nothing changes.
 - [ ] Only interpret audio with voice activity after the question ended; drop `is_silence_artefact`
       transcripts; use `interpret_for(t, level, &step_verbs(step, previous))`, never bare `interpret`.
+- [ ] Danger verbs for "sell", "top up", "withdraw" (now Money, so the re-ask says "send"); maybe a Danger
+      per family, with `step_verbs` synonyms to match.
+- [ ] The voice loop must pass the raw transcript punctuation to `interpret_for` (it uses '?', ellipses and
+      commas: "Uh... huh" is not "uh huh"); do not strip punctuation before calling it.

@@ -66,16 +66,23 @@ before Enter) or remote access (AnyDesk, TeamViewer, Quick Assist). It is read f
 is reviewed even when nothing else flagged it (`risk::risky_review`); under `"never"` nothing is asked.
 A spoken approval of a High step needs a yes plus the step's own action word ("yes, buy it"); a yes
 naming another action ("yes, delete it" to a purchase) or a neutral one ("yes, continue") is asked
-again. Looking at payments or purchases ("Open payment settings", "View your purchase") is Normal;
-committing ("Pay now", "Check out", "Subscribe") is High, and so is going on (Enter, "Next", "Submit")
-right after typing an amount or into a card form field.
+again. Looking at payments, purchases or orders ("Open payment settings", "View your purchase",
+"Track your order", "Change the sort order") is Normal; committing ("Pay now", "Check out", "Click
+Order", "Make payments", "Subscribe", "Top up", "Confirm booking") is High, and so is going on (Enter,
+"Next", "Submit") right after typing into a card form field or typing an amount. A typed number is an
+amount only with money context (a currency sign or pence, "Type the amount", or a next step such as
+"Send" or "Pay"), so a zip code or year then Enter stays Normal.
 
 A `type` step whose text holds a payment card number (a card issuer's prefix with that issuer's length,
 and the Luhn check), an ID number shaped `123-45-6789` or an API key is refused before anyone is asked,
 under every policy: the model gets `blocked: … looks like a payment card number …` and the typed text is
 not kept in the step history. A card is found even with an expiry or CVV after it, and a step that would
 complete a card number split over the last few typing steps ("4111", Tab, "1111", …) is refused too.
-Phone numbers, dates, IMEIs and order numbers are typed as usual. Passwords are a prompt rule.
+Digit groups are joined only in the shapes cards are printed in (4-4-4-4, 4-6-5, …), so phone numbers,
+ZIP codes, dates, IMEIs and order numbers are typed as usual, even together. Passwords are a prompt rule.
+A secret value is never shown, spoken, logged or fed back, in whatever field the model put it: it is
+replaced by its description ("a payment card number") in `message`, `say`, shape text, tool `args`,
+streamed answers and the error for an unreadable reply.
 
 Limits are in `core/src/action/mod.rs`: `MAX_TYPE_CHARS=4000`, `MAX_SCROLL=1200`,
 `MAX_MESSAGE_CHARS=4096`.
