@@ -21,8 +21,7 @@ impl Default for SpeechRate {
 impl SpeechRate {
     /// Starting at `rate`, clamped.
     pub fn new(rate: f32) -> Self {
-        let _ = rate;
-        todo!("SpeechRate::new")
+        Self(Arc::new(AtomicU32::new(clamp(rate).to_bits())))
     }
 
     /// The rate now.
@@ -32,8 +31,18 @@ impl SpeechRate {
 
     /// Change the rate (clamped) and return what it became.
     pub fn set(&self, rate: f32) -> f32 {
-        let _ = rate;
-        todo!("SpeechRate::set")
+        let rate = clamp(rate);
+        self.0.store(rate.to_bits(), Ordering::SeqCst);
+        rate
+    }
+}
+
+/// `rate` within [`RATE_RANGE`]; anything that is not a finite number is 1.0.
+fn clamp(rate: f32) -> f32 {
+    if rate.is_finite() {
+        rate.clamp(RATE_RANGE.0, RATE_RANGE.1)
+    } else {
+        1.0
     }
 }
 

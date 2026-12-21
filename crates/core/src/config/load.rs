@@ -43,15 +43,23 @@ pub fn default_data_file(app: AppId, rel: &str) -> String {
 /// `~/.config/<app>/config.toml`, or the file named by `<PREFIX>_CONFIG`
 /// (`CCLINUX_CONFIG`, `CCWIN_CONFIG`: `app::current().env_var("CONFIG")`).
 pub fn config_path() -> Result<PathBuf> {
-    Ok(config_dir()?.join("config.toml"))
+    config_path_from(std::env::var_os(app::current().env_var("CONFIG")))
 }
 
 /// The config file given the value of `<PREFIX>_CONFIG`: that path when it is
 /// set and not blank (`~/` expanded), else the default
 /// `~/.config/<app>/config.toml`.
 pub fn config_path_from(env: Option<std::ffi::OsString>) -> Result<PathBuf> {
-    let _ = env;
-    todo!("config::config_path_from")
+    if let Some(value) = env.as_deref().and_then(|v| v.to_str()) {
+        let value = value.trim();
+        if !value.is_empty() {
+            return Ok(crate::home::expand_home(value));
+        }
+    } else if let Some(value) = env.filter(|v| !v.is_empty()) {
+        // Not valid UTF-8: use it as it is.
+        return Ok(PathBuf::from(value));
+    }
+    Ok(config_dir()?.join("config.toml"))
 }
 
 /// Load the config, or defaults when the file does not exist.
@@ -62,9 +70,10 @@ pub fn load() -> Result<Config> {
 /// Load from a specific path; a missing file yields defaults.
 pub fn load_from(path: &Path) -> Result<Config> {
     match std::fs::read_to_string(path) {
-        Ok(text) => {
-            toml::from_str(&text).map_err(|e| CoreError::Config(format!("{}: {e}", path.display())))
-        }
+        Ok(text) => super::parse(&text).map_err(|e| match e {
+            CoreError::Config(why) => CoreError::Config(format!("{}: {why}", path.display())),
+            other => other,
+        }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(e.into()),
     }

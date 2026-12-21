@@ -7,6 +7,7 @@ const CONVERSATION: &str = include_str!("templates/conversation.md");
 const TOOLS: &str = include_str!("templates/tools.md");
 const STYLE: &str = include_str!("templates/style.md");
 const BACKGROUND: &str = include_str!("templates/background.md");
+const LISTENER: &str = include_str!("templates/listener.md");
 
 /// Documentation for one tool, as shown to the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +46,10 @@ impl SystemPrompt {
             if self.background {
                 out.push('\n');
                 out.push_str(BACKGROUND);
+            }
+            if self.listener {
+                out.push('\n');
+                out.push_str(LISTENER);
             }
         } else {
             out.push_str(CONVERSATION);

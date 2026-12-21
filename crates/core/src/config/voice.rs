@@ -57,8 +57,10 @@ pub enum TurnCheck {
 impl TurnCheck {
     /// Whether the turn check runs, given whether an OpenAI key exists.
     pub fn wanted(self, has_openai_key: bool) -> bool {
-        let _ = has_openai_key;
-        todo!("TurnCheck::wanted")
+        match self {
+            Self::Off => false,
+            Self::On | Self::IfKey => has_openai_key,
+        }
     }
 }
 

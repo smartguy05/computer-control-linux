@@ -60,7 +60,7 @@ impl From<&Config> for AgentSettings {
             max_tokens: c.model.max_tokens,
             background: false,
             stream: c.voice.stream_replies,
-            listener: false,
+            listener: c.voice.describe_for_listening,
         }
     }
 }

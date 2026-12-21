@@ -1,5 +1,16 @@
 # ~/.config/cclinux/config.toml — every key is optional.
 # API keys are NOT stored here: run `cclinux key set anthropic|openai|gemini`.
+# Another file can be used instead by setting CCLINUX_CONFIG=/path/to/file.toml.
+
+# One switch for someone who listens instead of looks (docs/EYES_FREE.md). It supplies
+# defaults for every key below that this file does NOT set; anything set here still wins.
+# It turns on: the wake word and greeting, spoken approvals (control.approve_by = "voice",
+# confirm = "risky", pace = "guided"), screen_context and allow_actions, memory.learn,
+# the OpenAI voice with a calm style at speech_rate 0.9, narrate_steps, describe_for_listening,
+# louder cues (1.5), turn_check = "if_key", and ui.big_key = "Scroll_Lock" (scale 2.0,
+# high_contrast for platforms that use them). It never shortens silence_ms or long_pause_ms.
+# `cclinux config` prints the resolved settings.
+# profile = "eyes_free"
 
 [model]
 provider = "anthropic"          # demo | anthropic | openai | gemini
@@ -27,7 +38,7 @@ live_voice = ""
 silence_ms = 900                # this much quiet ends a short command
 long_pause_ms = 1600            # once you have talked for 2 s, pauses up to this long are fine (thinking)
 max_command_secs = 120          # longest one spoken command may run; normally it ends when you stop talking
-turn_check = false              # on a pause, ask OpenAI's Decisions API if you sound finished (sends the words; needs an OpenAI key)
+turn_check = false              # true | false | "if_key" (only when an OpenAI key exists). On a pause, ask OpenAI's Decisions API if you sound finished (sends the words; needs an OpenAI key)
 thinking_pause_ms = 4000        #   if you sound unfinished ("open my email and…"), wait this much longer
 input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
 output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
@@ -41,6 +52,11 @@ follow_up_ms = 30000            # after a reply or a silent action, listen this 
 follow_up_check_ms = 3000       # each follow-up is checked ("was that for me?"); accept it if the check takes longer
 greet = true                    # say a short hello naming the wake word at startup
 cue_volume = 1.0                # soft "listening" tock (only when you pause after the name); 0 = none, up to 2
+cues = true                     # play the state sounds (listening, heard, working, waiting, done, failed, stopped)
+speech_rate = 1.0               # 0.5 to 2.0; "talk slower" / "faster" change it for this session only
+narrate_steps = false           # announce each on-screen step before it runs ("Clicking Reply.")
+describe_for_listening = false  # describe the screen for someone who cannot see it (no coordinates or colours)
+idle_reminder_minutes = 0       # say "Say 'Juniper' when you need me." after this many quiet minutes; 0 = never
 
 [control]
 screen_context = true           # send a screenshot with each request
@@ -67,6 +83,12 @@ jpeg_quality = 80
 tray = true
 hotkey = "<Super><Alt>space"    # suggested to GNOME; you can change it in the dialog
 output_dir = ""                 # charts, diagrams, drafts; empty = ~/Pictures/cclinux
+stop_hotkey = "<Super><Alt>Escape"  # the stop shortcut suggested to GNOME; empty = the platform default
+big_key = ""                    # one big key (e.g. "Scroll_Lock", "F13"): press to talk, press while
+                                #   asked to mean no, hold to stop; never means yes. Empty = off
+                                #   (used by ccwin; cclinux does not read it yet)
+scale = 1.0                     # overlay size, where the platform can scale it (cclinux ignores it)
+high_contrast = false           # high-contrast overlay colours, where available (cclinux ignores it)
 
 [image]
 # "Make me a picture of …" (needs an OpenAI or Gemini key; each picture is a paid request)
