@@ -8,6 +8,7 @@ use crate::error::{CoreError, Result};
 use serde::{Serialize, de::DeserializeOwned};
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -30,7 +31,8 @@ struct Cached<T> {
     problem: Option<String>,
 }
 
-/// One value kept in one file, private to the user (0600).
+/// One value kept in one file, private to the user (0600 on unix; on Windows the
+/// profile folder it lives in is already private).
 pub struct StoreFile<T> {
     path: PathBuf,
     format: Format,
@@ -48,23 +50,51 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         make_dir(dir)?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut f = private_file().truncate(true).open(&tmp)?;
     f.write_all(data)?;
     f.sync_all()?;
-    fs::rename(&tmp, path)?;
+    drop(f); // Windows cannot rename a file that is still open.
+    if let Err(e) = replace(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     Ok(())
 }
 
+/// Move `tmp` over `path`. On Windows a virus scanner or the search indexer may hold
+/// `path` open for a moment, which refuses the move, so it is tried a few times.
+fn replace(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    let tries = if cfg!(windows) { 6 } else { 1 };
+    let mut last = Ok(());
+    for attempt in 0..tries {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(25 * attempt));
+        }
+        last = fs::rename(tmp, path);
+        match &last {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => continue,
+            _ => break,
+        }
+    }
+    last
+}
+
+/// Options for a new file only the user can read (0600 on unix).
+fn private_file() -> fs::OpenOptions {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    o
+}
+
+/// Create `dir` and its parents, only the user's (0700 on unix).
 fn make_dir(dir: &Path) -> Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    b.mode(0o700);
+    b.create(dir)?;
     Ok(())
 }
 
@@ -130,11 +160,8 @@ impl<T: Clone + Default + Serialize + DeserializeOwned> StoreFile<T> {
         if let Some(dir) = self.path.parent() {
             make_dir(dir)?;
         }
-        let lock = fs::OpenOptions::new()
-            .create(true)
+        let lock = private_file()
             .truncate(false)
-            .write(true)
-            .mode(0o600)
             .open(self.path.with_extension("lock"))?;
         lock.lock()?;
         let mut value = self.read()?;
@@ -158,7 +185,7 @@ impl<T: Clone + Default + Serialize + DeserializeOwned> StoreFile<T> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
 
     type Map = BTreeMap<String, u32>;
 
@@ -173,8 +200,80 @@ mod tests {
         assert_eq!(b.get()["one"], 1);
         b.update(|m| m.insert("two".into(), 2)).unwrap();
         assert_eq!(a.get().len(), 2);
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_and_folders_are_private_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/x.toml");
+        StoreFile::<Map>::new(&path, Format::Toml)
+            .update(|m| m.insert("one".into(), 1))
+            .unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&path.with_extension("lock")), 0o600);
+        assert_eq!(mode(&dir.path().join("sub")), 0o700);
+        let raw = dir.path().join("deep/raw.bin");
+        write_private(&raw, b"x").unwrap();
+        assert_eq!(mode(&raw), 0o600);
+        assert_eq!(mode(&dir.path().join("deep")), 0o700);
+    }
+
+    #[test]
+    fn write_private_replaces_and_leaves_no_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a/b/v.bin");
+        write_private(&path, b"first").unwrap();
+        write_private(&path, b"second, longer").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"second, longer");
+        let names: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["v.bin"], "only the file itself");
+    }
+
+    #[test]
+    fn updates_replace_an_existing_file_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        fs::write(&path, "{\"one\": 1}").unwrap();
+        let s = StoreFile::<Map>::new(&path, Format::Json);
+        s.update(|m| m.insert("two".into(), 2)).unwrap();
+        let back: Map = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.len(), 2);
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["x.json", "x.lock"]);
+    }
+
+    #[test]
+    fn concurrent_updates_are_not_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = Arc::new(dir.path().join("count.json"));
+        let threads: Vec<_> = (0..6)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    // Each thread has its own handle, as the daemon and the CLI do.
+                    let s = StoreFile::<Map>::new(path.as_path(), Format::Json);
+                    for _ in 0..20 {
+                        s.update(|m| *m.entry("n".into()).or_default() += 1)
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let s = StoreFile::<Map>::new(path.as_path(), Format::Json);
+        assert_eq!(s.get()["n"], 120);
     }
 
     #[test]

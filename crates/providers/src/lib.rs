@@ -28,9 +28,10 @@ pub fn chat_model(config: &ModelConfig, api_key: Option<String>) -> Result<Arc<d
     let need_key = || {
         api_key.clone().filter(|k| !k.is_empty()).ok_or_else(|| {
             CoreError::Config(format!(
-                "no API key for {0}: run `cclinux key set {0}` or set {1}",
+                "no API key for {0}: run `{2}` or set {1}",
                 config.provider.key_name(),
-                config.provider.env_var()
+                config.provider.env_var(),
+                cc_core::app::current().command(&format!("key set {}", config.provider.key_name()))
             ))
         })
     };

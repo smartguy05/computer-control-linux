@@ -78,7 +78,7 @@ impl SpeechToText for WhisperCli {
                 self.model.display()
             )));
         }
-        let path = std::env::temp_dir().join(format!("cclinux-stt-{}.wav", std::process::id()));
+        let path = cc_core::app::current().temp_path("stt", "wav");
         wav::write(&path, clip)?;
         let mut cmd = tokio::process::Command::new(&self.bin);
         if let Some(p) = &self.prompt {

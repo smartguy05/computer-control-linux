@@ -47,8 +47,9 @@ fn reply(req: &StepRequest) -> serde_json::Value {
         return json!({"action":"highlight","x":0.4,"y":0.4,"width":0.2,"height":0.2,
             "message":"Demo mode: this is where I would point."});
     }
-    json!({"action":"done","message":
-        "This is the offline demo. Add an API key with `cclinux key set anthropic` (or openai, gemini) to talk to a real model."})
+    let key_set = cc_core::app::current().command("key set anthropic");
+    json!({"action":"done","message": format!(
+        "This is the offline demo. Add an API key with `{key_set}` (or openai, gemini) to talk to a real model.")})
 }
 
 #[async_trait]

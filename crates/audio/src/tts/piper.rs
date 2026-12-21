@@ -21,7 +21,7 @@ impl TextToSpeech for Piper {
                 self.voice.display()
             )));
         }
-        let out = std::env::temp_dir().join(format!("cclinux-tts-{}.wav", std::process::id()));
+        let out = cc_core::app::current().temp_path("tts", "wav");
         let mut cmd = tokio::process::Command::new(&self.bin);
         cmd.arg("-m").arg(&self.voice).arg("-f").arg(&out);
         let result = run(&mut cmd, &speakable(text)).await;

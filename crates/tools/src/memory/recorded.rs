@@ -2,11 +2,11 @@
 
 use async_trait::async_trait;
 use cc_core::Result;
-use cc_core::config::{collapse_home, expand_home};
+use cc_core::home::{collapse_home, expand_home_in};
 use cc_core::memory::{Memory, UsedKind};
 use cc_core::traits::{Tool, ToolOutput};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 /// A tool whose successful calls are counted.
@@ -37,10 +37,7 @@ pub fn uses(tool: &str, args: &Value, home: &Path) -> Vec<(UsedKind, String)> {
             if let Some(host) = host(target) {
                 out.push((UsedKind::Site, host.to_string()));
             } else if !target.is_empty() {
-                let path = match target.strip_prefix("~/") {
-                    Some(rest) => home.join(rest),
-                    None => expand_home(target),
-                };
+                let path = expand_home_in(target, Some(home));
                 out.push((UsedKind::File, collapse_home(&path, home)));
             }
         }
@@ -72,9 +69,7 @@ impl Tool for Recorded {
         self.tool.usage()
     }
     async fn run(&self, args: Value) -> Result<ToolOutput> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let home = cc_core::home::home_dir().unwrap_or_default();
         let used = uses(self.name(), &args, &home);
         let out = self.tool.run(args).await?;
         let memory = self.memory.clone();

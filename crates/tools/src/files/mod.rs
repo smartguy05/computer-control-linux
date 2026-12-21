@@ -26,9 +26,7 @@ pub struct FindFiles {
 
 impl FindFiles {
     pub fn new() -> Self {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let home = cc_core::home::home_dir().unwrap_or_default();
         Self {
             home,
             use_index: true,
@@ -170,6 +168,12 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::time::Duration;
+
+    #[test]
+    fn searches_the_users_home_folder_by_default() {
+        let found = FindFiles::new();
+        assert_eq!(Some(found.home), cc_core::home::home_dir());
+    }
 
     fn home() -> (tempfile::TempDir, FindFiles) {
         let dir = tempfile::tempdir().unwrap();

@@ -42,7 +42,7 @@ impl Microphone {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
         let flag = stop.clone();
         std::thread::Builder::new()
-            .name("cclinux-mic".into())
+            .name(cc_core::app::current().thread_name("mic"))
             .spawn(move || {
                 let stream = match open(&device, rate, tx) {
                     Ok(s) => s,

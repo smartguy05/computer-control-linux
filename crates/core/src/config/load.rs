@@ -1,25 +1,46 @@
-//! Reading and writing the config file under XDG directories.
+//! Reading and writing the config file in the app's folders (XDG on Linux).
 
 use super::Config;
+use crate::app::{self, AppId};
 use crate::error::{CoreError, Result};
 use std::path::{Path, PathBuf};
 
 fn dirs() -> Result<directories::ProjectDirs> {
-    directories::ProjectDirs::from("", "", "cclinux")
+    directories::ProjectDirs::from("", "", app::name())
         .ok_or_else(|| CoreError::Config("cannot find the home directory".into()))
 }
 
-/// `~/.config/cclinux`
+/// `~/.config/<app>` (Windows: `%APPDATA%\<app>\config`)
 pub fn config_dir() -> Result<PathBuf> {
     Ok(dirs()?.config_dir().to_path_buf())
 }
 
-/// `~/.local/share/cclinux`
+/// `~/.local/share/<app>` (Windows: `%LOCALAPPDATA%\<app>\data`, which is not
+/// copied between computers: models and caches are large).
 pub fn data_dir() -> Result<PathBuf> {
-    Ok(dirs()?.data_dir().to_path_buf())
+    Ok(dirs()?.data_local_dir().to_path_buf())
 }
 
-/// `~/.config/cclinux/config.toml`
+/// How the config file names a file the app keeps in its data folder by default,
+/// e.g. the whisper model (`rel` = `models/ggml-base.en.bin`).
+///
+/// On Linux this is exactly `~/.local/share/<app>/<rel>`, written with `~` and not
+/// resolved, as config files have always said (it does not follow `$XDG_DATA_HOME`).
+/// Elsewhere it is the full path inside the app's local data folder (on Windows
+/// `%LOCALAPPDATA%\<app>\data\<rel>`). Either way [`super::expand_home`] turns it
+/// into the file to open.
+pub fn default_data_file(app: AppId, rel: &str) -> String {
+    #[cfg(windows)]
+    if let Some(dirs) = directories::ProjectDirs::from("", "", app.name) {
+        let path = rel
+            .split('/')
+            .fold(dirs.data_local_dir().to_path_buf(), |p, part| p.join(part));
+        return path.display().to_string();
+    }
+    format!("~/.local/share/{}/{rel}", app.name)
+}
+
+/// `~/.config/<app>/config.toml`
 pub fn config_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("config.toml"))
 }
@@ -54,6 +75,95 @@ pub fn save_to(path: &Path, config: &Config) -> Result<()> {
 mod tests {
     use super::*;
     use crate::config::{ProviderKind, VoiceMode};
+
+    const CCWIN: AppId = AppId {
+        name: "ccwin",
+        env_prefix: "CCWIN",
+    };
+
+    #[cfg(unix)]
+    #[test]
+    fn default_data_files_keep_their_linux_spelling() {
+        assert_eq!(
+            default_data_file(AppId::CCLINUX, "models/ggml-base.en.bin"),
+            "~/.local/share/cclinux/models/ggml-base.en.bin"
+        );
+        assert_eq!(
+            default_data_file(CCWIN, "voices/v.onnx"),
+            "~/.local/share/ccwin/voices/v.onnx"
+        );
+    }
+
+    #[test]
+    fn default_data_files_live_in_the_apps_folder() {
+        for app in [AppId::CCLINUX, CCWIN] {
+            let path = crate::config::expand_home(&default_data_file(app, "models/a.bin"));
+            assert!(path.is_absolute(), "{}", path.display());
+            assert!(
+                path.ends_with(Path::new("models").join("a.bin")),
+                "{}",
+                path.display()
+            );
+            assert!(
+                path.components().any(|c| c.as_os_str() == app.name),
+                "{} is not in the {} folder",
+                path.display(),
+                app.name
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn default_data_files_are_local_app_data_on_windows() {
+        let local = directories::ProjectDirs::from("", "", "ccwin").unwrap();
+        let path = crate::config::expand_home(&default_data_file(CCWIN, "models/a.bin"));
+        assert!(
+            path.starts_with(local.data_local_dir()),
+            "{}",
+            path.display()
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn data_is_kept_in_local_app_data_on_windows() {
+        // Models and caches are large: they must not roam between computers.
+        let local = directories::ProjectDirs::from("", "", "cclinux").unwrap();
+        assert_eq!(data_dir().unwrap(), local.data_local_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linux_voice_defaults_are_unchanged() {
+        let v = crate::config::VoiceConfig::default();
+        assert_eq!(
+            v.whisper_model,
+            "~/.local/share/cclinux/models/ggml-base.en.bin"
+        );
+        assert_eq!(
+            v.piper_voice,
+            "~/.local/share/cclinux/voices/en_US-lessac-medium.onnx"
+        );
+    }
+
+    #[test]
+    fn default_config_round_trips() {
+        let c = Config::default();
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert_eq!(toml::from_str::<Config>(&text).unwrap(), c);
+    }
+
+    #[test]
+    fn folders_are_named_after_the_default_app() {
+        for dir in [config_dir().unwrap(), data_dir().unwrap()] {
+            assert!(
+                dir.components().any(|c| c.as_os_str() == "cclinux"),
+                "{}",
+                dir.display()
+            );
+        }
+    }
 
     #[test]
     fn missing_file_gives_defaults() {
