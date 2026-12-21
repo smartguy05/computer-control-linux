@@ -31,6 +31,16 @@ pub enum Tone {
     Stopped,
 }
 
+impl Tone {
+    /// Only with `voice.state_cues` (the eyes-free profile): the tones added
+    /// to tell the state by ear. The others are the sounds an install has
+    /// always made. `Stopped` is both: after a spoken "stop" to a question it
+    /// always played; on the Stop key it is new (`Voice::stop_key_cue`).
+    pub fn tells_state(self) -> bool {
+        matches!(self, Self::Heard | Self::Working | Self::Failed)
+    }
+}
+
 /// One thing made heard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sound {

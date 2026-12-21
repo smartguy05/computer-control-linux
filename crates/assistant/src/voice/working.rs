@@ -22,9 +22,13 @@ impl Voice {
     /// A foreground turn started: the working tone, unless something is being
     /// said, and the "still working" timer until [`turn_ended`](Self::turn_ended)
     /// or Stop. Only speech holds the tone back: the `heard` tone still in the
-    /// speaker's queue does not (the working tone plays after it).
+    /// speaker's queue does not (the working tone plays after it). Both only
+    /// with `voice.state_cues`: without it a turn sounds as it always did.
     pub(crate) fn turn_started(self: &Arc<Self>, patience: Patience, waiting: Waiting) {
         self.touch();
+        if !self.cfg.voice.state_cues {
+            return;
+        }
         if !self.talking.load(Ordering::SeqCst) {
             self.chime(Tone::Working);
         }

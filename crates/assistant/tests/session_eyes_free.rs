@@ -21,6 +21,12 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
+/// `voice.state_cues` on, as the profile has it (off, an install sounds as
+/// before: `session_default_sounds.rs`).
+fn state_cues(c: &mut Config) {
+    c.voice.state_cues = true;
+}
+
 /// A session with a voice (pipeline, no speaker) that records what it makes heard.
 fn heard(setup: Setup) -> (Running, Arc<RecordingSounds>) {
     let sounds = Arc::new(RecordingSounds::default());
@@ -44,6 +50,7 @@ fn is_line(prefix: &'static str) -> impl Fn(&Sound) -> bool {
 async fn a_turn_plays_the_working_tone_once_before_the_reply() {
     let (s, sounds) = heard(Setup {
         replies: vec![leak(reply("Hi there."))],
+        tweak: Some(state_cues),
         ..Setup::default()
     });
     s.send(UiCommand::Submit("hello".into()));
@@ -63,7 +70,10 @@ async fn a_turn_plays_the_working_tone_once_before_the_reply() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_turn_plays_the_failed_tone_before_saying_so() {
     // The mock model has no reply: the turn fails.
-    let (s, sounds) = heard(Setup::default());
+    let (s, sounds) = heard(Setup {
+        tweak: Some(state_cues),
+        ..Setup::default()
+    });
     s.send(UiCommand::Submit("hello".into()));
     eventually("the failure spoken", || {
         sounds
@@ -89,6 +99,7 @@ async fn stop_plays_the_stopped_tone_once() {
     let (s, sounds) = heard(Setup {
         replies: vec![CLICK, leak(reply("Done."))],
         control: true,
+        tweak: Some(state_cues),
         ..Setup::default()
     });
     s.send(UiCommand::Submit("click the button".into()));
@@ -112,7 +123,10 @@ async fn stop_plays_the_stopped_tone_once() {
 async fn one_switch_silences_every_tone() {
     let (s, sounds) = heard(Setup {
         replies: vec![leak(reply("Hi there."))],
-        tweak: Some(|c: &mut Config| c.voice.cues = false),
+        tweak: Some(|c: &mut Config| {
+            c.voice.state_cues = true;
+            c.voice.cues = false;
+        }),
         ..Setup::default()
     });
     s.send(UiCommand::Submit("hello".into()));

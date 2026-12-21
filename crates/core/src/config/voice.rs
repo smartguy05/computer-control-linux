@@ -164,9 +164,14 @@ pub struct VoiceConfig {
     /// Loudness of the soft "listening" and "didn't catch that" cues (0 = none,
     /// 1 = normal, up to 2).
     pub cue_volume: f32,
-    /// Play the state sounds at all (listening, heard, working, waiting, done,
-    /// failed, stopped). `false` silences every one of them.
+    /// Play the sounds at all (`false` silences every one of them). On its
+    /// own it covers the sounds cclinux has always made: listening, "didn't
+    /// catch that", and the spoken approvals' waiting and stopped tones.
     pub cues: bool,
+    /// Also tell the state by ear (SPEC §5.2): the heard, working and failed
+    /// tones, the stopped tone on the Stop key, and "Still working on it." in
+    /// a long silence. Off unless set or the eyes-free profile is on.
+    pub state_cues: bool,
     /// How fast replies are spoken, 0.5 to 2.0 (1.0 = the voice's normal pace).
     /// Each engine applies it as far as it can; "talk slower" changes it for the session.
     pub speech_rate: f32,
@@ -212,6 +217,7 @@ impl Default for VoiceConfig {
             greet: true,
             cue_volume: 1.0,
             cues: true,
+            state_cues: false,
             speech_rate: 1.0,
             narrate_steps: false,
             describe_for_listening: false,

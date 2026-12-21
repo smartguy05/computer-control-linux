@@ -8,8 +8,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+/// A voice that tells the state by ear (`voice.state_cues`, as the profile).
 fn voice() -> (Arc<Voice>, Arc<RecordingSounds>) {
+    voice_with(true)
+}
+
+fn voice_with(state_cues: bool) -> (Arc<Voice>, Arc<RecordingSounds>) {
     let mut cfg = Config::default();
+    cfg.voice.state_cues = state_cues;
     cfg.voice.mode = VoiceMode::Pipeline;
     cfg.voice.output_device = "no such speaker (test)".into();
     let v = Voice::new(
@@ -47,6 +53,24 @@ async fn still_working_comes_after_six_quiet_seconds() {
     wait(1_000).await;
     assert_eq!(still(&sounds), 1);
     v.turn_ended();
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_state_cues_a_long_turn_is_as_quiet_as_before() {
+    // The default config: no working tone, never "Still working on it.".
+    let (v, sounds) = voice_with(false);
+    v.turn_started(Patience::default(), no_card());
+    wait(60_000).await;
+    v.turn_ended();
+    assert_eq!(sounds.all(), [], "nothing new heard");
+    // The heard and failed tones are new too; the old ones still play.
+    v.chime(Tone::Heard);
+    v.chime(Tone::Failed);
+    assert_eq!(sounds.all(), []);
+    v.chime(Tone::Listening);
+    v.chime(Tone::Done);
+    v.chime(Tone::Waiting);
+    assert_eq!(sounds.tones(), [Tone::Listening, Tone::Done, Tone::Waiting]);
 }
 
 #[tokio::test(start_paused = true)]

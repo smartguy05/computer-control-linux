@@ -53,6 +53,7 @@ follow_up_ms = 30000
 turn_check = "if_key"
 cue_volume = 1.5
 cues = true
+state_cues = true
 tts = "openai"
 tts_style = "calm, clear, unhurried"
 speech_rate = 0.9

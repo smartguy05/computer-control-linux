@@ -83,7 +83,7 @@ impl Loop {
                     confirmer.stop_all();
                     voice.stop();
                     // After the stop has cleared the speaker; once per stop.
-                    voice.stopped_cue();
+                    voice.stop_key_cue();
                     let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
                 }
                 UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),

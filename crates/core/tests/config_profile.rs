@@ -31,6 +31,7 @@ fn the_profile_supplies_every_value_in_the_table() {
     assert!(v.narrate_steps);
     assert!(v.describe_for_listening);
     assert!(v.cues);
+    assert!(v.state_cues, "the state is told by ear");
     assert_eq!(v.idle_reminder_minutes, 0, "the reminder stays off");
     let k = &c.control;
     assert!(k.screen_context);
@@ -135,6 +136,10 @@ fn a_new_install_is_unchanged_by_the_profile_existing() {
     assert!(!c.voice.narrate_steps);
     assert!(!c.voice.describe_for_listening);
     assert!(c.voice.cues);
+    assert!(
+        !c.voice.state_cues,
+        "no new tones or \"still working\" without the profile"
+    );
     assert_eq!(c.voice.idle_reminder_minutes, 0);
     assert_eq!(c.ui.big_key, "", "no big key unless chosen");
     assert_eq!(

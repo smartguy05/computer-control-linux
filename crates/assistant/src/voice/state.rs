@@ -28,10 +28,14 @@ impl Voice {
     }
 
     /// A state tone at `voice.cue_volume`. None at all with `voice.cues`
-    /// off or a volume of 0 (the pill still shows the state).
+    /// off or a volume of 0 (the pill still shows the state), and the ones
+    /// that [tell the state](Tone::tells_state) only with `voice.state_cues`.
     pub(crate) fn chime(&self, tone: Tone) {
         let volume = self.cfg.voice.cue_volume;
         if !self.cfg.voice.cues || volume <= 0.0 || self.cfg.voice.mode == VoiceMode::Off {
+            return;
+        }
+        if tone.tells_state() && !self.cfg.voice.state_cues {
             return;
         }
         self.touch();

@@ -115,6 +115,14 @@ impl Voice {
         .await
     }
 
+    /// The Stop key took effect: the `stopped` cue with `voice.state_cues`
+    /// (new with the eyes-free profile; a spoken "stop" always had it).
+    pub(crate) fn stop_key_cue(self: &Arc<Self>) {
+        if self.cfg.voice.state_cues {
+            self.stopped_cue();
+        }
+    }
+
     /// The `stopped` cue, just after the Stop key's path has cleared the speaker.
     /// Once per stop: a spoken "stop" to a question plays it here and then
     /// stops the turn the Stop key's way, which asks again.
