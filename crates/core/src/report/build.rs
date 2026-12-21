@@ -7,6 +7,7 @@
 //! `~` and their extension, web addresses their host (`paths.rs`).
 
 use super::paths::open_target;
+use super::reason::shareable;
 use super::scrub::{clean, cut, names_hidden};
 use super::trouble::Reason;
 use crate::config::Config;
@@ -312,17 +313,19 @@ fn step_label(step: &str) -> String {
 }
 
 /// The "(Couldn't finish: …)" head of a failure summary, without the steps'
-/// JSON that follows it (coordinates, typed text).
+/// JSON that follows it (coordinates, typed text), and never the model's own
+/// words (`reason::shareable`).
 fn failure_head(summary: &str) -> String {
     let s = summary.trim();
     let head = match s.find(".)") {
         Some(end) => &s[..end + 2],
         None => s.split(" Last steps:").next().unwrap_or(s),
     };
-    head.trim_start_matches("(Couldn't finish: ")
+    let head = head
+        .trim_start_matches("(Couldn't finish: ")
         .trim_end_matches(".)")
-        .trim_end_matches(')')
-        .to_string()
+        .trim_end_matches(')');
+    shareable(head)
 }
 
 /// The settings worth showing the helper: provider, model, voice mode,

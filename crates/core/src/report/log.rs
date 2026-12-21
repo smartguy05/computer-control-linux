@@ -5,7 +5,9 @@
 //! versions), are kept. Debug lines, anything not in the logger's format and
 //! every other INFO line are left out. In what is kept, quoted text (`{:?}`
 //! of a string: a transcript, a model reply, a window title) becomes `"…"`,
-//! and the two warnings known to carry model output are left out whole.
+//! what follows an error that quotes the model ("the model declined: …")
+//! becomes `…`, and the two warnings known to carry model output are left
+//! out whole.
 
 /// INFO messages that carry no user content, by how they start.
 const SAFE_INFO: &[&str] = &[
@@ -71,7 +73,34 @@ pub fn shareable(line: &str) -> Option<String> {
         }
         _ => false,
     };
-    keep.then(|| unquoted(line))
+    keep.then(|| without_model_words(&unquoted(line)))
+}
+
+/// Errors whose text goes on with the model's reply or refusal.
+const MODEL_WORDS_AFTER: &[&str] = &[
+    "could not read the model reply",
+    "invalid action from model",
+    "the model declined",
+];
+
+/// `line` with what follows a [`MODEL_WORDS_AFTER`] error made `…`: to the
+/// last `)` when the error is in brackets, else to the end.
+fn without_model_words(line: &str) -> String {
+    let Some((at, marker)) = MODEL_WORDS_AFTER
+        .iter()
+        .filter_map(|m| line.find(m).map(|at| (at, *m)))
+        .min()
+    else {
+        return line.to_string();
+    };
+    let from = at + marker.len();
+    let (head, rest) = line.split_at(from);
+    let bracketed = head.matches('(').count() > head.matches(')').count();
+    let tail = match rest.rfind(')') {
+        Some(close) if bracketed => &rest[close..],
+        _ => "",
+    };
+    format!("{head}: …{tail}")
 }
 
 /// The level and the message of a line in `tracing_subscriber`'s format
@@ -196,6 +225,27 @@ mod tests {
                 "cc_assistant::session",
                 &format!("could not handle {pin:?}"),
             ),
+            // Errors that quote the model's reply or refusal, unquoted.
+            line(
+                "WARN",
+                "cc_assistant::voice::turn",
+                &format!(
+                    "turn check failed (model request failed: the model declined: I won't \
+                     repeat {pin}); taking the command as finished"
+                ),
+            ),
+            line(
+                "WARN",
+                "cc_assistant::voice::intent",
+                &format!(
+                    "follow-up check failed (could not read the model reply: bad {pin}); accepting"
+                ),
+            ),
+            line(
+                "ERROR",
+                "cc_assistant::session",
+                &format!("turn failed: invalid action from model: say {pin}"),
+            ),
             line("DEBUG", "cc_assistant::voice", &format!("heard {pin}")),
             format!("  heard: {pin}"),
         ]
@@ -251,6 +301,20 @@ mod tests {
                 None,
             ),
             (line("INFO", "cclinux::daemon", "model: anthropic"), None),
+            (
+                line(
+                    "WARN",
+                    "cc_assistant::voice::turn",
+                    "turn check failed (model request failed: the model declined: no); taking \
+                     the command as finished",
+                ),
+                Some(line(
+                    "WARN",
+                    "cc_assistant::voice::turn",
+                    "turn check failed (model request failed: the model declined: …); taking \
+                     the command as finished",
+                )),
+            ),
             (line("INFO", "cc_audio", "microphone: USB Headset"), None),
             (
                 line(

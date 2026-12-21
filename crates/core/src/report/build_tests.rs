@@ -314,3 +314,79 @@ fn file_paths_and_addresses_never_name_the_user_or_the_file() {
         assert!(all.contains(kept), "missing {kept:?}:\n{all}");
     }
 }
+
+#[test]
+fn more_path_and_address_shapes_never_survive() {
+    let failures = [
+        r"cannot open \\?\C:\Users\Harold\Documents\SECRETA Will.pdf",
+        r"cannot open \Users\Harold\SECRETB.pdf",
+        r"cannot open %USERPROFILE%\Documents\SECRETC.pdf",
+        "cannot open Documents/SECRETD Smith.pdf",
+        "could not load bank.example/login?session=SECRETI",
+    ];
+    let mut f = facts();
+    f.turns = failures
+        .iter()
+        .map(|why| TurnFacts {
+            said: "go to www.bank.example/reset?token=SECRETH".into(),
+            ok: false,
+            failure: Some(format!("(Couldn't finish: {why}.)")),
+            steps: vec![
+                "open https://www.google.com?q=harold SECRETG cancer".into(),
+                "open www.google.com/search?q=SECRETG".into(),
+            ],
+        })
+        .collect();
+    let r = build(&f);
+    let all = format!("{}\n{}", r.title, r.body);
+    assert!(!all.contains("SECRET"), "{all}");
+    assert!(!all.contains("cancer"), "{all}");
+    assert!(all.contains("www.bank.example/…"), "{all}");
+    assert!(all.contains("open https://www.google.com/…"), "{all}");
+}
+
+/// A turn that ended on the model's reply carries that reply (or its
+/// refusal) in its error: the report says only what kind of error it was.
+#[test]
+fn the_models_own_words_never_reach_the_failure_text() {
+    let failures = [
+        r#"could not read the model reply: expected `,` at line 1 column 80 in {"action":"done","message":"Your note says SECRETMODEL your PIN is 0412"}"#,
+        "invalid action from model: click needs x and y, not \"SECRETMODEL 0412\"",
+        "model request failed: the model declined: I can't help with Harold's bank SECRETMODEL",
+        "model request failed: HTTP 400: {\"error\":{\"message\":\"SECRETMODEL 0412\"}}",
+    ];
+    let mut f = facts();
+    f.turns = failures
+        .iter()
+        .map(|why| TurnFacts {
+            said: "open it".into(),
+            ok: false,
+            failure: Some(format!("(Couldn't finish: {why}.)")),
+            steps: vec![],
+        })
+        .collect();
+    let r = build(&f);
+    for private in ["SECRETMODEL", "0412", "Harold", "PIN"] {
+        assert!(
+            !r.body.contains(private),
+            "{private:?} survived:\n{}",
+            r.body
+        );
+    }
+    for kept in [
+        "failed: the model's reply could not be read",
+        "failed: the model gave an action that is not valid",
+        "failed: the model declined",
+        "failed: the model request failed (HTTP 400)",
+    ] {
+        assert!(r.body.contains(kept), "missing {kept:?}:\n{}", r.body);
+    }
+    // Other failures keep their words (cleaned).
+    let mut f = facts();
+    f.turns[0].failure = Some("(Couldn't finish: desktop: the screen could not be read.)".into());
+    assert!(
+        build(&f)
+            .body
+            .contains("failed: desktop: the screen could not be read")
+    );
+}

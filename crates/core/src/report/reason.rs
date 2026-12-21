@@ -58,6 +58,42 @@ impl Trouble {
     }
 }
 
+/// What a report may show of a turn's error `message`. The errors that end
+/// on the model's reply carry that reply, or its refusal, in their text
+/// (`CoreError::Parse`, `InvalidAction`, `Model`): they become a fixed
+/// phrase, with an HTTP status when there is one. Other errors keep their
+/// words (the report still cleans them).
+pub(super) fn shareable(message: &str) -> String {
+    let m = message.trim().to_ascii_lowercase();
+    if m.starts_with("could not read the model reply") {
+        return "the model's reply could not be read".into();
+    }
+    if m.starts_with("invalid action from model") {
+        return "the model gave an action that is not valid".into();
+    }
+    if !m.starts_with("model request failed") {
+        return message.to_string();
+    }
+    if m.contains("the model declined") {
+        return "the model declined".into();
+    }
+    if Trouble::of(message) == Some(Trouble::Offline) {
+        return "the model could not be reached".into();
+    }
+    match http_status(&m) {
+        Some(code) => format!("the model request failed (HTTP {code})"),
+        None => "the model request failed".into(),
+    }
+}
+
+/// The first HTTP error status (400 to 599) written in `m`.
+fn http_status(m: &str) -> Option<u16> {
+    m.split(|c: char| !c.is_ascii_digit())
+        .filter(|w| w.len() == 3)
+        .filter_map(|w| w.parse::<u16>().ok())
+        .find(|n| (400..600).contains(n))
+}
+
 /// How a turn ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
