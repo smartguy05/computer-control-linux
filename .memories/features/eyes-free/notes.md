@@ -28,8 +28,10 @@ Helper-facing doc: `docs/EYES_FREE.md`.
   not speaking, `working.rs`), Failed (`session/events.rs`, before the failure line), Stopped (`StopAll`
   and a spoken stop; `stopped_cue` dedupes within 2 s), Waiting (approvals), Listening/Done (as before).
 - "Still working on it.": `voice/still.rs` (`StillWorking`, `Patience` 6 s / 20 s, `watch` loop on
-  tokio's clock) started by `Voice::turn_started`, stopped by `turn_ended`. Quiet = not speaking, no
-  floor question, no foreground card waiting (`UiConfirmer::foreground_waiting`).
+  tokio's clock) started by `Voice::turn_started`, stopped by `turn_ended` and by `Voice::stop`. Quiet =
+  not speaking, no floor question, no foreground card waiting (`UiConfirmer::foreground_waiting`), the
+  user not speaking (`shown == Listening` or the Talk button). Not quiet restarts the silence.
+  `ask_aloud` records its question as a line (`heard_line`). Unit tests: `voice/working_tests.rs`.
 - Idle reminder: `voice/idle.rs` + `Voice::start_idle_reminder` (needs a wake phrase and minutes > 0).
   No quiet-hours notion exists, so none was invented.
 - Spoken adjustments: `voice/adjust.rs` (pure: whole-utterance phrase table after dropping an address
@@ -38,9 +40,12 @@ Helper-facing doc: `docs/EYES_FREE.md`.
   "Shorter answers" sets `Parts::note` (`note.rs`, a `TurnContext` wrapper adding a line to the user
   message's matches), never the system prompt. Gain scales playback in `speak.rs` (0.25–2.0).
 - Step announcements: `narrate/steps.rs` (`step_line`, `StepPacer` 1.5 s and drop while speaking) used
-  by `Narrator::with_steps(policy)`; asked steps stay silent (`every`: input steps; `risky`:
-  `risky_review`); the model's first `say` replaces the first announcement. Spoken with
-  `Voice::announce` (not gated by `voice.narrate`), not awaited by the agent (guided pause overlaps).
-- Prompt: scam/password rules in `prompt/templates/desktop.md` (every desktop prompt);
+  by `Narrator::with_steps()`; only `StepPlan::Runs` input steps (the agent's `plan` in
+  `AgentEvent::Planned`, `session/input.rs::plan`); the model's first `say` replaces the first
+  announcement. Spoken with `Voice::announce(line, started)` (not gated by `voice.narrate`); the step
+  waits in `Confirmer::before_input` on `narrate/cue.rs` (`StepCues`, one cue per unasked input step,
+  per worker, cleared on Started/Finished): max(pause, first audio), at most `LONGEST_WAIT` 2 s.
+- Prompt: scam/password rules in `prompt/templates/protect.md` (every desktop prompt and the live
+  voice's `live_instructions`, which also gets `listener.md` with `describe_for_listening`);
   `templates/listener.md` added when `AgentSettings::listener` (= `voice.describe_for_listening`).
 - Echo: `voice/echo.rs::startup_line`, logged when the mic hub opens; `Voice::os_echo_cancel()`.

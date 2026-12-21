@@ -7,3 +7,9 @@
   working", the idle reminder, spoken adjustments, the listener and scam/password prompt rules, the echo
   start-up line. Mutation-checked: profile-wins-over-file and adjustments-before-the-floor both fail tests.
   Tests pass in the Windows VM (cc-core, cc-audio, cc-assistant).
+- 2026-12-21: Review fixes. Adjustments never taken while a background step waits for its spoken
+  answer; the retry offer kept through "say that again" (`Taken::Again`); the live voice gets the
+  protections and listener rules (`templates/protect.md`); `ui.stop_hotkey` reaches the portal;
+  "still working" counts silence from the end of speech, questions and his own words, and ends on
+  Stop; the working tone is held back only by speech; `StepPlan` in `AgentEvent::Planned` decides
+  announcements; steps wait for their announcement (`narrate/cue.rs`, `Confirmer::before_input`).

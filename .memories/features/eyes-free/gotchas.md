@@ -17,3 +17,10 @@
   pure `config_path_from`.
 - clippy's too-many-arguments: the request note lives in `Voice` (`set_request_note`), not as an extra
   interceptor parameter.
+- `AgentEvent::Planned` has a `plan` field now (`StepPlan`): ccwin's tests that build a `Planned`
+  need `plan: StepPlan::Runs` when they move to this revision.
+- `StepCues` is a FIFO per worker matched to `before_input` calls: the fan-out pushes exactly for
+  `StepPlan::Runs` input steps, which are exactly the steps the agent hands to `before_input`. A turn
+  that ends early (cancel) leaves cues behind; they are cleared on the worker's next Started/Finished.
+- `Speaker::is_playing` is true while a tone is queued: never use `is_speaking` to mean "speech is
+  playing" for tone decisions; read `talking`.

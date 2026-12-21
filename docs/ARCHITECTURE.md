@@ -162,6 +162,10 @@ audio streams down to the speaker. The model gets three function tools (`core/sr
 - `desktop_action`: one Action, which goes through the same confirm and execute path as text turns.
 - `use_tool`: calls a `Tool` by name with args.
 
+Its instructions (`live_instructions`) carry the same scam and password protections as the desktop
+prompts (`prompt/templates/protect.md`, under every profile) and, with `voice.describe_for_listening`,
+the listener rules (`templates/listener.md`).
+
 OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 kHz out.
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
@@ -208,16 +212,20 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   none with `voice.cues = false`); with each spoken line it is told to `Parts::sounds` (`sound.rs`,
   `RecordingSounds` in tests, so tones and lines are checked without a speaker). The moments:
   `listening` (Talk, a pause after the name), `heard` (an utterance accepted, `listen.rs`,
-  `follow_up.rs`), `working` (a foreground `Started`, once, only when nothing is being said,
-  `working.rs`), `waiting` (a spoken question listens), `done` (didn't catch that), `failed` (a
+  `follow_up.rs`), `working` (a foreground `Started`, once, only when no speech is playing: a tone
+  still queued, such as `heard`, does not hold it back; it plays after it, `working.rs`), `waiting` (a spoken question listens), `done` (didn't catch that), `failed` (a
   foreground failure, just before its spoken line, `session/events.rs`), `stopped` (once per stop:
   `StopAll` and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one).
 - `still.rs` + `working.rs`: "Still working on it." after 6 s of silence in a foreground turn, then at
-  most every 20 s (`Patience`); never over speech, a spoken question or a card waiting. `idle.rs`: the
+  most every 20 s (`Patience`); never over speech, a spoken question (asked aloud, it counts as a line),
+  a card waiting or the user speaking (a command or follow-up being recorded), and the silence is
+  counted from when those end. Stop ends the timer (a cancelled turn may still wait for its model). `idle.rs`: the
   optional wake-word reminder (`voice.idle_reminder_minutes`, 0 = off).
 - `adjust.rs` (pure phrase table) + `tune.rs`: "talk slower", "faster", "louder", "quieter", "say that
-  again", "shorter answers", answered by `session/intercept.rs` after the spoken questions, the retry
-  offer and reports, with no model call. Session only: the rate goes to the shared `SpeechRate`, the
+  again", "shorter answers", answered by `session/intercept.rs` after the spoken questions and reports,
+  never while a background step waits for its spoken answer (its "say that again" repeats that
+  question), with no model call. Right after the stronger-model retry offer they are answered and the
+  offer stays open ("say that again", then "yes", still retries). Session only: the rate goes to the shared `SpeechRate`, the
   gain scales playback (0.25 to 2.0), "shorter answers" goes into the user message of later requests
   (`note.rs`, `Parts::note`), never the system prompt.
 - `echo.rs`: one start-up line saying whether the OS cancels echo for the speaker in use
@@ -226,10 +234,14 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
 With `voice.narrate_steps` the narrator (`narrate/`, the one narration path) also announces each
 on-screen step before it runs (`narrate/steps.rs::step_line`: "Clicking Reply.", "Typing.", "Scrolling
 down.", "Opening Mail."): from the step's message with secrets redacted, never the typed text or numbers
-that may be coordinates, at most 8 words. Steps the confirm policy asks about stay silent (the question
-says it); the model's first `say` replaces the first announcement; `StepPacer` drops an announcement
-less than 1.5 s after the last or while the voice is still talking. The agent does not wait for it, so
-under `pace = "guided"` it plays during the pause before input.
+that may be coordinates, at most 8 words. Which steps: the agent says in `AgentEvent::Planned`'s
+`plan` (`StepPlan::{Runs, Asked, Refused}`, decided with its own step before, `session/input.rs::plan`);
+only `Runs` input steps are announced (the question says the asked ones; a refused secret is never
+typed). The model's first `say` replaces the first announcement; `StepPacer` drops an announcement
+less than 1.5 s after the last or while the voice is still talking. Each unasked step goes through
+`Confirmer::before_input` (default: the pace's pause), where `UiConfirmer` waits on `narrate/cue.rs`:
+the event fan-out pushes one cue per such step (silent, or spoken with a signal at its first audio),
+and the step waits for the longer of the pause and the announcement's start, at most 2 s.
 
 `profile = "eyes_free"` (`core/src/config/profile.rs`) is one switch for a listener: `config::parse`
 reads the file to a TOML table, lays it over the profile's table (tables merge, the file's values win,

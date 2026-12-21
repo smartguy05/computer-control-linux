@@ -56,8 +56,8 @@ that long with nothing said or done, the assistant says "Say 'Juniper' when you 
 | He said the name and paused | A soft tock: go on. |
 | It took what he said | A short "heard" sound. |
 | It started working | A "working" sound, once (not when it is already talking). |
-| It works for a while with nothing to say | "Still working on it." after about 6 seconds, then at most every 20 seconds. |
-| Each step on screen | A short line before it: "Clicking Reply.", "Typing.", "Scrolling down.", "Opening Mail." Never what is typed, and never numbers or positions. |
+| It works for a while with nothing to say | "Still working on it." after about 6 seconds of quiet, then at most every 20 seconds. Never while he is talking or a question is open, and not after Stop. |
+| Each step on screen | A short line before it: "Clicking Reply.", "Typing.", "Scrolling down.", "Opening Mail." The step waits (up to 2 seconds) for the line to start. Never what is typed, and never numbers or positions. |
 | A step needs his OK | The question aloud ("Should I send the email to Sarah?"), then a "waiting" sound: answer yes or no. A purchase needs its own word: "yes, buy it". |
 | Something went wrong | A "failed" sound, then what went wrong in words. |
 | Stop took effect (the Stop key, or "stop" said to a question) | A "stopped" sound, once. |
@@ -77,7 +77,9 @@ changed):
 
 They must be the whole thing said (the name and "please" are fine). "Play it louder on YouTube",
 "make the text bigger" or "say that again in French" are ordinary requests. While a question is
-being asked they do nothing: answer the question first.
+being asked, or a background task waits for his yes or no, they do nothing: answer the question
+first ("say that again" then repeats the question). After "Want me to try again with a stronger
+model?", "say that again" repeats the offer and a "yes" after it still retries.
 
 To make a speed or volume permanent, set `voice.speech_rate` (0.5 to 2.0) or `voice.cue_volume` in the
 file.

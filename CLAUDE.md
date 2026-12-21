@@ -154,10 +154,11 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   over the profile's TOML table, so anything the file sets wins; it never lowers `silence_ms`/`long_pause_ms`.
   State tones go through `Voice::chime(Tone)` (one switch, `voice.cues`) and, with every spoken line, to
   `Parts::sounds` (`RecordingSounds` in `tests/session_eyes_free.rs`). With `voice.narrate_steps` the narrator
-  announces each on-screen step (`narrate/steps.rs`), silent for steps the confirm policy asks about.
+  announces each on-screen step (`narrate/steps.rs`) the agent runs unasked (`AgentEvent::Planned`'s `StepPlan`), and
+  the step waits for it to start (`Confirmer::before_input`, `narrate/cue.rs`, at most 2 s).
   Spoken adjustments (`voice/adjust.rs`, session only) are taken by the interceptor after the spoken questions,
   never while one is open. `voice.describe_for_listening` adds `prompt/templates/listener.md` (request-independent);
-  the scam and password rules in `desktop.md` are in every desktop prompt. See `.memories/features/eyes-free/`.
+  the scam and password rules (`templates/protect.md`) are in every desktop prompt and the live voice's instructions. See `.memories/features/eyes-free/`.
 
 - **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the
   end of the system prompt and must not depend on the request (prompt caching); matches go in the user
