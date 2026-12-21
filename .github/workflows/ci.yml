@@ -25,10 +25,11 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p cc-core -p cc-providers -p cc-audio -p cc-embed -p cc-capture -p cc-tools --all-targets -- -D warnings
+      - run: cargo clippy -p cc-core -p cc-providers -p cc-audio -p cc-embed -p cc-capture -p cc-tools -p cc-assistant --all-targets -- -D warnings
       - run: cargo test -p cc-core
       - run: cargo test -p cc-providers
       - run: cargo test -p cc-audio
       - run: cargo test -p cc-embed
       - run: cargo test -p cc-capture
       - run: cargo test -p cc-tools
+      - run: cargo test -p cc-assistant

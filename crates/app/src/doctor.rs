@@ -131,7 +131,7 @@ pub async fn run(
                 "run scripts/download-models.sh",
             ),
         }
-        match crate::memory::open(cfg)?.take_problem() {
+        match cc_assistant::memory::open(cfg)?.take_problem() {
             Some(p) => r.warn(&p, "correct the file by hand (`cclinux memory path`)"),
             None => r.ok(
                 "learning from what you say",
@@ -237,7 +237,7 @@ pub async fn run(
             cc_core::config::ConfirmPolicy::Never => "NEVER".to_string(),
         }
     );
-    let privacy = crate::privacy::open(cfg);
+    let privacy = cc_assistant::privacy::open(cfg);
     hidden_apps(&mut r, &privacy).await;
     let desktop = WaylandDesktop::new(WaylandOptions::default(), Some(privacy));
     if screenshot {
@@ -325,7 +325,7 @@ async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
         return;
     }
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-    let ready = crate::wiring::back_desk_wanted(cfg, wayland, true);
+    let ready = cc_assistant::back_desk_wanted(cfg, wayland, true);
     r.check(
         ready,
         "background tasks available",

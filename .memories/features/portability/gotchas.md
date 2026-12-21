@@ -11,6 +11,11 @@
 - Cross `cargo check` from Linux: `cc-providers` fails in the `aws-lc-sys` build script (host `cc` cannot
   build it for msvc: `pthread_rwlock_t`, no NASM); it needs a real MSVC toolchain. `cc-tools` checks
   cleanly since C3 (no `cc-desktop`).
+- Workaround for a check only (C5): override the aws-lc-sys build script so it does not run:
+  `cargo check -p cc-assistant --all-targets --target x86_64-pc-windows-msvc --config 'target.x86_64-pc-windows-msvc.aws_lc_0_48_0.rustc-cfg=["x86_64_pc_windows_msvc"]' --config 'target.x86_64-pc-windows-msvc.aws_lc_0_48_0.include="/nonexistent"'`
+  (`rustc-cfg` picks the pregenerated bindings; aws-lc-rs's build script asserts a `DEP_AWS_LC_*_INCLUDE`). Clippy
+  works the same way. It cannot link, so tests still need Windows. The `links` key changes with the aws-lc-sys version.
+- cc-assistant's tests (moved from crates/app) have never run on Windows; the first `windows` CI run is the check.
 - Test-only temp dir names (`cclinux-chart-…`, `cclinux-wav-…`) still say cclinux; harmless.
 - `cc_capture::entry::is_terminal` lists Linux terminal desktop ids only (it is data). The Windows desktop crate
   must add its own ids (Windows Terminal, conhost, …) before it relies on the paste chord.

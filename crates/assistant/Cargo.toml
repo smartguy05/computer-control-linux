@@ -1,0 +1,28 @@
+[package]
+name = "cc-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-channel = "2.5.0"
+async-trait = "0.1.92"
+cc-audio.workspace = true
+cc-core.workspace = true
+cc-embed.workspace = true
+cc-providers.workspace = true
+cc-tools.workspace = true
+jiff = "1.1.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["sync", "rt", "time", "macros"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["full", "test-util"] }

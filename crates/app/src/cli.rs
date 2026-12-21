@@ -1,6 +1,6 @@
 //! Command-line interface.
 
-use crate::{daemon, doctor, ipc, secrets, wiring};
+use crate::{daemon, doctor, ipc, secrets};
 use anyhow::{Context, bail};
 use cc_core::config::{self, ProviderKind};
 use clap::{Parser, Subcommand};
@@ -218,7 +218,11 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             if background {
                 return runtime()?.block_on(crate::back::ask(cfg, &text));
             }
-            runtime()?.block_on(wiring::ask_once(cfg, &text))
+            runtime()?.block_on(async {
+                let parts = cc_assistant::Parts::new(&cfg, crate::host::build(&cfg)?)?;
+                cc_assistant::ask_once(cfg, parts, &text).await?;
+                anyhow::Ok(())
+            })
         }
         Command::Say {
             text,
@@ -242,7 +246,11 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             let text = text.join(" ");
             runtime()?.block_on(async move {
                 let (ui, _rx) = async_channel::unbounded();
-                let voice = crate::voice::Voice::new(&cfg, ui);
+                let voice = cc_assistant::voice::Voice::new(
+                    &cfg,
+                    ui,
+                    std::sync::Arc::new(secrets::KeyStore),
+                );
                 if cue {
                     voice.preview_cues().await;
                 } else {
@@ -307,7 +315,7 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
 }
 
 fn memory(cfg: &config::Config, action: MemoryAction) -> anyhow::Result<()> {
-    let memory = crate::memory::open(cfg)?;
+    let memory = cc_assistant::memory::open(cfg)?;
     match action {
         MemoryAction::List => {
             let entries = memory.entries();

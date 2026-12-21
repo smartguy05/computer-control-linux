@@ -1,6 +1,6 @@
 //! Memory, from the tools' side: looking things up, and counting what gets used.
 //! Nothing here saves a memory: that happens from the user's own words only
-//! (`app/src/memory/learn.rs`), since the model calling tools also reads the screen.
+//! (`assistant/src/memory/learn.rs`), since the model calling tools also reads the screen.
 
 mod recall;
 mod recorded;

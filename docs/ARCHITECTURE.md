@@ -3,31 +3,41 @@
 ## Layers
 ```
                  ┌────────────────────── crates/app (cclinux) ──────────────────────┐
-                 │ cli · daemon · wiring · voice · overlay · background · memory ·  │
-                 │ schedule · privacy · narrate · ipc · confirm · secrets · doctor  │
+                 │ cli · daemon · host · back · overlay (D-Bus sink) · notify ·     │
+                 │ ipc · secrets · doctor · wakeword                                │
                  └───────┬──────────────┬──────────────┬──────────────┬─────────────┘
                          │              │              │              │
-   crates/ui (GTK4) ◄────┘   crates/providers   crates/desktop   crates/audio   crates/tools
-   UiEvent/UiCommand         ChatModel,         Desktop          STT/TTS,       Tool
-                             RealtimeModel      (portals)        mic/speaker
-                                                  │ uses
-                                                crates/capture
-                                                pure screen/input helpers
+   crates/ui (GTK4) ◄────┤              │        crates/desktop       │
+   panel, peek, tray     │              │        Desktop (portals)    │
+                         ▼              ▼                             ▼
+                 ┌─────────────── crates/assistant (cc-assistant) ──────────────────┐
+                 │ messages · wiring · voice · overlay (bridge) · background · peek │
+                 │ memory · schedule · privacy · narrate · confirm                  │
+                 │ seams: Host, BackHost, Secrets, OverlaySink, PeekSource, Notifier│
+                 └───────┬──────────────┬──────────────┬────────────────────────────┘
+                         │              │              │
+                 crates/providers   crates/audio   crates/tools
+                 ChatModel,         STT/TTS,       Tool
+                 RealtimeModel      mic/speaker
 
-                                                crates/embed
-                                                Embedder (memory search)
+   crates/capture: pure screen/input helpers (used by crates/desktop)
+   crates/embed:   Embedder (memory search, used by crates/assistant)
                          └──────────────── all implement traits from ────────────────┘
                                          crates/core (cc-core)
 ```
 `cc-core` has no platform code. Everything outside it is an adapter. That keeps the agent loop fully
 testable with `cc_core::testing` mocks.
 
-`cc-core`, `cc-audio`, `cc-embed`, `cc-capture` and `cc-tools` also build on Windows (the `windows` CI job), for a
-Windows binary that shares them. `cc-tools` reaches the desktop only through `cc-core` traits:
+`cc-core`, `cc-audio`, `cc-embed`, `cc-capture`, `cc-tools` and `cc-assistant` also build on Windows (the `windows` CI
+job), for a Windows binary that shares them. `cc-assistant` is the whole assistant without a platform: the binary
+builds a `Host` (desktop, back desk as `BackHost`, the tools' `Platform`, `Secrets`, the hidden-apps policy) and an
+`OverlaySink` with its `OverlayCaps`, and `cc-assistant` does the rest. On Linux these are `app/src/host.rs`,
+`app/src/back/adapters.rs` (the back desk's lifecycle and peek view over `BackDesktop`) and `app/src/overlay/mod.rs`
+(D-Bus). `cc-ui` depends on `cc-assistant` for the message types; desktop crates never do. `cc-tools` reaches the desktop only through `cc-core` traits:
 `AppLauncher` (find, raise, launch, open with the default app), `BackDesk` (the back desk as a `Desktop`
 plus its browser, opening and launching there, the current URL and the task lifecycle) and the optional
 `FileIndex` (words inside files). `cc-desktop` implements them (`apps::Launcher`, `BackDesktop`,
-`files::LocalSearch`) and `app/src/wiring.rs` passes them in as `cc_tools::Platform` and `Arc<dyn BackDesk>`.
+`files::LocalSearch`), `app/src/host.rs` builds them and `assistant/src/wiring.rs` passes them in as `cc_tools::Platform` and `Arc<dyn BackDesk>`.
 The fuzzy app matcher is `cc_core::app_match::find_best` over `AppEntry`s, so a Windows launcher listing
 Start-menu `.lnk` shortcuts matches spoken names by the same rules. `cc-capture` holds the platform-neutral screen and input helpers that
 `cc-desktop` used to own (geometry, monitor layout, composing frames, the hidden-app blur, type or paste),
@@ -59,7 +69,7 @@ that share the screen (at most 3 in total).
                            (private bus, XDG_RUNTIME_DIR, keyfile settings)
                               │ org.gnome.Mutter.{RemoteDesktop,ScreenCast} (no portal, no dialog)
                               └─ PipeWire node on the user's daemon ─► capture::ScreenCapture
-hand_off tool ─► background::Hub ─► card + voice + report page; Show me ─► gio open on the user's screen
+hand_off tool ─► background::Hub ─► card + voice + report page; Show me ─► AppLauncher focus_next + open on the user's screen
 ```
 - `desktop/src/backdesk/`: `process.rs` (start, stop, reap a crashed run's shell from `shell.pid`),
   `mutter.rs` (sessions; they live as long as their D-Bus connection), `desktop.rs` (`Desktop` impl;
@@ -68,7 +78,7 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
 - Apps on the back desk get its Wayland socket (absolute path), its bus, `GSETTINGS_BACKEND=memory` and
   `DISPLAY=""`. They join the shell's process group, so stopping the desk ends them. D-Bus activated apps
   get the same through `UpdateActivationEnvironment`.
-- `app/src/background/`: `Hub` (task lifecycle, hand-offs, cards, interceptor), `handoff.rs`, `peek.rs`
+- `assistant/src/background/`: `Hub` (task lifecycle, hand-offs, cards, interceptor), `handoff.rs`, `peek.rs`
   (frames out about every 200 ms, input in, take-over pauses through `CancelFlag::pause`).
 - Background reviews always wait (`seconds = 0`) whatever `control.confirm` says. `UiConfirmer::stop_all`
   leaves them alone; `stop_background` answers them.
@@ -144,7 +154,7 @@ stops and the caption is cleared, and the retry's answer comes as usual. The `Re
 streamed answer is not spoken a second time.
 
 The microphone is one long-lived `MicHub` (`audio/io/hub.rs`), so Bluetooth headsets are not switched
-into call mode on every utterance. The pieces in `crates/app/src/voice/`:
+into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
 - `listen.rs`: the hands-free loop. rustpotter hears the wake word, unprompted whisper double-checks
   look-alikes (`gate::heard_phrase`), and recording starts at once with 800 ms of pre-roll, so
   "Juniper, open my email" works in one breath. `gate::strip_wake` removes the name. `cue.rs` plays a
@@ -166,7 +176,7 @@ into call mode on every utterance. The pieces in `crates/app/src/voice/`:
 `extension/cclinux-overlay@cclinux.dev` draws the pill, highlights, arrows and labels, the agent's pointer,
 the cards and floating pictures, since a Wayland app cannot draw over other windows. The app talks to it
 over D-Bus (`dev.cclinux.Overlay1` v6, XML in `dbus.js`, client in `desktop/src/shell/overlay.rs`).
-`app/src/overlay/bridge/` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, `Annotate`,
+`assistant/src/overlay/bridge/` maps `UiEvent`s to calls (`SetState`, `Caption`, `Review`, `Card`, `Annotate`,
 `ShowImage`, …); an older extension gets what it understands (one highlight per shape, no picture cards).
 - `annotations.js`: a full-screen layer that takes no input. `Annotate` takes the shapes of an `annotate`
   action as JSON, in fractions of the whole desktop. Marks stay until the next request or a minute.

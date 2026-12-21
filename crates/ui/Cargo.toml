@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 async-channel = "2.5.0"
+cc-assistant.workspace = true
 cc-core.workspace = true
 gtk4 = { version = "0.10.3", features = ["v4_10"] }
 ksni = "0.3.9"

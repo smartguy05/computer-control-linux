@@ -135,7 +135,7 @@ pub async fn test(cfg: &Config, seconds: u64) -> anyhow::Result<()> {
         };
         let Some(v) = verifier
             .as_ref()
-            .filter(|_| !crate::voice::gate::confident(score, cfg.voice.wake_threshold))
+            .filter(|_| !cc_assistant::voice::gate::confident(score, cfg.voice.wake_threshold))
         else {
             hits += 1;
             println!("  ✓ heard it (score {score:.2})");
@@ -147,7 +147,7 @@ pub async fn test(cfg: &Config, seconds: u64) -> anyhow::Result<()> {
         };
         use cc_core::traits::SpeechToText;
         match v.transcribe(&clip).await {
-            Ok(t) if crate::voice::gate::heard_phrase(&t, &phrase) => {
+            Ok(t) if cc_assistant::voice::gate::heard_phrase(&t, &phrase) => {
                 hits += 1;
                 println!("  ✓ heard it (score {score:.2}, whisper: {:?})", t.trim());
             }

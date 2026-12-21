@@ -1,6 +1,6 @@
 # privacy: Notes
 
-> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, wayland.rs; capture/src/redact.rs (cc-capture); app/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
+> Hidden ("sensitive") apps: crates/core/src/privacy, session/hide.rs; desktop/src/shell/shield.rs, wayland.rs; capture/src/redact.rs (cc-capture); assistant/src/privacy.rs, confirm.rs; extension privacy.js. User docs: docs/PRIVACY.md.
 
 - 2026-12-18, the user's decisions: whole apps only (desktop ID, no window-title patterns); heavy blur
   + "Hidden: <name>" label (not a solid block); input blocked too (no exception for Alt+Tab); marked in
@@ -24,6 +24,6 @@
   each step message while one is on screen. A refused step is recorded as "blocked: …".
 - The ask-me card reuses `UiEvent::HandOff` with `approve=` / `skip=` buttons, so the daemon's
   existing fall-through (`UiCommand::Card` → `confirmer.answer`) answers it. Its id is a confirm id.
-- `app/src/privacy.rs` `watch` pushes `SetPrivacy` once a second while the snapshot changes
+- `assistant/src/privacy.rs` `watch` pushes `SetPrivacy` once a second while the snapshot changes
   (countdowns, request allows ending, file edits).
 - Overlay protocol v5: `Windows() -> s`, `SetPrivacy(s)`, signal `PrivacyChanged(app, action, seconds)`.

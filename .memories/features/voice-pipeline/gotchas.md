@@ -1,6 +1,6 @@
 # voice-pipeline: Gotchas
 
-> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/app/src/voice/.
+> Local voice: crates/audio (mic, VAD, whisper.cpp, piper/espeak) and crates/assistant/src/voice/.
 
 - cpal streams are not Send, so they live on dedicated threads and only channels cross into Tokio.
 - whisper.cpp renamed `main` to `whisper-cli`. Older builds have a different binary name (config: whisper_bin).

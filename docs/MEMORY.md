@@ -20,7 +20,7 @@ name = "start my workday"   # routines and how-tos only
 text = "Open Slack and the calendar"
 ```
 
-## Learning (`app/src/memory/`)
+## Learning (`assistant/src/memory/`)
 Off until `learn = true`. Runs for voice, typed and live requests and for `cclinux ask`, but not for scheduled tasks.
 
 The main model has **no tool to save memories**, because it reads the screen and web pages, and a page could
@@ -52,7 +52,7 @@ cargo test --release -p cc-embed -- --ignored --nocapture
 
 Run with `CCLINUX_LOG=info` (the default) to see the tokens of each call and how many were cached.
 
-## Schedule (`core/src/schedule/`, `app/src/schedule/`)
+## Schedule (`core/src/schedule/`, `assistant/src/schedule/`)
 - The `schedule` tool adds, lists and cancels. Background agents do not have it. The app reads the time back.
 - `runner.rs` checks the wall clock every 5 s, so suspends, clock changes and CLI edits are noticed.
 - Tasks are crossed off before they start (never run twice), reminders after they are delivered (never lost).

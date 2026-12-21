@@ -16,6 +16,7 @@ path = "src/main.rs"
 anyhow = "1.0.105"
 async-channel = "2.5.0"
 async-trait = "0.1.92"
+cc-assistant.workspace = true
 cc-audio.workspace = true
 cc-core.workspace = true
 cc-desktop.workspace = true

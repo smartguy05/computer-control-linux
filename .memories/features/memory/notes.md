@@ -1,6 +1,6 @@
 # memory: Notes
 
-> crates/core/src/memory, crates/embed, crates/app/src/memory, crates/tools/src/memory.
+> crates/core/src/memory, crates/embed, crates/assistant/src/memory, crates/tools/src/memory.
 
 - Design: docs/MEMORY.md and ADR 5.
 - User decisions (2026-12-17): auto-save and say so; usage from the assistant plus GNOME recents; routines, how-tos and favourite tools; search by meaning (local), no vector DB; keep API cost low.
