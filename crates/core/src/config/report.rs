@@ -46,18 +46,34 @@ impl Default for ReportConfig {
 impl ReportConfig {
     /// The helper's name as spoken: `helper_name`, or [`DEFAULT_HELPER`].
     pub fn helper(&self) -> &str {
-        todo!("problem reports: the helper's name")
+        match self.helper_name.trim() {
+            "" => DEFAULT_HELPER,
+            name => name,
+        }
     }
 
     /// `repo` split into owner and name, when it is `"owner/name"`.
     pub fn repo_parts(&self) -> Option<(&str, &str)> {
-        todo!("problem reports: owner/name")
+        split_repo(&self.repo)
     }
 
     /// Whether a screenshot can ever be offered (`files_repo` is set).
     pub fn pictures(&self) -> bool {
-        todo!("problem reports: pictures")
+        split_repo(&self.files_repo).is_some()
     }
+}
+
+/// `"owner/name"` → `("owner", "name")`; anything else (blank parts, more
+/// slashes, spaces) is `None`.
+pub fn split_repo(repo: &str) -> Option<(&str, &str)> {
+    let (owner, name) = repo.trim().split_once('/')?;
+    let ok = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    (ok(owner) && ok(name)).then_some((owner, name))
 }
 
 #[cfg(test)]

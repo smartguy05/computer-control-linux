@@ -1,0 +1,157 @@
+//! The kinds of trouble and why a report is offered, in words: the short,
+//! stable reason in an issue's title and the sentence in its body.
+
+/// What kind of failure a turn ended in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Trouble {
+    /// It used all its steps.
+    StepLimit,
+    /// The model failed or gave something unusable.
+    Model,
+    /// No connection to the model.
+    Offline,
+    /// A step was refused or blocked (a hidden app).
+    Refused,
+    /// A background task handed off as failed.
+    HandOff,
+    /// Anything else (desktop, tool, config).
+    Other,
+}
+
+impl Trouble {
+    /// The kind of failure in an `AgentEvent::Error` message; `None` when the
+    /// user stopped the turn (not a failure).
+    pub fn of(message: &str) -> Option<Self> {
+        let m = message.to_ascii_lowercase();
+        if m.contains("stopped by user") {
+            return None;
+        }
+        let offline = [
+            "error sending request",
+            "connect",
+            "dns",
+            "timed out",
+            "timeout",
+            "network",
+            "offline",
+        ];
+        Some(if m.starts_with("reached the step limit") {
+            Self::StepLimit
+        } else if m.contains("is hidden by the user")
+            || m.contains("refused")
+            || m.contains("blocked")
+        {
+            Self::Refused
+        } else if m.starts_with("model request failed") {
+            if offline.iter().any(|w| m.contains(w)) {
+                Self::Offline
+            } else {
+                Self::Model
+            }
+        } else if m.starts_with("could not read the model reply")
+            || m.starts_with("invalid action from model")
+        {
+            Self::Model
+        } else {
+            Self::Other
+        })
+    }
+}
+
+/// How a turn ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    Ok,
+    Failed(Trouble),
+    /// The user stopped it (Stop): not a failure.
+    Cancelled,
+}
+
+/// How the stronger-model retry offer ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryEnd {
+    Declined,
+    /// The retry ran and failed too.
+    Failed,
+    Succeeded,
+}
+
+/// Why a report is offered (or was asked for).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Several failures of different kinds.
+    Failures,
+    /// The same kind of failure more than once.
+    SameFailure(Trouble),
+    /// The stronger-model retry failed too.
+    RetryFailed,
+    /// The last run crashed.
+    Crash,
+    /// The user said it went wrong after a failure.
+    Complaint,
+    /// Speech was not understood several times in a row.
+    NotUnderstood,
+    /// The same request again and again.
+    Repeated,
+    /// The user asked for a report.
+    Asked,
+}
+
+impl Reason {
+    /// A few words for the issue title and duplicate matching ("keeps failing").
+    /// Stable: duplicates are found by it.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::Failures => "keeps failing",
+            Self::SameFailure(Trouble::StepLimit) => "runs out of steps",
+            Self::SameFailure(Trouble::Model) => "model errors",
+            Self::SameFailure(Trouble::Offline) => "cannot reach the model",
+            Self::SameFailure(Trouble::Refused) => "steps refused",
+            Self::SameFailure(Trouble::HandOff) => "background tasks fail",
+            Self::SameFailure(Trouble::Other) => "keeps failing the same way",
+            Self::RetryFailed => "stronger model failed too",
+            Self::Crash => "crashed",
+            Self::Complaint => "user says it went wrong",
+            Self::NotUnderstood => "speech not understood",
+            Self::Repeated => "same request again and again",
+            Self::Asked => "user asked for help",
+        }
+    }
+
+    /// A sentence for the report body, in plain words.
+    pub fn plain(self) -> String {
+        match self {
+            Self::Failures => "Several requests in a row failed, in different ways.".into(),
+            Self::SameFailure(kind) => format!(
+                "The same kind of failure happened more than once in a few minutes: {}.",
+                kind.plain()
+            ),
+            Self::RetryFailed => {
+                "A request failed, and the retry with the stronger model failed too.".into()
+            }
+            Self::Crash => "The app crashed (panicked) the last time it ran.".into(),
+            Self::Complaint => "The user said it went wrong, right after a failure.".into(),
+            Self::NotUnderstood => {
+                "The user's speech was not understood several times in a row.".into()
+            }
+            Self::Repeated => {
+                "The user asked for the same thing again and again within a few minutes.".into()
+            }
+            Self::Asked => "The user asked for a problem report.".into(),
+        }
+    }
+}
+
+impl Trouble {
+    /// What this kind of failure is, in a few plain words.
+    pub fn plain(self) -> &'static str {
+        match self {
+            Self::StepLimit => "it used all its steps without finishing",
+            Self::Model => "the model failed or gave an unusable answer",
+            Self::Offline => "the model could not be reached",
+            Self::Refused => "a step was refused or blocked",
+            Self::HandOff => "a background task failed",
+            Self::Other => "something else went wrong (desktop, tool or settings)",
+        }
+    }
+}

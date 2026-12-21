@@ -7,7 +7,8 @@
 
 use super::build::Report;
 use super::deliver::{Delivered, deliver};
-use crate::error::Result;
+use crate::error::{CoreError, Result};
+use crate::store_file::{Format, StoreFile, write_private};
 use crate::traits::{IssueTracker, SendFailure};
 use jiff::Timestamp;
 use std::path::{Path, PathBuf};
@@ -45,10 +46,22 @@ pub struct Flushed {
     pub not_set_up: bool,
 }
 
+/// What `outbox.json` holds.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Book {
+    /// Oldest first.
+    queued: Vec<Queued>,
+    /// When reports were sent, for the daily count (only the last day is kept).
+    sent: Vec<Timestamp>,
+}
+
+const DAY: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
+
 /// The queue in `dir` (`outbox.json` and its pictures).
 pub struct Outbox {
-    #[allow(dead_code)]
     dir: PathBuf,
+    file: StoreFile<Book>,
 }
 
 impl Outbox {
@@ -56,51 +69,143 @@ impl Outbox {
     pub fn open(dir: &Path) -> Self {
         Self {
             dir: dir.to_path_buf(),
+            file: StoreFile::new(dir.join("outbox.json"), Format::Json),
         }
     }
 
     /// Queue `report` (and its JPEG) at `now`; its id.
     pub fn push(&self, report: &Report, picture: Option<&[u8]>, now: Timestamp) -> Result<String> {
-        let _ = (report, picture, now);
-        todo!("problem reports: queue")
+        let taken: Vec<String> = self.file.get().queued.into_iter().map(|q| q.id).collect();
+        let base = format!("r{}", now.as_millisecond());
+        let id = (0..)
+            .map(|n| {
+                if n == 0 {
+                    base.clone()
+                } else {
+                    format!("{base}-{n}")
+                }
+            })
+            .find(|id| !taken.contains(id))
+            .unwrap_or(base);
+        let picture = match picture {
+            Some(jpeg) => {
+                let path = self.dir.join(format!("{id}.jpg"));
+                write_private(&path, jpeg)?;
+                Some(path)
+            }
+            None => None,
+        };
+        let queued = Queued {
+            id: id.clone(),
+            report: report.clone(),
+            picture,
+            tries: 0,
+            queued: now,
+        };
+        self.file.update(|b| b.queued.push(queued))?;
+        Ok(id)
     }
 
     /// What waits, oldest first.
     pub fn pending(&self) -> Vec<Queued> {
-        todo!("problem reports: pending")
+        let mut q = self.file.get().queued;
+        q.sort_by_key(|q| q.queued);
+        q
     }
 
     /// Report `id` was sent at `now`: it and its picture are removed.
     pub fn done(&self, id: &str, now: Timestamp) -> Result<()> {
-        let _ = (id, now);
-        todo!("problem reports: done")
+        self.remove(id)?;
+        self.record_sent(now)
     }
 
     /// A report sent straight away (never queued), for the daily count.
     pub fn record_sent(&self, now: Timestamp) -> Result<()> {
-        let _ = now;
-        todo!("problem reports: record sent")
+        self.file.update(|b| {
+            b.sent.retain(|t| *t > now - DAY);
+            b.sent.push(now);
+        })
     }
 
     /// Report `id` failed to send because of `why`.
     pub fn failed(&self, id: &str, why: SendFailure) -> Result<Kept> {
-        let _ = (id, why);
-        todo!("problem reports: failed")
+        if !why.retry() {
+            self.remove(id)?;
+            return Ok(match why {
+                SendFailure::NotSetUp => Kept::NotSetUp,
+                _ => Kept::GaveUp,
+            });
+        }
+        let tries = self.file.update(|b| {
+            b.queued.iter_mut().find(|q| q.id == id).map(|q| {
+                q.tries += 1;
+                q.tries
+            })
+        })?;
+        match tries {
+            Some(n) if n < MAX_TRIES => Ok(Kept::Retry),
+            _ => {
+                self.remove(id)?;
+                Ok(Kept::GaveUp)
+            }
+        }
     }
 
     /// Reports sent in the 24 hours before `now`, plus every one still queued
     /// (the daily cap counts both).
     pub fn today(&self, now: Timestamp) -> u32 {
-        let _ = now;
-        todo!("problem reports: today")
+        let b = self.file.get();
+        let sent = b.sent.iter().filter(|t| **t > now - DAY).count();
+        u32::try_from(sent + b.queued.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Take report `id` and its picture out of the queue.
+    fn remove(&self, id: &str) -> Result<()> {
+        let gone = self.file.update(|b| {
+            let at = b.queued.iter().position(|q| q.id == id)?;
+            Some(b.queued.remove(at))
+        })?;
+        if let Some(path) = gone.and_then(|q| q.picture) {
+            let _ = std::fs::remove_file(path);
+        }
+        Ok(())
     }
 }
 
 /// Try to send everything queued, oldest first, through `tracker`. Stops at
 /// the first report that should be retried later (the others would fail too).
 pub async fn flush(outbox: &Outbox, tracker: &dyn IssueTracker, now: Timestamp) -> Flushed {
-    let _ = (outbox, tracker, now, deliver);
-    todo!("problem reports: flush")
+    let mut out = Flushed::default();
+    for q in outbox.pending() {
+        let picture = q.picture.as_deref().and_then(|p| std::fs::read(p).ok());
+        let why = match deliver(tracker, &q.report, &q.id, picture.as_deref(), now).await {
+            Ok(sent) => {
+                if let Err(e) = outbox.done(&q.id, now) {
+                    tracing::warn!("outbox: {e}");
+                }
+                out.sent.push(sent);
+                continue;
+            }
+            Err(CoreError::Tracker(why, msg)) => {
+                tracing::warn!("a queued report could not be sent: {msg}");
+                why
+            }
+            Err(e) => {
+                tracing::warn!("a queued report could not be sent: {e}");
+                SendFailure::Unreachable
+            }
+        };
+        match outbox.failed(&q.id, why) {
+            Ok(Kept::NotSetUp) => out.not_set_up = true,
+            Ok(Kept::GaveUp) if !why.retry() => {}
+            Ok(_) => break,
+            Err(e) => {
+                tracing::warn!("outbox: {e}");
+                break;
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

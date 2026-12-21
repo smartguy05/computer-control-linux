@@ -2,7 +2,7 @@
 //! a picture that cannot be stored never holds the text back), then a comment
 //! on the open issue it duplicates, or a new issue.
 
-use super::build::Report;
+use super::build::{AUTO_LABEL, Report};
 use super::duplicate::duplicate;
 use crate::error::Result;
 use crate::traits::IssueTracker;
@@ -20,8 +20,8 @@ pub enum Delivered {
 /// Where the picture of report `id` is stored: `reports/<YYYY-MM-DD>/<id>.jpg`
 /// (the UTC date of `now`).
 pub fn picture_path(id: &str, now: Timestamp) -> String {
-    let _ = (id, now);
-    todo!("problem reports: picture path")
+    let date = now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
+    format!("reports/{date}/{id}.jpg")
 }
 
 /// Send `report` (with `picture`, a JPEG, stored as report `id`). Errors are
@@ -33,15 +33,36 @@ pub async fn deliver(
     picture: Option<&[u8]>,
     now: Timestamp,
 ) -> Result<Delivered> {
-    let _ = (tracker, report, id, picture, now, duplicate);
-    todo!("problem reports: deliver")
+    let report = match picture {
+        None => report.clone(),
+        Some(jpeg) => match tracker.attach(&picture_path(id, now), jpeg).await {
+            Ok(link) => report.with_picture(Some(&link)),
+            Err(e) => {
+                tracing::warn!("the report's picture could not be stored: {e}");
+                report.with_picture(None)
+            }
+        },
+    };
+    let mut labels: Vec<String> = report
+        .reporter_label()
+        .map(str::to_string)
+        .into_iter()
+        .collect();
+    labels.push(AUTO_LABEL.to_string());
+    let open = tracker.find_open(&labels).await?;
+    if let Some(number) = duplicate(&open, &report, now) {
+        let body = format!("### It happened again: {}\n\n{}", report.title, report.body);
+        tracker.comment(number, &body).await?;
+        return Ok(Delivered::Added(number));
+    }
+    let filed = tracker.file(&report.issue()).await?;
+    Ok(Delivered::Filed(filed.number))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::CoreError;
-    use crate::report::build::AUTO_LABEL;
     use crate::testing::{MockTracker, TrackerCall};
     use crate::traits::{IssueRef, SendFailure};
 

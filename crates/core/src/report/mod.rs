@@ -23,6 +23,8 @@ pub mod duplicate;
 pub mod marker;
 pub mod outbox;
 pub mod phrases;
+mod reason;
+mod scrub;
 pub mod trouble;
 
 #[cfg(test)]

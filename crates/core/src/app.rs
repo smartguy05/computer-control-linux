@@ -34,8 +34,7 @@ impl AppId {
     /// The environment variable holding the named secret `name` (a token that
     /// is not a model provider's key): `CCLINUX_GITHUB_TOKEN` for `"github"`.
     pub fn secret_var(&self, name: &str) -> String {
-        let _ = name;
-        todo!("problem reports: named secrets")
+        format!("{}_{}_TOKEN", self.env_prefix, name.to_ascii_uppercase())
     }
 
     /// The command line a user should type: `cclinux key set openai` for `"key set openai"`.

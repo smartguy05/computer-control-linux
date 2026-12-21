@@ -16,8 +16,13 @@
 //! - After a declined offer, nothing for [`Rules::cool_down`]; never more than
 //!   [`Rules::max_per_day`] offers (or reports sent or queued) in 24 hours.
 
+use super::phrases::{is_complaint, same_request};
+pub use super::reason::{Ended, Reason, RetryEnd, Trouble};
 use jiff::Timestamp;
 use std::time::Duration;
+
+/// Offers (and reports) are counted over this long for the daily cap.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The detector's thresholds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,53 +48,17 @@ pub struct Rules {
 impl Rules {
     /// The defaults above, with `max_per_day`.
     pub fn new(max_per_day: u32) -> Self {
-        let _ = max_per_day;
-        todo!("problem reports: detector rules")
+        Self {
+            window: Duration::from_secs(10 * 60),
+            same_kind: 2,
+            any_kind: 3,
+            repeats: 3,
+            repeat_window: Duration::from_secs(5 * 60),
+            not_caught: 3,
+            cool_down: Duration::from_secs(6 * 60 * 60),
+            max_per_day,
+        }
     }
-}
-
-/// What kind of failure a turn ended in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Trouble {
-    /// It used all its steps.
-    StepLimit,
-    /// The model failed or gave something unusable.
-    Model,
-    /// No connection to the model.
-    Offline,
-    /// A step was refused or blocked (a hidden app).
-    Refused,
-    /// A background task handed off as failed.
-    HandOff,
-    /// Anything else (desktop, tool, config).
-    Other,
-}
-
-impl Trouble {
-    /// The kind of failure in an `AgentEvent::Error` message; `None` when the
-    /// user stopped the turn (not a failure).
-    pub fn of(message: &str) -> Option<Self> {
-        let _ = message;
-        todo!("problem reports: failure kinds")
-    }
-}
-
-/// How a turn ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ended {
-    Ok,
-    Failed(Trouble),
-    /// The user stopped it (Stop): not a failure.
-    Cancelled,
-}
-
-/// How the stronger-model retry offer ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetryEnd {
-    Declined,
-    /// The retry ran and failed too.
-    Failed,
-    Succeeded,
 }
 
 /// Something the detector is told.
@@ -127,40 +96,6 @@ pub struct Moment {
     pub reports_today: u32,
 }
 
-/// Why a report is offered (or was asked for).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reason {
-    /// Several failures of different kinds.
-    Failures,
-    /// The same kind of failure more than once.
-    SameFailure(Trouble),
-    /// The stronger-model retry failed too.
-    RetryFailed,
-    /// The last run crashed.
-    Crash,
-    /// The user said it went wrong after a failure.
-    Complaint,
-    /// Speech was not understood several times in a row.
-    NotUnderstood,
-    /// The same request again and again.
-    Repeated,
-    /// The user asked for a report.
-    Asked,
-}
-
-impl Reason {
-    /// A few words for the issue title and duplicate matching ("keeps failing").
-    /// Stable: duplicates are found by it.
-    pub fn short(self) -> &'static str {
-        todo!("problem reports: short reasons")
-    }
-
-    /// A sentence for the report body, in plain words.
-    pub fn plain(self) -> String {
-        todo!("problem reports: plain reasons")
-    }
-}
-
 /// An offer to tell the helper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
@@ -170,39 +105,208 @@ pub struct Offer {
 }
 
 /// Follows what happens and decides when to offer a report.
+///
+/// State lives in memory only: a restart forgets failures and the cool-down
+/// (the daily cap survives through the outbox's count, [`Moment::reports_today`]).
 #[derive(Debug)]
 pub struct Detector {
-    #[allow(dead_code)]
     rules: Rules,
+    /// Failures not yet offered or reported: when, what kind, the request.
+    failures: Vec<(Timestamp, Trouble, String)>,
+    /// Recent foreground requests that ran (for repeats).
+    requests: Vec<(Timestamp, String)>,
+    /// "I didn't catch that"s in a row.
+    not_caught: usize,
+    crashed: bool,
+    retry_failed: bool,
+    complained: bool,
+    /// When offers were made that did not become a report (the daily cap;
+    /// reports are counted by the outbox).
+    offers: Vec<Timestamp>,
+    /// The last offer, until it is declined or reported.
+    open_offer: Option<Timestamp>,
+    quiet_until: Option<Timestamp>,
 }
 
 impl Detector {
     pub fn new(rules: Rules) -> Self {
-        Self { rules }
+        Self {
+            rules,
+            failures: Vec::new(),
+            requests: Vec::new(),
+            not_caught: 0,
+            crashed: false,
+            retry_failed: false,
+            complained: false,
+            offers: Vec::new(),
+            open_offer: None,
+            quiet_until: None,
+        }
     }
 
     /// Take note of `signal`, which happened at `now`.
     pub fn observe(&mut self, signal: Signal, now: Timestamp) {
-        let _ = (signal, now);
-        todo!("problem reports: observe")
+        match signal {
+            Signal::Turn {
+                foreground: false, ..
+            } => {}
+            Signal::Turn { request, ended, .. } => {
+                self.not_caught = 0;
+                match ended {
+                    Ended::Cancelled => {}
+                    Ended::Ok => self.requests.push((now, request)),
+                    Ended::Failed(kind) => {
+                        self.requests.push((now, request.clone()));
+                        self.failures.push((now, kind, request));
+                    }
+                }
+            }
+            Signal::HandOffFailed { request } => {
+                self.failures.push((now, Trouble::HandOff, request));
+            }
+            Signal::Retry(RetryEnd::Declined) => {}
+            Signal::Retry(RetryEnd::Failed) => self.retry_failed = !self.failures.is_empty(),
+            Signal::Retry(RetryEnd::Succeeded) => self.failures.clear(),
+            Signal::Said(text) => {
+                self.not_caught = 0;
+                if is_complaint(&text) && !self.recent_failures(now).is_empty() {
+                    self.complained = true;
+                }
+            }
+            Signal::NotCaught => self.not_caught += 1,
+            Signal::Crashed => self.crashed = true,
+        }
     }
 
     /// An offer, if one is due and `moment` allows it. A returned offer counts
     /// towards the daily cap and its trouble is not offered again.
     pub fn offer(&mut self, now: Timestamp, moment: Moment) -> Option<Offer> {
-        let _ = (now, moment);
-        todo!("problem reports: offer")
+        if moment.asking || moment.reminder || moment.retry_open {
+            return None;
+        }
+        if self.quiet_until.is_some_and(|q| now < q) {
+            return None;
+        }
+        let since = now - DAY;
+        self.offers.retain(|t| *t > since);
+        let used = self.offers.len() as u64 + u64::from(moment.reports_today);
+        if used >= u64::from(self.rules.max_per_day) {
+            return None;
+        }
+        let offer = self.due(now)?;
+        self.clear();
+        self.offers.push(now);
+        self.open_offer = Some(now);
+        Some(offer)
     }
 
     /// The user said no at `now`: the cool-down starts.
     pub fn declined(&mut self, now: Timestamp) {
-        let _ = now;
-        todo!("problem reports: declined")
+        self.open_offer = None;
+        self.clear();
+        self.quiet_until = Some(now + self.rules.cool_down);
     }
 
-    /// A report was sent or queued at `now` (offered or asked for).
+    /// A report was sent or queued at `now` (offered or asked for). The
+    /// outbox counts it from now on, so its offer no longer does.
     pub fn reported(&mut self, now: Timestamp) {
         let _ = now;
-        todo!("problem reports: reported")
+        if let Some(t) = self.open_offer.take()
+            && let Some(i) = self.offers.iter().rposition(|o| *o == t)
+        {
+            self.offers.remove(i);
+        }
+        self.clear();
+    }
+
+    /// The trouble worth an offer at `now`, strongest first.
+    fn due(&self, now: Timestamp) -> Option<Offer> {
+        let recent = self.recent_failures(now);
+        let evidence = |list: &[&(Timestamp, Trouble, String)]| -> Vec<String> {
+            list.iter().map(|(_, _, r)| r.clone()).collect()
+        };
+        if self.crashed {
+            return Some(Offer {
+                reason: Reason::Crash,
+                evidence: evidence(&recent),
+            });
+        }
+        if self.retry_failed {
+            let all: Vec<_> = self.failures.iter().collect();
+            return Some(Offer {
+                reason: Reason::RetryFailed,
+                evidence: evidence(&all),
+            });
+        }
+        // The latest failure's kind first, then any other kind seen enough.
+        let mut kinds: Vec<Trouble> = recent.iter().rev().map(|f| f.1).collect();
+        kinds.dedup();
+        if let Some(kind) = kinds
+            .into_iter()
+            .find(|k| recent.iter().filter(|f| f.1 == *k).count() >= self.rules.same_kind)
+        {
+            let same: Vec<_> = recent.iter().copied().filter(|f| f.1 == kind).collect();
+            return Some(Offer {
+                reason: Reason::SameFailure(kind),
+                evidence: evidence(&same),
+            });
+        }
+        if recent.len() >= self.rules.any_kind {
+            return Some(Offer {
+                reason: Reason::Failures,
+                evidence: evidence(&recent),
+            });
+        }
+        if self.complained {
+            return Some(Offer {
+                reason: Reason::Complaint,
+                evidence: evidence(&recent),
+            });
+        }
+        if let Some(repeated) = self.repeated(now) {
+            return Some(Offer {
+                reason: Reason::Repeated,
+                evidence: vec![repeated],
+            });
+        }
+        if self.not_caught >= self.rules.not_caught {
+            return Some(Offer {
+                reason: Reason::NotUnderstood,
+                evidence: Vec::new(),
+            });
+        }
+        None
+    }
+
+    /// Failures within the window before `now`, oldest first.
+    fn recent_failures(&self, now: Timestamp) -> Vec<&(Timestamp, Trouble, String)> {
+        let since = now - self.rules.window;
+        self.failures
+            .iter()
+            .filter(|(t, _, _)| *t >= since)
+            .collect()
+    }
+
+    /// The latest request, when it was made [`Rules::repeats`] times within
+    /// [`Rules::repeat_window`].
+    fn repeated(&self, now: Timestamp) -> Option<String> {
+        let since = now - self.rules.repeat_window;
+        let (_, last) = self.requests.last()?;
+        let times = self
+            .requests
+            .iter()
+            .filter(|(t, r)| *t >= since && same_request(r, last))
+            .count();
+        (times >= self.rules.repeats).then(|| last.clone())
+    }
+
+    /// Forget the trouble seen so far (offered, declined or reported).
+    fn clear(&mut self) {
+        self.failures.clear();
+        self.requests.clear();
+        self.not_caught = 0;
+        self.crashed = false;
+        self.retry_failed = false;
+        self.complained = false;
     }
 }

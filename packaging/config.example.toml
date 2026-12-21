@@ -103,3 +103,17 @@ allow_minutes = 5               # how long "Allow once" lasts in live voice (els
 enabled = true
 missed_after_minutes = 5        # later than this counts as missed (computer off or asleep)
 snooze_minutes = 10
+
+[report]
+# Problem reports: when things keep going wrong, offer by voice to tell your helper, and on a
+# spoken yes file an issue in the helper's PRIVATE GitHub repository. Off by default: a report
+# sends data off this computer (what you asked, what went wrong, recent log lines, all
+# redacted). Nothing is sent without a yes. Setup for the helper: docs/REPORTS.md.
+# The token is never here: `cclinux key set github` (or CCLINUX_GITHUB_TOKEN).
+enabled = false
+repo = ""                       # "owner/name" of the private repository issues go to
+files_repo = ""                 # a second private "owner/name" for screenshots; empty = never offer one
+reporter = ""                   # the user's name, as the helper knows them (title prefix and label)
+reporter_email = ""             # optional, put in the report body
+helper_name = ""                # who is told ("Should I let Anthony know?"); empty = "your helper"
+max_per_day = 3                 # most reports offered or sent in a day (queued ones count too)

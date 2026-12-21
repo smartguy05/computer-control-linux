@@ -12,6 +12,9 @@
 
 use std::path::{Path, PathBuf};
 
+const RUNNING: &str = "running";
+const PANICKED: &str = "panicked";
+
 /// How the previous run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LastRun {
@@ -26,25 +29,38 @@ pub enum LastRun {
 /// The marker for this run.
 #[derive(Debug)]
 pub struct RunMarker {
-    #[allow(dead_code)]
     path: PathBuf,
 }
 
 impl RunMarker {
     /// Read how the last run ended from `path`, and mark this one as running.
     pub fn begin(path: &Path) -> (Self, LastRun) {
-        let _ = path;
-        todo!("problem reports: run marker")
+        let last = match std::fs::read_to_string(path) {
+            Err(_) => LastRun::Clean,
+            Ok(s) if s.trim() == PANICKED => LastRun::Crashed,
+            Ok(_) => LastRun::Unclean,
+        };
+        let marker = Self {
+            path: path.to_path_buf(),
+        };
+        marker.write(RUNNING);
+        (marker, last)
     }
 
     /// This run is panicking (call from the panic hook; never fails).
     pub fn panicked(&self) {
-        todo!("problem reports: panicked")
+        self.write(PANICKED);
     }
 
     /// This run is ending cleanly.
     pub fn end(self) {
-        todo!("problem reports: clean end")
+        let _ = std::fs::remove_file(&self.path);
+    }
+
+    fn write(&self, state: &str) {
+        if let Err(e) = crate::store_file::write_private(&self.path, state.as_bytes()) {
+            tracing::debug!("run marker {}: {e}", self.path.display());
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 //! with the labels `auto-report` and `reporter: <name>`, the same short reason
 //! in its title (`[<name>] <reason>:`) and opened in the last [`DAYS`] days.
 
-use super::build::Report;
+use super::build::{AUTO_LABEL, Report};
 use crate::traits::IssueRef;
 use jiff::Timestamp;
 
@@ -11,14 +11,28 @@ pub const DAYS: i64 = 7;
 
 /// The issue `report` belongs to, among `open`, if any (the newest).
 pub fn duplicate(open: &[IssueRef], report: &Report, now: Timestamp) -> Option<u64> {
-    let _ = (open, report, now);
-    todo!("problem reports: duplicates")
+    let prefix = title_prefix(&report.title)?;
+    let since = now - jiff::SignedDuration::from_hours(24 * DAYS);
+    let reporter = report.reporter_label()?;
+    open.iter()
+        .filter(|i| i.labels.iter().any(|l| l == AUTO_LABEL))
+        .filter(|i| i.labels.iter().any(|l| l == reporter))
+        .filter(|i| i.created >= since)
+        .filter(|i| title_prefix(&i.title) == Some(prefix))
+        .max_by_key(|i| i.created)
+        .map(|i| i.number)
+}
+
+/// `[<name>] <reason>:` of a report's title.
+fn title_prefix(title: &str) -> Option<&str> {
+    let close = title.find("] ")?;
+    let colon = close + title[close..].find(':')?;
+    title.starts_with('[').then(|| &title[..=colon])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::build::AUTO_LABEL;
 
     fn at(days: i64) -> Timestamp {
         Timestamp::from_second(1_800_000_000 + days * 86_400).unwrap()
