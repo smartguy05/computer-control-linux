@@ -219,6 +219,11 @@ async fn the_hidden_apps_menu_sends_its_snapshot_at_once() {
     s.send(privacy("Firefox", "unmark", 0));
     s.until("a snapshot naming the app", |e| names(e, "firefox"))
         .await;
+    // That one was sent after "mark"; the one after "unmark" follows.
+    s.until("a snapshot without the app", |e| {
+        matches!(e, UiEvent::Privacy(_)) && !names(e, "firefox")
+    })
+    .await;
     assert!(!s.privacy.is_sensitive("Firefox"));
     s.quit().await;
 }
