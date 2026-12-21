@@ -1,7 +1,9 @@
 //! What a problem-report session test finds on disk and on screen before it
-//! starts: the outbox's memory of a "no", reports already waiting, a hidden app.
+//! starts: `[report]`, the outbox's memory of a "no", reports already waiting,
+//! a hidden app.
 
 use super::Setup;
+use cc_core::config::Config;
 use cc_core::privacy::Policy;
 use cc_core::report::{MAX_AGE, Outbox, Remembered, Report};
 use cc_core::testing::MockDesktop;
@@ -38,6 +40,23 @@ pub fn seed(setup: &Setup, dir: &Path) {
             let tried = now - SignedDuration::from_mins(6 * 60 + 1);
             outbox.failed(&id, SendFailure::Unreachable, tried).unwrap();
         }
+    }
+}
+
+/// `[report]` as `setup` asks: on with repo `helper/reports`, reporter
+/// "Grandpa" and helper "Anthony"; a files repository; `max_per_day`.
+pub fn configure(setup: &Setup, cfg: &mut Config) {
+    if setup.report {
+        cfg.report.enabled = true;
+        cfg.report.repo = "helper/reports".into();
+        cfg.report.reporter = "Grandpa".into();
+        cfg.report.helper_name = "Anthony".into();
+    }
+    if setup.files_repo {
+        cfg.report.files_repo = "helper/report-files".into();
+    }
+    if let Some(n) = setup.max_per_day {
+        cfg.report.max_per_day = n;
     }
 }
 

@@ -237,18 +237,7 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
     if let Some(confirm) = setup.confirm {
         cfg.control.confirm = Some(confirm);
     }
-    if setup.report {
-        cfg.report.enabled = true;
-        cfg.report.repo = "helper/reports".into();
-        cfg.report.reporter = "Grandpa".into();
-        cfg.report.helper_name = "Anthony".into();
-    }
-    if setup.files_repo {
-        cfg.report.files_repo = "helper/report-files".into();
-    }
-    if let Some(n) = setup.max_per_day {
-        cfg.report.max_per_day = n;
-    }
+    report::configure(setup, &mut cfg);
     cfg
 }
 
