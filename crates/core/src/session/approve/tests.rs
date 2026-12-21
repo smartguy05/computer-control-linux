@@ -55,10 +55,11 @@ fn yes_words_run_a_normal_step() {
             "okay okay",
         ],
     );
-    // An action word counts when it is the step's own.
+    // An action word counts when it is the step's own, and a noun when the
+    // step names it.
     check_for(
         Risk::Normal,
-        &["send"],
+        &["send", "email"],
         Answer::Run,
         &["send it", "yes, send the email"],
     );

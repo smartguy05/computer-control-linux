@@ -4,45 +4,58 @@
 //! nearly blind; a wrong yes can send money or mail he cannot see, while a wrong
 //! no only costs him asking again.
 //!
-//! The rule, in order (word lists in `words.rs`):
+//! The rule, in order (word lists in `words.rs`, normalising in `normal.rs`):
 //! 1. Normalise: split into words (letters, digits, apostrophes), lowercase, make
 //!    curly apostrophes straight, fold spellings ("dont", "ok", "alright",
-//!    "nevermind"), and drop filler ("um", "uh", "er", "erm", "ah", "oh",
-//!    "well"). "okay" is an answer, never filler; "please" is not filler either
-//!    (alone it is not an answer, but it may go with one). The wake word is
-//!    removed by the caller with [`without_wake`].
+//!    "nevermind"), join sounds said as two words ("uh huh", "mm hmm") only
+//!    when one space or hyphen is between them ("Uh... huh" and "Hm, hmm." are
+//!    pondering, not a yes), and drop filler ("um", "uh", "er", "erm", "ah",
+//!    "oh", "well"). "okay" is an answer, never filler; "please" is not filler
+//!    either (alone it is not an answer, but it may go with one). The wake word
+//!    is removed by the caller with [`without_wake`].
 //! 2. Any stop phrase anywhere ("stop", "cancel", "never mind", "forget it",
-//!    "quit", "abort") gives [`Answer::Stop`], whatever else was said.
-//! 3. Any negation, hesitation, correction or putting-off word anywhere ("no",
+//!    "quit", "abort", "halt", "that's enough"), or "enough" as the whole
+//!    answer, gives [`Answer::Stop`], whatever else was said.
+//! 3. A request to hear the question again, as the whole answer, gives
+//!    [`Answer::Repeat`], perhaps after "sorry", "can you" or "please". This is
+//!    checked before the no-words, so "I didn't catch that" asks again instead
+//!    of skipping the step; Repeat is never Run, so this is safe.
+//! 4. Any negation, hesitation, correction or putting-off word anywhere ("no",
 //!    "not", "don't", "never", "wait", "hold on", "maybe", "I guess", "I think
-//!    so", "hmm", "but", "later", "tomorrow", …) gives [`Answer::Skip`]. "No
-//!    problem" and "no worries" are Skip too: a no-word always wins.
-//! 4. Explain and Repeat phrases count only when they are the whole answer,
-//!    perhaps after "sorry", "can you" or "please".
-//! 5. [`Answer::Run`] only when the **whole** utterance is made of affirmative
-//!    phrases (yes-words, "go ahead", "do it", "that's fine", an action word with
-//!    a short object such as "send it" or "send the email") and a few glue words
-//!    ("and", "please", "now", "thanks", "sir"). One unknown word ("hey", a
-//!    misheard wake word, a TV sentence, "the cheaper one") and it is not Run.
-//!    This is a grammar, not a substring search, so a yes buried in other speech
-//!    never counts. A transcript with a question mark ("yes?", "send it?") is
-//!    never Run, and neither is one longer than [`MAX_WORDS`] words, nor one that
-//!    ends on a joining word ("yes and…", "okay then"): it was cut off.
-//! 6. An action word counts only when it is the step's own ([`step_verbs`],
+//!    so", "hm", "hmm", "but", "later", "one moment", "just a second", …) gives
+//!    [`Answer::Skip`]. "No problem", "no worries" and "why not" are Skip too: a
+//!    no-word always wins.
+//! 5. Explain phrases count only when they are the whole answer.
+//! 6. [`Answer::Run`] only when the **whole** utterance is made of affirmative
+//!    phrases (yes-words, "go ahead", "do it", "that's fine", "you bet", an
+//!    action word with a short object such as "send it" or "send the email")
+//!    and a few glue words ("and", "please", "now", "thanks", "sir", "ma'am").
+//!    One unknown word ("hey", a misheard wake word, a TV sentence, "the
+//!    cheaper one") and it is not Run. This is a grammar, not a substring
+//!    search, so a yes buried in other speech never counts. It is never Run
+//!    when the transcript holds anything but words and ordinary sentence
+//!    punctuation (any question mark, "yes?", "؟", an emoji such as "👎", a
+//!    symbol), when it is longer than [`MAX_WORDS`] words, or when it ends on
+//!    a joining word ("yes and…", "okay then") or a filler sound ("yes, um…",
+//!    "okay, well"): it was cut off, and the rest may have been "no, wait".
+//!    Left out on purpose: a bare "right" ("yeah, right" is a no) and a bare
+//!    "go" (often a misheard "no"); "go" counts only after a yes-word.
+//! 7. An action word counts only when it is the step's own ([`step_verbs`],
 //!    passed to [`interpret_for`]) or names no other action ("continue",
 //!    "confirm", "approve"). "Yes, delete it" or "show it" for a purchase is
 //!    not a yes. [`interpret`] does not know the step, so only those neutral
 //!    words count there. After the verb comes "it", "them" or "that" ("them
 //!    all", "pay for it"); at Normal risk also a determiner and one known noun
-//!    ("send the email"), never an adjective or other noun.
-//! 7. At [`Risk::High`], Run also needs an explicit yes-word **and** the step's
+//!    the step itself names ("send the email" for an email, never "send the
+//!    photos" or "send the money" for it), never an adjective or other noun.
+//! 8. At [`Risk::High`], Run also needs an explicit yes-word **and** the step's
 //!    own action word ("yes, buy it", "okay, send it", "yes go ahead and pay").
 //!    A neutral word ("yes, continue", "yes, confirm") or a go-ahead ("yes, do
 //!    it") is not enough: only the step's verb shows the user heard what the
 //!    step does. A clear yes without both is Unclear, and
 //!    [`needs_explicit_yes_for`] tells the caller to ask once more. The generic
 //!    [`interpret`] knows no step verb, so at High it never returns Run.
-//! 8. Anything else is [`Answer::Unclear`].
+//! 9. Anything else is [`Answer::Unclear`].
 //!
 //! What the caller must do first: `interpret` cannot tell a real "Okay." from
 //! one Whisper invented on a quiet room. Only pass transcripts of audio in which
@@ -58,8 +71,11 @@
 use crate::action::risk::Risk;
 
 #[cfg(test)]
+mod answer_tests;
+#[cfg(test)]
 mod fuzz_tests;
 mod heard;
+mod normal;
 mod step;
 #[cfg(test)]
 mod step_tests;
@@ -71,7 +87,7 @@ pub use heard::is_silence_artefact;
 pub use step::step_verbs;
 use words::{
     AGREE, ASKING, DETERMINERS, EXPLAIN, GLUE, HIGH_OBJECTS, JOIN, NEUTRAL, NO, NOUNS, OBJECTS,
-    REPEAT, STOP, VERBS, YES,
+    REPEAT, STOP, STOP_ALONE, VERBS, WAIT, YES,
 };
 
 /// Longest answer (in words, after filler) that can still be Run.
@@ -103,28 +119,30 @@ pub fn interpret(transcript: &str, level: Risk) -> Answer {
 }
 
 /// What `transcript` means as an answer to a step of risk `level` whose own
-/// action words are `verbs` (from [`step_verbs`]; "show" for showing a hidden
-/// app). Total and panic-free on any text.
+/// words are `verbs` (from [`step_verbs`]: its action words, "show" for showing
+/// a hidden app, and the nouns it names, such as "email"). Total and
+/// panic-free on any text.
 pub fn interpret_for(transcript: &str, level: Risk, verbs: &[&str]) -> Answer {
-    let w = words::words(transcript);
+    let w = normal::words(transcript);
     if w.is_empty() {
         return Answer::Unclear;
     }
-    if STOP.iter().any(|p| contains(&w, p)) {
+    if STOP.iter().any(|p| contains(&w, p)) || whole(&w, STOP_ALONE) {
         return Answer::Stop;
     }
-    if w.iter().any(|t| NO.contains(&t.as_str())) {
+    // Before the no-words: "I didn't catch that" asks again, it is not a no.
+    if whole(&w, REPEAT) {
+        return Answer::Repeat;
+    }
+    if w.iter().any(|t| NO.contains(&t.as_str())) || WAIT.iter().any(|p| contains(&w, p)) {
         return Answer::Skip;
     }
     if whole(&w, EXPLAIN) {
         return Answer::Explain;
     }
-    if whole(&w, REPEAT) {
-        return Answer::Repeat;
-    }
-    let questioning = transcript.contains(['?', '¿', '？']);
+    let settled = is_plain(transcript) && !normal::trails_off(transcript);
     match affirmative(&w, level, verbs) {
-        Some(yes) if !questioning && w.len() <= MAX_WORDS => {
+        Some(yes) if settled && w.len() <= MAX_WORDS => {
             if level == Risk::High && !(yes.yes_word && yes.own_action) {
                 Answer::Unclear
             } else {
@@ -156,18 +174,18 @@ pub fn needs_explicit_yes_for(transcript: &str, level: Risk, verbs: &[&str]) -> 
 /// stays, and the answer is then Unclear and asked again. Everything else,
 /// punctuation included, is kept, so "Juniper, yes?" is still a question.
 pub fn without_wake(transcript: &str, phrase: &str) -> String {
-    let wake: Vec<String> = words::word_spans(phrase)
+    let wake: Vec<String> = normal::word_spans(phrase)
         .into_iter()
-        .map(|(s, e)| words::fold(&phrase[s..e]))
+        .map(|(s, e)| normal::fold(&phrase[s..e]))
         .filter(|w| !w.is_empty())
         .collect();
     if wake.is_empty() {
         return transcript.to_string();
     }
-    let spans = words::word_spans(transcript);
+    let spans = normal::word_spans(transcript);
     let folded: Vec<String> = spans
         .iter()
-        .map(|&(s, e)| words::fold(&transcript[s..e]))
+        .map(|&(s, e)| normal::fold(&transcript[s..e]))
         .collect();
     let mut out = String::with_capacity(transcript.len());
     let (mut copied, mut i) = (0, 0);
@@ -184,6 +202,21 @@ pub fn without_wake(transcript: &str, phrase: &str) -> String {
     }
     out.push_str(&transcript[copied..]);
     out
+}
+
+/// Whether `transcript` holds only words, spaces and ordinary sentence
+/// punctuation. Any question mark ("?", "؟", "⸮", the Greek ";"), emoji or
+/// other symbol ("❌", "👎", "&") means it is not a plain yes.
+fn is_plain(transcript: &str) -> bool {
+    transcript.chars().all(|c| {
+        normal::is_word_char(c)
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '.' | ',' | '!' | ';' | ':' | '-' | '\u{2010}'
+                    ..='\u{2014}' | '\u{2026}' | '"' | '\u{201C}' | '\u{201D}'
+            )
+    })
 }
 
 /// Whether `words` holds `phrase` as a contiguous run.
@@ -248,6 +281,10 @@ fn affirmative(words: &[String], level: Risk, verbs: &[&str]) -> Option<Yes> {
         } else if let Some(n) = phrase_at(rest, AGREE) {
             agreed = true;
             i += n;
+        } else if rest[0] == "go" && found.yes_word {
+            // "yes, go": only after a yes-word, as alone it may be a misheard "no".
+            agreed = true;
+            i += 1;
         } else if VERBS.contains(&rest[0].as_str()) {
             let verb = rest[0].as_str();
             if !verbs.contains(&verb) && !NEUTRAL.contains(&verb) {
@@ -256,7 +293,7 @@ fn affirmative(words: &[String], level: Risk, verbs: &[&str]) -> Option<Yes> {
             }
             found.own_action |= !NEUTRAL.contains(&verb);
             agreed = true;
-            i += 1 + object_len(verb, &words[i + 1..], level);
+            i += 1 + object_len(verb, &words[i + 1..], level, verbs);
         } else if let Some(n) = phrase_at(rest, JOIN) {
             waiting = true;
             i += n;
@@ -273,9 +310,11 @@ fn affirmative(words: &[String], level: Risk, verbs: &[&str]) -> Option<Yes> {
 
 /// How many words after the action word `verb` are its object: "it", "them" or
 /// "that", perhaps with "all" ("them all") or, after "pay", "for" ("pay for
-/// it"). At Normal risk also a determiner and one of [`NOUNS`] ("the email").
+/// it"). At Normal risk also a determiner and one of [`NOUNS`] that the step
+/// itself names (in `own`, from [`step_verbs`]): "send the email" for "Send the
+/// email to Bob", but not "send the photos" or "send the money" for it.
 /// Anything else is not part of the object, and so ends the yes.
-fn object_len(verb: &str, words: &[String], level: Risk) -> usize {
+fn object_len(verb: &str, words: &[String], level: Risk, own: &[&str]) -> usize {
     let lead = usize::from(verb == "pay" && words.first().is_some_and(|w| w == "for"));
     let Some(first) = words.get(lead).map(String::as_str) else {
         return 0;
@@ -289,7 +328,7 @@ fn object_len(verb: &str, words: &[String], level: Risk) -> usize {
         && DETERMINERS.contains(&first)
         && words
             .get(lead + 1)
-            .is_some_and(|n| NOUNS.contains(&n.as_str()))
+            .is_some_and(|n| NOUNS.contains(&n.as_str()) && own.contains(&n.as_str()))
     {
         2
     } else if pronouns.contains(&first) {
