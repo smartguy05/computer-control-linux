@@ -37,6 +37,10 @@ pub struct AgentSettings {
     pub background: bool,
     /// Stream `done` answers as they are written (`AgentEvent::ReplyDelta`).
     pub stream: bool,
+    /// Describe the screen for someone who cannot see it, and state the
+    /// protections more firmly (`voice.describe_for_listening`, on under the
+    /// eyes-free profile). Adds prompt rules; the action protocol is unchanged.
+    pub listener: bool,
 }
 
 impl Default for AgentSettings {
@@ -56,6 +60,7 @@ impl From<&Config> for AgentSettings {
             max_tokens: c.model.max_tokens,
             background: false,
             stream: c.voice.stream_replies,
+            listener: false,
         }
     }
 }
@@ -122,6 +127,7 @@ impl Agent {
             control: self.uses_screen() && self.settings.allow_actions,
             background: self.settings.background,
             tools: self.tools.docs(),
+            listener: self.settings.listener,
             memory,
         }
         .render()

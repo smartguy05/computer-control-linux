@@ -28,6 +28,7 @@ fn agent(model: Arc<dyn ChatModel>, max_steps: usize) -> Agent {
             max_tokens: 256,
             background: false,
             stream: false,
+            listener: false,
         },
         history: Default::default(),
         context: None,

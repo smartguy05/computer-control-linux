@@ -101,6 +101,7 @@ pub fn settings(confirm: ConfirmPolicy) -> AgentSettings {
         max_tokens: 256,
         background: false,
         stream: false,
+        listener: false,
     }
 }
 

@@ -231,28 +231,6 @@ impl ControlConfig {
     }
 }
 
-/// Interface settings.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct UiConfig {
-    /// Show the tray icon.
-    pub tray: bool,
-    /// Preferred global shortcut, in GTK accelerator syntax (the portal may let the user change it).
-    pub hotkey: String,
-    /// Where tools save files; empty = `~/Pictures/cclinux`.
-    pub output_dir: String,
-}
-
-impl Default for UiConfig {
-    fn default() -> Self {
-        Self {
-            tray: true,
-            hotkey: "<Super><Alt>space".into(),
-            output_dir: String::new(),
-        }
-    }
-}
-
 /// Background tasks on the back desk, a hidden GNOME desktop with its own screen,
 /// pointer and keyboard. They also need `screen_context` and `allow_actions`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -339,10 +317,14 @@ impl Default for ScheduleConfig {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// A set of defaults for keys the file does not set (`profile = "eyes_free"`).
+    /// Off by default; see [`super::Profile`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<super::Profile>,
     pub model: ModelConfig,
     pub voice: super::VoiceConfig,
     pub control: ControlConfig,
-    pub ui: UiConfig,
+    pub ui: super::UiConfig,
     pub background: BackgroundConfig,
     pub memory: MemoryConfig,
     pub schedule: ScheduleConfig,

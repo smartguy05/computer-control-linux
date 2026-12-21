@@ -116,7 +116,7 @@ fn tts_engines(cfg: &Config, secrets: &dyn Secrets) -> Vec<Box<dyn TextToSpeech>
 
 /// The turn check, when it is on and an OpenAI key exists.
 fn turn_judge(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Judge>> {
-    if !cfg.voice.turn_check {
+    if cfg.voice.turn_check == cc_core::config::TurnCheck::Off {
         return None;
     }
     let Some(key) = secrets.get(ProviderKind::OpenAi) else {

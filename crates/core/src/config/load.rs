@@ -40,9 +40,18 @@ pub fn default_data_file(app: AppId, rel: &str) -> String {
     format!("~/.local/share/{}/{rel}", app.name)
 }
 
-/// `~/.config/<app>/config.toml`
+/// `~/.config/<app>/config.toml`, or the file named by `<PREFIX>_CONFIG`
+/// (`CCLINUX_CONFIG`, `CCWIN_CONFIG`: `app::current().env_var("CONFIG")`).
 pub fn config_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("config.toml"))
+}
+
+/// The config file given the value of `<PREFIX>_CONFIG`: that path when it is
+/// set and not blank (`~/` expanded), else the default
+/// `~/.config/<app>/config.toml`.
+pub fn config_path_from(env: Option<std::ffi::OsString>) -> Result<PathBuf> {
+    let _ = env;
+    todo!("config::config_path_from")
 }
 
 /// Load the config, or defaults when the file does not exist.
@@ -234,8 +243,9 @@ mod tests {
     fn longest_spoken_command_is_configurable() {
         let c: Config = toml::from_str("[voice]\nsilence_ms = 900\n").unwrap();
         assert_eq!(c.voice.max_command_secs, 120);
-        assert!(
-            !c.voice.turn_check,
+        assert_eq!(
+            c.voice.turn_check,
+            crate::config::TurnCheck::Off,
             "sends words to OpenAI: off unless chosen"
         );
         assert_eq!(c.voice.thinking_pause_ms, 4000);
@@ -276,6 +286,10 @@ mod example_tests {
         assert_eq!(c.control.approve_by, crate::config::ApproveBy::Card);
         // The new keys are documented there, commented out with their defaults.
         assert!(!c.report.enabled, "the example keeps reports off");
+        assert_eq!(
+            c.profile, None,
+            "the example keeps the profile commented out"
+        );
         for key in [
             "approve_by",
             "approve_window_ms",
@@ -285,6 +299,17 @@ mod example_tests {
             "reporter_email",
             "helper_name",
             "max_per_day",
+            // The eyes-free profile and its keys, commented out.
+            "profile = \"eyes_free\"",
+            "speech_rate",
+            "narrate_steps",
+            "describe_for_listening",
+            "cues",
+            "idle_reminder_minutes",
+            "big_key",
+            "stop_hotkey",
+            "high_contrast",
+            "\"if_key\"",
         ] {
             assert!(
                 text.contains(key),

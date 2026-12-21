@@ -25,6 +25,10 @@ pub struct SystemPrompt {
     /// A background task on the back desk (a hidden desktop of its own).
     pub background: bool,
     pub tools: Vec<ToolDoc>,
+    /// The user listens instead of looking (`AgentSettings::listener`): describe
+    /// the screen for someone who cannot see it, and state the protections more
+    /// firmly. Depends only on the config, never on the request (caching).
+    pub listener: bool,
     /// What is remembered about the user. Comes last: everything before it never
     /// changes, so providers can cache it.
     pub memory: String,

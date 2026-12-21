@@ -37,6 +37,63 @@ pub enum TtsEngine {
     OpenAi,
 }
 
+/// `voice.turn_check`: whether a pause is checked for "sounds unfinished".
+///
+/// Written `true`, `false` or `"if_key"` in the config file. `IfKey` is what the
+/// eyes-free profile asks for: on only when an OpenAI key exists. cc-core cannot
+/// see keys, so the assistant resolves it with [`TurnCheck::wanted`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "TurnCheckRepr", into = "TurnCheckRepr")]
+pub enum TurnCheck {
+    /// Pauses end commands (the default: nothing is sent to OpenAI).
+    #[default]
+    Off,
+    /// Always check (warns and stays off without an OpenAI key).
+    On,
+    /// Check only when an OpenAI key exists, silently off otherwise.
+    IfKey,
+}
+
+impl TurnCheck {
+    /// Whether the turn check runs, given whether an OpenAI key exists.
+    pub fn wanted(self, has_openai_key: bool) -> bool {
+        let _ = has_openai_key;
+        todo!("TurnCheck::wanted")
+    }
+}
+
+/// How [`TurnCheck`] is written: a bool, or the word `"if_key"`.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum TurnCheckRepr {
+    Bool(bool),
+    Word(String),
+}
+
+impl TryFrom<TurnCheckRepr> for TurnCheck {
+    type Error = String;
+    fn try_from(r: TurnCheckRepr) -> Result<Self, String> {
+        match r {
+            TurnCheckRepr::Bool(true) => Ok(Self::On),
+            TurnCheckRepr::Bool(false) => Ok(Self::Off),
+            TurnCheckRepr::Word(w) if w == "if_key" => Ok(Self::IfKey),
+            TurnCheckRepr::Word(w) => Err(format!(
+                "turn_check must be true, false or \"if_key\", not {w:?}"
+            )),
+        }
+    }
+}
+
+impl From<TurnCheck> for TurnCheckRepr {
+    fn from(t: TurnCheck) -> Self {
+        match t {
+            TurnCheck::Off => Self::Bool(false),
+            TurnCheck::On => Self::Bool(true),
+            TurnCheck::IfKey => Self::Word("if_key".into()),
+        }
+    }
+}
+
 /// Speech settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -71,7 +128,7 @@ pub struct VoiceConfig {
     pub max_command_secs: u32,
     /// When you pause, ask OpenAI's Decisions API whether you sound finished, and keep
     /// listening if not (needs an OpenAI key; sends the words heard so far).
-    pub turn_check: bool,
+    pub turn_check: TurnCheck,
     /// After a pause that sounds unfinished, wait this much longer for you to go on.
     pub thinking_pause_ms: u32,
     /// Microphone: part of the device name (empty = system default). Pick a
@@ -105,6 +162,19 @@ pub struct VoiceConfig {
     /// Loudness of the soft "listening" and "didn't catch that" cues (0 = none,
     /// 1 = normal, up to 2).
     pub cue_volume: f32,
+    /// Play the state sounds at all (listening, heard, working, waiting, done,
+    /// failed, stopped). `false` silences every one of them.
+    pub cues: bool,
+    /// How fast replies are spoken, 0.5 to 2.0 (1.0 = the voice's normal pace).
+    /// Each engine applies it as far as it can; "talk slower" changes it for the session.
+    pub speech_rate: f32,
+    /// Also announce each on-screen step briefly before it runs ("Clicking Reply.").
+    /// Steps that are asked about anyway stay silent.
+    pub narrate_steps: bool,
+    /// Describe the screen as to someone who cannot see it (a prompt rule).
+    pub describe_for_listening: bool,
+    /// Remind the user of the wake word after this many quiet minutes (0 = never).
+    pub idle_reminder_minutes: u32,
 }
 
 impl Default for VoiceConfig {
@@ -125,7 +195,7 @@ impl Default for VoiceConfig {
             silence_ms: 900,
             long_pause_ms: 1600,
             max_command_secs: 120,
-            turn_check: false,
+            turn_check: TurnCheck::Off,
             thinking_pause_ms: 4000,
             input_device: String::new(),
             output_device: String::new(),
@@ -139,6 +209,11 @@ impl Default for VoiceConfig {
             follow_up_check_ms: 3000,
             greet: true,
             cue_volume: 1.0,
+            cues: true,
+            speech_rate: 1.0,
+            narrate_steps: false,
+            describe_for_listening: false,
+            idle_reminder_minutes: 0,
         }
     }
 }
