@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::narrate::Narrator;
-use cc_core::config::ConfirmPolicy;
-use cc_core::event::AgentEvent;
+use cc_core::event::{AgentEvent, StepPlan};
 
 fn a(json: &str) -> Action {
     serde_json::from_str(json).unwrap()
@@ -98,10 +97,16 @@ fn steps_without_a_place_on_screen_are_not_announced() {
 }
 
 fn planned(action: Action) -> AgentEvent {
+    planned_as(action, StepPlan::Runs)
+}
+
+/// A step the agent said it will ask about, or refuse.
+fn planned_as(action: Action, plan: StepPlan) -> AgentEvent {
     AgentEvent::Planned {
         worker: 0,
         action,
         at: None,
+        plan,
     }
 }
 
@@ -114,7 +119,7 @@ fn start() -> AgentEvent {
 
 #[test]
 fn with_steps_on_each_step_is_announced() {
-    let mut n = Narrator::with_steps(ConfirmPolicy::Never);
+    let mut n = Narrator::with_steps();
     n.line(&start());
     assert_eq!(
         n.line(&planned(click("Click Reply"))).as_deref(),
@@ -129,7 +134,7 @@ fn with_steps_on_each_step_is_announced() {
 
 #[test]
 fn the_models_say_replaces_the_first_announcement() {
-    let mut n = Narrator::with_steps(ConfirmPolicy::Never);
+    let mut n = Narrator::with_steps();
     n.line(&start());
     let mut first = click("Click Reply");
     first.say = Some("I'll reply to Sarah.".into());
@@ -145,25 +150,37 @@ fn the_models_say_replaces_the_first_announcement() {
 
 #[test]
 fn steps_that_are_asked_about_stay_silent() {
-    // Under `every` the question names every step.
-    let mut n = Narrator::with_steps(ConfirmPolicy::Every);
-    n.line(&start());
-    assert_eq!(n.line(&planned(click("Click Reply"))), None);
-    // Under `risky` only the reviewed ones are asked.
-    let mut n = Narrator::with_steps(ConfirmPolicy::Risky);
+    // The agent says which steps it asks about (the question says it).
+    let mut n = Narrator::with_steps();
     n.line(&start());
     assert!(n.line(&planned(click("Click Reply"))).is_some());
     let mut send = click("Click Send");
     send.review = Some(true);
     assert_eq!(
-        n.line(&planned(send)),
+        n.line(&planned_as(send, StepPlan::Asked)),
         None,
         "the approval question says it"
     );
+    // Whatever the step looks like: the agent's word decides. A step that
+    // looks risky but that the agent runs unasked is announced.
+    let mut enter = a(r#"{"action":"key","text":"return"}"#);
+    enter.message = Some("Press Enter".into());
     assert_eq!(
-        n.line(&planned(click("Click Buy now"))),
+        n.line(&planned_as(enter, StepPlan::Runs)).as_deref(),
+        Some("Pressing Enter."),
+        "not asked, so announced"
+    );
+}
+
+#[test]
+fn a_refused_step_is_not_announced() {
+    let mut n = Narrator::with_steps();
+    n.line(&start());
+    let card = a(r#"{"action":"type","text":"[card number]"}"#);
+    assert_eq!(
+        n.line(&planned_as(card, StepPlan::Refused)),
         None,
-        "high risk is reviewed"
+        "nothing will be typed"
     );
 }
 
@@ -176,7 +193,7 @@ fn without_steps_nothing_changes() {
 
 #[test]
 fn background_steps_are_never_announced() {
-    let mut n = Narrator::with_steps(ConfirmPolicy::Never);
+    let mut n = Narrator::with_steps();
     let worker = cc_core::workers::BACKGROUND_BASE;
     n.line(&AgentEvent::Started {
         worker,
@@ -186,6 +203,7 @@ fn background_steps_are_never_announced() {
         worker,
         action: click("Click Reply"),
         at: None,
+        plan: StepPlan::Runs,
     };
     assert_eq!(n.line(&e), None);
 }

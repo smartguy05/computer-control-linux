@@ -141,6 +141,7 @@ async fn an_agent_turn_drives_the_pill_pointer_and_captions() {
             worker: 0,
             action: click("Click Save"),
             at: Some(cc_core::action::Point { x: 0.625, y: 0.5 }),
+            plan: cc_core::StepPlan::Runs,
         }),
         UiEvent::Voice(VoiceState::Armed),
         UiEvent::Agent(AgentEvent::Finished { worker: 0 }),

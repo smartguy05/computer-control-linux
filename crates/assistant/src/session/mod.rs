@@ -279,10 +279,10 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
 }
 
 /// The narrator: with `voice.narrate_steps`, each on-screen step is announced
-/// too, except the ones the confirm policy asks about.
+/// too, except the ones the agent asks about or refuses.
 fn narrator(cfg: &Config) -> crate::narrate::Narrator {
     if cfg.voice.narrate_steps {
-        crate::narrate::Narrator::with_steps(cfg.control.confirm_policy())
+        crate::narrate::Narrator::with_steps()
     } else {
         crate::narrate::Narrator::default()
     }

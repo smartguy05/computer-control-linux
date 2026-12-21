@@ -20,7 +20,7 @@ pub mod steps;
 
 use cc_core::CoreError;
 use cc_core::action::{Action, ActionKind};
-use cc_core::event::{AgentEvent, WorkerId};
+use cc_core::event::{AgentEvent, StepPlan, WorkerId};
 use cc_core::workers::{is_background, is_scheduled};
 use std::collections::{HashMap, HashSet};
 
@@ -35,27 +35,25 @@ struct TurnState {
     tools: HashSet<String>,
     said: bool,
     acted: bool,
-    /// The step before, for deciding which steps are asked about.
-    previous: Option<Action>,
 }
 
 /// Remembers each worker's turn, so lines are not repeated.
 #[derive(Default)]
 pub struct Narrator {
     turns: HashMap<WorkerId, TurnState>,
-    /// `voice.narrate_steps`: announce on-screen steps, except the ones asked
-    /// about under this policy (see [`steps`]).
-    steps: Option<cc_core::config::ConfirmPolicy>,
+    /// `voice.narrate_steps`: announce on-screen steps, except the ones the
+    /// agent asks about or refuses (`AgentEvent::Planned`'s plan; see [`steps`]).
+    steps: bool,
     /// The last line returned was a step announcement (paced by the caller).
     announced: bool,
 }
 
 impl Narrator {
     /// A narrator that also announces each on-screen step before it runs
-    /// (`voice.narrate_steps`), except steps `policy` asks about anyway.
-    pub fn with_steps(policy: cc_core::config::ConfirmPolicy) -> Self {
+    /// (`voice.narrate_steps`), except steps the agent asks about anyway.
+    pub fn with_steps() -> Self {
         Self {
-            steps: Some(policy),
+            steps: true,
             ..Self::default()
         }
     }
@@ -92,7 +90,7 @@ impl Narrator {
             // The back desk is never on screen, but a running commentary while the
             // user works would be noise. Approvals are asked aloud elsewhere.
             _ if is_background(worker) => None,
-            AgentEvent::Planned { action, .. } => self.planned(worker, action),
+            AgentEvent::Planned { action, plan, .. } => self.planned(worker, action, *plan),
             AgentEvent::Reply { text, .. } => {
                 let t = self.turns.get(&worker)?;
                 if !text.trim().is_empty() {
@@ -113,16 +111,15 @@ impl Narrator {
         }
     }
 
-    fn planned(&mut self, worker: WorkerId, action: &Action) -> Option<String> {
+    fn planned(&mut self, worker: WorkerId, action: &Action, plan: StepPlan) -> Option<String> {
         let steps = self.steps;
         let t = self.turns.entry(worker).or_default();
-        let previous = t.previous.replace(action.clone());
         if action.action == ActionKind::Tool {
             let name = action.name.clone().unwrap_or_default();
             let line = match &action.say {
                 Some(say) => Some(say.clone()),
                 None => tool_line(&name, action.args.as_ref()).or_else(|| {
-                    let line = steps.and_then(|_| steps::step_line(action));
+                    let line = steps.then(|| steps::step_line(action)).flatten();
                     self.announced = line.is_some();
                     line
                 }),
@@ -144,31 +141,15 @@ impl Narrator {
             }
             _ => {}
         }
-        // `narrate_steps`: announce it, unless the question will say it.
-        let policy = steps?;
-        if asked(policy, action, previous.as_ref()) {
+        // `narrate_steps`: announce it, unless the question will say it or
+        // it will not run at all (the agent's own word on both).
+        if !steps || plan != StepPlan::Runs {
             return None;
         }
         let line = steps::step_line(action)?;
         t.said = true;
         self.announced = true;
         Some(line)
-    }
-}
-
-/// Whether `policy` asks about `action` before it runs (the agent loop's rule
-/// in `cc_core::session::input`): every input step under `every`, the
-/// reviewed and high-risk ones under `risky`.
-fn asked(
-    policy: cc_core::config::ConfirmPolicy,
-    action: &Action,
-    previous: Option<&Action>,
-) -> bool {
-    use cc_core::config::ConfirmPolicy;
-    match policy {
-        ConfirmPolicy::Every => action.action.needs_input(),
-        ConfirmPolicy::Risky => cc_core::action::risk::risky_review(action, previous).is_some(),
-        ConfirmPolicy::Never => false,
     }
 }
 

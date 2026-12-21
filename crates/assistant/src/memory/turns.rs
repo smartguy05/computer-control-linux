@@ -108,6 +108,7 @@ mod tests {
             worker,
             action: serde_json::from_str(json).unwrap(),
             at: None,
+            plan: cc_core::StepPlan::Runs,
         }
     }
 

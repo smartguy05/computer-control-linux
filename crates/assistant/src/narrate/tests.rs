@@ -33,6 +33,7 @@ fn tool(worker: WorkerId, name: &str, args: serde_json::Value) -> AgentEvent {
             ..Action::default()
         },
         at: None,
+        plan: cc_core::StepPlan::Runs,
     }
 }
 
@@ -45,6 +46,7 @@ fn step(kind: ActionKind, say: Option<&str>) -> AgentEvent {
             ..Action::default()
         },
         at: None,
+        plan: cc_core::StepPlan::Runs,
     }
 }
 

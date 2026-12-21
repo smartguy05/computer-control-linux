@@ -206,10 +206,12 @@ impl Agent {
             asked: Vec::new(),
             whole_request: false,
         };
+        let plan = self.plan(&action, None, refused.is_some());
         turn.emit(AgentEvent::Planned {
             worker,
             action: action.clone(),
             at,
+            plan,
         });
         Ok(
             match self.apply_screened(&mut turn, action, refused).await? {
@@ -331,10 +333,13 @@ impl Agent {
             // Secret values out of the wording before anything logs or shows it.
             let (action, refused) = input::screen(action, &turn.steps);
             tracing::info!("step: {}", action.summary());
+            let previous = turn.steps.last().map(|s| &s.action);
+            let plan = self.plan(&action, previous, refused.is_some());
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),
                 at: self.desktop_point(&action).await,
+                plan,
             });
             let applied = self.apply_screened(turn, action, refused).await;
             timing.mark("act (with any review)");

@@ -6,10 +6,11 @@
 //! never coordinates, never the typed text, never a secret
 //! (`memory::guard::redact`), cut to a few words like `question::read_back`.
 //! [`Narrator::with_steps`](super::Narrator::with_steps) decides which steps
-//! are announced: not the ones that will be asked about anyway (under the
-//! confirm policy: every step under `every`, the reviewed ones under `risky`),
-//! because the question already says it, and on the first step the model's own
-//! `say` replaces the announcement (one line per step). [`StepPacer`] keeps a
+//! are announced: only the ones the agent runs unasked (`AgentEvent::Planned`'s
+//! `StepPlan::Runs`, decided by the agent with its own step before): not the
+//! ones it asks about, because the question already says it, nor the ones it
+//! refuses (a secret to type). On the first step the model's own `say`
+//! replaces the announcement (one line per step). [`StepPacer`] keeps a
 //! fast run of steps from piling up speech: an announcement that comes too soon
 //! after the last, or while the voice is still talking, is dropped.
 //!

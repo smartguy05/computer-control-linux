@@ -28,4 +28,4 @@ pub mod workers;
 
 pub use action::{Action, ActionKind, Pace};
 pub use error::{CoreError, Result};
-pub use event::AgentEvent;
+pub use event::{AgentEvent, StepPlan};

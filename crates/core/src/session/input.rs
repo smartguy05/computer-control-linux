@@ -172,7 +172,9 @@ impl Agent {
             );
             return Ok(());
         };
-        if let Some(decision) = self.approval(turn, &action).await {
+        let approval = self.approval(turn, &action).await;
+        let asked = approval.is_some();
+        if let Some(decision) = approval {
             match decision {
                 Decision::Run => {}
                 Decision::Skip => {
@@ -189,7 +191,12 @@ impl Agent {
         if turn.cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        tokio::time::sleep(self.settings.pace.before_input()).await;
+        let pause = self.settings.pace.before_input();
+        if asked {
+            tokio::time::sleep(pause).await;
+        } else {
+            self.confirmer.before_input(worker, &action, pause).await;
+        }
         let mut outcome = execute(desktop.as_ref(), &action).await;
         // A hidden app: only the user can show it. If they do, the step runs.
         if let Err(CoreError::Hidden(app)) = &outcome
@@ -210,6 +217,34 @@ impl Agent {
             Err(e) => turn.record(action, format!("failed: {e}")),
         }
         Ok(())
+    }
+
+    /// What will happen to `action` before it runs (`AgentEvent::Planned`):
+    /// the same rules as [`run_input`](Self::run_input) and the approval,
+    /// with the same step before it. `refused` is [`screen`]'s verdict.
+    pub(super) fn plan(
+        &self,
+        action: &Action,
+        previous: Option<&Action>,
+        refused: bool,
+    ) -> crate::event::StepPlan {
+        use crate::event::StepPlan;
+        if !action.action.needs_input() {
+            return StepPlan::Runs;
+        }
+        if refused || self.desktop.is_none() || !self.settings.allow_actions {
+            return StepPlan::Refused;
+        }
+        let asked = match self.settings.confirm {
+            ConfirmPolicy::Never => false,
+            ConfirmPolicy::Every => true,
+            ConfirmPolicy::Risky => crate::action::risk::risky_review(action, previous).is_some(),
+        };
+        if asked {
+            StepPlan::Asked
+        } else {
+            StepPlan::Runs
+        }
     }
 
     /// Ask the user about `action` as the confirm policy says; `None` when

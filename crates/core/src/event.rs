@@ -6,6 +6,21 @@ use std::path::PathBuf;
 /// Identifies one assistant (worker). The primary assistant is `0`.
 pub type WorkerId = usize;
 
+/// What the agent will do with a planned step before it runs, decided by the
+/// agent itself (with the same step before it that its question uses), so a
+/// listener never has to guess (`narrate::steps` announces only `Runs` input
+/// steps).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StepPlan {
+    /// It runs without a question (and every step that is not input).
+    #[default]
+    Runs,
+    /// The confirm policy asks about it first: the question says what it does.
+    Asked,
+    /// It will not run: a secret it would type, or desktop input is off.
+    Refused,
+}
+
 /// Progress and results streamed from an agent turn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentEvent {
@@ -25,10 +40,12 @@ pub enum AgentEvent {
     /// The model proposed an action (before confirmation / execution).
     /// `at` is where a positional action lands, as fractions of the whole desktop
     /// (the action's own fractions are of the screenshot the model saw).
+    /// `plan` is what the agent will do with it before it runs.
     Planned {
         worker: WorkerId,
         action: Action,
         at: Option<Point>,
+        plan: StepPlan,
     },
     /// The action ran on the desktop.
     Executed { worker: WorkerId, action: Action },

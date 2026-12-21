@@ -89,6 +89,14 @@ pub trait Confirmer: Send + Sync {
     async fn reveal(&self, _worker: WorkerId, _app: &str) -> bool {
         false
     }
+
+    /// Just before an input step that was not asked about runs (its
+    /// `AgentEvent::Planned` said [`StepPlan::Runs`](crate::event::StepPlan)):
+    /// `pause` is the pace's wait before input. The default waits exactly
+    /// that; a voice may wait for the step's announcement to start instead.
+    async fn before_input(&self, _worker: WorkerId, _action: &Action, pause: std::time::Duration) {
+        tokio::time::sleep(pause).await;
+    }
 }
 
 /// Approves everything. Only used when `confirm_each_step` is off, and in tests.

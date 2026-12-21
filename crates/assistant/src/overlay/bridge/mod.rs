@@ -218,6 +218,7 @@ mod tests {
             action: click("Click Save"),
             // On the whole desktop the click is elsewhere than in the screenshot.
             at: Some(cc_core::action::Point { x: 0.625, y: 0.5 }),
+            plan: cc_core::StepPlan::Runs,
         });
         assert_eq!(
             b.map(&planned),
@@ -304,6 +305,7 @@ mod tests {
                 worker: w,
                 action: click("Click Search"),
                 at: None,
+                plan: cc_core::StepPlan::Runs,
             },
             AgentEvent::Status {
                 worker: w,
