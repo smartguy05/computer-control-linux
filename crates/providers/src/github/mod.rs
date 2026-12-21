@@ -250,10 +250,15 @@ impl IssueTracker for GitHub {
             "message": format!("Add a problem report's screenshot ({path})"),
             "content": base64::engine::general_purpose::STANDARD.encode(jpeg),
         });
-        let link = format!("https://github.com/{name}/blob/HEAD/{path}");
+        // The picture's page in the repository: it opens for whoever can see
+        // the private repository. Never `download_url`, which carries a
+        // temporary token for private repositories.
+        let page = format!("https://github.com/{name}/blob/");
+        let link = format!("{page}HEAD/{path}");
         match request::send(&self.token, Method::PUT, &url, Some(&body)).await {
             Ok(v) => Ok(v["content"]["html_url"]
                 .as_str()
+                .filter(|u| u.starts_with(&page) && !u.contains(['?', '#']))
                 .map_or(link, str::to_string)),
             // Already there (a queued report sent again): GitHub wants its sha
             // to replace it; the picture it holds is this one.

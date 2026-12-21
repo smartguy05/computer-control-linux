@@ -35,13 +35,16 @@ pub async fn deliver(
 ) -> Result<Delivered> {
     let report = match picture {
         None => report.clone(),
-        Some(jpeg) => match tracker.attach(&picture_path(id, now), jpeg).await {
-            Ok(link) => report.with_picture(Some(&link)),
-            Err(e) => {
-                tracing::warn!("the report's picture could not be stored: {e}");
-                report.with_picture(None)
+        Some(jpeg) => {
+            let path = picture_path(id, now);
+            match tracker.attach(&path, jpeg).await {
+                Ok(link) => report.with_picture(Some(&link), &path),
+                Err(e) => {
+                    tracing::warn!("the report's picture could not be stored: {e}");
+                    report.with_picture(None, &path)
+                }
             }
-        },
+        }
     };
     let mut labels: Vec<String> = report
         .reporter_label()

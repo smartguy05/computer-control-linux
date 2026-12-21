@@ -138,20 +138,47 @@ fn the_body_holds_what_the_helper_needs() {
 fn a_picture_is_linked_or_its_absence_explained() {
     let r = build(&facts());
     let link = "https://github.com/helper/files/blob/main/reports/x.jpg";
-    let with = r.with_picture(Some(link));
-    assert!(with.body.contains(link), "{}", with.body);
+    let with = r.with_picture(Some(link), "reports/x.jpg");
+    assert!(
+        with.body.contains(&format!("]({link})")),
+        "a plain link to the blob page:\n{}",
+        with.body
+    );
+    assert!(
+        !with.body.contains("!["),
+        "not an image (the blob page is no image):\n{}",
+        with.body
+    );
+    assert!(with.body.contains("`reports/x.jpg`"), "{}", with.body);
     assert!(
         with.body.contains(r.body.lines().next().unwrap()),
         "the rest is kept"
     );
     assert_eq!((&with.title, &with.labels), (&r.title, &r.labels));
-    let without = r.with_picture(None);
+    let without = r.with_picture(None, "reports/x.jpg");
     assert!(
         without.body.to_lowercase().contains("picture"),
         "{}",
         without.body
     );
     assert!(!without.body.contains("https://github.com/helper/files"));
+}
+
+#[test]
+fn a_picture_link_never_carries_a_token() {
+    let r = build(&facts());
+    let with = r.with_picture(
+        Some("https://github.com/helper/files/blob/main/reports/x.jpg?token=AABBCC#frag"),
+        "reports/x.jpg",
+    );
+    assert!(!with.body.contains("AABBCC"), "{}", with.body);
+    assert!(!with.body.contains('?'), "{}", with.body);
+    assert!(
+        with.body
+            .contains("(https://github.com/helper/files/blob/main/reports/x.jpg)"),
+        "{}",
+        with.body
+    );
 }
 
 #[test]

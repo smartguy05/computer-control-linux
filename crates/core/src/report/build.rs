@@ -101,11 +101,17 @@ impl Report {
         }
     }
 
-    /// The same report with a link to its screenshot (`IssueTracker::attach`),
-    /// or a line saying the picture could not be attached (`None`).
-    pub fn with_picture(&self, link: Option<&str>) -> Report {
-        let section = match link {
-            Some(link) => format!("\n\n### Picture of the screen\n\n![screen]({link})\n"),
+    /// The same report with a link to its screenshot (`IssueTracker::attach`;
+    /// stored at `path` in the files repository), or a line saying the
+    /// picture could not be attached (`None`). A plain link to the picture's
+    /// page, not an image: the page is no image, and a private repository's
+    /// raw addresses carry a token. Anything after `?` or `#` is left out.
+    pub fn with_picture(&self, link: Option<&str>, path: &str) -> Report {
+        let section = match link.map(|l| l.split(['?', '#']).next().unwrap_or_default()) {
+            Some(link) => format!(
+                "\n\n### Picture of the screen\n\n[Open the picture of the screen]({link}) \
+                 (in the files repository at `{path}`)\n"
+            ),
             None => {
                 "\n\n_The user agreed to a picture of the screen, but it could not be attached._\n"
                     .to_string()

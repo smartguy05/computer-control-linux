@@ -328,6 +328,41 @@ async fn debug_never_shows_the_token() {
 }
 
 #[tokio::test]
+async fn a_picture_link_is_the_blob_page_and_never_a_tokened_address() {
+    for html in [
+        json!(
+            "https://github.com/helper/report-files/blob/main/reports/2026-12-21/r-9.jpg?token=AAAA"
+        ),
+        json!(
+            "https://raw.githubusercontent.com/helper/report-files/main/reports/2026-12-21/r-9.jpg"
+        ),
+        json!(null),
+    ] {
+        let server = server().await;
+        Mock::given(method("PUT"))
+            .and(path(
+                "/repos/helper/report-files/contents/reports/2026-12-21/r-9.jpg",
+            ))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+                "content": {
+                    "html_url": html,
+                    "download_url": "https://raw.githubusercontent.com/helper/report-files/main/r-9.jpg?token=BBBB"
+                }
+            })))
+            .mount(&server)
+            .await;
+        let link = github(&server)
+            .attach("reports/2026-12-21/r-9.jpg", &[1])
+            .await
+            .unwrap();
+        assert_eq!(
+            link, "https://github.com/helper/report-files/blob/HEAD/reports/2026-12-21/r-9.jpg",
+            "{html}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_picture_already_stored_by_an_earlier_try_is_linked() {
     let server = server().await;
     Mock::given(method("PUT"))
