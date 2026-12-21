@@ -109,6 +109,7 @@ fn tts_engines(cfg: &Config, secrets: &dyn Secrets) -> Vec<Box<dyn TextToSpeech>
     engines.push(Box::new(Piper {
         bin: cfg.voice.piper_bin.clone(),
         voice: expand_home(&cfg.voice.piper_voice),
+        rate: cc_core::traits::SpeechRate::default(),
     }));
     engines.push(Box::new(Espeak::default()));
     engines

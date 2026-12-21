@@ -10,6 +10,17 @@ use std::path::PathBuf;
 pub struct Piper {
     pub bin: String,
     pub voice: PathBuf,
+    /// `voice.speech_rate`, shared (see [`super::rate`]).
+    pub rate: cc_core::traits::SpeechRate,
+}
+
+impl Piper {
+    /// The command line after the program name, writing to `out`: `-m <voice>
+    /// -f <out>`, plus `--length_scale` when the rate is not 1.0.
+    pub fn args(&self, out: &std::path::Path) -> Vec<String> {
+        let _ = out;
+        todo!("Piper::args")
+    }
 }
 
 #[async_trait]

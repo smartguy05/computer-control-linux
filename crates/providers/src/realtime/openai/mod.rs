@@ -1,6 +1,7 @@
 //! OpenAI Realtime API (GA protocol, WebSocket). PCM16 mono 24 kHz both ways.
 
 mod events;
+pub mod pace;
 mod session;
 mod tts;
 

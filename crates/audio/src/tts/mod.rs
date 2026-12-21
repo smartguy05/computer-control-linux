@@ -4,6 +4,7 @@
 mod espeak;
 pub mod onecore;
 mod piper;
+pub mod rate;
 mod sentences;
 
 pub use espeak::Espeak;
@@ -36,6 +37,13 @@ pub fn system_voice() -> Box<dyn TextToSpeech> {
     {
         Box::new(Espeak::default())
     }
+}
+
+/// [`system_voice`] speaking at the shared `rate` (`voice.speech_rate`, changed
+/// by "talk slower"): espeak-ng's `-s`, or OneCore's rate on Windows.
+pub fn system_voice_at(rate: &cc_core::traits::SpeechRate) -> Box<dyn TextToSpeech> {
+    let _ = rate;
+    todo!("system_voice_at")
 }
 
 /// What [`system_voice`] is, for `doctor` and logs.

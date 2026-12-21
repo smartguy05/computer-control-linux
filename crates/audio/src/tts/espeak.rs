@@ -8,13 +8,24 @@ use cc_core::traits::{AudioClip, TextToSpeech};
 
 pub struct Espeak {
     pub voice: String,
+    /// `voice.speech_rate`, shared (see [`super::rate`]).
+    pub rate: cc_core::traits::SpeechRate,
 }
 
 impl Default for Espeak {
     fn default() -> Self {
         Self {
             voice: "en-us".into(),
+            rate: cc_core::traits::SpeechRate::default(),
         }
+    }
+}
+
+impl Espeak {
+    /// The command line after the program name: `--stdout -v <voice> --stdin`,
+    /// plus `-s <words per minute>` when the rate is not 1.0.
+    pub fn args(&self) -> Vec<String> {
+        todo!("Espeak::args")
     }
 }
 
