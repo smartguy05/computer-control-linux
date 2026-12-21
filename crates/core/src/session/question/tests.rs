@@ -206,8 +206,11 @@ fn the_phrase_it_asks_for_is_accepted_at_high_risk() {
         let step = click(m);
         let phrase = format!("yes, {} it", step_verb(&step, None));
         let verbs = step_verbs(&step, None);
+        // A High step always has a danger verb; "continue" is for Normal steps.
+        let level = crate::action::risk::risk_level(&step, None);
+        assert_eq!(level == Risk::High, step_verb(&step, None) != "continue");
         assert_eq!(
-            interpret_for(&phrase, Risk::High, &verbs),
+            interpret_for(&phrase, level, &verbs),
             Answer::Run,
             "{phrase}"
         );

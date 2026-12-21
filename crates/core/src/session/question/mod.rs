@@ -73,7 +73,8 @@ pub fn explicit_question(action: &Action, previous: Option<&Action>) -> String {
 
 /// The action word for a step, as said in [`explicit_question`]: "buy", "pay",
 /// "send", "delete", "install", "allow", or "continue" when the wording names
-/// none of them. It is always one of [`super::approve::step_verbs`], so
+/// none of them (only Normal steps: a High step always has a danger). It is
+/// always one of [`super::approve::step_verbs`], so
 /// [`super::approve::interpret_for`] accepts "yes, buy it" at High risk.
 pub fn step_verb(action: &Action, previous: Option<&Action>) -> &'static str {
     danger(action, previous).map_or("continue", Danger::verb)

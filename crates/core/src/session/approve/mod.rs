@@ -36,10 +36,19 @@
 //!    all", "pay for it"); at Normal risk also a determiner and one known noun
 //!    ("send the email"), never an adjective or other noun.
 //! 7. At [`Risk::High`], Run also needs an explicit yes-word **and** the step's
-//!    action word ("yes, buy it", "okay, send it", "yes go ahead and pay"). A
-//!    clear yes without both is Unclear, and [`needs_explicit_yes_for`] tells
-//!    the caller to ask once more.
+//!    own action word ("yes, buy it", "okay, send it", "yes go ahead and pay").
+//!    A neutral word ("yes, continue", "yes, confirm") or a go-ahead ("yes, do
+//!    it") is not enough: only the step's verb shows the user heard what the
+//!    step does. A clear yes without both is Unclear, and
+//!    [`needs_explicit_yes_for`] tells the caller to ask once more. The generic
+//!    [`interpret`] knows no step verb, so at High it never returns Run.
 //! 8. Anything else is [`Answer::Unclear`].
+//!
+//! What the caller must do first: `interpret` cannot tell a real "Okay." from
+//! one Whisper invented on a quiet room. Only pass transcripts of audio in which
+//! voice activity was detected after the question finished, and treat
+//! [`is_silence_artefact`] transcripts ("[BLANK_AUDIO]", "(music)", "Thank
+//! you.", "Thanks for watching!", "you") as no answer.
 //!
 //! Hook for later: a model check (`traits::Judge`, like the follow-up intent
 //! check) may look at Unclear answers, but it must fail closed: a timeout, an
@@ -50,6 +59,7 @@ use crate::action::risk::Risk;
 
 #[cfg(test)]
 mod fuzz_tests;
+mod heard;
 mod step;
 #[cfg(test)]
 mod step_tests;
@@ -57,6 +67,7 @@ mod step_tests;
 mod tests;
 mod words;
 
+pub use heard::is_silence_artefact;
 pub use step::step_verbs;
 use words::{
     AGREE, ASKING, DETERMINERS, EXPLAIN, GLUE, HIGH_OBJECTS, JOIN, NEUTRAL, NO, NOUNS, OBJECTS,
@@ -114,7 +125,7 @@ pub fn interpret_for(transcript: &str, level: Risk, verbs: &[&str]) -> Answer {
     let questioning = transcript.contains(['?', '¿', '？']);
     match affirmative(&w, level, verbs) {
         Some(yes) if !questioning && w.len() <= MAX_WORDS => {
-            if level == Risk::High && !(yes.yes_word && yes.action) {
+            if level == Risk::High && !(yes.yes_word && yes.own_action) {
                 Answer::Unclear
             } else {
                 Answer::Run
@@ -207,8 +218,8 @@ fn whole(words: &[String], phrases: &[&[&str]]) -> bool {
 struct Yes {
     /// A yes-word ("yes", "okay", "sure").
     yes_word: bool,
-    /// An action word ("send", "buy").
-    action: bool,
+    /// The step's own action word ("buy" for a purchase), not a neutral one.
+    own_action: bool,
 }
 
 /// The longest phrase from `phrases` at the start of `words`, as its length.
@@ -243,7 +254,8 @@ fn affirmative(words: &[String], level: Risk, verbs: &[&str]) -> Option<Yes> {
                 // An action word for some other action: not a yes for this step.
                 return None;
             }
-            found.action = true;
+            found.own_action |= !NEUTRAL.contains(&verb);
+            agreed = true;
             i += 1 + object_len(verb, &words[i + 1..], level);
         } else if let Some(n) = phrase_at(rest, JOIN) {
             waiting = true;
@@ -256,7 +268,7 @@ fn affirmative(words: &[String], level: Risk, verbs: &[&str]) -> Option<Yes> {
         }
         waiting = false;
     }
-    (!waiting && (found.yes_word || found.action || agreed)).then_some(found)
+    (!waiting && (found.yes_word || agreed)).then_some(found)
 }
 
 /// How many words after the action word `verb` are its object: "it", "them" or

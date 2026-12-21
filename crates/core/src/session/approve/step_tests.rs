@@ -42,8 +42,22 @@ fn a_verb_for_another_action_never_approves_a_purchase() {
     all(
         &buy,
         Answer::Run,
-        &["yes, buy it", "okay, buy it", "yes, continue"],
+        &[
+            "yes, buy it",
+            "okay, buy it",
+            "yes buy that",
+            "yes, buy them all",
+        ],
     );
+    // A neutral word ("continue", "confirm") does not show the user heard what
+    // the step does, so at High risk it is asked again with the step's verb.
+    for t in ["yes, continue", "yes, confirm", "okay, approve it"] {
+        assert_eq!(for_step(&buy, t), Answer::Unclear, "{t:?}");
+        assert!(
+            needs_explicit_yes_for(t, Risk::High, &step_verbs(&buy, None)),
+            "{t:?}"
+        );
+    }
 }
 
 #[test]
@@ -70,7 +84,16 @@ fn without_the_step_only_neutral_action_words_count() {
             assert_eq!(interpret(t, level), Answer::Unclear, "{t:?} at {level:?}");
         }
     }
-    assert_eq!(interpret("yes, continue", Risk::High), Answer::Run);
+    // At High the generic form never runs: no verb is known to be the step's own.
+    for t in [
+        "yes, continue",
+        "yes, confirm",
+        "yes, buy it",
+        "yes, go ahead",
+    ] {
+        assert_eq!(interpret(t, Risk::High), Answer::Unclear, "{t:?}");
+    }
+    assert_eq!(interpret("yes, continue", Risk::Normal), Answer::Run);
     assert_eq!(interpret("yes", Risk::Normal), Answer::Run);
 }
 
@@ -219,6 +242,11 @@ fn everyday_refusals_are_a_no() {
         "can t",
         "decline",
         "pause",
+        "leave it",
+        "leave it for now",
+        "I'll pass",
+        "no, leave it",
+        "let's leave it",
     ] {
         for level in [Risk::Normal, Risk::High] {
             assert_eq!(

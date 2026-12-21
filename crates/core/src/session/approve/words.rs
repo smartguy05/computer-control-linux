@@ -162,6 +162,8 @@ pub(super) const NO: &[&str] = &[
     "uh-uh",
     "decline",
     "pause",
+    "leave",
+    "pass",
     "wrong",
     "incorrect",
     "negative",
