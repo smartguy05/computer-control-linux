@@ -17,7 +17,7 @@
 use super::consent::{Consent, PICTURE_BUTTONS};
 use super::facts::{facts, hidden_names};
 use super::send::{NOT_SET_UP_NOTICE, Sender, Sent};
-use super::{About, SEND_BUTTON, SKIP_BUTTON, offer_question, picture_question, setup_problem};
+use super::{About, SEND_BUTTON, SKIP_BUTTON, offer_question, picture_question};
 use crate::memory::TurnLog;
 use crate::{Parts, UiEvent};
 use cc_core::AgentEvent;
@@ -101,7 +101,7 @@ impl Reporter {
                 }),
                 None,
             ),
-            None => build_sender(cfg, parts),
+            None => super::send::from_config(cfg, parts),
         };
         Some(Arc::new_cyclic(|me| Self {
             cfg: cfg.clone(),
@@ -388,30 +388,5 @@ impl Reporter {
             .send(UiEvent::Notice(NOT_SET_UP_NOTICE.into()))
             .await;
         self.consent.voice.speak(super::NOT_SET_UP_LINE).await;
-    }
-}
-
-/// The GitHub tracker and the outbox in the data folder, or why there is none.
-fn build_sender(cfg: &Config, parts: &Parts) -> (Option<Sender>, Option<String>) {
-    let token = parts
-        .secrets
-        .named("github")
-        .filter(|t| !t.trim().is_empty());
-    if let Some(problem) = setup_problem(cfg, token.is_some()) {
-        return (None, Some(problem));
-    }
-    let r = &cfg.report;
-    let tracker =
-        cc_providers::github::GitHub::new(token.unwrap_or_default(), &r.repo, &r.files_repo, None);
-    let dir = cc_core::config::data_dir().map(|d| d.join("reports"));
-    match (tracker, dir) {
-        (Ok(t), Ok(dir)) => (
-            Some(Sender {
-                tracker: Arc::new(t),
-                outbox: Outbox::open(&dir),
-            }),
-            None,
-        ),
-        (Err(e), _) | (_, Err(e)) => (None, Some(format!("Problem reports: {e}"))),
     }
 }

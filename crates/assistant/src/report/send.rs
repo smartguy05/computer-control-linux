@@ -4,7 +4,10 @@
 //! is not set up (with a notice for the helper).
 
 use super::ask::{NOT_SET_UP_LINE, QUEUED_LINE, sent_line};
+use super::setup_problem;
+use crate::Parts;
 use cc_core::CoreError;
+use cc_core::config::Config;
 use cc_core::report::{Outbox, Report, deliver, flush};
 use cc_core::traits::{IssueTracker, SendFailure};
 use jiff::Timestamp;
@@ -95,5 +98,30 @@ impl Sender {
     /// Reports sent or queued in the last day.
     pub fn today(&self) -> u32 {
         self.outbox.today(Timestamp::now())
+    }
+}
+
+/// The GitHub tracker and the outbox in the data folder, or why there is none.
+pub(crate) fn from_config(cfg: &Config, parts: &Parts) -> (Option<Sender>, Option<String>) {
+    let token = parts
+        .secrets
+        .named("github")
+        .filter(|t| !t.trim().is_empty());
+    if let Some(problem) = setup_problem(cfg, token.is_some()) {
+        return (None, Some(problem));
+    }
+    let r = &cfg.report;
+    let tracker =
+        cc_providers::github::GitHub::new(token.unwrap_or_default(), &r.repo, &r.files_repo, None);
+    let dir = cc_core::config::data_dir().map(|d| d.join("reports"));
+    match (tracker, dir) {
+        (Ok(t), Ok(dir)) => (
+            Some(Sender {
+                tracker: Arc::new(t),
+                outbox: Outbox::open(&dir),
+            }),
+            None,
+        ),
+        (Err(e), _) | (_, Err(e)) => (None, Some(format!("Problem reports: {e}"))),
     }
 }
