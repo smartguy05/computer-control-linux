@@ -41,17 +41,18 @@ pub fn write(path: &Path, clip: &AudioClip) -> Result<()> {
     w.finalize().map_err(|e| CoreError::Audio(e.to_string()))
 }
 
-/// Read a WAV (any channel count, int or float) as mono PCM16.
+/// Read a WAV (any channel count, int or float) as mono PCM16. Reading stops at the
+/// first sample that is not there: a streamed WAV (espeak-ng `--stdout`) claims 2 GB.
 pub fn read(bytes: &[u8]) -> Result<AudioClip> {
     let mut r = hound::WavReader::new(std::io::Cursor::new(bytes))
         .map_err(|e| CoreError::Audio(e.to_string()))?;
     let spec = r.spec();
     let floats: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => r.samples::<f32>().filter_map(|s| s.ok()).collect(),
+        hound::SampleFormat::Float => r.samples::<f32>().map_while(|s| s.ok()).collect(),
         hound::SampleFormat::Int => {
             let max = (1i64 << (spec.bits_per_sample - 1)) as f32;
             r.samples::<i32>()
-                .filter_map(|s| s.ok())
+                .map_while(|s| s.ok())
                 .map(|s| s as f32 / max)
                 .collect()
         }
@@ -66,6 +67,32 @@ pub fn read(bytes: &[u8]) -> Result<AudioClip> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// espeak-ng `--stdout` writes a header that claims 0x7FFFF000 bytes of data.
+    #[test]
+    fn a_streamed_wav_with_a_huge_claimed_length_reads_at_once() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&0x7FFF_F024u32.to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // mono
+        bytes.extend_from_slice(&22050u32.to_le_bytes());
+        bytes.extend_from_slice(&44100u32.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&0x7FFF_F000u32.to_le_bytes());
+        for s in [100i16, -200, 300] {
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        let started = std::time::Instant::now();
+        let clip = read(&bytes).unwrap();
+        assert_eq!(clip.samples.len(), 3);
+        assert_eq!(clip.sample_rate, 22050);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
 
     #[test]
     fn roundtrip() {

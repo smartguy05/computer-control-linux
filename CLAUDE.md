@@ -44,8 +44,12 @@ crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,globa
                                 files.rs (LocalSearch: FileIndex via localsearch), backdesk/ (hidden headless desktop for
                                 background tasks; backdesk/tools.rs implements cc_core's BackDesk for BackDesktop).
                                 Re-exports cc-capture at the old paths (geometry, layout, capture::{frame,redact}, input::entry)
-crates/audio      cc-audio      io/{capture,playback,hub,device,resample} (cpal), vad, record, wake/ (rustpotter),
-                                tones, stt/whisper, tts/{piper,espeak} + Fallback (streaming)
+crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Microphone runs a MicSource backend
+                                (io/source.rs seam) on its own thread: cpal (io/cpal_mic.rs) everywhere but Windows,
+                                raw WASAPI there (io/wasapi/: Communications category, OS echo canceller probe,
+                                MicStatus/MicHub::os_echo_cancel); vad, record, wake/ (rustpotter),
+                                tones (listening, done + state sounds), exe (.exe names on Windows), stt/whisper,
+                                tts/{piper,espeak,onecore} + Fallback (streaming), tts::system_voice()
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
                                 schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
@@ -146,7 +150,11 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
 - Errors: `cc_core::CoreError` (thiserror) in libraries (including `cc-assistant`), `anyhow` only in `crates/app`.
 - One responsibility per file. Keep files under about 400 lines and split into a module folder before
   they grow past that.
-- `unsafe` is forbidden (workspace lint). Clippy warnings are errors in CI.
+- `unsafe` is forbidden (workspace lint). Clippy warnings are errors in CI. **One exception:** cc-audio
+  has its own `[lints]` (`unsafe_code = "deny"`, clippy as the workspace) because `forbid` cannot be
+  relaxed per module, and allows `unsafe` only in `crates/audio/src/io/wasapi/sys.rs` (`cfg(windows)`,
+  safe wrappers, a `// SAFETY:` comment on every block). `crates/audio/tests/unsafe_scope.rs` enforces
+  that; keep cc-audio's clippy lints in step with `[workspace.lints]`.
 - **Secrets**: API keys come only from env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
   `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Shared code asks a `cc_assistant::Secrets` (cclinux:
   `secrets::KeyStore`). Never put them in config, logs, errors or tests.
