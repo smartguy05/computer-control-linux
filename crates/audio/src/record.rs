@@ -52,6 +52,12 @@ pub async fn record_utterance_with(
             on_frame(&f, event);
             match event {
                 VadEvent::SpeechEnd => {
+                    let (level, noise) = vad.levels();
+                    tracing::debug!(
+                        "utterance ended: {:.1} s (max {} s), level {level:.3}, noise {noise:.3}",
+                        samples.len() as f32 / cfg.sample_rate.max(1) as f32,
+                        cfg.max_ms / 1000
+                    );
                     return Ok(AudioClip {
                         samples,
                         sample_rate: cfg.sample_rate,

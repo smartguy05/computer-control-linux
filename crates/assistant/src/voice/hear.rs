@@ -14,9 +14,10 @@ const MAX_EXTRA: usize = 3;
 /// Most transcriptions of one command (going on talking and thinking pauses).
 const MAX_ROUNDS: usize = 8;
 
-/// Going on talking must be at least this loud, compared with the command so far:
-/// the user at the microphone, not a video or people elsewhere in the room.
-const SAME_SPEAKER: f32 = 0.5;
+/// Going on talking must be at least this loud, compared with how loud the command
+/// usually was (its median frame): the user at the microphone, not a video or
+/// people elsewhere in the room, who are a third as loud or less.
+const SAME_SPEAKER: f32 = 0.35;
 
 impl Voice {
     /// Turn a recording into text. Transcribing takes a moment, and the audio keeps
@@ -30,7 +31,7 @@ impl Voice {
         mut clip: AudioClip,
     ) -> cc_core::Result<String> {
         let mut vad = self.vad_config();
-        let level = Vad::speech_level(&clip.samples, clip.sample_rate);
+        let level = Vad::typical_level(&clip.samples, clip.sample_rate, vad.min_rms);
         vad.min_rms = vad.min_rms.max(level * SAME_SPEAKER);
         let longest = self.cfg.voice.max_command_secs as f32;
         let mut extra = 0;
@@ -179,6 +180,11 @@ mod tests {
     /// A command, then (after `delay_ms`, as if after a thinking pause) a second of
     /// speech and quiet. Returns what was heard with the judge's answer `finished`.
     async fn after_a_pause(finished: Option<Option<f32>>, delay_ms: u64) -> String {
+        after_a_pause_at(finished, delay_ms, 9000).await
+    }
+
+    /// [`after_a_pause`] with the rest spoken at amplitude `amp` (the command is 9000).
+    async fn after_a_pause_at(finished: Option<Option<f32>>, delay_ms: u64, amp: i16) -> String {
         let mut v = voice(|c| c.voice.thinking_pause_ms = 1000);
         let me = Arc::get_mut(&mut v).unwrap();
         me.stt = Arc::new(Counting(Default::default()));
@@ -186,8 +192,11 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            let rest: Vec<i16> = (0..320)
+                .map(|i| if i % 2 == 0 { amp } else { -amp })
+                .collect();
             for _ in 0..50 {
-                let _ = tx.send(loud());
+                let _ = tx.send(rest.clone());
             }
             for chunk in vec![vec![0; 320]; 100] {
                 let _ = tx.send(chunk);
@@ -205,6 +214,15 @@ mod tests {
     #[tokio::test]
     async fn an_unfinished_thought_waits_for_the_rest() {
         let text = after_a_pause(Some(Some(0.1)), 300).await;
+        assert!(text.starts_with("pass 2"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn the_rest_said_more_quietly_is_still_joined() {
+        // Regression (2026-12-21): "…site on" [pause] "Discord on the right
+        // monitor" was dropped because the rest had to be half as loud as the
+        // loudest part of the command.
+        let text = after_a_pause_at(Some(Some(0.1)), 300, 3600).await;
         assert!(text.starts_with("pass 2"), "{text}");
     }
 

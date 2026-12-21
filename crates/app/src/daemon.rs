@@ -24,7 +24,8 @@ use tokio::sync::mpsc;
 /// How long to wait at startup for an installed overlay extension.
 const OVERLAY_WAIT_SECS: u64 = 10;
 
-pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
+/// Run the assistant. `_lock` is the instance lock, held until it returns.
+pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -34,7 +35,7 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     let (panel_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
-    rt.block_on(ipc::serve(req_tx.clone()))?;
+    let socket = rt.block_on(ipc::serve(req_tx.clone()))?;
     // Before any portal request (GlobalShortcuts needs an app id). At login the portal
     // may still be starting; the login scope gives the id then anyway.
     rt.block_on(async {
@@ -53,6 +54,8 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     } else {
         0
     });
+    // Before the overlay: the extension clears the pill when this name goes.
+    let _presence = rt.block_on(cc_desktop::shell::presence::claim());
     let overlay = rt.block_on(async {
         let patience = wait + std::time::Duration::from_millis(1500);
         tokio::time::timeout(patience, Overlay::connect_within(wait))
@@ -92,7 +95,7 @@ pub fn run(cfg: Config, show: bool) -> anyhow::Result<()> {
     };
     rt.spawn(session::run(cfg, parts, shell, channels));
     let _ = cc_ui::run(ui_rx, cmd_tx, show);
-    let _ = std::fs::remove_file(ipc::socket_path());
+    socket.remove();
     rt.shutdown_timeout(std::time::Duration::from_secs(1));
     Ok(())
 }

@@ -59,6 +59,8 @@ pub enum Command {
     },
     /// Show/hide the panel of the running assistant (bind this to a GNOME shortcut).
     Toggle,
+    /// Quit the running assistant.
+    Quit,
     /// Start talking to the running assistant.
     Talk,
     /// Stop everything the running assistant is doing.
@@ -193,15 +195,25 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
         Command::Run { hidden } => {
             // Clicking the launcher while it runs shows it instead of failing unseen.
             let rt = runtime()?;
-            if rt.block_on(crate::ipc::running()) {
+            let lock_path = crate::instance::lock_path(&crate::ipc::socket_path());
+            let Some(lock) = crate::instance::lock(&lock_path)? else {
+                // Another copy runs (it may still be starting: give its socket a moment).
                 if let Some(command) = crate::ipc::second_start(hidden) {
-                    rt.block_on(crate::ipc::send(command))?;
+                    rt.block_on(async {
+                        for _ in 0..20 {
+                            if crate::ipc::running().await {
+                                return crate::ipc::send(command).await;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        }
+                        anyhow::bail!("cclinux is starting or stopping; try again in a moment")
+                    })?;
                 }
                 println!("cclinux is already running");
                 return Ok(());
-            }
+            };
             drop(rt);
-            daemon::run(cfg, !hidden)
+            daemon::run(cfg, !hidden, lock)
         }
         Command::Ask {
             text,
@@ -260,6 +272,7 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             })
         }
         Command::Toggle => runtime()?.block_on(ipc::send("toggle")),
+        Command::Quit => runtime()?.block_on(ipc::send("quit")),
         Command::Talk => runtime()?.block_on(ipc::send("talk")),
         Command::Stop => runtime()?.block_on(ipc::send("stop")),
         Command::Doctor {

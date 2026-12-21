@@ -35,6 +35,11 @@ shared ones once input is connected, else all of Mutter's. `cclinux doctor --scr
 Marks drawn by the overlay use fractions of the whole desktop, so `WaylandDesktop::shown` reports which
 part of it the last screenshot showed (`layout::fraction_of`).
 
+GNOME can end the session by itself (after the screen locks, or from its sharing indicator). The stream
+then stops and the session emits `Closed`; either marks the capture ended (`capture/fresh.rs`), so its
+last frame (often black) is never reused, and the next screenshot reconnects once with the restore token
+(`WaylandDesktop::cast_screenshot`).
+
 ## Window positions
 A Wayland client cannot ask where other apps' windows are. Hidden apps (`docs/PRIVACY.md`) therefore
 take the window list from the overlay extension (`Windows`, protocol v5: app ID, name, frame rectangle

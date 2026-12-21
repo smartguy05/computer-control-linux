@@ -79,6 +79,14 @@ minutes …", "remind me …") always goes to the primary assistant, the only on
 time, each on a fresh agent (`Coordinator::with_background`). Without one, they run on extra assistants
 that share the screen (at most 3 in total).
 
+While the primary assistant is working, a request for it is not queued: it goes into the running turn as a
+note (`CancelFlag::note_if_running`), which the next step shows the model as "The user just said: …"; a stop
+word cancels instead. A turn that repeats the same step three times is told so, its last step asks for an
+answer, and a turn that fails is kept in the history (`session/recovery.rs`). A foreground failure is spoken
+(`narrate/failure.rs`); after a step limit it offers a retry on `model.escalate_model`
+(`session/retry.rs`, answered in the interceptor after the spoken-approval check), which
+`Coordinator::submit_strong` runs once on the primary assistant with its model swapped.
+
 ## The back desk (background tasks)
 ```text
 "in the background, …" ─► Coordinator background queue ─► Agent{BackDesktop, background_tools(Arc<dyn BackDesk>)}
@@ -156,7 +164,8 @@ audio streams down to the speaker. The model gets three function tools (`core/sr
 OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 kHz out.
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
-Mic → energy VAD (`audio/vad.rs`, `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → WAV → `whisper-cli` →
+Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
+with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → WAV → `whisper-cli` →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → espeak-ng)` on every
 platform for now (`tts::system_voice()`, espeak-ng or the Windows OneCore voice, exists in cc-audio, but the
 app does not use it yet: a later phase wires it so a Windows build ends the chain with OneCore; see
@@ -322,9 +331,12 @@ captured while an app is marked. The model cannot change the policy. Details and
   after things go quiet. The GTK history window keeps the full conversation.
 
 ## Process entry points
-- `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`). Before any portal
-  call it registers as `dev.cclinux.Assistant` (`desktop/src/portal/mod.rs`), which GlobalShortcuts needs.
-- `cclinux toggle|talk|stop`: send one line over IPC to the running daemon.
+- `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`). One per session:
+  it holds `cclinux.lock` there for its life and removes the socket on exit only if it is still its own
+  (`app/src/instance.rs`); a second start sends `show` and exits. Before any portal call it registers as
+  `dev.cclinux.Assistant` (`desktop/src/portal/mod.rs`), which GlobalShortcuts needs, and it owns that bus
+  name (`desktop/src/shell/presence.rs`): the overlay clears the pill when the name goes.
+- `cclinux toggle|talk|stop|quit`: send one line over IPC to the running daemon.
 - `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon. It learns too.
   `ask --background` builds the back desk and runs `cc_assistant::background::ask` (one task, report written).
 - `cclinux memory` / `cclinux schedule`: read and change the data files directly; a running daemon notices.

@@ -15,9 +15,11 @@ use pw::spa::pod::{Pod, Value, object, property, serialize::PodSerializer};
 use pw::spa::utils::{Fraction, Rectangle, SpaTypes};
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use super::fresh::{Pick, ended_error, pick, stream_ended};
 
 /// Copy a frame at least this often even when nobody asked, so a first screenshot
 /// after a quiet period is never older than this.
@@ -30,6 +32,9 @@ struct Shared {
     /// Bumped by `grab` to ask every stream for a fresh copy.
     wanted: AtomicU64,
     seq: AtomicU64,
+    /// GNOME ended the stream or the session (seen after the screen locked): the
+    /// frames held are stale, often black, and no new ones will come.
+    ended: AtomicBool,
 }
 
 /// Which PipeWire daemon to read from.
@@ -225,6 +230,10 @@ fn run(
             })
             .state_changed(|_, state, old, new| {
                 tracing::debug!("screen cast node {}: {old:?} -> {new:?}", state.node);
+                if stream_ended(&old, &new) {
+                    tracing::info!("screen cast node {}: stream ended ({new:?})", state.node);
+                    state.shared.ended.store(true, Ordering::SeqCst);
+                }
             })
             .process(|stream, state| state.on_frame(stream))
             .register()?;
@@ -289,6 +298,18 @@ impl ScreenCapture {
         })
     }
 
+    /// Marks this capture ended when called (the portal session was closed);
+    /// it can outlive the capture.
+    pub fn ender(&self) -> impl Fn() + Send + Sync + 'static {
+        let shared = self.shared.clone();
+        move || shared.ended.store(true, Ordering::SeqCst)
+    }
+
+    /// Whether GNOME ended the stream or session; such a capture is replaced.
+    pub fn is_ended(&self) -> bool {
+        self.shared.ended.load(Ordering::SeqCst)
+    }
+
     /// Fresh frames for every node, in the order given at start. Waits briefly for
     /// new frames; GNOME only sends one when the screen changes, so a still screen
     /// returns the last frame.
@@ -304,13 +325,16 @@ impl ScreenCapture {
         loop {
             {
                 let frames = self.shared.frames.lock().unwrap();
-                let all = self.nodes.iter().all(|n| frames.contains_key(n));
-                let fresh = self
-                    .nodes
-                    .iter()
-                    .all(|n| frames.get(n).is_some_and(|(seq, _)| *seq > before));
-                if all && (fresh || Instant::now() >= fresh_by) {
-                    return Ok(self.nodes.iter().map(|n| frames[n].1.clone()).collect());
+                match pick(
+                    &frames,
+                    &self.nodes,
+                    before,
+                    Instant::now() >= fresh_by,
+                    self.is_ended(),
+                ) {
+                    Pick::Ready(f) => return Ok(f),
+                    Pick::Ended => return Err(ended_error()),
+                    Pick::Wait => {}
                 }
             }
             if Instant::now() >= give_up {

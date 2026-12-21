@@ -7,6 +7,7 @@
 //! high-risk step needs "yes, pay it", asked once), "show me" and "stop the
 //! background task".
 
+use super::retry::Taken;
 use crate::UiCommand;
 use crate::approve::{Reply, background_reply};
 use crate::background::{Hub, Intercepted};
@@ -22,6 +23,13 @@ use tokio::sync::mpsc;
 const WAITING_FOR_ANSWER: &str =
     "I'm waiting for your answer to my question first. Say yes or no, or press Stop.";
 
+/// The stronger-model retry offer and where a yes goes. Weak: the coordinator
+/// holds this interceptor.
+pub(super) struct Retries {
+    pub offer: Arc<super::retry::Offer>,
+    pub coordinator: std::sync::Weak<cc_core::workers::Coordinator>,
+}
+
 /// The coordinator's interceptor: true when `text` was answered here (as a
 /// command sent on `cmds`) and must not start a turn.
 pub(super) fn interceptor(
@@ -30,6 +38,7 @@ pub(super) fn interceptor(
     cmds: mpsc::UnboundedSender<UiCommand>,
     confirm: Arc<UiConfirmer>,
     voice: Arc<Voice>,
+    retries: Retries,
 ) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
     let weak = hub.map(Arc::downgrade);
     let floor = voice.floor();
@@ -54,6 +63,24 @@ pub(super) fn interceptor(
                 voice.notice(WAITING_FOR_ANSWER);
             }
             return true;
+        }
+        // A yes or no to "try again with a stronger model?". After the spoken
+        // question above, which must never lose its answer to this.
+        match retries.offer.take(text) {
+            Some(Taken::Retry(request)) => {
+                if let Some(c) = retries.coordinator.upgrade() {
+                    tracing::info!("retrying the last request on the stronger model");
+                    c.submit_strong(&request);
+                }
+                return true;
+            }
+            Some(Taken::Declined) => {
+                if let Some(voice) = voice.upgrade() {
+                    tokio::spawn(async move { voice.speak("Okay.").await });
+                }
+                return true;
+            }
+            None => {}
         }
         // "Snooze" / "done" answers the reminder just heard.
         if let Some(r) = reminders.as_ref().and_then(|r| r.upgrade())

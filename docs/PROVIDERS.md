@@ -50,6 +50,12 @@ Override with `live_model` and `live_voice`. Claude has no speech-to-speech API,
   it, so OpenAI caches it by itself (prompts over 1,024 tokens). Anthropic needs `cache_control`, which is not sent yet.
 - Error bodies are shortened and `key=` query values are redacted before logging.
 
+## Retry on a stronger model (`[model] escalate_model`)
+When a request runs out of steps the assistant offers to try once more on a stronger model, thinking harder
+(effort `high`). Empty means `ProviderKind::default_strong_model` (`config/model.rs`): Anthropic's Opus; for
+OpenAI and Gemini none is listed yet, so the retry uses the same model at effort `high`. Name a model to use it,
+or `"off"` to turn the offer off.
+
 ## Speed (`[model] effort`, `priority`)
 `core/src/config/tuning.rs`; each provider maps them in its `request.rs` (`apply_tuning`):
 

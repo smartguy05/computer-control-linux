@@ -41,6 +41,15 @@ impl Default for VadConfig {
 /// speech: a TV or people across the room must not keep the recording open.
 const BACKGROUND: f32 = 0.3;
 
+/// The noise floor a detector starts from (half the default `min_rms`).
+const INITIAL_NOISE: f32 = 0.006;
+
+/// While talking, a frame moves the level by at most this many times the level.
+const PEAK: f32 = 2.0;
+
+/// How fast audible speech under the bar pulls the level down, per frame.
+const SETTLE: f32 = 0.008;
+
 /// What a frame changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VadEvent {
@@ -56,7 +65,8 @@ pub struct Vad {
     cfg: VadConfig,
     noise: f32,
     speaking: bool,
-    /// How loud this speaker is (average of their loud frames in this utterance).
+    /// How loud this speaker is: the mean of the first frames, then a slow average
+    /// of their speech in this utterance (peaks capped, quieter speech settles it).
     level: f32,
     speech_ms: u32,
     silence_ms: u32,
@@ -67,13 +77,21 @@ impl Vad {
     pub fn new(cfg: VadConfig) -> Self {
         Self {
             cfg,
-            noise: cfg.min_rms / 2.0,
+            // Not from a raised `min_rms` (a continuation must be as loud as the
+            // user): speech must also be `ratio` times the noise, and a floor
+            // from it would ask for far more than `min_rms`.
+            noise: (cfg.min_rms / 2.0).min(INITIAL_NOISE),
             speaking: false,
             level: 0.0,
             speech_ms: 0,
             silence_ms: 0,
             total_ms: 0,
         }
+    }
+
+    /// The speaker's level and the noise floor (RMS, 0..1), for logs.
+    pub fn levels(&self) -> (f32, f32) {
+        (self.level, self.noise)
     }
 
     pub fn is_speaking(&self) -> bool {
@@ -94,6 +112,22 @@ impl Vad {
     }
 
     /// RMS of a PCM16 frame in 0..1.
+    /// The median level of the audible frames of `samples`: how loud the speaker
+    /// usually is, which a few loud syllables do not move much.
+    pub fn typical_level(samples: &[i16], sample_rate: u32, floor: f32) -> f32 {
+        let frame = (sample_rate as usize / 50).max(1);
+        let mut rms: Vec<f32> = samples
+            .chunks(frame)
+            .map(Self::rms)
+            .filter(|r| *r > floor)
+            .collect();
+        if rms.is_empty() {
+            return 0.0;
+        }
+        rms.sort_by(f32::total_cmp);
+        rms[rms.len() / 2]
+    }
+
     pub fn rms(frame: &[i16]) -> f32 {
         if frame.is_empty() {
             return 0.0;
@@ -112,11 +146,18 @@ impl Vad {
         let loud = audible && (!self.speaking || rms > self.level * BACKGROUND);
         if loud {
             self.level = if self.speaking {
-                self.level * 0.95 + rms * 0.05
+                // A cough or a hard consonant must not lift the bar for the rest.
+                self.level * 0.95 + rms.min(self.level * PEAK) * 0.05
             } else {
-                // Before the start: the loudest of the first frames.
-                self.level.max(rms)
+                // Before the start: the mean of the first frames, not their peak.
+                let n = (self.speech_ms / ms.max(1)) as f32;
+                (self.level * n + rms) / (n + 1.0)
             };
+        } else if audible && self.speaking {
+            // Speech quieter than the bar: the user may have dropped their voice.
+            // Ease the level down slowly, slow enough that a TV at a sixth of it
+            // still ends the recording.
+            self.level += (rms - self.level) * SETTLE;
         }
         if !audible {
             // Track the noise floor only on quiet frames.
@@ -280,6 +321,55 @@ mod tests {
         assert!(started);
     }
 
+    /// Whether `ms` of speech at `amp` after `lead_ms` at `peak` is one utterance.
+    fn kept_after(peak: f32, lead_ms: u32, amp: f32, ms: u32, long_silence_ms: u32) -> bool {
+        let mut vad = Vad::new(VadConfig {
+            long_silence_ms,
+            ..Default::default()
+        });
+        for _ in 0..lead_ms / 20 {
+            vad.push(&tone(20, peak));
+        }
+        (0..ms / 20).all(|_| vad.push(&tone(20, amp)) != VadEvent::SpeechEnd)
+    }
+
+    #[test]
+    fn a_loud_start_does_not_cut_off_normal_speech() {
+        // Regression (2026-12-21): the level was the peak of the first frames and
+        // only ratcheted up, so after a loud word, speech at a third of it was
+        // taken for a pause and the user was cut off within about a second.
+        assert!(kept_after(0.9, 300, 0.25, 4000, 0));
+        assert!(kept_after(0.9, 300, 0.25, 4000, 1600));
+        assert!(kept_after(0.9, 3000, 0.25, 4000, 1600));
+    }
+
+    #[test]
+    fn one_loud_frame_at_the_start_does_not_set_the_level() {
+        let mut vad = Vad::new(VadConfig::default());
+        vad.push(&tone(20, 0.9));
+        vad.push(&tone(20, 0.9));
+        for _ in 0..8 {
+            vad.push(&tone(20, 0.3));
+        }
+        assert!(vad.is_speaking());
+        assert!((0..200).all(|_| vad.push(&tone(20, 0.15)) != VadEvent::SpeechEnd));
+    }
+
+    #[test]
+    fn a_tv_still_ends_a_long_request() {
+        // Two seconds and more of talking allows a longer pause, but a TV at a
+        // sixth of the speaker's level must still end the recording.
+        let mut vad = Vad::new(VadConfig {
+            long_silence_ms: 1600,
+            ..Default::default()
+        });
+        for _ in 0..150 {
+            vad.push(&tone(20, 0.3));
+        }
+        let ended = (0..150).any(|_| vad.push(&tone(20, 0.05)) == VadEvent::SpeechEnd);
+        assert!(ended);
+    }
+
     #[test]
     fn speech_level_is_that_of_the_loud_part() {
         let mut clip = tone(1000, 0.3);
@@ -287,6 +377,28 @@ mod tests {
         let level = Vad::speech_level(&clip, 16_000);
         assert!((0.18..0.24).contains(&level), "{level}");
         assert_eq!(Vad::speech_level(&[], 16_000), 0.0);
+    }
+
+    #[test]
+    fn typical_level_is_the_median_of_the_speech() {
+        let mut clip = tone(200, 0.9);
+        clip.extend(tone(2000, 0.2));
+        clip.extend(tone(2000, 0.0));
+        let level = Vad::typical_level(&clip, 16_000, 0.012);
+        assert!((0.12..0.16).contains(&level), "{level}");
+        assert_eq!(Vad::typical_level(&[], 16_000, 0.012), 0.0);
+    }
+
+    #[test]
+    fn a_raised_floor_does_not_raise_the_noise_bar() {
+        // A continuation must be at least `min_rms`; it must not also have to be
+        // three times half of it.
+        let mut vad = Vad::new(VadConfig {
+            min_rms: 0.1,
+            ..Default::default()
+        });
+        let started = (0..20).any(|_| vad.push(&tone(20, 0.16)) == VadEvent::SpeechStart);
+        assert!(started);
     }
 
     #[test]

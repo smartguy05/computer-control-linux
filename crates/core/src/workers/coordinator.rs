@@ -4,6 +4,7 @@
 use super::{BACKGROUND_BASE, MAX_WORKERS, Route, SCHEDULED_BASE, route};
 use crate::event::{AgentEvent, WorkerId};
 use crate::session::{Agent, CancelFlag};
+use crate::traits::ChatModel;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -18,6 +19,8 @@ pub type Interceptor = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 struct Queued {
     generation: u64,
     request: String,
+    /// Run on the stronger model (a retry the user said yes to).
+    strong: bool,
 }
 
 /// Owns the assistants. Must be created inside a Tokio runtime.
@@ -32,6 +35,8 @@ pub struct Coordinator {
     next_id: AtomicUsize,
     background: Option<Background>,
     intercept: Mutex<Option<Interceptor>>,
+    /// The model for a retry the user asked for ([`Coordinator::submit_strong`]).
+    strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>>,
 }
 
 /// The back desk's queue. Tasks run one at a time, each on a fresh agent.
@@ -118,13 +123,34 @@ impl Coordinator {
         let generation = Arc::new(AtomicU64::new(0));
         let mut agent = factory();
         let (cancel, gen_now, ev) = (primary_cancel.clone(), generation.clone(), events.clone());
+        let strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>> = Arc::default();
+        let (strong_model, requeue) = (strong.clone(), tx.clone());
         tokio::spawn(async move {
             while let Some(item) = rx.recv().await {
                 if item.generation != gen_now.load(Ordering::SeqCst) {
                     continue;
                 }
                 cancel.reset();
+                // A retry on the stronger model keeps this assistant's history.
+                let swap = item
+                    .strong
+                    .then(|| strong_model.lock().unwrap().clone())
+                    .flatten();
+                let normal = swap.map(|m| std::mem::replace(&mut agent.model, m));
+                cancel.start_running();
                 let _ = agent.run_turn(0, &item.request, &ev, &cancel).await;
+                let unread = cancel.finish_running();
+                if let Some(m) = normal {
+                    agent.model = m;
+                }
+                // Said as the turn ended: it becomes the next request.
+                if !unread.is_empty() && item.generation == gen_now.load(Ordering::SeqCst) {
+                    let _ = requeue.send(Queued {
+                        generation: item.generation,
+                        request: unread.join(" "),
+                        strong: false,
+                    });
+                }
             }
         });
         Self {
@@ -137,6 +163,7 @@ impl Coordinator {
             next_id: AtomicUsize::new(1),
             background,
             intercept: Mutex::new(None),
+            strong,
         }
     }
 
@@ -178,15 +205,48 @@ impl Coordinator {
             {
                 self.spawn_extra(body)
             }
+            Route::Primary(body) if self.primary_cancel.is_running() => {
+                // While the assistant works, what the user says steers it ("no, the
+                // other site"); a stop word stops it.
+                if crate::session::interpret(&body, crate::action::risk::Risk::Normal)
+                    == crate::session::Answer::Stop
+                {
+                    self.primary_cancel.cancel();
+                } else if !self.primary_cancel.note_if_running(body.clone()) {
+                    self.queue_primary(body, false);
+                }
+                0
+            }
             Route::Background(body) | Route::Primary(body) => {
-                let generation = self.generation.load(Ordering::SeqCst);
-                let _ = self.primary.send(Queued {
-                    generation,
-                    request: body,
-                });
+                self.queue_primary(body, false);
                 0
             }
         }
+    }
+
+    fn queue_primary(&self, request: String, strong: bool) {
+        let generation = self.generation.load(Ordering::SeqCst);
+        let _ = self.primary.send(Queued {
+            generation,
+            request,
+            strong,
+        });
+    }
+
+    /// The model a retry runs on ([`submit_strong`](Self::submit_strong)).
+    pub fn set_strong_model(&self, model: Arc<dyn ChatModel>) {
+        *self.strong.lock().unwrap() = Some(model);
+    }
+
+    /// Whether a stronger model is set for retries.
+    pub fn has_strong_model(&self) -> bool {
+        self.strong.lock().unwrap().is_some()
+    }
+
+    /// Queue `request` once on the primary assistant with the stronger model (on
+    /// the usual one when none is set). Skips the interceptor and the routing.
+    pub fn submit_strong(&self, request: &str) {
+        self.queue_primary(request.to_string(), true);
     }
 
     /// Queue a scheduled task on the back desk. `None` without one.
@@ -261,6 +321,7 @@ impl Coordinator {
     pub fn cancel_all(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
+        self.primary_cancel.take_notes();
         for (_, flag) in self.extras.lock().unwrap().iter() {
             flag.cancel();
         }

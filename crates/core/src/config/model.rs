@@ -55,6 +55,15 @@ impl ProviderKind {
         }
     }
 
+    /// A stronger model to retry a request with after it ran out of steps, if the
+    /// provider has one; otherwise the retry uses the same model, thinking harder.
+    pub fn default_strong_model(self) -> Option<&'static str> {
+        match self {
+            Self::Anthropic => Some("claude-opus-5-5"),
+            Self::OpenAi | Self::Gemini | Self::Demo => None,
+        }
+    }
+
     /// The default model for making pictures, for providers that can.
     pub fn default_image_model(self) -> Option<&'static str> {
         match self {
@@ -79,6 +88,10 @@ pub struct ModelConfig {
     pub effort: super::Effort,
     /// Pay for faster processing (OpenAI priority, Anthropic fast mode).
     pub priority: bool,
+    /// The model offered for a retry after a request ran out of steps. Empty means
+    /// [`ProviderKind::default_strong_model`] (else the same model); "off" turns
+    /// the offer off.
+    pub escalate_model: String,
 }
 
 impl Default for ModelConfig {
@@ -90,6 +103,7 @@ impl Default for ModelConfig {
             max_tokens: 1024,
             effort: super::Effort::Default,
             priority: false,
+            escalate_model: String::new(),
         }
     }
 }
@@ -101,6 +115,23 @@ impl ModelConfig {
             effort: self.effort,
             priority: self.priority,
         }
+    }
+
+    /// The settings for a retry on a stronger model: the escalation model (if
+    /// any) thinking hard. `None` when the offer is off or for the demo model.
+    pub fn escalation(&self) -> Option<ModelConfig> {
+        let choice = self.escalate_model.trim();
+        if choice.eq_ignore_ascii_case("off") || self.provider == ProviderKind::Demo {
+            return None;
+        }
+        let mut strong = self.clone();
+        if !choice.is_empty() {
+            strong.model = choice.to_string();
+        } else if let Some(id) = self.provider.default_strong_model() {
+            strong.model = id.to_string();
+        }
+        strong.effort = super::Effort::High;
+        Some(strong)
     }
 
     /// The model id to use.
@@ -317,4 +348,42 @@ pub struct Config {
     pub schedule: ScheduleConfig,
     pub image: super::ImageConfig,
     pub privacy: super::PrivacyConfig,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn openai() -> ModelConfig {
+        ModelConfig {
+            provider: ProviderKind::OpenAi,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_retry_thinks_harder_on_the_strong_model() {
+        let strong = ModelConfig {
+            provider: ProviderKind::Anthropic,
+            ..Default::default()
+        }
+        .escalation()
+        .unwrap();
+        assert_eq!(strong.model_id(), "claude-opus-5-5");
+        assert_eq!(strong.effort, super::super::Effort::High);
+        // No bigger model known: the same one, thinking harder.
+        let same = openai().escalation().unwrap();
+        assert_eq!(same.model_id(), ProviderKind::OpenAi.default_model());
+        assert_eq!(same.effort, super::super::Effort::High);
+    }
+
+    #[test]
+    fn the_retry_model_can_be_chosen_or_turned_off() {
+        let mut c = openai();
+        c.escalate_model = "my-big-model".into();
+        assert_eq!(c.escalation().unwrap().model_id(), "my-big-model");
+        c.escalate_model = "off".into();
+        assert!(c.escalation().is_none());
+        assert!(ModelConfig::default().escalation().is_none(), "demo");
+    }
 }

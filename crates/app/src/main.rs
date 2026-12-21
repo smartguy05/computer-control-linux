@@ -6,6 +6,7 @@ mod cli;
 mod daemon;
 mod doctor;
 mod host;
+mod instance;
 mod ipc;
 mod notify;
 mod overlay;

@@ -10,6 +10,7 @@ mod history;
 mod input;
 pub mod live;
 pub mod question;
+mod recovery;
 mod timing;
 mod toolbox;
 mod turn;

@@ -162,8 +162,20 @@ impl WaylandDesktop {
     }
 
     /// Screenshot from the screen-cast streams: no flash, no shutter sound. Connects
-    /// the remote-desktop session if needed (silent once approved).
+    /// the remote-desktop session if needed (silent once approved). A session GNOME
+    /// ended (after a screen lock) is replaced once, with the saved token.
     async fn cast_screenshot(&self, monitor: Option<usize>) -> Result<Screenshot> {
+        match self.cast_once(monitor).await {
+            Err(e) if crate::capture::is_ended_error(&e) => {
+                tracing::info!("screen cast ended; reconnecting the remote desktop session");
+                *self.input.lock().await = None;
+                self.cast_once(monitor).await
+            }
+            other => other,
+        }
+    }
+
+    async fn cast_once(&self, monitor: Option<usize>) -> Result<Screenshot> {
         // Only a failed connection drops the session; a capture hiccup must not
         // end remote input as well.
         let s = match self.input().await {
@@ -174,6 +186,9 @@ impl WaylandDesktop {
             .capture
             .as_ref()
             .ok_or_else(|| cc_core::CoreError::Desktop("no screen-cast stream".into()))?;
+        if capture.is_ended() {
+            return Err(crate::capture::ended_error());
+        }
         // Hidden apps: the window list is read before and after the frame, and both
         // are blurred, since a window may move in between. If it did, look once more.
         let mut hidden = Vec::new();

@@ -1,6 +1,7 @@
 //! A Unix socket so `cclinux toggle|talk|stop` (e.g. from a GNOME custom shortcut)
 //! can reach the running assistant. Protocol: one command per line.
 
+use crate::instance::OwnSocket;
 use cc_ui::UiCommand;
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -42,13 +43,18 @@ pub fn second_start(hidden: bool) -> Option<&'static str> {
 }
 
 /// Listen for clients; returns an error if another instance owns the socket.
-pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<()> {
+/// The caller holds the instance lock, so a socket that still answers belongs to
+/// a copy that takes no lock (a build from before it had one).
+pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<OwnSocket> {
     let path = socket_path();
     if UnixStream::connect(&path).await.is_ok() {
-        anyhow::bail!("cclinux is already running (use `cclinux toggle`)");
+        anyhow::bail!(
+            "an older cclinux is still running; quit it first (`cclinux quit` or its tray menu)"
+        );
     }
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
+    let own = OwnSocket::bound(&path)?;
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let tx = requests.clone();
@@ -68,7 +74,7 @@ pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<()> {
             });
         }
     });
-    Ok(())
+    Ok(own)
 }
 
 /// Client side.
