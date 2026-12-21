@@ -24,6 +24,11 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
 - `privacy/`: hidden ("sensitive") apps. `Policy` (what is marked, what is allowed for a request or a
   time), `regions` (the shell's window list → the areas to blur and keep input out of), `named_in`.
   See `docs/PRIVACY.md`.
+- `report/`: problem reports, the pure half (`docs/REPORTS.md`): `trouble` (`Detector`: when to offer,
+  with a fake clock in tests; `reason.rs`: `Trouble`, `Reason`), `phrases` (direct requests, complaints,
+  repeats), `build` + `scrub` (the redacted report: secrets, hidden apps, size), `duplicate`, `deliver`,
+  `outbox` (private queue and the day's count), `marker` (did the last run crash). `traits/issues.rs`:
+  `IssueTracker`, `SendFailure` (in `CoreError::Tracker`); `testing::MockTracker`. `config/report.rs`: `[report]`.
 - `schedule/`: `Schedule` (saved jobs), `Repeat::next_after`, times in words. Takes the time as an argument.
 - `store_file.rs`: `StoreFile`, small data files that are locked, replaced in one step and safe to edit by hand.
   Modes 0600/0700 on unix only; the lock is std's `File::lock`, so it works on Windows too.

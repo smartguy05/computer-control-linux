@@ -9,6 +9,10 @@ Implements `ChatModel` and `RealtimeModel` from cc-core.
   and output tokens of each call).
 - `image.rs`: the `generate_image` tool (OpenAI or Gemini). `openai/search.rs`: the `web_search` tool. `realtime/openai/tts.rs`: the natural reply voice.
 - `catalog.rs`: vision support guessed from the model name.
+- `github/`: `GitHub`, cc-core's `IssueTracker` for problem reports over the REST API (issues, labels,
+  comments, and screenshots committed to a separate files repository with the Contents API). The token
+  goes only in `Authorization` and is taken out of every error; statuses become `SendFailure`s
+  (`request.rs`). `tests/github.rs` uses wiremock only.
 - Each provider folder has `request.rs` (build JSON), `response.rs` (parse) and `mod.rs` (the trait impl).
 
 Test: `cargo test -p cc-providers`. `tests/http_providers.rs` uses wiremock, and the realtime event

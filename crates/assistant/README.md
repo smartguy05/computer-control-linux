@@ -13,8 +13,12 @@ that way (manifests, followed through the workspace crates, and source).
 - `BackHost`: the back desk as `Arc<dyn cc_core::traits::BackDesk>` (the agent's desktop and tools),
   `Arc<dyn BackDeskLife>` (reap leftovers, idle watch, stop) and `Arc<dyn PeekSource>` (raw frames out,
   pixel input in, for the peek window).
-- `Secrets` (`secrets.rs`): a key by provider. Never log a key or put it in an error. `NoSecrets` for
+- `Secrets` (`secrets.rs`): a key by provider, and `named(name)` for other secrets (`"github"`: the
+  problem reports' token; `None` by default). Never log a key or put it in an error. `NoSecrets` for
   the demo and tests.
+- On `Parts`, for problem reports: `about` (`report::About`: the binary's version and log file),
+  `crashed` (the last run panicked) and `reports` (`report::ReportHost`: a tracker and outbox folder;
+  tests put a `MockTracker` there, otherwise GitHub is built from `[report]` and the token).
 - `OverlaySink` and `OverlayCaps` (`overlay/sink.rs`): one method per overlay operation, and what the
   connected overlay can show (cards, marks, the hidden-apps menu). `overlay::forward` drives it.
 - `Notifier` (`host.rs`): notifications with buttons, for hand-offs and reminders when the overlay has
@@ -34,6 +38,12 @@ and learner, voice, UI), `commands.rs` (the command loop and the talk key). `bac
 background task in the terminal (`<app> ask --background`).
 
 ## Modules
+- `report/`: problem reports, the half with a voice (`docs/REPORTS.md`). `reporter.rs` (`Reporter`:
+  turns and signals into `cc_core::report::Detector`, the offer, the flow), `consent.rs` (aloud through
+  `approve::converse` with any voice, whatever `approve_by`; else a card with Send / Don't send, or a
+  notification; only a clear yes or Send sends), `ask.rs` (`offer_question`, `picture_question`,
+  `agree`, the lines), `send.rs` (deliver now or queue), `facts.rs` (the report's facts, hidden app
+  names, the log tail), `preview.rs` (`<app> report --dry-run`). Built only when `report.enabled`.
 - `messages.rs`: `UiEvent`, `UiCommand`, `VoiceState`, `ConfirmId` (cc-ui re-exports them).
 - `peek/`: the peek types (cc-ui re-exports them), `PeekSource` and `stream` (frames at about 5 fps,
   take-over pauses the background task).

@@ -33,10 +33,13 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
+  report/           problem reports, pure: trouble (detector), phrases, build (redacted report), duplicate,
+                    deliver, outbox (private queue), marker (crash on the last run); traits/issues.rs: IssueTracker
   store_file.rs     locked, atomic, hand-editable data files
   testing/          MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test;
                     platform.rs: MockLauncher, MockBackDesk, MockFileIndex (call logs LaunchCall, BackCall)
-crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket)
+crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket),
+                                github/ (IssueTracker: issues, labels, comments, screenshots in a files repo)
 crates/capture    cc-capture    platform-neutral screen/input helpers shared by the desktop crates: geometry (fit, crop, JPEG),
                                 layout (monitors, fractions), frame (compose monitors), redact (hidden-app blur),
                                 entry (type or paste). Pure: cc-core + image + resvg only
@@ -62,13 +65,14 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn},
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate, confirm/ (UiConfirmer, Card), privacy (pill menu),
-                                approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor).
+                                approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
+                                report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray.
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
 crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
                                 back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
-                                wakeword, ipc, secrets (KeyStore), doctor
+                                wakeword, ipc, secrets (KeyStore, named `github`), doctor, cli/ (report: `report [--dry-run]`)
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
                                         arrows and labels (annotations.js), floating pictures (image_card.js),
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
@@ -151,6 +155,15 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   screenshot). **Never give the model a way to show a hidden app**: only `Confirmer::reveal` (a card)
   and the pill menu (`assistant/src/privacy.rs`) do. Anything new that shows the screen or window titles to a
   model must go through `Desktop`. See `docs/PRIVACY.md`.
+- **Problem reports** (`[report]`, off by default; `docs/REPORTS.md`): `cc_core::report::trouble::Detector`
+  (pure, `now` passed in) is told finished turns, the retry offer's end, the user's own words, "didn't
+  catch that" and a crash on the last run; it offers only after trouble, never during another question,
+  a reminder or the open retry offer (the retry goes first), with a cool-down and a daily cap.
+  `cc_assistant::report::Reporter` asks aloud through `approve::converse` (only a clear yes sends,
+  whatever `approve_by` says) or on a card, asks again for a screenshot, builds the redacted report
+  (`report::build`) and files it through `IssueTracker` (`cc_providers::github`), else queues it
+  (`report::outbox`). **The model can never cause, word or answer a report**: no tool, and only submitted
+  user text reaches `Reporter::intercept`. Tests: `assistant/tests/session_report.rs`, `providers/tests/github.rs`.
 - **Schedule**: the `schedule` tool writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
@@ -166,6 +179,7 @@ cargo run -p cclinux -- ask --background "find X"                       # one ba
 cargo run -p cclinux -- say --engine openai --voice cedar "hello"   # try the reply voice
 cargo test --release -p cc-embed -- --ignored --nocapture           # memory search quality (needs the model)
 cargo run -p cclinux -- memory list                                 # what is remembered; also `schedule list`
+cargo run -p cclinux -- report --dry-run "test"                     # the problem report as it would be sent
 cargo run -p cclinux -- wakeword setup --phrase "juniper"          # record a wake word (needs a mic)
 scripts/install-extension.sh         # pack + install the overlay; GNOME loads it after log out/in
 ```
@@ -186,12 +200,13 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   safe wrappers, a `// SAFETY:` comment on every block). `crates/audio/tests/unsafe_scope.rs` enforces
   that; keep cc-audio's clippy lints in step with `[workspace.lints]`.
 - **Secrets**: API keys come only from env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-  `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Shared code asks a `cc_assistant::Secrets` (cclinux:
+  `GEMINI_API_KEY`) or the keyring (`cclinux key set`). Named secrets (the `github` token for problem
+  reports) come from `Secrets::named`: `CCLINUX_GITHUB_TOKEN` (`AppId::secret_var`) or `cclinux key set github`. Shared code asks a `cc_assistant::Secrets` (cclinux:
   `secrets::KeyStore`). Never put them in config, logs, errors or tests.
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
   `approve_by=card`, `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
-  `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`. Only a user's own config turns them on.
+  `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`, `report.enabled=false`. Only a user's own config turns them on.
   The model never types passwords (prompt rule), typed card numbers are refused (`session/input.rs`), and window
   titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`

@@ -330,6 +330,39 @@ captured while an app is marked. The model cannot change the policy. Details and
   to a hidden transcript behind a temporary button, which expands it in the pill and hides itself 30 s
   after things go quiet. The GTK history window keeps the full conversation.
 
+## Problem reports
+
+Off by default (`[report] enabled = false`); setup in [REPORTS.md](REPORTS.md), contents in
+[PRIVACY.md](PRIVACY.md#problem-reports). The pure half is `cc_core::report`, the voice half
+`cc_assistant::report`, the GitHub backend `cc_providers::github` behind `cc_core::traits::IssueTracker`.
+
+```
+AgentEvents ──► Reporter::on_event (TurnLog + the turn's error) ──┐
+submits ──► interceptor ──► Reporter::intercept ──────────────────┤ Signal
+retry offer declined, "I didn't catch that", last run crashed ────┘   │
+                                                                      ▼
+                    report::trouble::Detector (pure, fake clock in tests) ─ Moment (asking, reminder,
+                                                                      │     retry open, reports today)
+                                                    Offer {reason, evidence}, or "report a problem"
+                                                                      ▼
+   Consent: aloud through approve::converse (interpret_for, Risk::Normal; only Run is a yes)
+            or a card / notification (only Send) ──► second question for a picture (files_repo set)
+                                                                      ▼
+   report::build (redaction, hidden apps out, 60,000 chars) ──► report::deliver ──► IssueTracker
+        (attach picture → find open duplicate by labels → comment, else file)          │
+                                       Busy / Unreachable ──► report::outbox (private, retried)
+```
+- The order with the stronger-model retry: the detector waits while the retry offer is open
+  (`Moment::retry_open`); a declined retry (`Taken::Declined`) or a failed retried turn
+  (`RetryEnd::Failed`, the prompt carries `retry::RETRY_NOTE`) may then lead to an offer.
+- A user's Stop is a cancelled turn, never a failure (`Trouble::of`). A background task that ended in
+  an error counts as a failed hand-off.
+- Only the user's submitted words reach `Reporter::intercept` (the coordinator's interceptor); a
+  model's reply, `say` and tool output never do. There is no tool for reports.
+- `crates/app` writes the run marker (`report::marker`, only with reports on) and installs a panic
+  hook that marks it `panicked`; `Parts::crashed` tells the session. `cclinux report [--dry-run]`
+  builds the same report without the voice.
+
 ## Process entry points
 - `cclinux run`: daemon (panel, tray, hotkeys, IPC at `$XDG_RUNTIME_DIR/cclinux.sock`). One per session:
   it holds `cclinux.lock` there for its life and removes the socket on exit only if it is still its own
@@ -341,6 +374,8 @@ captured while an app is marked. The model cannot change the policy. Details and
   `ask --background` builds the back desk and runs `cc_assistant::background::ask` (one task, report written).
 - `cclinux memory` / `cclinux schedule`: read and change the data files directly; a running daemon notices.
 - `cclinux doctor`: environment checks.
+- `cclinux report [--dry-run] "<what happened>"`: build (and print, or send) a problem report for the
+  helper to check the `[report]` setup.
 
 ## Files on disk
 `cclinux` below is `cc_core::app::name()`; another binary gets its own folders.
@@ -348,7 +383,9 @@ captured while an app is marked. The model cannot change the policy. Details and
 | Path | What |
 |---|---|
 | `~/.config/cclinux/config.toml` | settings (no secrets) |
-| GNOME keyring, service `cclinux` | API keys |
+| GNOME keyring, service `cclinux` | API keys, and the `github` token for problem reports |
+| `~/.local/share/cclinux/reports/` | problem reports waiting to be sent, and the day's count (private) |
+| `~/.local/share/cclinux/run-marker` | with reports on: whether the last run crashed |
 | `~/.local/share/cclinux/remote-desktop.token` | portal restore token (skips the consent dialog) |
 | `~/.local/share/cclinux/models/`, `voices/` | whisper, piper and embedding models |
 | `~/.local/share/cclinux/memory/` | memories, usage, schedule ([MEMORY.md](MEMORY.md)) |

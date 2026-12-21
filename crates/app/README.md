@@ -5,11 +5,15 @@ depends on every other crate. The assistant itself (voice, wiring, background ta
 the schedule, the overlay mapping) is `cc-assistant` (`crates/assistant`); this crate imports it and
 re-exports nothing.
 
-- `cli.rs`: `run | ask | say | toggle | talk | stop | doctor | wakeword | back | memory | schedule | key |
-  config`, plus global `--demo` and `-v`.
+- `cli/`: `run | ask | say | toggle | talk | stop | doctor | wakeword | back | memory | schedule | report |
+  key | config`, plus global `--demo` and `-v` (`mod.rs`); `keys.rs` (`key set|clear|status`, providers and
+  `github`), `stores.rs` (`memory`, `schedule`), `report.rs` (`report [--dry-run] "<what happened>"`, and
+  `about()`: the version and log the session's reports carry).
 - `daemon.rs`: GTK on the main thread and Tokio in the background. Registers the portal app id, connects
   the overlay, starts the IPC socket, the GlobalShortcuts portal (as `cc_assistant::Request`s) and the tray,
-  and spawns `cc_assistant::session::run`, which owns the event fan-out and the command loop.
+  and spawns `cc_assistant::session::run`, which owns the event fan-out and the command loop. With
+  `report.enabled` it writes the run marker (`data_dir()/run-marker`) and a panic hook that marks it,
+  and tells the session whether the last run crashed (`Parts::crashed`).
 - `host.rs`: the platform pieces for `cc_assistant::Parts::new`: the Wayland check and `WaylandDesktop`,
   GNOME's launcher and file index, the keys (`secrets::KeyStore`) and the hidden-apps policy. The desktop
   exists only on Wayland.
@@ -23,7 +27,8 @@ re-exports nothing.
 - `ipc.rs`: Unix socket `$XDG_RUNTIME_DIR/cclinux.sock`, one line per command, parsed into
   `cc_assistant::Request` (re-exported as `ipc::Request`).
 - `secrets.rs`: environment variable, then keyring service `cclinux`; `KeyStore` is the assistant's
-  `Secrets`. `key set` reads the key from stdin.
+  `Secrets` (`named("github")`: `CCLINUX_GITHUB_TOKEN`, then the keyring entry `github`). `key set`
+  reads the key from stdin.
 - `doctor.rs`: environment checks.
 
 Errors here use `anyhow`.

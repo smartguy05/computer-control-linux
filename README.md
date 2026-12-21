@@ -160,6 +160,12 @@ show it for 5 or 30 minutes. This needs the overlay extension: without it, no sc
 any app is marked. Notification banners and the Activities overview are not covered. See
 [docs/PRIVACY.md](docs/PRIVACY.md).
 
+### Problem reports (off by default)
+For someone who cannot describe a bug: when things keep going wrong, the assistant offers aloud to tell
+their helper, and only on a clear yes files an issue in the helper's **private** GitHub repository
+(what was asked, what went wrong, recent log lines, all redacted; a screenshot only after a second yes).
+"Report a problem" or "tell Anthony it's broken" asks at any time. Setup: [docs/REPORTS.md](docs/REPORTS.md).
+
 ### Privacy and cost
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
 transcribed request goes to the model. Each generated picture is a paid request to OpenAI or Gemini
@@ -183,7 +189,8 @@ Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to cre
 - [docs/PROVIDERS.md](docs/PROVIDERS.md): models, endpoints, keys, local servers
 - [docs/MEMORY.md](docs/MEMORY.md): what is remembered, how it is found, and the schedule
 - [docs/WAYLAND.md](docs/WAYLAND.md): portals, permissions, GNOME limits
-- [docs/PRIVACY.md](docs/PRIVACY.md): hidden apps, how they are blurred, and the limits
+- [docs/PRIVACY.md](docs/PRIVACY.md): hidden apps, how they are blurred, and the limits; what a problem report holds
+- [docs/REPORTS.md](docs/REPORTS.md): problem reports, setup for the helper (private repo, token, labels)
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): problems and a manual test checklist
 - [docs/adr/](docs/adr/): design decisions
 - [CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md): guide for AI coding agents

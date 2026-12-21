@@ -7,3 +7,15 @@
 - Tests that only assert "nothing happened" pass against the stubs; each such session test also
   proves the reporter is live afterwards (a real request files an issue), so it is red until wired.
 - Nothing here is tried against the real GitHub API (never, not even by hand in tests).
+- A dropped wiremock `MockServer` goes back to wiremock's pool and keeps listening (404s): to test
+  "no connection", bind a `std::net::TcpListener` on port 0, note the port and drop it.
+- reqwest 0.13 here is built without the `query` feature: query strings are built by hand
+  (`github/request.rs::encode`; labels joined with a raw comma).
+- The Contents API answers 422 ("sha wasn't supplied") when the picture path already exists (a
+  queued report sent again): treated as stored, and the link is built (`blob/HEAD/<path>`).
+- Only the "(Couldn't finish: …)" head of a failure goes in a report; in the session it is rebuilt
+  from the turn's `AgentEvent::Error` message (the agent's history summary is not exposed).
+- A background task that ended in an error is treated as a failed hand-off (the user is told it
+  failed); background turns otherwise never count.
+- `cclinux report --dry-run` must not read the keyring (the CLI test runs with temp XDG folders but
+  the real session bus), so it checks the setup with `has_token = true`.

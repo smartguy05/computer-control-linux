@@ -38,3 +38,19 @@ Phase G, test-first (2026-12-21). The tests define the API; the implementer fill
   are said through the same `Hearing`.
 - **Secrets**: `Secrets::named(name)` defaults to `None`; `AppId::secret_var("github")` →
   `CCLINUX_GITHUB_TOKEN` / `CCWIN_GITHUB_TOKEN`.
+
+## Implementation (2026-12-21)
+
+- Session: `session/mod.rs::reporter` builds `report::Reporter` only when `report.enabled`, with a
+  `Consent` that asks aloud when there is any voice (`Parts::hearing`, or `voice.mode = pipeline`
+  through `VoiceHearing`), else a card (`UiEvent::HandOff`, ids from `report::CARD_BASE = 1 << 39`,
+  answered by `UiCommand::Card` routed in `commands.rs` via `report::owns_card`) plus a notification
+  when the overlay has no cards (dismissed = no; 5 minutes = no).
+- `events.rs` feeds every event to `Reporter::on_event` after the retry offer is made, so
+  `Moment::retry_open` (`retry::Offer::is_open`) holds the report back; `intercept.rs` calls
+  `Reporter::intercept` after the retry offer's answer and before reminders; `Taken::Declined` calls
+  `retry_declined`. A retried turn is recognised by `retry::RETRY_NOTE` in its prompt.
+- Direct requests also respect the daily cap ("I've already told … today").
+- Real tracker: `cc_providers::github::GitHub` with `Secrets::named("github")`; outbox in
+  `config::data_dir()/reports`; flushed 8 s after start and every 15 minutes.
+- crates/app: marker `data_dir()/run-marker`, only with reports on (no behaviour change otherwise).

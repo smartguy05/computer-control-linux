@@ -1,15 +1,15 @@
 # problem-reports: Todos
 
-> Open work for phase G after the red tests (2026-12-21).
+> Open work for phase G (2026-12-21, after the green implementation).
 
-- [ ] Fill every `todo!("problem reports: …")` in cc-core, cc-providers and cc-assistant.
-- [ ] Session wiring: detector fed from `session/events.rs` (turns, hand-offs, retry ends), the
-      interceptor (direct requests, complaints), the not-caught cue and the run marker; the reporter
-      built only when `report.enabled`; flush the outbox at start and periodically.
-- [ ] crates/app: `report [--dry-run] "<what happened>"` (cli.rs is at 395 lines: split first),
-      `key set github` (keyring + `CCLINUX_GITHUB_TOKEN`), `KeyStore::named`, panic hook → marker,
-      `Parts::about` (version, log path).
-- [ ] Docs: PRIVACY.md, new REPORTS.md, ARCHITECTURE.md, CLAUDE.md (safety defaults list:
-      `report.enabled=false`), crate READMEs, packaging/config.example.toml (`[report]`; the
-      example-config test is red until then).
-- [ ] Windows VM: cc-core, cc-assistant, cc-providers tests.
+- [ ] Windows VM: run cc-core, cc-assistant, cc-providers tests there (not done in the implement step).
+- [ ] Try on a real desktop by voice: the offer after two failures, "report a problem", the picture
+      question, the outbox after unplugging the network (never against the real GitHub API in tests;
+      a manual try needs the helper's own private repo and token).
+- [ ] cclinux has no log file (stderr only), so reports say "no log file is known". If a log file is
+      added (or for ccwin), pass it in `About::log`.
+- [ ] With a voice that cannot play or hear (no speaker or mic), `agree` is Unheard = no and no card
+      is shown: a report can then only be asked for with the voice off. Consider falling back to the card.
+- [ ] The reporter's spoken questions do not take the `VoiceConfirmer`'s turn lock; they rely on
+      `Moment::asking` and the floor. An approval that starts while a report question is being asked
+      could overlap (rare: offers come after a turn has ended).

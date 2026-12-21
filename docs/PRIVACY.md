@@ -1,11 +1,16 @@
-# Hidden apps
+# Privacy: hidden apps and problem reports
+
+- [Hidden apps](#hidden-apps)
+- [Problem reports](#problem-reports)
+
+## Hidden apps
 
 Every screenshot goes to your model provider. Mark an app as **hidden** (sensitive) and its windows
 are blurred in what the model sees, labelled "Hidden: <app>", and the assistant cannot click, scroll
 or type in it. Only you can show a hidden app again. The model has no action, tool or phrase for it,
 because it reads pages and documents that could ask it to.
 
-## Marking apps
+### Marking apps
 - **Config**: desktop IDs, with or without `.desktop`, case ignored.
   ```toml
   [privacy]
@@ -19,7 +24,7 @@ because it reads pages and documents that could ask it to.
 
 The list is empty by default, and then nothing changes.
 
-## Showing one for a while
+### Showing one for a while
 - **Card**: when a step lands on a hidden app, or your request names one that is on screen ("reply in
   Signal"), a card asks "Signal is hidden … Show it until the request is done?" **Allow once** lasts
   for that request. You are asked at most once per app per request. In live voice there is no single
@@ -35,7 +40,7 @@ The list is empty by default, and then nothing changes.
   same local microphone stream as the wake word, and transcribed by the local whisper. Nothing is
   kept.
 
-## How it works
+### How it works
 | step | where |
 |---|---|
 | what is hidden, what is allowed | `core/src/privacy/policy.rs` (`Policy`) |
@@ -56,7 +61,7 @@ screenshot is taken at all and input is refused. `cclinux doctor` says which it 
 
 Background tasks run on the back desk, which has no extension: hidden apps are never launched there.
 
-## Limits
+### Limits
 - **Notifications**: a banner from a hidden app ("Sam: see you at 8") is drawn by the shell, not by the
   app's window, and is not blurred. Turn off previews for such apps in Settings › Notifications.
 - **Overview and Alt+Tab** show small live pictures of every window. Not blurred.
@@ -73,3 +78,42 @@ Background tasks run on the back desk, which has no extension: hidden apps are n
   like any typing there.
 - Not yet checked on a real desktop: fractional scaling, and menus or popups of hidden apps
   (`.memories/features/privacy/gotchas.md`).
+
+## Problem reports
+
+Off by default (`[report] enabled = false`). Setup for the helper: [REPORTS.md](REPORTS.md).
+
+**Nothing is sent without a yes.** A report is sent only after the user's clear spoken yes (read with
+the same fail-safe rules as approvals: "no", "stop", an unclear answer, silence, a timeout or no
+microphone all mean *don't send*), the **Send** button on its card when the voice is off, or the
+helper's own `cclinux report` command. The model can never cause, word, attach to or answer a
+report: there is no tool for it, and nothing from a page, a tool or the model's reply reaches the
+decision.
+
+**Where it goes**: an issue in the helper's private GitHub repository (`report.repo`), over HTTPS
+with the token from the keyring or `CCLINUX_GITHUB_TOKEN`. A screenshot, only after a second yes
+each time, is committed to a second private repository (`report.files_repo`) and linked.
+
+**What it contains** (everything passes through the secrets redaction: keys and tokens, card
+numbers, ID numbers are replaced, also inside URLs):
+- the reporter's name and email (from `[report]`), the computer's name, the app and its version,
+  the OS, the time with its time zone;
+- why it was sent, in plain words (e.g. "the same kind of failure happened more than once");
+- the user's own words for the last few requests (at most five), whether each finished, and for a
+  failed one the error ("it used all 20 steps"), not the steps' details;
+- the steps' labels ("click Send", "type the text", "open_app Firefox"); never typed text or
+  coordinates;
+- the provider and model ids and a few settings (voice mode, approvals, whether actions and the
+  screen are on, how many apps are hidden: not which); never keys, the endpoint URL or the email;
+- the last 100 lines of the log file, when there is one (cclinux logs to the terminal only, so the
+  report says no log file is known).
+
+**What it never contains**: names of hidden apps (taken out wherever they appear; a log line that
+mentions one is left out whole), window titles or content of hidden apps, clipboard text, what is
+remembered (memory), file contents, API keys or the GitHub token. A screenshot is taken through the
+same path as the model's (hidden apps blurred), at the moment of the yes, never from the back desk.
+
+**Kept on this computer**: reports that could not be sent yet wait in
+`~/.local/share/cclinux/reports/` (redacted, 0600, with their screenshot) until sent or given up
+after 5 tries; the count of reports sent in the last day; with reports on, a run marker
+(`run-marker`) that tells a crash on the last run apart from a clean exit.
