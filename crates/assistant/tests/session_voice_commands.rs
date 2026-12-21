@@ -170,3 +170,60 @@ async fn no_spoken_adjustment_is_taken_while_a_question_is_open() {
         s.quit().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn say_that_again_while_a_background_step_waits_repeats_its_question() {
+    use cc_core::session::question::background_question;
+    use cc_core::workers::is_background;
+    let (s, sounds) = heard(Setup {
+        replies: vec![common::RISKY, reply("It is sunny."), reply("Sent.")],
+        control: true,
+        back: true,
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit(
+        "in the background, send the message".into(),
+    ));
+    s.until(
+        "the background review",
+        |e| matches!(e, UiEvent::Review { worker, .. } if is_background(*worker)),
+    )
+    .await;
+    let action: cc_core::Action = serde_json::from_str(common::RISKY).unwrap();
+    let question = background_question(&action);
+    // The hand-off's own reply ("working on that in the background") and the
+    // question have both been said: the reply is the last one remembered.
+    eventually("the reply and the question", || {
+        let lines = sounds.lines();
+        lines.iter().any(|l| l.contains("in the background")) && lines.contains(&question)
+    })
+    .await;
+    // A foreground reply after the question: the last reply is not the question.
+    s.send(UiCommand::Submit("what's the weather".into()));
+    finished(&s).await;
+    eventually("the foreground reply", || {
+        said(&sounds, "It is sunny.") == 1
+    })
+    .await;
+    let asked = sounds.lines().len();
+    for words in ["say that again", "pardon"] {
+        let before = sounds.lines().len();
+        s.send(UiCommand::Submit(words.into()));
+        eventually("something said", || sounds.lines().len() > before).await;
+        let last = sounds.lines().last().cloned().unwrap();
+        assert_eq!(
+            last,
+            question,
+            "{words:?} repeats the open question, not a reply: {:?}",
+            sounds.lines()
+        );
+    }
+    assert!(sounds.lines().len() > asked);
+    assert_eq!(s.model.calls(), 2, "no request was made of them");
+    assert_eq!(
+        said(&sounds, "It is sunny."),
+        1,
+        "the reply was not repeated"
+    );
+    s.quit().await;
+}

@@ -6,7 +6,8 @@
 //! (`approve::background_reply`: the same rules as a spoken question, so a
 //! high-risk step needs "yes, pay it", asked once), "show me" and "stop the
 //! background task", and the spoken adjustments ("talk slower", "say that
-//! again", `voice::adjust`), which never fire while a question is open.
+//! again", `voice::adjust`), which never fire while a question is open: not
+//! the floor's, a report's, the retry offer's or a background step's.
 
 use super::retry::Taken;
 use crate::UiCommand;
@@ -66,6 +67,8 @@ pub(super) fn interceptor(
             }
             return true;
         }
+        // The background step that asked aloud, if one waits for its answer.
+        let background = confirm.only_background_step();
         // A yes or no to "try again with a stronger model?". After the spoken
         // question above, which must never lose its answer to this.
         match retries.offer.take(text) {
@@ -96,8 +99,11 @@ pub(super) fn interceptor(
             return true;
         }
         // "Talk slower", "say that again", "shorter answers": after every
-        // spoken question above, answered here without a model call.
-        if let Some(command) = crate::voice::voice_command(text)
+        // spoken question above, answered here without a model call, and
+        // never while a background step waits for its answer (its "say that
+        // again" asks that question again, below).
+        if background.is_none()
+            && let Some(command) = crate::voice::voice_command(text)
             && let Some(voice) = voice.upgrade()
         {
             voice.adjust(command);
@@ -113,7 +119,7 @@ pub(super) fn interceptor(
             return false;
         };
         // An answer to the background step that asked aloud.
-        if let Some((id, action, previous)) = confirm.only_background_step() {
+        if let Some((id, action, previous)) = background {
             let asked = *sure_asked.lock().unwrap() == Some(id);
             let reply = background_reply(text, &action, previous.as_ref(), asked);
             if matches!(reply, Reply::ToBeSure(_)) {
