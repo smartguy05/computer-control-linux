@@ -51,6 +51,7 @@ fn open(device: &str, rate: u32) -> Result<(Capture, MicStatus)> {
         .ok();
     let echo = capture.echo_cancel(reference.as_deref());
     tracing::info!("{}", echo.describe());
+    tracing::info!("{}", capture.keep_other_sounds().describe());
     capture.start()?;
     Ok((
         capture,

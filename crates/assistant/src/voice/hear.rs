@@ -37,13 +37,20 @@ impl Voice {
         let mut extra = 0;
         for round in 1.. {
             self.state(VoiceState::Thinking);
-            let text = self.stt.transcribe(&clip).await?;
+            let started = Instant::now();
+            let (text, engine) = self.stt.transcribe_by(&clip).await?;
+            // The first round after the last end of speech counts (`TurnClock`).
+            self.clock.transcribed(engine, started.elapsed());
             if round == MAX_ROUNDS || clip.seconds() >= longest {
                 return Ok(text);
             }
             if extra < MAX_EXTRA {
                 let resumed = || self.state(VoiceState::Listening);
-                if let Some(more) = record_more(rx, vad, resumed).await {
+                let listening = Instant::now();
+                let more = record_more(rx, vad, resumed).await;
+                if let Some(more) = more {
+                    self.clock.listened_more(listening.elapsed());
+                    self.clock.speech_ended(Instant::now());
                     tracing::info!("hands-free: the user went on talking");
                     extra += 1;
                     clip.samples.extend(more);
@@ -56,8 +63,14 @@ impl Voice {
             tracing::info!("hands-free: that sounds unfinished; still listening");
             self.state(VoiceState::Listening);
             let wait = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());
-            match record_utterance(rx, vad, wait).await {
-                Ok(more) => clip.samples.extend(more.samples),
+            let listening = Instant::now();
+            let more = record_utterance(rx, vad, wait).await;
+            self.clock.listened_more(listening.elapsed());
+            match more {
+                Ok(more) => {
+                    self.clock.speech_ended(Instant::now());
+                    clip.samples.extend(more.samples);
+                }
                 Err(_) => return Ok(text),
             }
         }
@@ -74,10 +87,9 @@ impl Voice {
         }
         let started = Instant::now();
         let done = turn::finished(judge.as_ref(), text, turn::TIMEOUT).await;
-        tracing::info!(
-            "voice timing: turn check {} ms",
-            started.elapsed().as_millis()
-        );
+        let took = started.elapsed();
+        tracing::info!("voice timing: turn check {} ms", took.as_millis());
+        self.clock.turn_checked(took);
         !done
     }
 }
@@ -236,6 +248,47 @@ mod tests {
     async fn a_failing_check_falls_back_to_the_pause_rule() {
         let text = after_a_pause(None, 300).await;
         assert!(text.starts_with("pass 1"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn the_clock_hears_the_first_round_apart_from_the_listening_after_it() {
+        let mut v = voice(|c| c.voice.thinking_pause_ms = 1000);
+        let me = Arc::get_mut(&mut v).unwrap();
+        me.stt = Arc::new(Counting(Default::default()));
+        me.judge = Some(Arc::new(turn::tests::Fixed(Some(Some(0.1)))));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for _ in 0..50 {
+                let _ = tx.send(loud());
+            }
+            for chunk in vec![vec![0; 320]; 100] {
+                let _ = tx.send(chunk);
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let first = AudioClip {
+            samples: loud().repeat(50),
+            sample_rate: 16_000,
+        };
+        let clock = v.clock().clone();
+        let t0 = Instant::now();
+        clock.speech_ended(t0);
+        let text = v.hear(&mut rx, first).await.unwrap();
+        assert!(text.starts_with("pass 2"), "{text}");
+        clock.submitted(Instant::now());
+        clock.started(Instant::now());
+        let t = clock.finished(Instant::now()).unwrap();
+        // The fake engine names none; the chain would say "openai" or "whisper".
+        let (engine, first_round) = t.stt.expect("the first round is timed");
+        assert_eq!(engine, "stt");
+        assert!(first_round < Duration::from_millis(200), "{first_round:?}");
+        assert!(t.turn_check.is_some(), "{t:?}");
+        // The rest came 300 ms after the pause.
+        assert!(
+            t.more_listening.unwrap() >= Duration::from_millis(250),
+            "{t:?}"
+        );
     }
 
     #[tokio::test]

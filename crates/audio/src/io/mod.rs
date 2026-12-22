@@ -9,6 +9,7 @@ mod hub;
 mod playback;
 pub mod resample;
 mod source;
+pub mod start;
 mod wasapi;
 
 pub use capture::Microphone;

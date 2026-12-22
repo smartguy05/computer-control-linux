@@ -244,12 +244,13 @@ impl WaylandDesktop {
         cc_capture::redact::redact(&mut img, bounds, &hidden);
         drop(s);
         *self.frame.lock().await = Some(bounds);
-        geometry::prepare_image(
+        geometry::prepare_image_async(
             image::DynamicImage::ImageRgb8(img),
             None,
             self.options.max_side,
             self.options.jpeg_quality,
         )
+        .await
     }
 
     async fn move_in(&self, s: &InputSession, p: Point) -> Result<()> {
@@ -309,12 +310,13 @@ impl Desktop for WaylandDesktop {
             crop = display::crop_for(area, all, img.width());
         }
         *self.frame.lock().await = frame;
-        geometry::prepare_image(
+        geometry::prepare_image_async(
             image::DynamicImage::ImageRgb8(img),
             crop,
             self.options.max_side,
             self.options.jpeg_quality,
         )
+        .await
     }
 
     async fn monitors(&self) -> Vec<MonitorInfo> {

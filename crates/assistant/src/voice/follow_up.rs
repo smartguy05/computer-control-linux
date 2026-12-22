@@ -75,9 +75,11 @@ impl Voice {
         coordinator: &Coordinator,
         model: &dyn ChatModel,
     ) {
+        self.clock.dropped();
         self.state(VoiceState::Listening);
         let result = async {
             let mut clip = record_utterance(rx, self.vad_config(), Duration::from_secs(2)).await?;
+            self.clock.speech_ended(Instant::now());
             if !prefix.is_empty() {
                 let mut samples = prefix;
                 samples.extend(clip.samples);
@@ -91,11 +93,13 @@ impl Voice {
             Err(e) => {
                 // Usually no speech after all (a cough set the VAD off).
                 tracing::debug!("follow-up: nothing usable ({e})");
+                self.clock.dropped();
                 self.state(self.rest_state());
                 return;
             }
         };
         if gate::is_noise(&heard) {
+            self.clock.dropped();
             self.state(self.rest_state());
             return;
         }
@@ -105,6 +109,7 @@ impl Voice {
             .and_then(|p| gate::addressed_by_name(&heard, p));
         let text = match named {
             Some(rest) if gate::is_noise(&rest) => {
+                self.clock.dropped();
                 self.state(self.rest_state());
                 return;
             }
@@ -114,12 +119,14 @@ impl Voice {
                 let wait = Duration::from_millis(self.cfg.voice.follow_up_check_ms.into());
                 let started = std::time::Instant::now();
                 let addressed = intent::addressed(model, &last, &heard, wait).await;
-                tracing::info!(
-                    "voice timing: follow-up check {} ms",
-                    started.elapsed().as_millis()
-                );
+                let took = started.elapsed();
+                tracing::info!("voice timing: follow-up check {} ms", took.as_millis());
+                self.clock.follow_up_checked(took);
                 if !addressed {
-                    tracing::info!("hands-free: follow-up not for me: {:?}", heard.trim());
+                    // What was overheard is his (or someone's) words: never at INFO.
+                    tracing::info!("hands-free: follow-up not for me");
+                    tracing::debug!("hands-free: follow-up not for me: {:?}", heard.trim());
+                    self.clock.dropped();
                     self.state(self.rest_state());
                     return;
                 }
@@ -132,7 +139,7 @@ impl Voice {
         self.state(self.rest_state());
         self.last_exchange.lock().unwrap().0 = text.clone();
         let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-        coordinator.submit(&text);
+        self.submit_timed(&text, coordinator);
     }
 }
 

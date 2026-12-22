@@ -47,7 +47,19 @@ Override with `live_model` and `live_voice`. Claude has no speech-to-speech API,
 - JSON mode is requested where supported (`response_format`, `responseMimeType`).
 - Each call logs its tokens: `tokens (openai/…): 1197 in, 1160 of them cached, 35 out`.
 - The system prompt stays the same between requests, and the time, matching memories and screenshot come after
-  it, so OpenAI caches it by itself (prompts over 1,024 tokens). Anthropic needs `cache_control`, which is not sent yet.
+  it, so OpenAI caches it by itself (prompts over 1,024 tokens). Anthropic gets the system prompt as one
+  text block with `cache_control: {type: ephemeral}` (`anthropic/request.rs`; an empty prompt is sent as
+  before): the breakpoint is on the part that repeats, never on the per-step message. What the model sees
+  is unchanged. Its logged input counts cache reads and writes.
+- When he starts talking (wake word, Talk), the model's host is warmed (`ChatModel::warm`,
+  `http::warm`: a bare HEAD with no key, no body, at most `WARM_TIMEOUT` 5 s), and so is the OpenAI
+  transcription host under `voice.stt = "openai"`. The OpenAI reply voice opens its socket then too
+  (`RealtimeTts::warm_timed`, `voice timing: voice connect N ms`); its connect gives up after
+  `CONNECT_TIMEOUT` (3 s). A reply on a socket left open (warmed or idle) with no audio after
+  `FIRST_AUDIO_TIMEOUT` (2 s) is asked again once on a fresh socket, so a socket that died while idle
+  costs about 2 s and the reply is still this voice; on a fresh socket the first audio may take
+  `FRESH_FIRST_AUDIO_TIMEOUT` (5 s: an API slowdown is not a reason to switch to a local voice), then
+  the next voice takes over (the 15 s stall still holds between chunks).
 - Error bodies are shortened and `key=` query values are redacted before logging.
 
 ## Retry on a stronger model (`[model] escalate_model`)

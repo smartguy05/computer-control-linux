@@ -1,0 +1,150 @@
+//! After the wake word: the pill shows Listening at once and the connections
+//! are warmed (with nothing of what he says: `warm`). A confident detection is
+//! taken as before. A doubtful one is double-checked by local whisper ("does it
+//! hear the phrase in that moment?") while his words queue in the microphone's
+//! channel; nothing is recorded, transcribed or sent, and no tock plays, until
+//! the check accepts. A rejection is silent and leaves every queued sample to
+//! the wake word detector, so a real "Juniper" said just after a look-alike is
+//! still heard. A check that fails, or has no verdict [`WAKE_CHECK_TIMEOUT`]
+//! after the detection, lets the command through (fails open, as before); the
+//! check given up on is ended (whisper is killed with it).
+//!
+//! Taking the queued audio after the verdict costs nothing: the recorder reads
+//! what queued at once, so the command still ends when he stops talking or
+//! when the check ends, whichever is later.
+
+use super::{Voice, gate};
+use crate::VoiceState;
+use cc_core::traits::AudioClip;
+use cc_core::workers::Coordinator;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Longest the double check may take, from the detection, before the command
+/// is taken anyway (fails open, as a failed check does). Only a hung or
+/// overloaded whisper reaches it: whisper on a one-second clip takes about
+/// 1-3 s on an older dual-core PC, and a verdict thrown away would let a
+/// look-alike through.
+pub(super) const WAKE_CHECK_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// What a detection came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Woke {
+    /// The check rejected it: nothing taken from the microphone's queue.
+    LookAlike,
+    /// It stood; whether a command was submitted.
+    Command { submitted: bool },
+}
+
+impl Voice {
+    /// Open connections ahead of the request: the reply voice's socket and the
+    /// session's hook (the model's and speech to text's hosts). Nothing of his
+    /// is sent, and nothing waits for it.
+    pub(super) fn warm(&self) {
+        if let Some(f) = self.on_warm.get() {
+            f();
+        }
+        let tts = self.tts.clone();
+        tokio::spawn(async move {
+            if let Err(e) = tts.warm().await {
+                tracing::debug!("warming the reply voice failed: {e}");
+            }
+        });
+    }
+
+    /// Second check on a detection: does whisper hear the phrase in that moment? The
+    /// acoustic detector alone also fires on look-alikes ("paper", "June"). Fails
+    /// open if whisper itself fails, so hands-free never silently stops working.
+    async fn wake_confirmed(&self, heard: &AudioClip, phrase: &str, score: f32) -> bool {
+        let Some(verifier) = &self.verifier else {
+            return true;
+        };
+        let started = Instant::now();
+        let checked = verifier.transcribe(heard).await;
+        let took = started.elapsed();
+        tracing::info!("voice timing: wake word check {} ms", took.as_millis());
+        self.clock.wake_checked(took);
+        match checked {
+            Ok(t) if gate::heard_phrase(&t, phrase) => true,
+            Ok(t) => {
+                // Often overheard speech: its words only at DEBUG.
+                tracing::info!("hands-free: ignored a look-alike (score {score:.2})");
+                tracing::debug!("hands-free: the look-alike was heard as {:?}", t.trim());
+                false
+            }
+            Err(e) => {
+                tracing::warn!("wake word check failed ({e}); accepting the detection");
+                true
+            }
+        }
+    }
+
+    /// The wake word stands: stop any reply being spoken, close the follow-up.
+    fn wake_accepted(&self, score: f32) {
+        tracing::info!("hands-free: wake word (score {score:.2})");
+        self.interrupt_speech();
+        *self.follow_up_until.lock().unwrap() = None;
+    }
+
+    /// After a wake word detection scoring `score`: show Listening at once
+    /// (warming the connections), double-check a doubtful detection while
+    /// his words queue in `rx`, then record, transcribe and submit the command
+    /// (see the module's notes). A rejected detection is dropped silently with
+    /// `rx` untouched.
+    pub(super) async fn wake_command(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        heard: AudioClip,
+        phrase: &str,
+        score: f32,
+        coordinator: &Coordinator,
+    ) -> Woke {
+        let detected = Instant::now();
+        self.clock.wake_heard(detected);
+        self.warm();
+        // The listening cue: the pill, at once.
+        self.state(VoiceState::Listening);
+        self.clock.listening(Instant::now());
+        let checked =
+            self.verifier.is_some() && !gate::confident(score, self.cfg.voice.wake_threshold);
+        if checked {
+            let left = WAKE_CHECK_TIMEOUT.saturating_sub(detected.elapsed());
+            let verdict = tokio::time::timeout(left, self.wake_confirmed(&heard, phrase, score));
+            if !self.verdict(verdict.await) {
+                return self.rejected();
+            }
+        }
+        // A reply being spoken stops only once the wake word stands, as
+        // before: a look-alike never cuts it off.
+        self.wake_accepted(score);
+        let wait = Duration::from_secs(6);
+        let command = self
+            .record_command(rx, prefix, wait, Some(phrase), true)
+            .await;
+        let submitted = self.take_command(command, coordinator).await;
+        if !submitted {
+            self.chime(super::Tone::Done);
+        }
+        Woke::Command { submitted }
+    }
+
+    /// The check's verdict; none in time lets the command through.
+    fn verdict(&self, checked: Result<bool, tokio::time::error::Elapsed>) -> bool {
+        checked.unwrap_or_else(|_| {
+            tracing::info!("hands-free: the wake word check took too long; accepting it");
+            true
+        })
+    }
+
+    /// A look-alike: nothing said, played or submitted.
+    fn rejected(&self) -> Woke {
+        self.clock.dropped();
+        self.state(self.rest_state());
+        Woke::LookAlike
+    }
+}
+
+#[cfg(test)]
+#[path = "wake_tests.rs"]
+mod wake_tests;

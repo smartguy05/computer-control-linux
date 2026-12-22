@@ -1,7 +1,9 @@
 //! Speaker output on a dedicated thread with a shared queue, so speech can be
-//! interrupted (barge-in) by clearing the queue.
+//! interrupted (barge-in) by clearing the queue. How long an idle speaker takes
+//! to start a line is logged (`voice timing: speaker start N ms`, [`StartClock`]).
 
 use super::resample::{i16_to_f32, resample};
+use super::start::StartClock;
 use cc_core::traits::AudioClip;
 use cc_core::{CoreError, Result};
 use cpal::traits::{DeviceTrait, StreamTrait};
@@ -9,11 +11,24 @@ use cpal::{FromSample, SampleFormat, SizedSample};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// What the device thread and the callers share.
+#[derive(Default)]
+struct Queue {
+    samples: VecDeque<f32>,
+    start: StartClock,
+    /// A start measured by the device callback, logged by the next caller (never
+    /// from the callback itself).
+    started: Option<Duration>,
+}
+
+type Shared = Arc<Mutex<Queue>>;
 
 /// The default output device. Cheap to clone.
 #[derive(Clone)]
 pub struct Speaker {
-    queue: Arc<Mutex<VecDeque<f32>>>,
+    queue: Shared,
     rate: u32,
     stop: Arc<AtomicBool>,
 }
@@ -27,7 +42,7 @@ impl Speaker {
     /// Open the output device whose name contains `device` (empty = default).
     pub fn open_on(device: &str) -> Result<Self> {
         let device = device.to_string();
-        let queue = Arc::new(Mutex::new(VecDeque::<f32>::new()));
+        let queue = Shared::default();
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32>>();
         let (q, flag) = (queue.clone(), stop.clone());
@@ -60,16 +75,24 @@ impl Speaker {
     /// Queue raw PCM16 at `rate` (used for streaming live audio).
     pub fn push(&self, pcm: &[i16], rate: u32) {
         let samples = resample(&i16_to_f32(pcm), rate, self.rate);
-        self.queue.lock().unwrap().extend(samples);
+        let mut q = self.queue.lock().unwrap();
+        let was_empty = q.samples.is_empty();
+        q.start.queued(Instant::now(), was_empty);
+        q.samples.extend(samples);
+        log_start(&mut q);
     }
 
     /// Stop speaking immediately.
     pub fn interrupt(&self) {
-        self.queue.lock().unwrap().clear();
+        let mut q = self.queue.lock().unwrap();
+        q.samples.clear();
+        q.start.cleared();
     }
 
     pub fn is_playing(&self) -> bool {
-        !self.queue.lock().unwrap().is_empty()
+        let mut q = self.queue.lock().unwrap();
+        log_start(&mut q);
+        !q.samples.is_empty()
     }
 
     /// Wait until the queue drains (or `interrupt` is called).
@@ -85,7 +108,13 @@ impl Speaker {
     }
 }
 
-fn open(wanted: &str, queue: Arc<Mutex<VecDeque<f32>>>) -> Result<(cpal::Stream, u32)> {
+fn log_start(q: &mut Queue) {
+    if let Some(took) = q.started.take() {
+        tracing::info!("voice timing: speaker start {} ms", took.as_millis());
+    }
+}
+
+fn open(wanted: &str, queue: Shared) -> Result<(cpal::Stream, u32)> {
     let device = super::device::find(false, wanted)?;
     let config = device
         .default_output_config()
@@ -111,7 +140,7 @@ fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     channels: usize,
-    queue: Arc<Mutex<VecDeque<f32>>>,
+    queue: Shared,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample + FromSample<f32>,
@@ -121,8 +150,13 @@ where
             config,
             move |out: &mut [T], _| {
                 let mut q = queue.lock().unwrap();
+                if !q.samples.is_empty()
+                    && let Some(took) = q.start.played(Instant::now())
+                {
+                    q.started = Some(took);
+                }
                 for frame in out.chunks_mut(channels) {
-                    let v = q.pop_front().unwrap_or(0.0);
+                    let v = q.samples.pop_front().unwrap_or(0.0);
                     for s in frame {
                         *s = T::from_sample(v);
                     }

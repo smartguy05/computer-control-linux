@@ -6,6 +6,7 @@ pub mod exe;
 pub mod io;
 pub mod record;
 pub mod stt;
+mod temp;
 pub mod tones;
 pub mod tts;
 pub mod vad;

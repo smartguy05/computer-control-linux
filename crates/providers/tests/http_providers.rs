@@ -12,13 +12,13 @@ fn req() -> StepRequest {
 
 #[tokio::test]
 async fn anthropic_round_trip() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
         .and(header("x-api-key", "k"))
         .and(header("anthropic-version", "2023-06-01"))
         .and(body_partial_json(
-            json!({"model":"claude-test","system":"system text"}),
+            json!({"model":"claude-test","system":[{"type":"text","text":"system text","cache_control":{"type":"ephemeral"}}]}),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             json!({"content":[{"type":"text","text":"{\"action\":\"done\",\"message\":\"hey\"}"}]}),
@@ -32,7 +32,7 @@ async fn anthropic_round_trip() {
 
 #[tokio::test]
 async fn openai_compatible_round_trip_without_key() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
         .and(body_partial_json(
@@ -54,7 +54,7 @@ async fn openai_compatible_round_trip_without_key() {
 
 #[tokio::test]
 async fn gemini_round_trip_uses_header_key() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/models/gem-test:generateContent"))
         .and(header("x-goog-api-key", "g"))
@@ -70,7 +70,7 @@ async fn gemini_round_trip_uses_header_key() {
 
 #[tokio::test]
 async fn errors_are_readable_and_5xx_retried() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .respond_with(
             ResponseTemplate::new(503).set_body_json(json!({"error":{"message":"overloaded"}})),
@@ -82,7 +82,7 @@ async fn errors_are_readable_and_5xx_retried() {
     let err = m.complete(&req()).await.unwrap_err().to_string();
     assert!(err.contains("503") && err.contains("overloaded"), "{err}");
 
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .respond_with(
             ResponseTemplate::new(401).set_body_json(json!({"error":{"message":"bad key"}})),
@@ -103,7 +103,7 @@ async fn errors_are_readable_and_5xx_retried() {
 #[tokio::test]
 async fn web_search_round_trip() {
     use cc_core::traits::Tool;
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/v1/responses"))
         .and(header("authorization", "Bearer k"))
@@ -130,7 +130,7 @@ async fn web_search_round_trip() {
 #[tokio::test]
 async fn generate_image_round_trip_openai() {
     use cc_core::traits::Tool;
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/v1/images/generations"))
         .and(header("authorization", "Bearer k"))
@@ -176,7 +176,7 @@ async fn generate_image_round_trip_openai() {
 #[tokio::test]
 async fn generate_image_round_trip_gemini_and_errors() {
     use cc_core::traits::Tool;
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/v1beta/models/img:generateContent"))
         .and(header("x-goog-api-key", "k"))

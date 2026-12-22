@@ -17,7 +17,7 @@ fn reply() -> ResponseTemplate {
 
 #[tokio::test]
 async fn anthropic_sends_effort_and_falls_back_from_fast_mode_once() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     // A model without fast mode refuses `speed`.
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
@@ -51,7 +51,7 @@ async fn anthropic_sends_effort_and_falls_back_from_fast_mode_once() {
 
 #[tokio::test]
 async fn gemini_sends_the_thinking_level() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/models/gem-test:generateContent"))
         .and(body_partial_json(

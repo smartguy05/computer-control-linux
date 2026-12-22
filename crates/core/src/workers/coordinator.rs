@@ -186,6 +186,19 @@ impl Coordinator {
     /// Like [`submit`](Self::submit), but says when nothing was queued because the
     /// interceptor handled the request.
     pub fn try_submit(&self, request: &str) -> Option<WorkerId> {
+        self.submit_routed(request).map(|(worker, _)| worker)
+    }
+
+    /// Like [`submit`](Self::submit), but says whether a new turn was queued on
+    /// the primary assistant: not when the interceptor handled it, it went to
+    /// the back desk or an extra assistant, or it steered or stopped the turn
+    /// running (the voice's timing stamps belong only to such a turn).
+    pub fn submit_foreground(&self, request: &str) -> bool {
+        self.submit_routed(request)
+            .is_some_and(|(_, queued)| queued)
+    }
+
+    fn submit_routed(&self, request: &str) -> Option<(WorkerId, bool)> {
         let intercept = self.intercept.lock().unwrap().clone();
         if intercept.is_some_and(|f| f(request.trim())) {
             return None;
@@ -193,17 +206,17 @@ impl Coordinator {
         Some(self.route(request))
     }
 
-    fn route(&self, request: &str) -> WorkerId {
+    /// The worker, and whether a new primary turn was queued.
+    fn route(&self, request: &str) -> (WorkerId, bool) {
         match route(request) {
-            Route::Background(body) if !body.is_empty() && self.background.is_some() => self
-                .background
-                .as_ref()
-                .expect("checked")
-                .submit(body, false),
+            Route::Background(body) if !body.is_empty() && self.background.is_some() => {
+                let b = self.background.as_ref().expect("checked");
+                (b.submit(body, false), false)
+            }
             Route::Background(body)
                 if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS =>
             {
-                self.spawn_extra(body)
+                (self.spawn_extra(body), false)
             }
             Route::Primary(body) if self.primary_cancel.is_running() => {
                 // While the assistant works, what the user says steers it ("no, the
@@ -212,14 +225,17 @@ impl Coordinator {
                     == crate::session::Answer::Stop
                 {
                     self.primary_cancel.cancel();
+                    (0, false)
                 } else if !self.primary_cancel.note_if_running(body.clone()) {
                     self.queue_primary(body, false);
+                    (0, true)
+                } else {
+                    (0, false)
                 }
-                0
             }
             Route::Background(body) | Route::Primary(body) => {
                 self.queue_primary(body, false);
-                0
+                (0, true)
             }
         }
     }

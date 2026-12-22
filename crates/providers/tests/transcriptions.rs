@@ -27,7 +27,7 @@ fn client(server: &MockServer) -> Transcriptions {
 }
 
 async fn replying(template: ResponseTemplate) -> MockServer {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/audio/transcriptions"))
         .respond_with(template)
@@ -67,7 +67,7 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 
 #[tokio::test]
 async fn sends_the_clip_as_wav_with_the_key_and_returns_the_text() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/audio/transcriptions"))
         .and(header("authorization", format!("Bearer {KEY}").as_str()))
@@ -101,7 +101,7 @@ async fn sends_the_clip_as_wav_with_the_key_and_returns_the_text() {
 #[tokio::test]
 async fn the_default_model_is_the_current_one() {
     assert_eq!(DEFAULT_TRANSCRIPTION_MODEL, "gpt-transcribe");
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     assert_eq!(client(&server).model(), "gpt-transcribe");
     let named = Transcriptions::new(KEY.into(), "gpt-4o-mini-transcribe", None);
     assert_eq!(named.model(), "gpt-4o-mini-transcribe");

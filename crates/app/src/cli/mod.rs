@@ -3,6 +3,7 @@
 mod keys;
 pub mod report;
 mod stores;
+pub mod timings;
 
 use crate::{daemon, doctor, ipc, secrets};
 use anyhow::{Context, bail};
@@ -80,6 +81,16 @@ pub enum Command {
         /// Also start the hidden desktop background tasks use, once.
         #[arg(long)]
         background: bool,
+        /// Also time speech to text, the model, the reply voice and a
+        /// screenshot (no microphone, nothing played; uses the network).
+        #[arg(long)]
+        timings: bool,
+    },
+    /// Sum up the timing lines of a log (median, worst, count per part):
+    /// `journalctl --user -u cclinux | cclinux timings`. Reads only timing lines.
+    Timings {
+        /// A log file (standard input without one).
+        file: Option<std::path::PathBuf>,
     },
     /// Set up or try the hands-free wake word (recorded and detected locally).
     Wakeword {
@@ -287,7 +298,15 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
             screenshot,
             input,
             background,
-        } => runtime()?.block_on(doctor::run(&cfg, screenshot, input, background)),
+            timings,
+        } => runtime()?.block_on(async {
+            doctor::run(&cfg, screenshot, input, background).await?;
+            if timings {
+                doctor::timings::run(&cfg).await?;
+            }
+            Ok(())
+        }),
+        Command::Timings { file } => timings::run(file.as_deref()),
         Command::Wakeword { action } => runtime()?.block_on(async {
             match action {
                 WakeAction::Setup { phrase } => crate::wakeword::setup(&cfg, &phrase).await,

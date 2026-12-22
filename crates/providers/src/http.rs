@@ -20,6 +20,23 @@ pub fn client() -> &'static reqwest::Client {
     })
 }
 
+/// Longest [`warm`] waits.
+pub const WARM_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Open a pooled connection to `url`'s host ahead of a request (TCP and TLS),
+/// so the request itself does not pay for it: a bare request with no key, no
+/// body and nothing of the user's. Whatever the server answers is ignored, and
+/// so is a failure; it gives up after [`WARM_TIMEOUT`].
+pub async fn warm(url: &str) {
+    let bare = url.split(['?', '#']).next().unwrap_or(url);
+    let request = client().head(bare).timeout(WARM_TIMEOUT).send();
+    match tokio::time::timeout(WARM_TIMEOUT, request).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::debug!("warming a connection failed: {e}"),
+        Err(_) => tracing::debug!("warming a connection timed out"),
+    }
+}
+
 /// POST `body` as JSON and return the parsed JSON reply.
 /// Retries once on 429 / 5xx / connection errors.
 pub async fn post_json(url: &str, headers: &[(&str, String)], body: &Value) -> Result<Value> {

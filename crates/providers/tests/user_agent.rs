@@ -8,7 +8,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
 async fn the_default_user_agent_is_unchanged() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let agent = format!("cclinux/{}", env!("CARGO_PKG_VERSION"));
     Mock::given(method("POST"))
         .and(path("/v1/messages"))

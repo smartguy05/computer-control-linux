@@ -24,12 +24,25 @@ pub fn build_body(model: &str, req: &StepRequest) -> Value {
     }
     content.push(json!({"type":"text","text": req.user}));
     messages.push(json!({"role":"user","content": content}));
-    json!({
+    let mut body = json!({
         "model": model,
         "max_tokens": req.max_tokens,
-        "system": req.system,
         "messages": messages,
-    })
+    });
+    // The system prompt stays the same from step to step: one cache breakpoint
+    // on it (prompt caching; the prefix is tools, then system). The per-step
+    // user message never repeats, so nothing after it is marked. An empty text
+    // block cannot be cached, so an empty prompt is sent as before.
+    body["system"] = if req.system.is_empty() {
+        json!(req.system)
+    } else {
+        json!([{
+            "type": "text",
+            "text": req.system,
+            "cache_control": {"type": "ephemeral"},
+        }])
+    };
+    body
 }
 
 /// Add the speed settings: `output_config.effort`, and `speed: "fast"` (fast mode,
@@ -76,11 +89,40 @@ mod tests {
             height: 1,
         });
         let body = build_body("claude-x", &req);
-        assert_eq!(body["system"], "sys");
+        assert_eq!(body["system"][0]["text"], "sys");
         assert_eq!(body["messages"][1]["role"], "assistant");
         let last = &body["messages"][2]["content"];
         assert_eq!(last[0]["source"]["data"], "AQID");
         assert_eq!(last[1]["text"], "now");
+    }
+
+    /// Prompt caching (platform.claude.com/docs/en/build-with-claude/prompt-caching,
+    /// read 2026-12-22): an explicit breakpoint on the system prompt, the part
+    /// that stays the same from step to step (the per-step user message changes,
+    /// so automatic caching's breakpoint on the last block would never hit).
+    /// The model sees exactly the same text.
+    #[test]
+    fn the_system_prompt_is_one_cached_block_with_the_same_text() {
+        let req = StepRequest::text("You are an assistant.\nRules…", "now");
+        let body = build_body("claude-x", &req);
+        assert_eq!(
+            body["system"],
+            serde_json::json!([{
+                "type": "text",
+                "text": "You are an assistant.\nRules…",
+                "cache_control": {"type": "ephemeral"}
+            }])
+        );
+        // No top-level (automatic) breakpoint, and nothing else marked.
+        assert!(body.get("cache_control").is_none());
+        assert!(!body["messages"].to_string().contains("cache_control"));
+    }
+
+    #[test]
+    fn an_empty_system_prompt_is_not_sent_as_a_cached_block() {
+        // The API refuses to cache an empty text block.
+        let body = build_body("claude-x", &StepRequest::text("", "hi"));
+        assert!(!body.to_string().contains("cache_control"), "{body}");
     }
 
     #[test]

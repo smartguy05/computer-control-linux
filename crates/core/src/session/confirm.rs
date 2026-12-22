@@ -97,6 +97,11 @@ pub trait Confirmer: Send + Sync {
     async fn before_input(&self, _worker: WorkerId, _action: &Action, pause: std::time::Duration) {
         tokio::time::sleep(pause).await;
     }
+
+    /// Told each step's time once the step is over (after its `step N timing:`
+    /// line), so the session can join them into the turn's `turn timing:` line.
+    /// A wrapper must pass it on. The default ignores it.
+    fn step_timed(&self, _worker: WorkerId, _times: &crate::timing::StepTimes) {}
 }
 
 /// Approves everything. Only used when `confirm_each_step` is off, and in tests.

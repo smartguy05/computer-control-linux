@@ -56,7 +56,10 @@ impl Agent {
             return false;
         }
         turn.status(&format!("{name} is hidden. Waiting for you to allow it…"));
-        if !self.confirmer.reveal(turn.worker, name).await {
+        let asking = Instant::now();
+        let shown = self.confirmer.reveal(turn.worker, name).await;
+        turn.waits.review += asking.elapsed();
+        if !shown {
             return false;
         }
         for id in &ids {

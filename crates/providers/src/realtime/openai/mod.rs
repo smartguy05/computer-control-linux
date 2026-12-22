@@ -7,7 +7,7 @@ mod tts;
 
 pub use events::{map_event, session_update};
 pub use session::OpenAiRealtime;
-pub use tts::RealtimeTts;
+pub use tts::{CONNECT_TIMEOUT, FIRST_AUDIO_TIMEOUT, RealtimeTts};
 
 pub const DEFAULT_MODEL: &str = "gpt-realtime-2";
 pub const DEFAULT_VOICE: &str = "marin";

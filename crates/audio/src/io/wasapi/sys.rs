@@ -9,6 +9,7 @@
 #![allow(unsafe_code)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+use super::duck::Ducking;
 use super::echo::EchoCancel;
 use super::format::{BUFFER_HNS, STREAM_FLAGS, WaveFormat};
 use super::pump::Packets;
@@ -20,8 +21,9 @@ use windows::Win32::Foundation::{
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMOPTIONS_NONE, AudioCategory_Communications,
     AudioClientProperties, DEVICE_STATE_ACTIVE, ERole, IAcousticEchoCancellationControl,
-    IAudioCaptureClient, IAudioClient2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-    WAVEFORMATEX, eCapture, eCommunications, eConsole, eRender,
+    IAudioCaptureClient, IAudioClient2, IAudioSessionControl, IAudioSessionControl2, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eCommunications, eConsole,
+    eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -269,6 +271,23 @@ impl Capture {
             // SAFETY: `ptr` is null or points into `id`, a NUL-terminated HSTRING
             // that lives until after the call returns.
             unsafe { control.SetEchoCancellationRenderEndpoint(ptr) }.map_err(|e| e.code().0)
+        })
+    }
+
+    /// Opt this Communications stream's session out of Windows' default
+    /// ducking (`SetDuckingPreference(TRUE)`), before [`start`](Self::start):
+    /// the preference takes effect when the stream starts. Never fails: see
+    /// [`Ducking`]. Unverified on real hardware.
+    pub(crate) fn keep_other_sounds(&self) -> Ducking {
+        Ducking::decide(true, || {
+            // SAFETY: plain `GetService` on an initialised client; the result is
+            // owned and released by its `Drop`.
+            let control: IAudioSessionControl =
+                unsafe { self.client.GetService() }.map_err(|e| e.code().0)?;
+            let control: IAudioSessionControl2 = windows::core::Interface::cast(&control)
+                .map_err(|e: windows::core::Error| e.code().0)?;
+            // SAFETY: plain call on a live session control.
+            unsafe { control.SetDuckingPreference(true) }.map_err(|e| e.code().0)
         })
     }
 

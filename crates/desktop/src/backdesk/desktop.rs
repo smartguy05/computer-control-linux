@@ -115,12 +115,13 @@ impl Desktop for BackDesktop {
         let rect = self.monitor();
         let img = crate::capture::compose(&[(rect, &frame)])
             .ok_or_else(|| CoreError::Desktop("back desk: bad frame".into()))?;
-        geometry::prepare_image(
+        geometry::prepare_image_async(
             image::DynamicImage::ImageRgb8(img),
             None,
             self.shot.max_side,
             self.shot.jpeg_quality,
         )
+        .await
     }
 
     async fn warm_up(&self) -> Result<()> {

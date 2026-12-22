@@ -170,7 +170,9 @@ pub(super) fn unseen(
     detail: &str,
 ) -> Result<()> {
     turn.unseen += 1;
-    tracing::info!("refused {} while {reason}", action.label());
+    // The label can quote typed text: only the kind at INFO.
+    tracing::info!("refused a {:?} step while {reason}", action.action);
+    tracing::debug!("refused {} while {reason}", action.label());
     if turn.unseen >= UNSEEN_TRIES {
         return Err(CoreError::screen_unavailable(reason, detail));
     }

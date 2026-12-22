@@ -86,7 +86,11 @@ impl Learner {
         };
         let memory = self.memory.clone();
         match tokio::task::spawn_blocking(move || memory.save(new)).await {
-            Ok(Ok(e)) => tracing::info!("memory: noted how to {:?}", e.name),
+            // Its name is in his words: only at DEBUG.
+            Ok(Ok(e)) => {
+                tracing::info!("memory: noted how to do something");
+                tracing::debug!("memory: noted how to {:?}", e.name);
+            }
             Ok(Err(e)) => tracing::info!("memory: no note kept: {e}"),
             Err(_) => {}
         }

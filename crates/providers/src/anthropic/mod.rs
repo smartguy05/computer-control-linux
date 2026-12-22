@@ -96,9 +96,10 @@ impl Anthropic {
     fn log_usage(&self, u: &serde_json::Value) {
         http::log_tokens(
             &self.name(),
-            // Counted apart from the cached ones, unlike elsewhere.
+            // Counted apart from the cached ones (read or written), unlike elsewhere.
             &(u["input_tokens"].as_u64().unwrap_or(0)
-                + u["cache_read_input_tokens"].as_u64().unwrap_or(0))
+                + u["cache_read_input_tokens"].as_u64().unwrap_or(0)
+                + u["cache_creation_input_tokens"].as_u64().unwrap_or(0))
             .into(),
             &u["cache_read_input_tokens"],
             &u["output_tokens"],
@@ -108,6 +109,10 @@ impl Anthropic {
 
 #[async_trait]
 impl ChatModel for Anthropic {
+    /// Opens the connection to the API's host: no key, no body.
+    async fn warm(&self) {
+        http::warm(&format!("{}/v1/messages", self.base)).await;
+    }
     fn name(&self) -> String {
         format!("anthropic/{}", self.model)
     }

@@ -20,10 +20,14 @@ pub mod note;
 pub mod overlay;
 pub mod peek;
 pub mod privacy;
+pub mod probe;
 pub mod report;
 pub mod schedule;
 pub mod secrets;
 pub mod session;
+#[cfg(test)]
+mod testlog;
+pub mod timing;
 pub mod voice;
 pub mod wiring;
 

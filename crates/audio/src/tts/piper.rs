@@ -42,12 +42,14 @@ impl TextToSpeech for Piper {
                 self.voice.display()
             )));
         }
-        let out = cc_core::app::current().temp_path("tts", "wav");
+        // Its own file, removed however this ends (a stopped reply drops it).
+        let temp = crate::temp::TempFile::new("tts", "wav");
+        let out = temp.path();
         let mut cmd = tokio::process::Command::new(crate::exe::program(&self.bin));
-        cmd.args(self.args(&out));
+        cmd.args(self.args(out));
         let result = run(&mut cmd, &speakable(text)).await;
-        let bytes = std::fs::read(&out);
-        let _ = std::fs::remove_file(&out);
+        let bytes = std::fs::read(out);
+        drop(temp);
         result?;
         wav::read(&bytes?)
     }

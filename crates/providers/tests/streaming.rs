@@ -47,7 +47,7 @@ fn anthropic_events() -> Vec<serde_json::Value> {
 
 #[tokio::test]
 async fn anthropic_streams() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
         .and(header("x-api-key", "k"))
@@ -66,7 +66,7 @@ async fn anthropic_streams() {
 
 #[tokio::test]
 async fn anthropic_streaming_falls_back_from_fast_mode() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .and(body_partial_json(json!({"speed":"fast"})))
         .respond_with(
@@ -94,7 +94,7 @@ async fn anthropic_streaming_falls_back_from_fast_mode() {
 
 #[tokio::test]
 async fn openai_streams_and_asks_for_usage() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let mut events: Vec<_> = thirds()
         .map(|t| json!({"choices":[{"index":0,"delta":{"content":t}}]}))
         .to_vec();
@@ -118,7 +118,7 @@ async fn openai_streams_and_asks_for_usage() {
 
 #[tokio::test]
 async fn openai_compatible_servers_stream_without_stream_options() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let events: Vec<_> = thirds()
         .map(|t| json!({"choices":[{"delta":{"content":t}}]}))
         .to_vec();
@@ -142,7 +142,7 @@ async fn openai_compatible_servers_stream_without_stream_options() {
 
 #[tokio::test]
 async fn gemini_streams() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let events: Vec<_> = thirds()
         .map(|t| json!({"candidates":[{"content":{"parts":[{"text":t}]}}]}))
         .to_vec();
@@ -162,7 +162,7 @@ async fn gemini_streams() {
 
 #[tokio::test]
 async fn an_error_before_the_stream_is_retried_once() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(503).set_body_string("busy"))
         .up_to_n_times(1)

@@ -21,7 +21,9 @@ pub const TIMEOUT: Duration = Duration::from_millis(2000);
 pub async fn finished(judge: &dyn Judge, heard: &str, timeout: Duration) -> bool {
     match tokio::time::timeout(timeout, judge.probability(heard, QUESTION)).await {
         Ok(Ok(p)) => {
-            tracing::info!("turn check: {:.2} finished for {:?}", p, heard.trim());
+            // His words only at DEBUG; the number is enough at INFO.
+            tracing::info!("turn check: {p:.2} finished");
+            tracing::debug!("turn check: {p:.2} finished for {:?}", heard.trim());
             p >= THRESHOLD
         }
         Ok(Err(e)) => {
@@ -62,5 +64,20 @@ pub(super) mod tests {
         assert!(finished(&Fixed(Some(Some(0.9))), "open my email", t).await);
         assert!(finished(&Fixed(None), "open my email and", t).await);
         assert!(finished(&Fixed(Some(None)), "open my email and", t).await);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn his_words_never_reach_the_log_at_info() {
+        let logs = crate::testlog::Capture::start();
+        let t = Duration::from_millis(50);
+        finished(
+            &Fixed(Some(Some(0.9))),
+            "call Bartholomew about the pills",
+            t,
+        )
+        .await;
+        finished(&Fixed(Some(Some(0.1))), "call Bartholomew and", t).await;
+        logs.assert_never("Bartholomew");
+        logs.assert_never("pills");
     }
 }

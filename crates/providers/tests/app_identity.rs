@@ -46,7 +46,7 @@ async fn the_demo_names_the_apps_command() {
 #[tokio::test]
 async fn the_user_agent_names_the_app() {
     as_ccwin();
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let agent = format!("ccwin/{}", env!("CARGO_PKG_VERSION"));
     Mock::given(method("POST"))
         .and(path("/v1/messages"))

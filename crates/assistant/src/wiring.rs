@@ -256,7 +256,7 @@ impl Parts {
     pub fn agent(&self, confirmer: Arc<dyn Confirmer>) -> Agent {
         let confirmer: Arc<dyn Confirmer> =
             if self.settings.confirm == cc_core::config::ConfirmPolicy::Never {
-                Arc::new(AutoConfirm)
+                Arc::new(NeverAsk(confirmer))
             } else {
                 confirmer
             };
@@ -270,6 +270,25 @@ impl Parts {
             context: self.context(),
             privacy: Some(self.privacy.clone()),
         }
+    }
+}
+
+/// `confirm = "never"`: approves everything as [`AutoConfirm`] does, and only
+/// passes each step's time on (the turn timing line).
+struct NeverAsk(Arc<dyn Confirmer>);
+
+#[async_trait::async_trait]
+impl Confirmer for NeverAsk {
+    async fn confirm(
+        &self,
+        worker: cc_core::event::WorkerId,
+        action: &cc_core::Action,
+    ) -> cc_core::session::Decision {
+        AutoConfirm.confirm(worker, action).await
+    }
+
+    fn step_timed(&self, worker: cc_core::event::WorkerId, times: &cc_core::timing::StepTimes) {
+        self.0.step_timed(worker, times);
     }
 }
 

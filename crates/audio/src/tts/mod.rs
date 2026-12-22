@@ -69,6 +69,14 @@ pub struct Fallback(pub Vec<Box<dyn TextToSpeech>>);
 
 #[async_trait]
 impl TextToSpeech for Fallback {
+    /// Warms the first engine only: the one that will speak when all is well.
+    async fn warm(&self) -> Result<()> {
+        match self.0.first() {
+            Some(engine) => engine.warm().await,
+            None => Ok(()),
+        }
+    }
+
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
         let mut last = None;
         for engine in &self.0 {
@@ -117,7 +125,9 @@ impl TextToSpeech for Fallback {
 /// Run a command, feed `stdin`, return stdout (shared by the engines).
 pub(crate) async fn run(cmd: &mut tokio::process::Command, stdin: &str) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
+    // A stopped reply drops this future: the engine ends with it.
     let mut child = cmd
+        .kill_on_drop(true)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -158,6 +168,30 @@ mod tests {
                 sample_rate: 16_000,
             })
         }
+    }
+
+    /// Counts how often it was warmed.
+    #[derive(Default)]
+    struct Warmable(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    #[async_trait]
+    impl TextToSpeech for Warmable {
+        async fn synthesize(&self, _: &str) -> Result<AudioClip> {
+            Ok(AudioClip::default())
+        }
+        async fn warm(&self) -> Result<()> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn warming_the_chain_warms_its_first_engine_only() {
+        let (first, second) = (Warmable::default(), Warmable::default());
+        let (a, b) = (first.0.clone(), second.0.clone());
+        let tts = Fallback(vec![Box::new(first), Box::new(second)]);
+        tts.warm().await.unwrap();
+        assert_eq!(a.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(b.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

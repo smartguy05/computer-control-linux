@@ -14,3 +14,7 @@ workspace = true
 cc-core.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 resvg = "0.51.0"
+tokio = { version = "1.54.2", features = ["rt"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["full"] }

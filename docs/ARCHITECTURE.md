@@ -143,9 +143,25 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
    plain ASCII, and otherwise pasted (`capture/src/entry.rs` (cc-capture), `shell/clipboard.rs`): the overlay
    saves the clipboard, sets the text, the desktop presses Ctrl+V (Ctrl+Shift+V in a terminal), and the
    overlay puts the old clipboard back. Without the overlay, lines are typed with Shift+Enter between them.
-Each step logs `step N timing: context …, screenshot …, prepare …, model …, act … (total …)`
-(`core/src/session/timing.rs`); the voice side logs `voice timing: …` for the transcript, the wake word
-check and the follow-up check. `[model] effort` and `priority` (`config/tuning.rs`) are sent by each
+Each step logs `step N timing: context …, screenshot …, prepare …, model …, act …, paced …, review …
+(total …)` (`core/src/session/timing.rs`): `paced` is the pace's deliberate waits (the pause before input
+or the step's announcement, and the settle), `review` waiting on his answer, `act` the rest. The agent
+tells its confirmer each step's split (`Confirmer::step_timed`, a default no-op; wrappers pass it on).
+The voice side logs `voice timing: …` for each speech-to-text engine, the transcript, the wake word
+check, the turn and follow-up checks, the voice connect and the speaker start. The session joins it all
+into one `turn timing: id N, …` line per foreground turn (`assistant/src/timing.rs` `TurnClock`, fed by
+the voice and `session/timing.rs`; the line is `cc_core::timing::TurnTiming::line`): wake to listening,
+speech to text (by engine: the first transcription of the last recording, so a command said after
+the name and a pause is timed on its own clip), more listening (also that pause), turn check, speech end to transcript, queued,
+first token, first audio and speech end to first audio (the headline, from the last end of speech),
+steps and their split, total. Only fixed labels and numbers. A command that starts no foreground turn
+(a background request, a steering note, one the interceptor handled: `Coordinator::submit_foreground`)
+drops its stamps, and stamps no turn picked up within `timing::PENDING_TTL` (30 s) are ignored. `cclinux timings [FILE]` sums such lines up (median, worst, count per
+part; `cc_core::timing::summary`, which reads nothing but timing lines), and `cclinux doctor --timings`
+runs the shared probes (`cc_assistant::probe`: each speech-to-text engine on a built-in synthetic clip,
+local whisper cold and warm (run first, before anything else loads its model file), one tiny model request, the reply voice to its first audio with the audio
+dropped, a few screenshots). Screenshots are resized and encoded on the blocking pool
+(`cc_capture::geometry::prepare_image_async`). `[model] effort` and `priority` (`config/tuning.rs`) are sent by each
 provider's `apply_tuning` (docs/PROVIDERS.md).
 6. Repeat until a terminal action (`done`, `point`, `highlight` or `annotate`), `max_steps` (→ `StepLimit`), or
    cancel.
@@ -211,8 +227,18 @@ streamed answer is not spoken a second time.
 
 The microphone is one long-lived `MicHub` (`audio/io/hub.rs`), so Bluetooth headsets are not switched
 into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
-- `listen.rs`: the hands-free loop. rustpotter hears the wake word, unprompted local whisper (never the cloud: `stt::wake_verifier`) double-checks
-  look-alikes (`gate::heard_phrase`), and recording starts at once with 800 ms of pre-roll, so
+- `listen.rs`: the hands-free loop. rustpotter hears the wake word; the pill shows Listening at once
+  (`wake.rs`, `Voice::wake_command`). A doubtful detection is double-checked by unprompted local whisper
+  (never the cloud: `stt::wake_verifier`, bare `WhisperCli`, logged only as `wake word check`) for
+  look-alikes (`gate::heard_phrase`) while his words queue in the microphone's channel: nothing is
+  recorded, transcribed or sent and no tock plays until it accepts, and a rejection is silent and
+  leaves the queue to the detector (a real "Juniper" just after a look-alike is still heard). Then the
+  command is recorded with 800 ms of pre-roll from what queued, at once. A check that fails, or has no
+  verdict `WAKE_CHECK_TIMEOUT` (6 s: a hung whisper, never an older PC's normal 1-3 s) after the
+  detection, lets it through, and the check given up on is ended (`WhisperCli` runs with
+  `kill_on_drop` and a temp file of its own, removed on drop). A reply being spoken is cut off only
+  once the check accepts (a look-alike never cuts it off). The wake word (and Talk) also warms the
+  connections (`Voice::warm`: the reply voice and the session's `on_warm` hook). The pre-roll means
   "Juniper, open my email" works in one breath. `gate::strip_wake` removes the name. `cue.rs` plays a
   soft tock only if the user pauses after the name.
 - `speak.rs`: replies and narration share one queue. `stream.rs` feeds it a reply as it is written.
