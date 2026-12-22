@@ -72,6 +72,12 @@ impl Agent {
                 turn.record(action, format!("ok: {message}"));
                 Ok(finish.then_some(message))
             }
+            // The computer is locked (the launcher refuses): as for input, the
+            // plain refusal once, then the end; the desktop's words go to the log.
+            Err(e) if let Some(reason) = e.screen_block() => {
+                super::observe::unseen(turn, action, reason, &format!("{e:?}"))?;
+                Ok(None)
+            }
             Err(e) => {
                 turn.record(action, format!("failed: {e}"));
                 Ok(None)

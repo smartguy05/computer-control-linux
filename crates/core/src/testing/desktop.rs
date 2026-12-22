@@ -202,6 +202,12 @@ impl Desktop for MockDesktop {
     async fn hidden(&self) -> Vec<HiddenApp> {
         self.hidden_now().cloned().into_iter().collect()
     }
+    async fn screen_block(&self) -> Option<ScreenBlock> {
+        if self.unreported {
+            return None;
+        }
+        *self.blocked.lock().unwrap()
+    }
     async fn move_pointer(&self, to: Point) -> Result<()> {
         self.guard(Some(to))?;
         self.log(DesktopCall::Move(to));

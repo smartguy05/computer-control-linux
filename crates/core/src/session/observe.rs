@@ -4,12 +4,20 @@
 //!
 //! Before C8 a blocked screenshot failed the whole turn, even "what time is
 //! it". Now the step goes on without a picture and the user message carries
-//! [`ScreenBlock::note`]. A step that needs the screen (input, or pointing at
-//! something) is refused and the refusal fed back once; the second such step
-//! ends the turn with [`CoreError::ScreenUnavailable`], so a model that keeps
-//! trying never spins to `max_steps`, and the user hears what to do
-//! ("Unlock it and ask me again."). No approval is asked for such a step.
-//! Ordinary capture errors and hidden apps are unchanged.
+//! [`ScreenBlock::note`]. A step that needs the screen (input, pointing at
+//! something, `look`, a tool that puts something on it such as `open_app`) is
+//! refused and the refusal fed back once; the second such refusal ends the
+//! turn with [`CoreError::ScreenUnavailable`], and so does running out of steps
+//! while the screen cannot be seen, so the user hears what to do ("Unlock it
+//! and ask me again.") and not "I couldn't finish that". A tool or input the
+//! desktop itself refuses that way counts the same.
+//!
+//! No approval is asked for a step that is known not to run: known from this
+//! step's capture, or, without one (`screen_context` off, live voice), from
+//! [`Desktop::screen_block`](crate::traits::Desktop::screen_block), asked
+//! before the step is planned. A desktop that does not answer it only refuses
+//! the step itself, after any approval. Ordinary capture errors and hidden
+//! apps are unchanged.
 
 use super::Agent;
 use super::turn::Turn;
@@ -33,13 +41,13 @@ pub(super) fn unseen_outcome(reason: ScreenBlock) -> String {
     )
 }
 
-/// Whether `kind` needs to see or use the screen: input, and showing the user
-/// a place on it.
+/// Whether `kind` needs to see or use the screen: input, showing the user a
+/// place on it, and looking again (the next capture would be blocked too).
 fn needs_screen(kind: ActionKind) -> bool {
     kind.needs_input()
         || matches!(
             kind,
-            ActionKind::Point | ActionKind::Highlight | ActionKind::Annotate
+            ActionKind::Point | ActionKind::Highlight | ActionKind::Annotate | ActionKind::Look
         )
 }
 
@@ -94,12 +102,41 @@ impl Agent {
         })
     }
 
+    /// Whether `action` needs the screen: [`needs_screen`], or a tool that
+    /// puts something on it ([`Tool::needs_screen`](crate::traits::Tool::needs_screen)).
+    pub(super) fn step_needs_screen(&self, action: &Action) -> bool {
+        needs_screen(action.action)
+            || (action.action == ActionKind::Tool
+                && action
+                    .name
+                    .as_deref()
+                    .and_then(|name| self.tools.get(name))
+                    .is_some_and(|tool| tool.needs_screen()))
+    }
+
+    /// Before `action` is planned: when it needs the screen and this step's
+    /// capture did not already say the screen cannot be seen, ask the desktop
+    /// ([`Desktop::screen_block`](crate::traits::Desktop::screen_block)), so a
+    /// step that cannot run is refused before any approval. Whether it is
+    /// refused (`turn.blocked` is set and it needs the screen).
+    pub(super) async fn unseen_now(&self, turn: &mut Turn<'_>, action: &Action) -> bool {
+        if !self.step_needs_screen(action) {
+            return false;
+        }
+        if turn.blocked.is_none()
+            && let Some(desktop) = &self.desktop
+        {
+            turn.blocked = desktop.screen_block().await;
+        }
+        turn.blocked.is_some()
+    }
+
     /// Refuse `action` when the screen cannot be seen this step and it needs
     /// the screen: `Ok(true)` when it was refused and recorded, an error when
     /// that was the last try.
     pub(super) fn refuse_unseen(&self, turn: &mut Turn<'_>, action: &Action) -> Result<bool> {
         match turn.blocked {
-            Some(reason) if needs_screen(action.action) => {
+            Some(reason) if self.step_needs_screen(action) => {
                 unseen(
                     turn,
                     action.clone(),
@@ -110,6 +147,16 @@ impl Agent {
             }
             _ => Ok(false),
         }
+    }
+}
+
+/// How a turn that ran out of steps ends: with the block when the screen
+/// could not be seen on its last step (so the user hears what to do), the step
+/// limit otherwise.
+pub(super) fn out_of_steps(turn: &Turn<'_>, max_steps: usize) -> CoreError {
+    match turn.blocked {
+        Some(reason) => CoreError::screen_unavailable(reason, "ran out of steps"),
+        None => CoreError::StepLimit(max_steps),
     }
 }
 
@@ -153,10 +200,11 @@ mod tests {
             ActionKind::Point,
             ActionKind::Highlight,
             ActionKind::Annotate,
+            ActionKind::Look,
         ] {
             assert!(needs_screen(kind), "{kind:?}");
         }
-        for kind in [ActionKind::Done, ActionKind::Tool, ActionKind::Look] {
+        for kind in [ActionKind::Done, ActionKind::Tool] {
             assert!(!needs_screen(kind), "{kind:?}");
         }
     }

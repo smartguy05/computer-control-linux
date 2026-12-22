@@ -17,7 +17,8 @@ pub enum StepPlan {
     Runs,
     /// The confirm policy asks about it first: the question says what it does.
     Asked,
-    /// It will not run: a secret it would type, or desktop input is off.
+    /// It will not run: a secret it would type, desktop input is off, or it
+    /// needs the screen while that cannot be seen (any kind of step then).
     Refused,
 }
 

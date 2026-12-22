@@ -216,7 +216,9 @@ impl Agent {
             blocked: None,
             unseen: 0,
         };
-        let plan = self.plan(&action, None, refused.is_some());
+        // Live voice has no capture per step: the desktop says if it is blocked.
+        let unseen = self.unseen_now(&mut turn, &action).await;
+        let plan = self.plan(&action, None, refused.is_some() || unseen);
         turn.emit(AgentEvent::Planned {
             worker,
             action: action.clone(),
@@ -344,8 +346,8 @@ impl Agent {
             // Secret values out of the wording before anything logs or shows it.
             let (action, refused) = input::screen(action, &turn.steps);
             tracing::info!("step: {}", action.summary());
+            let unseen = self.unseen_now(turn, &action).await;
             let previous = turn.steps.last().map(|s| &s.action);
-            let unseen = turn.blocked.is_some();
             let plan = self.plan(&action, previous, refused.is_some() || unseen);
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
@@ -366,7 +368,7 @@ impl Agent {
                 turn.record(Action::done("(repeating)"), recovery::repeat_outcome());
             }
         }
-        Err(CoreError::StepLimit(self.settings.max_steps))
+        Err(super::observe::out_of_steps(turn, self.settings.max_steps))
     }
 
     /// Apply one action. Returns `Some(answer)` when the turn is over.

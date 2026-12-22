@@ -225,7 +225,8 @@ impl Agent {
 
     /// What will happen to `action` before it runs (`AgentEvent::Planned`):
     /// the same rules as [`run_input`](Self::run_input) and the approval,
-    /// with the same step before it. `refused` is [`screen`]'s verdict.
+    /// with the same step before it. `refused`: [`screen`]'s verdict, or a step
+    /// that needs the screen while it cannot be seen (any kind of step).
     pub(super) fn plan(
         &self,
         action: &Action,
@@ -233,10 +234,13 @@ impl Agent {
         refused: bool,
     ) -> crate::event::StepPlan {
         use crate::event::StepPlan;
+        if refused {
+            return StepPlan::Refused;
+        }
         if !action.action.needs_input() {
             return StepPlan::Runs;
         }
-        if refused || self.desktop.is_none() || !self.settings.allow_actions {
+        if self.desktop.is_none() || !self.settings.allow_actions {
             return StepPlan::Refused;
         }
         let asked = match self.settings.confirm {
