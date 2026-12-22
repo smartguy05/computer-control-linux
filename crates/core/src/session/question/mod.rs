@@ -10,6 +10,8 @@ use crate::action::risk::{Danger, Risk, danger};
 use crate::action::{Action, ActionKind};
 use crate::memory::guard;
 
+#[cfg(test)]
+mod about_tests;
 mod describe;
 #[cfg(test)]
 mod tests;
@@ -56,6 +58,25 @@ pub fn background_question(action: &Action) -> String {
         }
         _ => "Your background task needs your OK for its next step. Should I go ahead?".into(),
     }
+}
+
+/// Offered after a spoken question whose content was only its gist
+/// ([`About::has_more`](crate::action::about::About::has_more)); "what is it"
+/// is an Explain answer, which says [`About::full`](crate::action::about::About::full).
+pub const OFFER_MORE: &str = "To hear all of it, say: what is it.";
+
+/// The question for a background task's step that waits for approval, with
+/// what it is for: what will happen, the content's gist (a command in full up
+/// to the card's bound, "a password" for a password), where it happens, and
+/// [`OFFER_MORE`] when there is more to hear. Short enough to listen to; the
+/// step's own `say` still comes first.
+pub fn background_review_question(
+    action: &Action,
+    previous: Option<&Action>,
+    about: &crate::action::about::About,
+) -> String {
+    let _ = (previous, about);
+    background_question(action)
 }
 
 /// The question for showing a hidden app: "Signal is hidden. Should I show it

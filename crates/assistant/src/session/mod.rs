@@ -242,10 +242,12 @@ async fn session(
     // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
     if hub.is_some() && cfg.background.announce {
         let voice = voice.clone();
-        confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
-            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
-            tokio::spawn(async move { voice.speak(&question).await });
-        }));
+        confirmer.on_background_review(Arc::new(
+            move |action: &cc_core::Action, _about: &cc_core::action::about::About| {
+                let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+                tokio::spawn(async move { voice.speak(&question).await });
+            },
+        ));
     }
     // Start the screen stream now (silent once approved), so frames are ready by the
     // first request and screenshots never need the flashing portal.

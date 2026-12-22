@@ -90,7 +90,7 @@ async fn background_reviews_are_announced_and_answerable_by_id() {
     let c = Arc::new(UiConfirmer::new(tx, 3));
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
-    c.on_background_review(Arc::new(move |a: &Action| {
+    c.on_background_review(Arc::new(move |a: &Action, _: &About| {
         log.lock().unwrap().push(review_question(a));
     }));
     let fg = review(&c, 0).await;
@@ -154,7 +154,7 @@ async fn a_shown_review_can_wait_without_a_countdown() {
     let (tx, rx) = async_channel::unbounded();
     let c = UiConfirmer::new(tx, 3);
     let card = c
-        .show_review(0, &Action::done("Pay"), "pays money", 0)
+        .show_review(0, &Action::done("Pay"), None, "pays money", 0)
         .await;
     match rx.recv().await.unwrap() {
         UiEvent::Review {

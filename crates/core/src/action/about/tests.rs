@@ -1,0 +1,228 @@
+//! What an approval is for: the content at stake, bounded and redacted.
+
+use super::*;
+
+fn a(json: &str) -> Action {
+    serde_json::from_str(json).unwrap()
+}
+
+fn typed(text: &str) -> Action {
+    Action {
+        action: crate::action::ActionKind::Type,
+        text: Some(text.into()),
+        ..Action::default()
+    }
+}
+
+fn typed_with(text: &str, message: &str) -> Action {
+    Action {
+        message: Some(message.into()),
+        ..typed(text)
+    }
+}
+
+fn enter() -> Action {
+    a(r#"{"action":"key","text":"return"}"#)
+}
+
+fn click(message: &str) -> Action {
+    Action {
+        message: Some(message.into()),
+        ..a(r#"{"action":"click","x":0.25,"y":0.5}"#)
+    }
+}
+
+fn no_coordinates(s: &str) {
+    assert!(!s.contains('%') && !s.contains("0.25"), "coordinates: {s}");
+}
+
+#[test]
+fn enter_after_typing_names_the_text_it_submits() {
+    let t = typed("hello Bob");
+    let ab = about(&enter(), Some(&t), None);
+    assert_eq!(ab.stake, Some(Stake::Text("hello Bob".into())));
+    assert_eq!(ab.what, "Press Enter to send what was typed");
+    assert_eq!(ab.shown().as_deref(), Some("hello Bob"));
+    assert_eq!(ab.gist().as_deref(), Some("hello Bob"));
+    assert_eq!(ab.full().as_deref(), Some("hello Bob"));
+    assert!(!ab.has_more());
+    no_coordinates(&ab.title());
+}
+
+#[test]
+fn a_command_says_it_runs_and_is_shown_whole() {
+    let cmd = "sudo apt install vlc && rm -rf ~/Downloads/old";
+    for t in [
+        typed_with(cmd, "Type the command"),
+        typed_with(cmd, "Type into the terminal"),
+    ] {
+        let ab = about(&enter(), Some(&t), None);
+        assert_eq!(ab.stake, Some(Stake::Command(cmd.into())), "{t:?}");
+        assert_eq!(ab.what, "Press Enter to run this command");
+        assert_eq!(ab.shown().as_deref(), Some(cmd));
+        assert_eq!(ab.gist().as_deref(), Some(cmd), "read out in full");
+    }
+    // The place alone is enough: a terminal app.
+    let ab = about(
+        &enter(),
+        Some(&typed("ls -la")),
+        Some(Place::App("Terminal".into())),
+    );
+    assert_eq!(ab.stake, Some(Stake::Command("ls -la".into())));
+    assert_eq!(ab.title(), "Press Enter to run this command in Terminal");
+}
+
+#[test]
+fn a_long_command_is_read_in_full_up_to_the_card_bound() {
+    let cmd = format!("echo {}", "x".repeat(150));
+    let ab = about(&enter(), Some(&typed_with(&cmd, "Type the command")), None);
+    assert!(cmd.chars().count() > SPOKEN_CHARS && cmd.chars().count() < CARD_CHARS);
+    assert_eq!(ab.gist().as_deref(), Some(cmd.as_str()));
+    assert!(!ab.has_more());
+}
+
+#[test]
+fn a_multi_line_command_keeps_every_line_on_the_card() {
+    let cmd = "cd /tmp\nwget https://example.com/x.sh\nsh x.sh";
+    let ab = about(&enter(), Some(&typed_with(cmd, "Type the commands")), None);
+    let shown = ab.shown().unwrap();
+    for line in cmd.lines() {
+        assert!(shown.contains(line), "{shown:?}");
+    }
+}
+
+#[test]
+fn a_password_is_never_read_back() {
+    for message in [
+        "Type the password",
+        "Enter the passcode",
+        "Type your PIN",
+        "Fill in the Password field",
+    ] {
+        let t = typed_with("hunter2-Secret!", message);
+        for ab in [about(&enter(), Some(&t), None), about(&t, None, None)] {
+            assert_eq!(ab.stake, Some(Stake::Password), "{message}");
+            for s in [ab.shown(), ab.gist(), ab.full()].into_iter().flatten() {
+                assert!(!s.contains("hunter2"), "{s}");
+                assert_eq!(s, "a password");
+            }
+            assert!(!ab.what.contains("hunter2") && !ab.title().contains("hunter2"));
+        }
+    }
+}
+
+#[test]
+fn secrets_in_the_content_are_redacted() {
+    let t = typed("my card is 4111 1111 1111 1111 thanks");
+    let ab = about(&enter(), Some(&t), None);
+    for s in [ab.shown(), ab.gist(), ab.full()].into_iter().flatten() {
+        assert!(!s.contains("4111") && !s.contains("1111"), "{s}");
+        assert!(s.contains("payment card number"), "{s}");
+    }
+    let c = click("Pay with 4111 1111 1111 1111");
+    let ab = about(&c, None, None);
+    assert!(!ab.what.contains("4111") && !ab.title().contains("1111"));
+}
+
+#[test]
+fn long_prose_is_shortened_in_the_middle_with_its_length() {
+    let text = format!("START {} END", "word ".repeat(200));
+    let n = text.chars().count();
+    let ab = about(&enter(), Some(&typed(&text)), None);
+    let shown = ab.shown().unwrap();
+    assert!(shown.starts_with("START"), "{shown}");
+    assert!(shown.contains("END"), "the end is kept: {shown}");
+    assert!(shown.contains(&format!("{n} characters")), "{shown}");
+    assert!(shown.chars().count() <= CARD_CHARS + 30, "{shown}");
+    let gist = ab.gist().unwrap();
+    assert!(gist.chars().count() <= SPOKEN_CHARS + 30, "{gist}");
+    assert!(gist.starts_with("START"), "{gist}");
+    assert!(ab.has_more());
+    assert!(ab.full().unwrap().chars().count() > gist.chars().count());
+}
+
+#[test]
+fn shorten_keeps_short_text_and_cuts_long_text_in_the_middle() {
+    assert_eq!(shorten("hello", 10), "hello");
+    let long = "a".repeat(50) + &"z".repeat(50);
+    let s = shorten(&long, 40);
+    assert!(s.starts_with("aaaa") && s.contains("zzzz"), "{s}");
+    assert!(s.contains('…') && s.contains("100 characters"), "{s}");
+    assert!(s.chars().count() <= 40 + 30, "{s}");
+}
+
+#[test]
+fn multi_line_prose_is_its_first_line_and_line_count() {
+    let letter = "Dear Sam,\nThanks for the lovely dinner.\nSee you soon,\nAnn";
+    let s = summarise(letter, CARD_CHARS);
+    assert!(s.starts_with("Dear Sam,"), "{s}");
+    assert!(s.contains("4 lines"), "{s}");
+    assert!(!s.contains("Ann"), "{s}");
+    let ab = about(&enter(), Some(&typed(letter)), None);
+    assert!(ab.shown().unwrap().contains("4 lines"));
+    assert!(ab.has_more(), "the full text is there for 'what is it'");
+    let full = ab.full().unwrap();
+    assert!(full.contains("Ann") && !full.contains('\n'), "{full:?}");
+}
+
+#[test]
+fn a_typing_step_names_its_own_text() {
+    let ab = about(&typed("See you Sunday"), None, None);
+    assert_eq!(ab.what, "Type this text");
+    assert_eq!(ab.stake, Some(Stake::Text("See you Sunday".into())));
+}
+
+#[test]
+fn a_click_names_its_button_by_label() {
+    for (message, label) in [
+        ("Click the Download button", "Download"),
+        ("Click Send", "Send"),
+        ("Click the 'Sign in' link", "Sign in"),
+        ("Click on the Submit button.", "Submit"),
+    ] {
+        let ab = about(&click(message), None, None);
+        assert_eq!(ab.stake, Some(Stake::Label(label.into())), "{message}");
+        assert_eq!(ab.what, message.trim_end_matches('.'));
+        no_coordinates(&ab.title());
+    }
+    // Without wording there is no label and never a coordinate.
+    let bare = a(r#"{"action":"click","x":0.25,"y":0.5}"#);
+    let ab = about(&bare, None, None);
+    assert_eq!(ab.stake, None);
+    assert_eq!(ab.what, "Click on the screen");
+}
+
+#[test]
+fn a_key_without_typing_says_the_key_in_words() {
+    let ab = about(&a(r#"{"action":"key","text":"ctrl+Return"}"#), None, None);
+    assert_eq!(ab.what, "Press Ctrl+Enter");
+    assert_eq!(ab.stake, None);
+}
+
+#[test]
+fn the_place_is_its_site_or_app() {
+    assert_eq!(
+        Place::site_of("https://user:pw@www.example.com/a/b?q=secret#x"),
+        Some(Place::Site("example.com".into()))
+    );
+    assert_eq!(
+        Place::site_of("http://bbc.co.uk"),
+        Some(Place::Site("bbc.co.uk".into()))
+    );
+    for none in [
+        "about:blank",
+        "file:///home/ann/x.pdf",
+        "chrome://newtab",
+        "",
+    ] {
+        assert_eq!(Place::site_of(none), None, "{none}");
+    }
+    assert_eq!(Place::Site("example.com".into()).words(), "on example.com");
+    assert_eq!(Place::App("Terminal".into()).words(), "in Terminal");
+    let ab = about(
+        &click("Click the Download button"),
+        None,
+        Place::site_of("https://ubuntu.com/download"),
+    );
+    assert_eq!(ab.title(), "Click the Download button on ubuntu.com");
+}

@@ -25,8 +25,9 @@ pub enum Call {
     ShowEntry,
     /// v3: a card with the app's own buttons.
     Card(u64, String, String, Vec<String>),
-    /// v3: background tasks running or queued.
-    Background(u32),
+    /// v3: background tasks running or queued, and the chip's words
+    /// (`overlay::background_words`: "1 background task needs you").
+    Background(u32, String),
     /// v4: several marks at once, as the JSON list of shapes.
     Annotate(String),
     /// v4: a floating picture (id, file path, title), kept until the user closes it.
@@ -157,7 +158,8 @@ impl Bridge {
             UiEvent::Privacy(_) => vec![],
             // The settings window is the panel's (GTK), never the overlay's.
             UiEvent::Settings => vec![],
-            UiEvent::Background(n) => vec![Call::Background(*n as u32)],
+            UiEvent::Background(n) => vec![Call::Background(*n as u32, String::new())],
+            UiEvent::BackgroundWaiting(_) => vec![],
             UiEvent::Peek(_) => vec![],
             UiEvent::Confirm { id, action, .. } => vec![Call::Ask(
                 *id,
@@ -185,6 +187,8 @@ impl Bridge {
     }
 }
 
+#[cfg(test)]
+mod about_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +284,7 @@ mod tests {
             action: click("Send"),
             reason: "Send the email".into(),
             seconds: 3,
+            about: cc_core::action::about::about(&click("Send"), None, None),
         };
         assert_eq!(
             b.map(&review),
@@ -335,7 +340,10 @@ mod tests {
                 "Background task: no network".into()
             )]
         );
-        assert_eq!(b.map(&UiEvent::Background(2)), vec![Call::Background(2)]);
+        assert!(matches!(
+            b.map(&UiEvent::Background(2)).as_slice(),
+            [Call::Background(2, _)]
+        ));
     }
 
     #[test]
@@ -346,6 +354,7 @@ mod tests {
             action: click("Submit"),
             reason: "Submits the form".into(),
             seconds: 0,
+            about: cc_core::action::about::about(&click("Submit"), None, None),
         };
         let mut v3 = Bridge::new(caps(3));
         match v3.map(&review).as_slice() {

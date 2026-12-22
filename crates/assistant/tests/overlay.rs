@@ -173,6 +173,7 @@ async fn confirmations_go_to_the_overlay_not_the_panel() {
             action: click("Send"),
             reason: "Send the email".into(),
             seconds: 3,
+            about: cc_core::action::about::about(&click("Send"), None, None),
         },
         UiEvent::Confirm {
             id: 8,

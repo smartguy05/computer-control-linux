@@ -1,0 +1,133 @@
+//! A review card's words, the same on the overlay's card, the panel's bar and
+//! (mirrored) the Windows overlay: what approving does ([`About`]), the content
+//! at stake, and for a background task where it happens and that Peek shows the
+//! hidden screen before answering.
+
+use cc_core::action::about::About;
+use cc_core::workers::is_background;
+
+/// Said on a background task's card: its Peek button (`REVIEW_BUTTONS`'
+/// `peek=Peek`, the chip's live view, `cc_ui::peek`) shows the hidden screen.
+pub const PEEK_HINT: &str = "Press Peek to see the hidden screen before you answer.";
+
+/// A review card's title and text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewText {
+    /// "Background task: Press Enter to run this command in Terminal", or for
+    /// the foreground [`About::title`] alone. Never coordinates.
+    pub title: String,
+    /// The content as shown ([`About::shown`], quoted; "a password"), then
+    /// the reason it was held when it adds anything, then [`PEEK_HINT`] for a
+    /// background task. Lines are separated by `\n`.
+    pub detail: String,
+}
+
+/// The card for a review of `worker`'s step: `about` says what it is for,
+/// `reason` why it was held.
+pub fn review_text(worker: usize, about: &About, reason: &str) -> ReviewText {
+    let title = if is_background(worker) {
+        format!("Background task wants to: {}", about.title())
+    } else {
+        about.title()
+    };
+    ReviewText {
+        title,
+        detail: reason.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::Action;
+    use cc_core::action::about::{Place, about};
+    use cc_core::workers::BACKGROUND_BASE;
+
+    fn step(json: &str) -> Action {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn typed(text: &str, message: &str) -> Action {
+        Action {
+            action: cc_core::ActionKind::Type,
+            text: Some(text.into()),
+            message: Some(message.into()),
+            ..Action::default()
+        }
+    }
+
+    const ENTER_REASON: &str = "Pressing Enter will submit what was just typed.";
+
+    #[test]
+    fn a_background_enter_card_shows_the_command_where_and_peek() {
+        let cmd = "wget -c https://releases.ubuntu.com/24.04/ubuntu.iso";
+        let t = typed(cmd, "Type the download command");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), Some(Place::App("Terminal".into())));
+        let card = review_text(BACKGROUND_BASE, &ab, ENTER_REASON);
+        assert!(card.title.contains("run this command"), "{card:?}");
+        assert!(card.title.contains("in Terminal"), "{card:?}");
+        assert!(card.detail.contains(cmd), "the whole command: {card:?}");
+        assert!(card.detail.contains(PEEK_HINT), "{card:?}");
+        assert!(!card.title.contains("Return"), "words, not the key name");
+    }
+
+    #[test]
+    fn a_foreground_card_shows_the_text_without_the_peek_hint() {
+        let t = typed("See you at 6", "Type the reply");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), None);
+        let card = review_text(0, &ab, ENTER_REASON);
+        assert_eq!(card.title, "Press Enter to send what was typed");
+        assert!(
+            card.detail.contains("\u{201c}See you at 6\u{201d}"),
+            "{card:?}"
+        );
+        assert!(!card.detail.contains(PEEK_HINT));
+        // The reason says nothing the title does not: it is left out.
+        assert!(!card.detail.contains("Pressing Enter"), "{card:?}");
+    }
+
+    #[test]
+    fn a_click_card_names_the_button_and_site_never_coordinates() {
+        let c = step(
+            r#"{"action":"click","x":0.37,"y":0.61,"message":"Click the Download button","review":true}"#,
+        );
+        let ab = about(
+            &c,
+            None,
+            Place::site_of("https://ubuntu.com/download/desktop"),
+        );
+        let card = review_text(BACKGROUND_BASE, &ab, "Click the Download button");
+        assert!(card.title.contains("Download") && card.title.contains("ubuntu.com"));
+        assert!(
+            !card.title.contains('%') && !card.detail.contains('%'),
+            "{card:?}"
+        );
+        assert!(!card.title.contains("/download"), "the site only: {card:?}");
+    }
+
+    #[test]
+    fn a_password_card_never_shows_it() {
+        let t = typed("p4ssw0rd!", "Type the password");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let card = review_text(
+            BACKGROUND_BASE,
+            &about(&enter, Some(&t), None),
+            ENTER_REASON,
+        );
+        assert!(!format!("{card:?}").contains("p4ssw0rd"), "{card:?}");
+        assert!(card.detail.contains("a password"), "{card:?}");
+    }
+
+    #[test]
+    fn a_reason_that_adds_something_is_kept() {
+        let c = step(r#"{"action":"key","text":"shift+Delete"}"#);
+        let card = review_text(
+            0,
+            &about(&c, None, None),
+            "Permanently delete (skips the trash).",
+        );
+        assert!(card.detail.contains("skips the trash"), "{card:?}");
+    }
+}

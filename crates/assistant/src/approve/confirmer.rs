@@ -119,7 +119,7 @@ impl VoiceConfirmer {
             // No countdown: a risky step never runs on its own.
             Some(reason) => {
                 self.cards
-                    .show_review(ask.worker, ask.action, reason, 0)
+                    .show_review(ask.worker, ask.action, ask.previous, reason, 0)
                     .await
             }
             None => self.cards.show_confirm(ask.worker, ask.action).await,

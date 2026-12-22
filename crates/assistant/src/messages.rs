@@ -1,6 +1,7 @@
 //! Messages between the UI and the rest of the app (the GTK panel, the overlay
 //! and the assistant). `cc_ui` re-exports them at their old paths.
 
+use cc_core::action::about::About;
 use cc_core::session::Decision;
 use cc_core::{Action, AgentEvent};
 
@@ -39,6 +40,10 @@ pub enum UiEvent {
         action: Action,
         reason: String,
         seconds: u32,
+        /// What approving it does, in plain words (the content at stake and,
+        /// for a background task, where): what the card, the panel's bar and
+        /// the spoken question show (`confirm::review_text`).
+        about: About,
     },
     Voice(VoiceState),
     /// What the user said (from STT or the live API).
@@ -61,6 +66,10 @@ pub enum UiEvent {
     DismissCard(u64),
     /// Background tasks running or queued (the pill's chip).
     Background(usize),
+    /// Whether a background task's step waits for the user's answer (sent by
+    /// `UiConfirmer` as the first such card goes up and as the last is
+    /// answered): the chip and the panel say so.
+    BackgroundWaiting(bool),
     /// Open the live view of the back desk.
     Peek(crate::peek::PeekLink),
     /// The sensitive apps and what is allowed now, as JSON for the pill's menu.

@@ -39,8 +39,10 @@ impl Panel {
                 action,
                 reason,
                 seconds,
+                about,
             } => {
-                self.confirm.review(id, worker, &action, &reason, seconds);
+                self.confirm
+                    .review(id, worker, &action, &about, &reason, seconds);
                 self.window.present();
             }
             UiEvent::Voice(v) => {
@@ -84,6 +86,8 @@ impl Panel {
                         .set_label(&format!("{n} background task(s) running"));
                 }
             }
+            // Todo (B1): `cc_assistant::overlay::background_status`.
+            UiEvent::BackgroundWaiting(_) => {}
             UiEvent::Peek(link) => {
                 if let Some(app) = self.window.application() {
                     crate::peek::open(&app, link);

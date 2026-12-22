@@ -70,15 +70,18 @@ impl ConfirmBar {
     }
 
     /// Queue a review: it runs by itself after `seconds` unless answered first.
-    /// `seconds == 0` waits for an answer (background tasks).
+    /// `seconds == 0` waits for an answer (background tasks). `about` says what
+    /// it is for (todo B1: the bar's words from `cc_assistant::confirm::review_text`).
     pub fn review(
         self: &Rc<Self>,
         id: ConfirmId,
         worker: usize,
         action: &Action,
+        about: &cc_core::action::about::About,
         reason: &str,
         seconds: u32,
     ) {
+        let _ = about;
         let who = if cc_core::workers::is_background(worker) {
             "[background task] ".to_string()
         } else if worker == 0 {

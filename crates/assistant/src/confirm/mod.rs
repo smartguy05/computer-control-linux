@@ -4,6 +4,7 @@
 use crate::{ConfirmId, UiEvent};
 use async_trait::async_trait;
 use cc_core::Action;
+use cc_core::action::about::{About, Place, about};
 use cc_core::event::WorkerId;
 use cc_core::session::{Ask, Confirmer, Decision};
 use cc_core::workers::is_background;
@@ -13,8 +14,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::oneshot;
 
 mod card;
+mod text;
 
 pub use card::Card;
+pub use text::{PEEK_HINT, ReviewText, review_text};
 
 /// Sends a request to the panel and waits for the button press.
 pub struct UiConfirmer {
@@ -29,19 +32,30 @@ pub struct UiConfirmer {
     step_cues: OnceLock<Arc<crate::narrate::cue::StepCues>>,
     /// The foreground turn's clock, told each step's time (`turn timing:`).
     turn_clock: OnceLock<crate::timing::TurnClock>,
+    /// Where a background step happens (the back desk's page or app).
+    place: OnceLock<Arc<dyn PlaceSource>>,
+}
+
+/// Where a background task's step happens, as far as the task knows it (the
+/// back desk's current page's site, or the app it opened). Asked as a
+/// background review card goes up; `None` when nothing is known.
+#[async_trait]
+pub trait PlaceSource: Send + Sync {
+    async fn place(&self) -> Option<Place>;
 }
 
 /// A question waiting for its answer.
 struct Pending {
     worker: WorkerId,
     tx: oneshot::Sender<Decision>,
-    /// A background review's step and the one before it, so a spoken answer
-    /// can be checked against that step's own words and risk.
-    step: Option<(Action, Option<Action>)>,
+    /// A background review's step, the one before it and what it is for, so
+    /// a spoken answer can be checked against that step's own words and risk
+    /// (and "what is it" says its content).
+    step: Option<(Action, Option<Action>, About)>,
 }
 
-/// See [`UiConfirmer::on_background_review`].
-pub type ReviewHook = Arc<dyn Fn(&Action) + Send + Sync>;
+/// See [`UiConfirmer::on_background_review`]: the step and what it is for.
+pub type ReviewHook = Arc<dyn Fn(&Action, &About) + Send + Sync>;
 
 /// What to ask aloud when a background step waits for approval: the model's own
 /// question (`say`), or one built from the step's description. The wording lives
@@ -60,7 +74,14 @@ impl UiConfirmer {
             on_background_review: OnceLock::new(),
             step_cues: OnceLock::new(),
             turn_clock: OnceLock::new(),
+            place: OnceLock::new(),
         }
+    }
+
+    /// Ask `source` where each background step happens (its card and spoken
+    /// question say so). Set once.
+    pub fn with_place(&self, source: Arc<dyn PlaceSource>) {
+        let _ = self.place.set(source);
     }
 
     /// Let each step the agent runs unasked wait for its announcement to start
@@ -92,7 +113,7 @@ impl UiConfirmer {
     /// The background review waiting for an answer, if exactly one is (so a spoken
     /// "yes" can only mean that one).
     pub fn only_background_review(&self) -> Option<ConfirmId> {
-        self.only_background_step().map(|(id, _, _)| id)
+        self.only_background_step().map(|(id, ..)| id)
     }
 
     /// Whether any background step waits for its answer (on its card, and
@@ -109,15 +130,16 @@ impl UiConfirmer {
         pending.values().any(|p| !is_background(p.worker))
     }
 
-    /// [`only_background_review`](Self::only_background_review), with its step
-    /// and the step before it (`None` for a question that is not about a step).
-    pub fn only_background_step(&self) -> Option<(ConfirmId, Action, Option<Action>)> {
+    /// [`only_background_review`](Self::only_background_review), with its step,
+    /// the step before it and what it is for (`None` for a question that is not
+    /// about a step).
+    pub fn only_background_step(&self) -> Option<(ConfirmId, Action, Option<Action>, About)> {
         let pending = self.pending.lock().unwrap();
         let mut waiting = pending.iter().filter(|(_, p)| is_background(p.worker));
         match (waiting.next(), waiting.next()) {
             (Some((id, p)), None) => {
-                let (action, previous) = p.step.clone()?;
-                Some((*id, action, previous))
+                let (action, previous, about) = p.step.clone()?;
+                Some((*id, action, previous, about))
             }
             _ => None,
         }
@@ -162,7 +184,7 @@ impl UiConfirmer {
     async fn show(
         &self,
         worker: WorkerId,
-        step: Option<(Action, Option<Action>)>,
+        step: Option<(Action, Option<Action>, About)>,
         event: impl FnOnce(ConfirmId) -> UiEvent,
     ) -> Card {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
@@ -187,22 +209,25 @@ impl UiConfirmer {
         previous: Option<&Action>,
         reason: &str,
     ) -> Decision {
+        let about = about(action, previous, None);
         // A background task's risky step waits for the user, however long it takes.
         let seconds = if is_background(worker) {
             if let Some(hook) = self.on_background_review.get() {
-                hook(action);
+                hook(action, &about);
             }
             0
         } else {
             self.review_seconds
         };
-        let step = is_background(worker).then(|| (action.clone(), previous.cloned()));
+        let step =
+            is_background(worker).then(|| (action.clone(), previous.cloned(), about.clone()));
         self.show(worker, step, |id| UiEvent::Review {
             id,
             worker,
             action: action.clone(),
             reason: reason.to_string(),
             seconds,
+            about,
         })
         .await
         .answer()
@@ -309,5 +334,7 @@ impl Confirmer for TerminalConfirmer {
     }
 }
 
+#[cfg(test)]
+mod about_tests;
 #[cfg(test)]
 mod tests;

@@ -143,9 +143,9 @@ pub(super) fn interceptor(
             return false;
         };
         // An answer to the background step that asked aloud.
-        if let Some((id, action, previous)) = background {
+        if let Some((id, action, previous, about)) = background {
             let asked = *sure_asked.lock().unwrap() == Some(id);
-            let reply = background_reply(text, &action, previous.as_ref(), asked);
+            let reply = background_reply(text, &action, previous.as_ref(), &about, asked);
             if matches!(reply, Reply::ToBeSure(_)) {
                 *sure_asked.lock().unwrap() = Some(id);
             }

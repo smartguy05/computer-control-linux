@@ -40,21 +40,25 @@ impl UiConfirmer {
         .await
     }
 
-    /// Put up the review card for `action`, counting down from `seconds` (0:
-    /// it waits and never runs on its own), and return at once.
+    /// Put up the review card for `action` (after `previous`), counting down
+    /// from `seconds` (0: it waits and never runs on its own), and return at
+    /// once.
     pub async fn show_review(
         &self,
         worker: WorkerId,
         action: &Action,
+        previous: Option<&Action>,
         reason: &str,
         seconds: u32,
     ) -> Card {
+        let about = cc_core::action::about::about(action, previous, None);
         self.show(worker, None, |id| UiEvent::Review {
             id,
             worker,
             action: action.clone(),
             reason: reason.to_string(),
             seconds,
+            about,
         })
         .await
     }

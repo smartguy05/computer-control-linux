@@ -56,6 +56,7 @@ fn a_card_is_a_waiting_approval_until_its_step_runs_or_is_skipped() {
         action: click(),
         reason: "sends".into(),
         seconds: 3,
+        about: cc_core::action::about::about(&click(), None, None),
     });
     assert!(a.busy().approval);
     a.observe(&UiEvent::Agent(AgentEvent::Executed {
@@ -79,6 +80,7 @@ fn background_work_and_its_reviews_count() {
         action: click(),
         reason: "sends".into(),
         seconds: 0,
+        about: cc_core::action::about::about(&click(), None, None),
     });
     assert!(
         a.busy().approval,

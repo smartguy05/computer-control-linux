@@ -121,4 +121,49 @@ mod tests {
         let line = explanation(&a, None, None);
         assert!(!line.contains("4111"), "{line}");
     }
+
+    fn typed(text: &str, message: &str) -> Action {
+        Action {
+            action: ActionKind::Type,
+            text: Some(text.into()),
+            message: Some(message.into()),
+            ..Action::default()
+        }
+    }
+
+    #[test]
+    fn a_password_is_never_read_out() {
+        let t = typed("s3cret-Pass", "Type the password");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        for line in [
+            explanation(&enter, Some(&t), None),
+            explanation(&t, None, None),
+        ] {
+            assert!(!line.contains("s3cret"), "{line}");
+            assert!(line.contains("a password"), "{line}");
+        }
+    }
+
+    #[test]
+    fn what_is_it_says_the_content_up_to_the_cards_bound() {
+        use cc_core::action::about::{CARD_CHARS, about};
+        // Longer than the old 200-character read-back, within the card's bound.
+        let text = format!("{} end", "lovely day ".repeat(20));
+        assert!(text.chars().count() > 200 && text.chars().count() < CARD_CHARS);
+        let t = typed(&text, "Type the reply");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let line = explanation(&enter, Some(&t), None);
+        let full = about(&enter, Some(&t), None).full().unwrap();
+        assert!(line.contains(&full), "{line}");
+        assert!(line.contains("end"), "{line}");
+    }
+
+    #[test]
+    fn a_command_is_called_one() {
+        let t = typed("rm -rf ~/old", "Type the command");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let line = explanation(&enter, Some(&t), None);
+        assert!(line.contains("rm -rf ~/old"), "{line}");
+        assert!(line.contains("command"), "{line}");
+    }
 }

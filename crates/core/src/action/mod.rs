@@ -4,6 +4,7 @@
 //! top-left, y down. The desktop crate maps fractions to real pixels, so this crate
 //! never needs to know about monitors or scaling. See `docs/ACTIONS.md`.
 
+pub mod about;
 pub mod keys;
 mod kind;
 mod pace;

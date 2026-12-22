@@ -5,9 +5,11 @@
 //! [`Bridge::map`] is the pure, tested mapping from events to [`Call`]s;
 //! [`apply`] makes one call on the sink.
 
+mod background;
 mod bridge;
 mod sink;
 
+pub use background::{background_status, background_words};
 pub use bridge::{Bridge, Call, REVIEW_BUTTONS};
 pub use sink::{OverlayCaps, OverlaySink};
 
@@ -27,7 +29,7 @@ pub async fn apply(overlay: &dyn OverlaySink, call: Call) -> cc_core::Result<()>
         Call::Dismiss(id) => overlay.dismiss(id).await,
         Call::ShowEntry => overlay.show_entry().await,
         Call::Card(id, title, detail, buttons) => overlay.card(id, &title, &detail, &buttons).await,
-        Call::Background(n) => overlay.set_background(n).await,
+        Call::Background(n, text) => overlay.set_background_text(n, &text).await,
         Call::Annotate(shapes) => overlay.annotate(&shapes).await,
         Call::Image(id, path, title) => overlay.show_image(id, &path, &title).await,
         Call::Privacy(json) => overlay.set_privacy(&json).await,
