@@ -134,6 +134,12 @@ impl Voice {
         if !current() {
             return false;
         }
+        // He is going on after a cut-off: on speakers this line would be in
+        // his recording, so it waits for him a while (`hold.rs`).
+        self.hold_for_him(generation).await;
+        if !current() {
+            return false;
+        }
         self.talking.store(true, Ordering::SeqCst);
         self.line_began();
         // Also when this future is dropped (a spoken question the card answered).

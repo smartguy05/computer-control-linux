@@ -8,7 +8,8 @@
 //! again within seconds, before anything was said or done. A spoken stop
 //! stops the turn. Our own voice beginning during it (a reply, "Still
 //! working on it.", a narration) drops what was recorded: on speakers it
-//! would be in the clip.
+//! would be in the clip. So while he is heard our lines wait to start, up to
+//! `carry_on::HOLD` (`hold.rs`); only one that waited that long drops it.
 
 use super::{Voice, carry_on, gate};
 use crate::{UiEvent, VoiceState};
@@ -21,6 +22,22 @@ use cc_core::workers::Coordinator;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Marks his carry-on as being heard while it lives (our lines wait).
+struct Hearing<'a>(&'a Voice);
+
+impl<'a> Hearing<'a> {
+    fn new(voice: &'a Voice) -> Self {
+        voice.carry.lock().unwrap().hearing(true);
+        Self(voice)
+    }
+}
+
+impl Drop for Hearing<'_> {
+    fn drop(&mut self) {
+        self.0.carry.lock().unwrap().hearing(false);
+    }
+}
 
 /// Longest the recording waits for the speech the gate saw starting.
 const START: Duration = Duration::from_secs(2);
@@ -52,6 +69,8 @@ impl Voice {
         let began = Instant::now();
         // Held while he talks, unless the turn acts or answers meanwhile.
         self.carry.lock().unwrap().begin(began);
+        // Our lines wait while he is heard (`hold.rs`), until this returns.
+        let _hearing = Hearing::new(self);
         // The first part's stamps went with its turn: these are the new part's.
         self.clock.dropped();
         self.clock.listening(began);

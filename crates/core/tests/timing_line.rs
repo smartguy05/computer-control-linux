@@ -147,3 +147,24 @@ fn a_problem_report_keeps_turn_timing_lines() {
         Some(logged.as_str())
     );
 }
+
+#[test]
+fn lines_held_back_while_he_went_on_are_timed() {
+    // Our first sound waited 800 ms for him to finish going on.
+    let t = TurnTiming {
+        id: 5,
+        first_audio: Some(ms(2500)),
+        held: Some(ms(800)),
+        ..TurnTiming::default()
+    };
+    let line = t.line();
+    assert!(
+        line.contains("first audio 2500 ms, held for him 800 ms"),
+        "{line}"
+    );
+    let logged = format!("2026-12-22T10:00:00.123Z  INFO cc_assistant::timing: {line}");
+    let fields = summary::fields(&logged).expect("a timing line");
+    assert!(fields.iter().any(|(n, v)| n == "held for him" && *v == 800));
+    let none = TurnTiming::default().line();
+    assert!(!none.contains("held"), "{none}");
+}

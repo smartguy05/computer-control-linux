@@ -288,3 +288,26 @@ fn the_words_are_joined_as_one_request() {
     );
     assert_eq!(join("open my email", ""), "open my email");
 }
+
+#[test]
+fn our_lines_wait_for_him_while_he_goes_on_but_not_for_ever() {
+    assert!(holds(true, Duration::ZERO));
+    assert!(holds(true, HOLD - Duration::from_millis(1)));
+    assert!(!holds(true, HOLD), "then as before: the line plays");
+    assert!(!holds(false, Duration::ZERO), "nothing to wait for");
+    assert!(HOLD <= Duration::from_secs(3), "a few words, not a speech");
+}
+
+#[test]
+fn hearing_him_outlasts_the_window_closing() {
+    let t = Instant::now();
+    let mut c = CarryOn::new(Duration::from_secs(5));
+    c.sent("open my email", t);
+    assert!(!c.is_hearing());
+    c.hearing(true);
+    // The turn acted while he talked: his words become a note, still his.
+    c.close(Closed::Acted);
+    assert!(c.is_hearing());
+    c.hearing(false);
+    assert!(!c.is_hearing());
+}

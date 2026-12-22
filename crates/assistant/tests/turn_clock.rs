@@ -256,3 +256,19 @@ fn a_dropped_command_forgets_its_extra_wait() {
     let t = clock.finished(Instant::now()).unwrap();
     assert_eq!((t.extra_wait, t.carried_on), (None, None));
 }
+
+#[test]
+fn lines_held_for_him_count_for_the_turn_that_said_them() {
+    let clock = TurnClock::new();
+    let t0 = Instant::now();
+    clock.submitted(t0);
+    clock.started(t0 + ms(1));
+    clock.held(ms(300));
+    clock.held(ms(500));
+    clock.first_audio(t0 + ms(2000));
+    let t = clock.finished(t0 + ms(3000)).unwrap();
+    assert_eq!(t.held, Some(ms(800)));
+    // The next turn starts without it.
+    clock.started(t0 + ms(4000));
+    assert_eq!(clock.finished(t0 + ms(5000)).unwrap().held, None);
+}
