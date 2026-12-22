@@ -221,10 +221,11 @@ pub fn local_whisper(cfg: &Config) -> Box<dyn SpeechToText> {
 }
 
 /// The wake word double check: unprompted local whisper, only with
-/// `voice.wake` and `voice.wake_verify`. Never the cloud.
-pub fn wake_verifier(cfg: &Config) -> Option<Fallback> {
-    (cfg.voice.wake && cfg.voice.wake_verify)
-        .then(|| Fallback::new(vec![(Ear::Whisper, Box::new(whisper(cfg)))]))
+/// `voice.wake` and `voice.wake_verify`. Never the cloud. Whisper itself, not
+/// a [`Fallback`]: its time is logged as `voice timing: wake word check`, never
+/// among the commands' `speech to text whisper` numbers.
+pub fn wake_verifier(cfg: &Config) -> Option<WhisperCli> {
+    (cfg.voice.wake && cfg.voice.wake_verify).then(|| whisper(cfg))
 }
 
 /// Local whisper as `cfg` sets it up, unprompted.

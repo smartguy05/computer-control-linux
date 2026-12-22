@@ -5,12 +5,24 @@
 //!
 //! The voice stamps a command before it is submitted; they belong to the next
 //! foreground turn that starts. A command never submitted (noise, a rejected
-//! wake word) is [`dropped`](TurnClock::dropped), so its stamps never reach a
-//! later typed request. Background and extra assistants are never timed here.
+//! wake word) or submitted without starting a foreground turn (a background
+//! request, a steering note, one the interceptor handled) is
+//! [`dropped`](TurnClock::dropped), and stamps no turn picked up within
+//! [`PENDING_TTL`] are ignored, so they never reach a later typed request.
+//! Background and extra assistants are never timed here.
+//!
+//! The end of speech is the end of the last recording (a command said after
+//! the wake word and a pause, or more said after a pause), and `stt` is that
+//! recording's first transcription; the listening between is `more listening`.
 
 use cc_core::timing::{StepTimes, TurnTiming};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Longest a submitted command's stamps wait for its turn to start: a turn
+/// the voice queued starts at once (its `Started` event comes through a
+/// channel), so older stamps belong to no turn.
+pub const PENDING_TTL: Duration = Duration::from_secs(30);
 
 /// Shared by the voice and the session's event fan-out. Cheap to clone.
 #[derive(Clone, Default)]
@@ -119,15 +131,18 @@ impl TurnClock {
         });
     }
 
-    /// He stopped talking (the end of the first recording).
+    /// He stopped talking: a recording ended. A later recording of the same
+    /// command (said after a pause, or more said after one) moves it, and the
+    /// next transcription is that recording's.
     pub fn speech_ended(&self, at: Instant) {
         self.with(|i| {
-            i.pending.speech_ended.get_or_insert(at);
+            i.pending.speech_ended = Some(at);
+            i.pending.stt = None;
         });
     }
 
     /// One round of speech to text by `engine` took `took`. Only the first
-    /// round of a command counts as `stt`; later rounds are ignored here.
+    /// round after the last end of speech counts as `stt`.
     pub fn transcribed(&self, engine: &'static str, took: Duration) {
         self.with(|i| {
             i.pending.stt.get_or_insert((engine, took));
@@ -168,10 +183,15 @@ impl TurnClock {
                 let timing = i.build(r);
                 i.ready.push(timing);
             }
-            // A command still being spoken stays pending for its own turn.
-            let spoken = if i.pending.submitted.is_some() {
+            // A command still being spoken stays pending for its own turn;
+            // stamps nobody picked up in time belong to no turn.
+            let fresh = |t: Instant| at.saturating_duration_since(t) <= PENDING_TTL;
+            let spoken = if i.pending.submitted.is_some_and(fresh) {
                 std::mem::take(&mut i.pending)
             } else {
+                if i.pending.submitted.is_some() {
+                    i.pending = Spoken::default();
+                }
                 Spoken::default()
             };
             let (steps, parts) = std::mem::take(&mut i.early);

@@ -139,8 +139,7 @@ impl Voice {
         self.state(self.rest_state());
         self.last_exchange.lock().unwrap().0 = text.clone();
         let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-        self.clock.submitted(Instant::now());
-        coordinator.submit(&text);
+        self.submit_timed(&text, coordinator);
     }
 }
 

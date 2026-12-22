@@ -156,3 +156,47 @@ fn clones_share_one_clock() {
     let t = session.finished(t0 + ms(2000)).unwrap();
     assert_eq!(t.speech_end_to_first_audio, Some(ms(1700)));
 }
+
+#[test]
+fn a_later_recording_is_what_the_headline_counts_from() {
+    // He said only the wake word, waited for the tock, then said the command:
+    // speech to text and the headline are the command's, the wait between is
+    // more listening.
+    let clock = TurnClock::new();
+    let t0 = Instant::now();
+    clock.wake_heard(t0);
+    clock.listening(t0 + ms(10));
+    clock.speech_ended(t0 + ms(800));
+    clock.transcribed("openai", ms(400));
+    clock.listened_more(ms(3500));
+    clock.listening(t0 + ms(1300));
+    clock.speech_ended(t0 + ms(4800));
+    clock.transcribed("openai", ms(600));
+    clock.submitted(t0 + ms(5400));
+    clock.started(t0 + ms(5400));
+    clock.first_audio(t0 + ms(6400));
+    let t = clock.finished(t0 + ms(7000)).unwrap();
+    assert_eq!(t.wake_to_listening, Some(ms(10)), "the first listening cue");
+    assert_eq!(t.stt, Some(("openai", ms(600))), "the command's clip");
+    assert_eq!(t.more_listening, Some(ms(3500)));
+    assert_eq!(t.speech_end_to_transcript, Some(ms(600)));
+    assert_eq!(t.speech_end_to_first_audio, Some(ms(1600)));
+}
+
+#[test]
+fn stamps_no_turn_picked_up_soon_never_reach_a_later_one() {
+    // A spoken request that went elsewhere (an extra assistant, a steering
+    // note) and nobody dropped: a typed request much later is not timed
+    // from his speech.
+    let clock = TurnClock::new();
+    let t0 = Instant::now();
+    clock.speech_ended(t0);
+    clock.transcribed("openai", ms(500));
+    clock.submitted(t0 + ms(600));
+    clock.started(t0 + ms(1_200_000));
+    let t = clock.finished(t0 + ms(1_201_000)).unwrap();
+    assert_eq!(t.queued, None, "{t:?}");
+    assert_eq!(t.speech_end_to_first_audio, None);
+    assert_eq!(t.stt, None);
+    assert_eq!(t.total, ms(1000));
+}

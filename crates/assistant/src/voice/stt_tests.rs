@@ -104,7 +104,9 @@ fn the_wake_word_check_never_uses_the_cloud() {
     cfg.voice.wake = true;
     cfg.voice.wake_verify = true;
     let verifier = wake_verifier(&cfg).expect("a check with wake_verify");
-    assert_eq!(verifier.ears(), [Ear::Whisper], "detections stay local");
+    // Local whisper itself, unprompted: detections stay local.
+    assert_eq!(verifier.model, expand_home(&cfg.voice.whisper_model));
+    assert_eq!(verifier.prompt, None);
     cfg.voice.wake_verify = false;
     assert!(wake_verifier(&cfg).is_none());
     cfg.voice.wake_verify = true;
@@ -314,4 +316,25 @@ async fn when_every_engine_fails_the_first_error_is_kept() {
     let chain = Fallback::new(vec![cloud, local]);
     let e = chain.transcribe_by(&speech()).await.unwrap_err();
     assert!(e.to_string().contains("could not reach OpenAI"), "{e}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_wake_word_check_is_not_logged_as_speech_to_text() {
+    // Its own line (`voice timing: wake word check`) is the check's time; as
+    // `speech to text whisper` it would mix short detection clips into the
+    // commands' numbers in `timings`.
+    let logs = crate::testlog::Capture::start();
+    let mut cfg = Config::default();
+    cfg.voice.wake = true;
+    cfg.voice.wake_verify = true;
+    cfg.voice.whisper_model = "/no/such/model.bin".into();
+    let verifier = wake_verifier(&cfg).unwrap();
+    let clip = AudioClip {
+        samples: vec![0; 16_000],
+        sample_rate: 16_000,
+    };
+    assert!(verifier.transcribe(&clip).await.is_err(), "no model here");
+    for line in logs.lines() {
+        assert!(!line.contains("speech to text"), "{line}");
+    }
 }

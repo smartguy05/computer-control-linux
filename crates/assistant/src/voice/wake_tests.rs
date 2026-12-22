@@ -1,11 +1,13 @@
-//! After the wake word (`Voice::wake_command`): listening starts at once and the
-//! local double check runs beside it, so it never delays the listening cue. A
-//! command is dropped silently only when the check rejects it before it is
-//! submitted; a check that fails or takes longer than `WAKE_CHECK_TIMEOUT`
-//! lets it through, as before. Connections are warmed meanwhile (nothing of
-//! what he says is sent). The check's transcript (often overheard speech) and
-//! a follow-up's words never reach the log at INFO. No device is opened: the
-//! microphone is a channel and there is no speaker.
+//! After the wake word (`Voice::wake_command`): the pill shows Listening at
+//! once, and a doubtful detection's local double check runs while his words
+//! queue: nothing is recorded, transcribed (sent) or played until it accepts,
+//! and a rejection is silent and leaves the queue to the detector. A check
+//! that fails or takes longer than `WAKE_CHECK_TIMEOUT` lets the command
+//! through, as before. Connections are warmed meanwhile (nothing of what he
+//! says is sent). The check's transcript (often overheard speech) and a
+//! follow-up's words never reach the log at INFO. Stamps of a command that
+//! starts no foreground turn never reach a later one. No device is opened:
+//! the microphone is a channel and there is no speaker.
 
 use super::*;
 use crate::testlog::Capture;
@@ -15,7 +17,7 @@ use cc_core::config::{Config, VoiceMode};
 use cc_core::session::{Agent, AutoConfirm, ToolBox};
 use cc_core::testing::MockModel;
 use cc_core::traits::{SpeechToText, TextToSpeech};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The wake word's double check: answers `answer` after `delay`, or never.
@@ -38,13 +40,24 @@ impl SpeechToText for Check {
     }
 }
 
-/// The command's speech to text: always the same words.
-struct Says(&'static str);
+/// The command's speech to text: always the same words; counts its calls.
+struct Says {
+    words: &'static str,
+    calls: AtomicUsize,
+}
+
+fn says(words: &'static str) -> Says {
+    Says {
+        words,
+        calls: AtomicUsize::new(0),
+    }
+}
 
 #[async_trait]
 impl SpeechToText for Says {
     async fn transcribe(&self, _: &AudioClip) -> cc_core::Result<String> {
-        Ok(self.0.to_string())
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.words.to_string())
     }
 }
 
@@ -67,9 +80,14 @@ struct Rig {
     voice: Arc<Voice>,
     ui: async_channel::Receiver<UiEvent>,
     check: Arc<Check>,
+    /// The command's speech to text (every engine of the chain).
+    ears: Arc<Says>,
     tts: Arc<Warmed>,
     warmed: Arc<AtomicUsize>,
+    sounds: Arc<crate::voice::RecordingSounds>,
     submitted: Arc<Mutex<Vec<String>>>,
+    /// Whether the coordinator's interceptor handles each request (no turn).
+    intercept: Arc<AtomicBool>,
     coordinator: Arc<Coordinator>,
 }
 
@@ -86,12 +104,15 @@ fn rig(answer: Option<Result<&'static str, &'static str>>, delay_ms: u64) -> Rig
         calls: AtomicUsize::new(0),
     });
     let tts = Arc::new(Warmed::default());
+    let ears = Arc::new(says("Juniper, open my email"));
     {
         let me = Arc::get_mut(&mut voice).unwrap();
         me.verifier = Some(check.clone() as Arc<dyn SpeechToText>);
-        me.stt = Arc::new(Says("Juniper, open my email"));
+        me.stt = ears.clone() as Arc<dyn SpeechToText>;
         me.tts = tts.clone() as Arc<dyn TextToSpeech>;
     }
+    let sounds = Arc::new(crate::voice::RecordingSounds::default());
+    voice.set_sounds(sounds.clone());
     let warmed = Arc::new(AtomicUsize::new(0));
     let counter = warmed.clone();
     voice.on_warm(Arc::new(move || {
@@ -111,17 +132,22 @@ fn rig(answer: Option<Result<&'static str, &'static str>>, delay_ms: u64) -> Rig
     let coordinator = Arc::new(Coordinator::new(factory, events));
     let submitted = Arc::new(Mutex::new(Vec::new()));
     let seen = submitted.clone();
+    let intercept = Arc::new(AtomicBool::new(false));
+    let handles = intercept.clone();
     coordinator.set_interceptor(Arc::new(move |request: &str| {
         seen.lock().unwrap().push(request.to_string());
-        true
+        handles.load(Ordering::SeqCst)
     }));
     Rig {
         voice,
         ui,
         check,
+        ears,
         tts,
         warmed,
+        sounds,
         submitted,
+        intercept,
         coordinator,
     }
 }
@@ -150,14 +176,16 @@ fn heard() -> AudioClip {
     }
 }
 
-/// Run `wake_command` in the background with a doubtful score (0.5: checked).
+/// Run `wake_command` in the background (a score of 0.5 is doubtful:
+/// checked); whether a command was submitted.
 fn wake(r: &Rig, score: f32) -> tokio::task::JoinHandle<bool> {
     let (voice, coordinator) = (r.voice.clone(), r.coordinator.clone());
     tokio::spawn(async move {
         let mut rx = speech();
-        voice
+        let woke = voice
             .wake_command(&mut rx, Vec::new(), heard(), "juniper", score, &coordinator)
-            .await
+            .await;
+        woke == Woke::Command { submitted: true }
     })
 }
 
@@ -211,18 +239,57 @@ async fn a_failing_check_lets_the_command_through() {
     assert_eq!(*r.submitted.lock().unwrap(), ["open my email"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_check_that_never_ends_is_given_up_on_in_time() {
     let r = rig(None, 0);
-    let started = Instant::now();
+    let started = tokio::time::Instant::now();
     assert!(wake(&r, 0.5).await.unwrap(), "fails open");
     let took = started.elapsed();
+    assert!(took >= WAKE_CHECK_TIMEOUT, "{took:?}");
     assert!(
         took < WAKE_CHECK_TIMEOUT + Duration::from_millis(1500),
         "{took:?}"
     );
-    assert!(WAKE_CHECK_TIMEOUT <= Duration::from_secs(3));
+    assert!(WAKE_CHECK_TIMEOUT <= Duration::from_secs(8));
     assert_eq!(*r.submitted.lock().unwrap(), ["open my email"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_check_on_an_old_pc_still_rejects_a_look_alike() {
+    // Whisper on the detection clip takes 3 s on an older dual-core PC: its
+    // verdict is waited for, not thrown away, so the filter stays on.
+    let r = rig(Some(Ok("paper towels")), 3000);
+    assert!(!wake(&r, 0.5).await.unwrap());
+    assert!(r.submitted.lock().unwrap().is_empty(), "nothing submitted");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn nothing_of_a_rejected_detection_is_transcribed_played_or_taken() {
+    // The check takes longer than he talks: still nothing goes to speech to
+    // text (often the cloud), no tock plays, and every queued sample is left
+    // for the wake word detector.
+    let r = rig(Some(Ok("paper towels")), 300);
+    let mut rx = speech();
+    let woke = r
+        .voice
+        .wake_command(&mut rx, Vec::new(), heard(), "juniper", 0.5, &r.coordinator)
+        .await;
+    assert_eq!(woke, Woke::LookAlike);
+    assert_eq!(r.ears.calls.load(Ordering::SeqCst), 0, "transcribed");
+    assert!(r.sounds.tones().is_empty(), "{:?}", r.sounds.tones());
+    let mut left = 0;
+    while rx.try_recv().is_ok() {
+        left += 1;
+    }
+    assert_eq!(left, 200, "the queued audio was taken");
+}
+
+#[tokio::test]
+async fn an_accepted_doubtful_detection_takes_what_queued_during_the_check() {
+    let r = rig(Some(Ok("Juniper")), 300);
+    assert!(wake(&r, 0.5).await.unwrap());
+    assert_eq!(*r.submitted.lock().unwrap(), ["open my email"]);
+    assert_eq!(r.ears.calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -274,11 +341,11 @@ async fn an_overheard_look_alike_is_not_logged() {
     let logs = Capture::start();
     let r = rig(Some(Ok("paper towels for Bartholomew")), 0);
     let mut rx = speech();
-    let submitted = r
+    let woke = r
         .voice
         .wake_command(&mut rx, Vec::new(), heard(), "juniper", 0.5, &r.coordinator)
         .await;
-    assert!(!submitted);
+    assert_eq!(woke, Woke::LookAlike);
     logs.assert_never("Bartholomew");
     logs.assert_never("towels");
 }
@@ -287,7 +354,7 @@ async fn an_overheard_look_alike_is_not_logged() {
 async fn a_follow_up_not_for_me_is_not_logged() {
     let logs = Capture::start();
     let mut r = rig(Some(Ok("Juniper")), 0);
-    Arc::get_mut(&mut r.voice).unwrap().stt = Arc::new(Says("tell Bartholomew the pills are in"));
+    Arc::get_mut(&mut r.voice).unwrap().stt = Arc::new(says("tell Bartholomew the pills are in"));
     let model = MockModel::new([r#"{"to_assistant": false}"#]);
     let mut rx = speech();
     r.voice
@@ -301,7 +368,7 @@ async fn a_follow_up_not_for_me_is_not_logged() {
 #[tokio::test]
 async fn a_follow_up_has_its_check_timed() {
     let mut r = rig(Some(Ok("Juniper")), 0);
-    Arc::get_mut(&mut r.voice).unwrap().stt = Arc::new(Says("and the one after that"));
+    Arc::get_mut(&mut r.voice).unwrap().stt = Arc::new(says("and the one after that"));
     let model = MockModel::new([r#"{"to_assistant": true}"#]);
     let mut rx = speech();
     r.voice
@@ -313,4 +380,41 @@ async fn a_follow_up_has_its_check_timed() {
     let t = clock.finished(Instant::now()).unwrap();
     assert!(t.follow_up_check.is_some(), "{t:?}");
     assert!(t.stt.is_some(), "{t:?}");
+}
+
+/// The turn clock's record of the next foreground turn after `r`'s command.
+fn next_turn(r: &Rig) -> cc_core::timing::TurnTiming {
+    let clock = r.voice.clock().clone();
+    clock.started(Instant::now());
+    clock.finished(Instant::now()).unwrap()
+}
+
+#[tokio::test]
+async fn a_background_request_leaves_no_stamps_for_a_later_turn() {
+    let mut r = rig(Some(Ok("Juniper")), 0);
+    Arc::get_mut(&mut r.voice).unwrap().stt =
+        Arc::new(says("Juniper, in the background, check my email"));
+    assert!(wake(&r, 0.95).await.unwrap(), "submitted");
+    // A typed request later is not timed from his speech.
+    let t = next_turn(&r);
+    assert_eq!(
+        (t.stt, t.queued, t.speech_end_to_first_audio),
+        (None, None, None)
+    );
+}
+
+#[tokio::test]
+async fn a_request_the_interceptor_handles_leaves_no_stamps() {
+    let r = rig(Some(Ok("Juniper")), 0);
+    r.intercept.store(true, Ordering::SeqCst);
+    assert!(wake(&r, 0.95).await.unwrap(), "submitted");
+    let t = next_turn(&r);
+    assert_eq!((t.stt, t.queued), (None, None), "{t:?}");
+}
+
+#[tokio::test]
+async fn a_foreground_request_keeps_its_stamps() {
+    let r = rig(Some(Ok("Juniper")), 0);
+    assert!(wake(&r, 0.95).await.unwrap());
+    assert!(next_turn(&r).stt.is_some());
 }

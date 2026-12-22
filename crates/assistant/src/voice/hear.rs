@@ -39,7 +39,7 @@ impl Voice {
             self.state(VoiceState::Thinking);
             let started = Instant::now();
             let (text, engine) = self.stt.transcribe_by(&clip).await?;
-            // Only the first round counts as speech to text (`TurnClock`).
+            // The first round after the last end of speech counts (`TurnClock`).
             self.clock.transcribed(engine, started.elapsed());
             if round == MAX_ROUNDS || clip.seconds() >= longest {
                 return Ok(text);
@@ -50,6 +50,7 @@ impl Voice {
                 let more = record_more(rx, vad, resumed).await;
                 if let Some(more) = more {
                     self.clock.listened_more(listening.elapsed());
+                    self.clock.speech_ended(Instant::now());
                     tracing::info!("hands-free: the user went on talking");
                     extra += 1;
                     clip.samples.extend(more);
@@ -66,7 +67,10 @@ impl Voice {
             let more = record_utterance(rx, vad, wait).await;
             self.clock.listened_more(listening.elapsed());
             match more {
-                Ok(more) => clip.samples.extend(more.samples),
+                Ok(more) => {
+                    self.clock.speech_ended(Instant::now());
+                    clip.samples.extend(more.samples);
+                }
                 Err(_) => return Ok(text),
             }
         }

@@ -3,6 +3,7 @@
 use super::cue::PauseCue;
 use super::ears::Ears;
 use super::gate::{self, Decision};
+use super::wake::Woke;
 use super::{Task, Tone, Voice};
 use crate::{UiEvent, VoiceState};
 use cc_audio::wake::{WakeDetector, enroll};
@@ -78,8 +79,7 @@ impl Voice {
                 self.chime(Tone::Heard);
                 self.last_exchange.lock().unwrap().0 = text.clone();
                 let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-                self.clock.submitted(Instant::now());
-                coordinator.submit(&text);
+                self.submit_timed(&text, coordinator);
                 true
             }
             Heard::Nothing => {
@@ -98,6 +98,16 @@ impl Voice {
         }
     }
 
+    /// Submit `text`, stamped for the turn clock; its stamps are dropped when
+    /// it starts no foreground turn (a background request, a steering note, a
+    /// voice command the interceptor handled), so they never reach a later one.
+    pub(super) fn submit_timed(&self, text: &str, coordinator: &Coordinator) {
+        self.clock.submitted(Instant::now());
+        if !coordinator.submit_foreground(text) {
+            self.clock.dropped();
+        }
+    }
+
     /// Record and transcribe one command (see [`command`](Self::command)),
     /// submitting nothing.
     pub(super) async fn record_command(
@@ -112,9 +122,10 @@ impl Voice {
         let attempts = if wake.is_some() { 2 } else { 1 };
         let vad = self.vad_config();
         let mut pause = cue.then(|| PauseCue::new(vad.sample_rate));
-        for _ in 0..attempts {
+        for attempt in 0..attempts {
             self.state(VoiceState::Listening);
-            self.clock.listening(Instant::now());
+            let listening = Instant::now();
+            self.clock.listening(listening);
             let result = async {
                 let on_frame = |f: &[i16], e: VadEvent| {
                     if pause.as_mut().is_some_and(|p| p.push(f, e)) {
@@ -123,6 +134,11 @@ impl Voice {
                 };
                 let mut clip = record_utterance_with(rx, vad, wait, on_frame).await?;
                 let speech_end = Instant::now();
+                if attempt > 0 {
+                    // He said only the name, then the command: the wait for
+                    // it is listening, not speech to text.
+                    self.clock.listened_more(speech_end - listening);
+                }
                 self.clock.speech_ended(speech_end);
                 if let Some(mut samples) = prefix.take().filter(|p| !p.is_empty()) {
                     samples.extend(clip.samples);
@@ -232,11 +248,19 @@ impl Voice {
                     // Audio keeps queueing in `rx` meanwhile, so nothing said is lost.
                     let score = score.unwrap_or_default();
                     // Keep every sample from here on, so "Juniper, open my email" works in
-                    // one breath. The pill shows Listening at once, the double check
-                    // runs beside the recording; the tock plays only if they pause (it
-                    // plays over the recording, where whisper hears a tone, not words).
-                    self.wake_command(&mut rx, prefix, heard, &phrase, score, &coordinator)
+                    // one breath. The pill shows Listening at once; a doubtful detection
+                    // is checked before anything is recorded (`wake.rs`); the tock plays
+                    // only if they pause (it plays over the recording, where whisper
+                    // hears a tone, not words).
+                    let woke = self
+                        .wake_command(&mut rx, prefix, heard, &phrase, score, &coordinator)
                         .await;
+                    if woke == Woke::LookAlike {
+                        // Everything said since is still queued for the detector.
+                        detector.reset();
+                        ears.forget();
+                        continue;
+                    }
                 }
                 Decision::FollowUp => {
                     // The window stays open while this is judged; `follow_up` closes

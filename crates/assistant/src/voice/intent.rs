@@ -46,7 +46,9 @@ pub async fn addressed(
     let req = request(&last.0, &last.1, heard);
     match tokio::time::timeout(timeout, model.complete(&req)).await {
         Ok(Ok(reply)) => parse(&reply).unwrap_or_else(|| {
-            tracing::warn!("follow-up check gave no verdict ({reply:?}); accepting");
+            // The reply can quote what was overheard: its text only at DEBUG.
+            tracing::warn!("follow-up check gave no verdict; accepting");
+            tracing::debug!("follow-up check reply: {reply:?}");
             true
         }),
         Ok(Err(e)) => {
@@ -103,5 +105,20 @@ mod tests {
         assert!(addressed(&m, &last(), "and the cheaper one?", t).await);
         let m = MockModel::new(["no idea"]);
         assert!(addressed(&m, &last(), "x", t).await);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_reply_without_a_verdict_is_not_logged() {
+        let logs = crate::testlog::Capture::start();
+        let m = MockModel::new(["He said: tell Bartholomew the pills are in"]);
+        let heard = "tell Bartholomew the pills are in";
+        assert!(addressed(&m, &last(), heard, Duration::from_secs(1)).await);
+        assert!(
+            logs.lines().iter().any(|l| l.contains("no verdict")),
+            "{:?}",
+            logs.lines()
+        );
+        logs.assert_never("Bartholomew");
+        logs.assert_never("pills");
     }
 }

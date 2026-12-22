@@ -1,22 +1,40 @@
-//! After the wake word: listening starts at once, and the local double check
-//! ("does whisper hear the phrase in that moment?") runs beside the recording,
-//! so it never delays the listening cue. The command is dropped silently only
-//! when the check rejects it before it is submitted; a check that fails, or
-//! has no verdict [`WAKE_CHECK_TIMEOUT`] after the detection, lets it through
-//! (fails open, as before). Connections are warmed meanwhile, with nothing of
-//! what he says (`warm`).
+//! After the wake word: the pill shows Listening at once and the connections
+//! are warmed (with nothing of what he says: `warm`). A confident detection is
+//! taken as before. A doubtful one is double-checked by local whisper ("does it
+//! hear the phrase in that moment?") while his words queue in the microphone's
+//! channel; nothing is recorded, transcribed or sent, and no tock plays, until
+//! the check accepts. A rejection is silent and leaves every queued sample to
+//! the wake word detector, so a real "Juniper" said just after a look-alike is
+//! still heard. A check that fails, or has no verdict [`WAKE_CHECK_TIMEOUT`]
+//! after the detection, lets the command through (fails open, as before); the
+//! check given up on is ended (whisper is killed with it).
+//!
+//! Taking the queued audio after the verdict costs nothing: the recorder reads
+//! what queued at once, so the command still ends when he stops talking or
+//! when the check ends, whichever is later.
 
-use super::listen::Heard;
-use super::{Tone, Voice, gate};
+use super::{Voice, gate};
+use crate::VoiceState;
 use cc_core::traits::AudioClip;
 use cc_core::workers::Coordinator;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// Longest a command waits, from the detection, for the wake word double
-/// check's verdict before it is submitted anyway (fails open, as a failed check
-/// does).
-pub(super) const WAKE_CHECK_TIMEOUT: Duration = Duration::from_millis(2500);
+/// Longest the double check may take, from the detection, before the command
+/// is taken anyway (fails open, as a failed check does). Only a hung or
+/// overloaded whisper reaches it: whisper on a one-second clip takes about
+/// 1-3 s on an older dual-core PC, and a verdict thrown away would let a
+/// look-alike through.
+pub(super) const WAKE_CHECK_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// What a detection came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Woke {
+    /// The check rejected it: nothing taken from the microphone's queue.
+    LookAlike,
+    /// It stood; whether a command was submitted.
+    Command { submitted: bool },
+}
 
 impl Voice {
     /// Open connections ahead of the request: the reply voice's socket and the
@@ -68,12 +86,11 @@ impl Voice {
         *self.follow_up_until.lock().unwrap() = None;
     }
 
-    /// After a wake word detection scoring `score`: start listening at once
-    /// (warming the connections), record and transcribe the command while the
-    /// double check (`wake_confirmed`) runs beside it, and submit it unless the
-    /// check rejected it first; a check still running waits at most until
-    /// [`WAKE_CHECK_TIMEOUT`] after the detection. A rejected command is
-    /// dropped silently. Returns whether a command was submitted.
+    /// After a wake word detection scoring `score`: show Listening at once
+    /// (warming the connections), double-check a doubtful detection while
+    /// his words queue in `rx`, then record, transcribe and submit the command
+    /// (see the module's notes). A rejected detection is dropped silently with
+    /// `rx` untouched.
     pub(super) async fn wake_command(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
@@ -82,47 +99,34 @@ impl Voice {
         phrase: &str,
         score: f32,
         coordinator: &Coordinator,
-    ) -> bool {
+    ) -> Woke {
         let detected = Instant::now();
         self.clock.wake_heard(detected);
         self.warm();
+        // The listening cue: the pill, at once.
+        self.state(VoiceState::Listening);
+        self.clock.listening(Instant::now());
         let checked =
             self.verifier.is_some() && !gate::confident(score, self.cfg.voice.wake_threshold);
-        if !checked {
-            self.wake_accepted(score);
-        }
-        let wait = Duration::from_secs(6);
-        let record = self.record_command(rx, prefix, wait, Some(phrase), true);
-        tokio::pin!(record);
-        let deadline = tokio::time::Instant::from_std(detected + WAKE_CHECK_TIMEOUT);
-        let check = tokio::time::timeout_at(deadline, self.wake_confirmed(&heard, phrase, score));
-        tokio::pin!(check);
-        // A reply being spoken stops only once the check accepts the wake word,
-        // as before: a look-alike never cuts it off.
-        let mut pending = checked;
-        let command: Heard = loop {
-            tokio::select! {
-                verdict = &mut check, if pending => {
-                    if !self.verdict(verdict) {
-                        return self.rejected();
-                    }
-                    pending = false;
-                    self.wake_accepted(score);
-                }
-                command = &mut record => break command,
-            }
-        };
-        if pending {
-            if !self.verdict(check.await) {
+        if checked {
+            let left = WAKE_CHECK_TIMEOUT.saturating_sub(detected.elapsed());
+            let verdict = tokio::time::timeout(left, self.wake_confirmed(&heard, phrase, score));
+            if !self.verdict(verdict.await) {
                 return self.rejected();
             }
-            self.wake_accepted(score);
         }
+        // A reply being spoken stops only once the wake word stands, as
+        // before: a look-alike never cuts it off.
+        self.wake_accepted(score);
+        let wait = Duration::from_secs(6);
+        let command = self
+            .record_command(rx, prefix, wait, Some(phrase), true)
+            .await;
         let submitted = self.take_command(command, coordinator).await;
         if !submitted {
-            self.chime(Tone::Done);
+            self.chime(super::Tone::Done);
         }
-        submitted
+        Woke::Command { submitted }
     }
 
     /// The check's verdict; none in time lets the command through.
@@ -134,10 +138,10 @@ impl Voice {
     }
 
     /// A look-alike: nothing said, played or submitted.
-    fn rejected(&self) -> bool {
+    fn rejected(&self) -> Woke {
         self.clock.dropped();
         self.state(self.rest_state());
-        false
+        Woke::LookAlike
     }
 }
 
