@@ -11,6 +11,7 @@ mod ipc;
 mod notify;
 mod overlay;
 mod secrets;
+mod settings;
 mod wakeword;
 
 use clap::Parser;

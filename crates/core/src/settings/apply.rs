@@ -57,6 +57,25 @@ pub fn decide(outcome: &Outcome, running: bool, busy: Busy) -> Apply {
     }
 }
 
+/// What the window says after Save, once `decision` is known: the outcome,
+/// then what happens to the running assistant.
+pub fn status(outcome: &Outcome, decision: Apply, running: bool) -> String {
+    let mut text = outcome.message();
+    let restart = matches!(outcome, Outcome::Saved { restart: true, .. });
+    match decision {
+        Apply::Restart => text.push_str(" Restarting the assistant now."),
+        Apply::Ask(_) => {}
+        Apply::Nothing if restart && !running => {
+            text.push_str(" They apply the next time the assistant starts.")
+        }
+        Apply::Nothing => {}
+    }
+    text
+}
+
+/// What the window says when the user picks [`LATER`].
+pub const LATER_STATUS: &str = "Saved. The new settings apply the next time the assistant starts.";
+
 /// The question asked before a restart while `busy`, in plain words: what
 /// restarting now would stop.
 pub fn question(busy: Busy) -> String {

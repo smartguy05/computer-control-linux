@@ -298,3 +298,18 @@ fn a_file_with_a_bad_line_opens_with_that_entry_marked() {
     assert_eq!(f.entry("voice.wake").unwrap().value, Value::Bool(true));
     assert!(Form::new(Some("[voice\n"), &MockKeys::default()).is_err());
 }
+
+#[test]
+fn each_entry_says_where_its_value_comes_from_in_words() {
+    let mut f = form(Some(FILE));
+    let silence = f.entry("voice.silence_ms").unwrap();
+    assert_eq!(silence.state(), "Set in the settings file");
+    assert!(silence.can_reset());
+    let wake = f.entry("voice.wake").unwrap();
+    assert_eq!(wake.state(), "Built-in default");
+    assert!(!wake.can_reset(), "nothing to reset");
+    f.edit("voice.wake", Input::Switch(true));
+    let wake = f.entry("voice.wake").unwrap();
+    assert_eq!(wake.state(), "Changed, not saved yet");
+    assert!(wake.can_reset());
+}

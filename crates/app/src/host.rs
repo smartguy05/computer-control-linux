@@ -26,7 +26,8 @@ pub fn platform() -> cc_tools::Platform {
 /// Everything platform-specific `cc_assistant::Parts::new` is built from.
 pub fn build(cfg: &Config) -> anyhow::Result<Host> {
     let wayland = is_wayland();
-    let privacy = cc_assistant::privacy::open(cfg);
+    // The panel and the settings window are the app's own: never the model's.
+    let privacy = cc_assistant::privacy::open_for(cfg, Some(cc_ui::panel::APP_ID));
     let desktop: Option<Arc<dyn Desktop>> = wayland.then(|| {
         Arc::new(WaylandDesktop::new(
             WaylandOptions {

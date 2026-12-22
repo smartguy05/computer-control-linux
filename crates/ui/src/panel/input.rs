@@ -22,6 +22,9 @@ impl InputBar {
         mic.add_css_class("mic");
         let stop = gtk::Button::from_icon_name("process-stop-symbolic");
         stop.set_tooltip_text(Some("Stop everything"));
+        let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
+        settings.set_tooltip_text(Some("Settings"));
+        settings.update_property(&[gtk::accessible::Property::Label("Settings")]);
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         root.set_margin_start(8);
         root.set_margin_end(8);
@@ -29,6 +32,7 @@ impl InputBar {
         root.append(&entry);
         root.append(&mic);
         root.append(&stop);
+        root.append(&settings);
 
         let c = commands.clone();
         entry.connect_activate(move |e| {
@@ -37,6 +41,11 @@ impl InputBar {
                 let _ = c.send(UiCommand::Submit(text));
                 e.set_text("");
             }
+        });
+        let c = commands.clone();
+        // The user's own click (the model's input is refused on the panel).
+        settings.connect_clicked(move |_| {
+            let _ = c.send(UiCommand::Settings);
         });
         let c = commands.clone();
         mic.connect_clicked(move |_| {

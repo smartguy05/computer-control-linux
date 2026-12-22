@@ -24,6 +24,28 @@ impl cc_assistant::Secrets for KeyStore {
     fn named(&self, name: &str) -> Option<String> {
         named(name)
     }
+
+    /// For the settings window. The error never holds the value.
+    fn store(&self, name: &str, value: &cc_core::settings::Secret) -> cc_core::Result<()> {
+        named_entry(name)
+            .and_then(|e| e.set_password(value.expose().trim()))
+            .map_err(|_| {
+                cc_core::CoreError::Config(format!(
+                    "the keyring could not keep the {name} key (is gnome-keyring running?)"
+                ))
+            })
+    }
+
+    /// For the settings window: from the keyring (a key set in the
+    /// environment stays until the environment changes).
+    fn remove(&self, name: &str) -> cc_core::Result<()> {
+        match named_entry(name).and_then(|e| e.delete_credential()) {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err(cc_core::CoreError::Config(format!(
+                "the keyring could not remove the {name} key"
+            ))),
+        }
+    }
 }
 
 /// A named secret's keyring entry (`github`: the problem reports' token).

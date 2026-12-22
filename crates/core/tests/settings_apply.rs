@@ -83,3 +83,19 @@ fn the_question_says_what_restarting_now_stops_and_never_approves() {
     }
     assert_ne!(NOW, LATER);
 }
+
+#[test]
+fn the_status_after_save_says_what_happens_next() {
+    use cc_core::settings::apply::status;
+    let now = status(&saved(true), Apply::Restart, true);
+    assert!(
+        now.starts_with("Saved.") && now.contains("Restarting"),
+        "{now}"
+    );
+    let later = status(&saved(true), Apply::Nothing, false);
+    assert!(later.contains("next time"), "{later}");
+    let nothing = status(&Outcome::Nothing, Apply::Nothing, true);
+    assert_eq!(nothing, Outcome::Nothing.message());
+    let refused = status(&Outcome::Refused("no".into()), Apply::Nothing, true);
+    assert!(refused.starts_with("Not saved"), "{refused}");
+}

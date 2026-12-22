@@ -39,6 +39,37 @@ pub struct EntryView {
     pub description: String,
 }
 
+impl EntryView {
+    /// Where the shown value comes from, in words a window shows beside it.
+    pub fn state(&self) -> &'static str {
+        if self.dirty {
+            return "Changed, not saved yet";
+        }
+        match self.source {
+            Source::File => "Set in the settings file",
+            Source::Profile => "From the eyes-free profile",
+            Source::Default => "Built-in default",
+        }
+    }
+
+    /// Whether "Back to default" has anything to do: the file sets it, or a
+    /// change is pending.
+    pub fn can_reset(&self) -> bool {
+        self.dirty || self.source == Source::File
+    }
+}
+
+impl KeyView {
+    /// The key's state and what Save will do, in plain words.
+    pub fn status(&self) -> String {
+        match self.pending {
+            Some(KeyPending::Replace) => format!("{}; a new one is kept when you save", self.state),
+            Some(KeyPending::Remove) => format!("{}; it is removed when you save", self.state),
+            None => self.state.to_string(),
+        }
+    }
+}
+
 /// One section with the entries shown in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SectionView {

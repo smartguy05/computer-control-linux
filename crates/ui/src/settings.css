@@ -1,0 +1,11 @@
+/* The settings window: large, plain, high-contrast-friendly (GTK named colours). */
+window.cclinux-settings { font-size: 1.2em; }
+window.cclinux-settings .setting { padding: 14px 18px; border-bottom: 1px solid alpha(currentColor, 0.15); }
+window.cclinux-settings .setting-label { font-weight: bold; font-size: 1.1em; }
+window.cclinux-settings .setting-help { opacity: 0.85; }
+window.cclinux-settings .setting-state { font-style: italic; opacity: 0.8; }
+window.cclinux-settings .setting-safety { color: @warning_color; font-weight: bold; }
+window.cclinux-settings .setting-problem { color: @error_color; font-weight: bold; }
+window.cclinux-settings .settings-status { padding: 8px 18px; font-weight: bold; }
+window.cclinux-settings .settings-bar { padding: 8px 18px; }
+window.cclinux-settings stacksidebar { min-width: 220px; }

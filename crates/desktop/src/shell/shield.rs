@@ -5,7 +5,7 @@
 //! no screenshot and no input.
 
 use super::overlay::{Overlay, PRIVACY_VERSION};
-use cc_core::privacy::{Hidden, Policy, Window, regions};
+use cc_core::privacy::{self, Hidden, ListNeed, Policy, Window, regions};
 use cc_core::{CoreError, Result};
 use std::sync::Arc;
 use std::time::Instant;
@@ -84,24 +84,84 @@ impl Shield {
         Ok(regions::hidden(&windows, &self.policy, Instant::now()))
     }
 
-    /// Refuse a click or scroll at a desktop point that is on a hidden app.
+    /// The window list as far as an input action needs it ([`with_list`]).
+    async fn input_list(&self) -> Result<Option<Vec<Window>>> {
+        let need = self.policy.input_needs_list();
+        if need == ListNeed::None {
+            return Ok(None);
+        }
+        with_list(need, self.windows().await)
+    }
+
+    /// Refuse a click or scroll at a desktop point that is on a hidden app or
+    /// on one of the assistant's own windows (the panel, the settings window).
     pub async fn check_point(&self, x: f64, y: f64) -> Result<()> {
-        let hidden = self.hidden().await?;
-        match regions::blocks(x, y, &hidden) {
-            Some(name) => Err(CoreError::Hidden(name.to_string())),
+        match self.input_list().await? {
+            Some(windows) => privacy::check_point(&windows, &self.policy, x, y, Instant::now()),
             None => Ok(()),
         }
     }
 
-    /// Refuse typing and keys while a hidden app has the keyboard.
+    /// Refuse typing and keys while a hidden app or the assistant's own
+    /// window has the keyboard.
     pub async fn check_keys(&self) -> Result<()> {
-        if !self.is_active() {
-            return Ok(());
-        }
-        let windows = self.windows().await?;
-        match regions::focused_hidden(&windows, &self.policy, Instant::now()) {
-            Some(name) => Err(CoreError::Hidden(name)),
+        match self.input_list().await? {
+            Some(windows) => privacy::check_keys(&windows, &self.policy, Instant::now()),
             None => Ok(()),
         }
+    }
+}
+
+/// What an input action goes on with: no list when none is needed, the list
+/// when it could be had, and without one only when it may (`Try`: the panel
+/// is kept from the model where the overlay extension can tell where it is,
+/// and input works without the extension as before; `Must`: hidden apps or
+/// the settings window open, so no list is a refusal).
+pub fn with_list(need: ListNeed, list: Result<Vec<Window>>) -> Result<Option<Vec<Window>>> {
+    match need {
+        ListNeed::None => Ok(None),
+        ListNeed::Try => Ok(list.ok()),
+        ListNeed::Must => list.map(Some),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::privacy::Area;
+
+    fn panel() -> Vec<Window> {
+        vec![Window {
+            app: "dev.cclinux.Assistant".into(),
+            name: "Computer Control".into(),
+            area: Area::new(0.0, 0.0, 400.0, 400.0),
+            focused: true,
+        }]
+    }
+
+    #[test]
+    fn input_goes_on_without_a_list_only_when_it_may() {
+        assert_eq!(with_list(ListNeed::None, Err(refused())).unwrap(), None);
+        assert_eq!(with_list(ListNeed::Try, Err(refused())).unwrap(), None);
+        assert!(with_list(ListNeed::Must, Err(refused())).is_err());
+        assert_eq!(
+            with_list(ListNeed::Try, Ok(panel())).unwrap(),
+            Some(panel())
+        );
+    }
+
+    #[test]
+    fn the_panel_is_refused_once_the_list_is_had() {
+        let policy = Arc::new(Policy::new(&[], None).with_own_app("dev.cclinux.Assistant"));
+        let windows = with_list(policy.input_needs_list(), Ok(panel()))
+            .unwrap()
+            .unwrap();
+        let now = Instant::now();
+        assert!(privacy::check_point(&windows, &policy, 10.0, 10.0, now).is_err());
+        assert!(privacy::check_keys(&windows, &policy, now).is_err());
+        // While the settings window is open nothing goes on without the list.
+        let _open = policy.private_window();
+        assert_eq!(policy.input_needs_list(), ListNeed::Must);
+        assert!(with_list(policy.input_needs_list(), Err(refused())).is_err());
     }
 }

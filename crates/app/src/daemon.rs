@@ -15,23 +15,37 @@ use crate::ipc::{self, Request};
 use crate::overlay;
 use cc_assistant::Parts;
 use cc_assistant::session::{self, Channels, Shell};
+use cc_assistant::settings::Activity;
 use cc_core::config::Config;
 use cc_desktop::shell::overlay::Overlay;
 use cc_ui::{UiCommand, UiEvent};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 /// How long to wait at startup for an installed overlay extension.
 const OVERLAY_WAIT_SECS: u64 = 10;
 
+/// How the assistant ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Quit,
+    /// Saved settings need a restart: the caller starts the program again.
+    Restart,
+}
+
 /// Run the assistant. `_lock` is the instance lock, held until it returns.
-pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Result<()> {
+pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Result<Exit> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     // Everything sends UI events to `ui_tx`; the overlay bridge forwards them to the
     // GNOME Shell overlay (if installed) and the GTK panel.
-    let (ui_tx, bridge_rx) = async_channel::unbounded::<UiEvent>();
+    let (ui_tx, tap_rx) = async_channel::unbounded::<UiEvent>();
+    let (bridge_tx, bridge_rx) = async_channel::unbounded::<UiEvent>();
+    // Every event, also those only the overlay shows (cards), tells the
+    // settings window what the assistant is doing.
+    let activity: Arc<Mutex<Activity>> = Arc::default();
+    rt.spawn(follow(tap_rx, bridge_tx, activity.clone()));
     let (panel_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
@@ -73,7 +87,11 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     ));
     // With the overlay, the panel is an optional history window (tray › Show).
     let show = show && overlay.is_none();
-    let mut parts = Parts::new(&cfg, crate::host::build(&cfg)?)?;
+    let host = crate::host::build(&cfg)?;
+    // The settings window hides the app's own windows from the model while open.
+    let settings =
+        crate::settings::host(Some(host.privacy.clone()), Some(cmd_tx.clone()), activity)?;
+    let mut parts = Parts::new(&cfg, host)?;
     tracing::info!("model: {}", parts.model.name());
     parts.about = crate::cli::report::about();
     // Only with problem reports on: did the last run crash?
@@ -101,14 +119,46 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
         command_rx: cmd_rx,
         requests: req_rx,
     };
-    rt.spawn(session::run(cfg, parts, shell, channels));
-    let _ = cc_ui::run(ui_rx, cmd_tx, show);
+    let restart = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let restarting = restart.clone();
+    rt.spawn(async move {
+        // A restart for new settings ends the UI too; the program starts again.
+        if let session::Ended::Restart(channels) =
+            session::run_restartable(cfg, parts, shell, channels).await
+        {
+            restarting.store(true, std::sync::atomic::Ordering::SeqCst);
+            channels.ui.close();
+        }
+    });
+    let _ = cc_ui::run(ui_rx, cmd_tx, show, settings);
     socket.remove();
     rt.shutdown_timeout(std::time::Duration::from_secs(1));
     if let Some((marker, _)) = marker {
         marker.end();
     }
-    Ok(())
+    Ok(if restart.load(std::sync::atomic::Ordering::SeqCst) {
+        Exit::Restart
+    } else {
+        Exit::Quit
+    })
+}
+
+/// Pass every UI event on, noting what the assistant is doing. Ends (and
+/// closes the way on) when the session closes its channel.
+async fn follow(
+    events: async_channel::Receiver<UiEvent>,
+    on: async_channel::Sender<UiEvent>,
+    activity: Arc<Mutex<Activity>>,
+) {
+    while let Ok(event) = events.recv().await {
+        if let Ok(mut a) = activity.lock() {
+            a.observe(&event);
+        }
+        if on.send(event).await.is_err() {
+            break;
+        }
+    }
+    on.close();
 }
 
 /// Mark this run as running (and as panicked from the panic hook), and say

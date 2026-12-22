@@ -39,6 +39,7 @@ impl ksni::Tray for Tray {
         };
         vec![
             item("Show panel", "view-restore-symbolic", UiCommand::ShowPanel),
+            item("Settings…", "emblem-system-symbolic", UiCommand::Settings),
             item(
                 "Talk",
                 "audio-input-microphone-symbolic",

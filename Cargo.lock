@@ -884,6 +884,7 @@ dependencies = [
  "cc-assistant",
  "cc-core",
  "gtk4",
+ "jiff",
  "ksni",
  "tokio",
  "tracing",

@@ -7,6 +7,7 @@
 
 pub mod panel;
 pub mod peek;
+pub mod settings;
 pub mod tray;
 
 pub use cc_assistant::{ConfirmId, UiCommand, UiEvent, VoiceState};

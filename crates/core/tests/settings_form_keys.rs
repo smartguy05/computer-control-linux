@@ -118,3 +118,25 @@ fn a_secret_never_prints_its_value() {
     assert!(!format!("{s:?}").contains(KEY));
     assert_eq!(s.expose(), KEY);
 }
+
+#[test]
+fn a_key_says_what_save_will_do_with_it() {
+    let keys = MockKeys::with(&["openai"]);
+    let mut f = Form::new(None, &keys).unwrap();
+    let status = |f: &Form, name: &str| {
+        f.keys()
+            .into_iter()
+            .find(|k| k.name == name)
+            .unwrap()
+            .status()
+    };
+    assert_eq!(status(&f, "openai"), "Stored");
+    f.remove_key("openai");
+    assert!(status(&f, "openai").contains("removed"));
+    f.replace_key("gemini", Secret::new(KEY));
+    let gemini = status(&f, "gemini");
+    assert!(
+        gemini.contains("new one") && !gemini.contains(KEY),
+        "{gemini}"
+    );
+}
