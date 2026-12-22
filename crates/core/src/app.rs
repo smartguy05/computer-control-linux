@@ -42,9 +42,19 @@ impl AppId {
         format!("{} {args}", self.name)
     }
 
-    /// A per-process temp file: `$TMPDIR/cclinux-stt-<pid>.wav` for `("stt", "wav")`.
+    /// A temp file of its own for each call: `$TMPDIR/cclinux-stt-<pid>-<n>.wav`
+    /// for `("stt", "wav")`, `n` counting up in this process, so two
+    /// transcriptions at once (the wake word check and a command) never write
+    /// or delete each other's file.
     pub fn temp_path(&self, stem: &str, ext: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("{}-{stem}-{}.{ext}", self.name, std::process::id()))
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "{}-{stem}-{}-{n}.{ext}",
+            self.name,
+            std::process::id()
+        ))
     }
 
     /// A thread name: `cclinux-mic` for `"mic"`.
@@ -166,10 +176,19 @@ mod tests {
         assert_eq!(id.thread_name("speaker"), "cclinux-speaker");
         assert_eq!(id.user_agent("1.2.3"), "cclinux/1.2.3");
         let pid = std::process::id();
-        assert_eq!(
-            id.temp_path("stt", "wav"),
-            std::env::temp_dir().join(format!("cclinux-stt-{pid}.wav"))
-        );
+        let path = id.temp_path("stt", "wav");
+        assert_eq!(path.parent(), Some(std::env::temp_dir().as_path()));
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.starts_with(&format!("cclinux-stt-{pid}-")), "{name}");
+        assert!(name.ends_with(".wav"), "{name}");
+    }
+
+    #[test]
+    fn each_temp_file_is_its_own() {
+        // Two whisper runs at once (the wake word check, the command) must
+        // never share a file.
+        let id = AppId::CCLINUX;
+        assert_ne!(id.temp_path("stt", "wav"), id.temp_path("stt", "wav"));
     }
 
     #[test]
@@ -179,9 +198,8 @@ mod tests {
         assert_eq!(CCWIN.thread_name("mic"), "ccwin-mic");
         assert_eq!(CCWIN.user_agent("0.1.0"), "ccwin/0.1.0");
         let pid = std::process::id();
-        assert_eq!(
-            CCWIN.temp_path("tts", "wav"),
-            std::env::temp_dir().join(format!("ccwin-tts-{pid}.wav"))
-        );
+        let name = CCWIN.temp_path("tts", "wav");
+        let name = name.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with(&format!("ccwin-tts-{pid}-")), "{name}");
     }
 }

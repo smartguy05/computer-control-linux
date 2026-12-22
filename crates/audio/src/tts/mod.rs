@@ -125,7 +125,9 @@ impl TextToSpeech for Fallback {
 /// Run a command, feed `stdin`, return stdout (shared by the engines).
 pub(crate) async fn run(cmd: &mut tokio::process::Command, stdin: &str) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
+    // A stopped reply drops this future: the engine ends with it.
     let mut child = cmd
+        .kill_on_drop(true)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

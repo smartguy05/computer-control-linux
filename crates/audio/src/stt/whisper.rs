@@ -78,9 +78,14 @@ impl SpeechToText for WhisperCli {
                 self.model.display()
             )));
         }
-        let path = cc_core::app::current().temp_path("stt", "wav");
-        wav::write(&path, clip)?;
+        // Its own file, removed however this ends; a dropped future (a wake
+        // word check given up on) also ends whisper (`kill_on_drop`), so it
+        // never runs on at full CPU beside the command's own transcription.
+        let temp = crate::temp::TempFile::new("stt", "wav");
+        let path = temp.path();
+        wav::write(path, clip)?;
         let mut cmd = tokio::process::Command::new(crate::exe::program(&self.bin));
+        cmd.kill_on_drop(true);
         if let Some(p) = &self.prompt {
             cmd.arg("--prompt").arg(p);
         }
@@ -88,7 +93,7 @@ impl SpeechToText for WhisperCli {
             .args(["-m"])
             .arg(&self.model)
             .args(["-f"])
-            .arg(&path)
+            .arg(path)
             .args([
                 "-nt",
                 "-np",
@@ -99,7 +104,7 @@ impl SpeechToText for WhisperCli {
             ])
             .output()
             .await;
-        let _ = std::fs::remove_file(&path);
+        drop(temp);
         let output =
             output.map_err(|e| CoreError::Audio(format!("could not run {}: {e}", self.bin)))?;
         if !output.status.success() {
@@ -112,6 +117,10 @@ impl SpeechToText for WhisperCli {
         Ok(clean(&String::from_utf8_lossy(&output.stdout)))
     }
 }
+
+#[cfg(test)]
+#[path = "whisper_tests.rs"]
+mod process_tests;
 
 #[cfg(test)]
 mod tests {
