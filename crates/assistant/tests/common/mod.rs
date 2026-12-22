@@ -133,6 +133,9 @@ pub struct Setup {
     pub queued: Vec<jiff::SignedDuration>,
     /// An app marked sensitive is on screen (`report::HIDDEN_ID`).
     pub hidden_app: bool,
+    /// The screen cannot be seen (`MockDesktop::with_blocked`): the computer is
+    /// locked, a permission prompt is up.
+    pub blocked: Option<cc_core::ScreenBlock>,
     /// `report.max_per_day` (the default otherwise).
     pub max_per_day: Option<u32>,
     /// Hear the session's lines and tones (`Parts::sounds`).

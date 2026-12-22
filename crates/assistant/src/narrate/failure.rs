@@ -91,4 +91,57 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn a_screen_that_cannot_be_seen_says_what_to_do_and_offers_no_retry() {
+        use cc_core::ScreenBlock;
+        const LOCKED: &str =
+            "The computer is locked, so I can't see the screen. Unlock it and ask me again.";
+        const PERMISSION: &str = "Windows is asking for permission. That needs a helper.";
+        let cases = [
+            (
+                CoreError::screen_unavailable(ScreenBlock::Locked, "WTS_SESSION_LOCK"),
+                LOCKED,
+            ),
+            (
+                CoreError::screen_unavailable(ScreenBlock::PermissionPrompt, "UAC"),
+                PERMISSION,
+            ),
+            // The Windows desktop's texts before it switches to the variant.
+            (
+                CoreError::Desktop(
+                    "locked: the computer is locked, so ccwin cannot see or use the screen \
+                     until it is unlocked"
+                        .into(),
+                ),
+                LOCKED,
+            ),
+            (
+                CoreError::Desktop(
+                    "secure desktop: Windows is asking for permission. That needs a helper.".into(),
+                ),
+                PERMISSION,
+            ),
+        ];
+        for (e, want) in cases {
+            let event = error(0, e);
+            assert!(!is_step_limit(&event), "no stronger-model offer");
+            assert_eq!(line(&event, true).as_deref(), Some(want));
+            assert_eq!(line(&event, false).as_deref(), Some(want));
+        }
+        let other = error(
+            0,
+            CoreError::screen_unavailable(ScreenBlock::Other, "no frames"),
+        );
+        assert_eq!(
+            line(&other, true).as_deref(),
+            Some(ScreenBlock::Other.spoken())
+        );
+        // Background work keeps its own line.
+        let bg = error(
+            BACKGROUND_BASE,
+            CoreError::screen_unavailable(ScreenBlock::Locked, "lock"),
+        );
+        assert_eq!(line(&bg, true), None);
+    }
 }

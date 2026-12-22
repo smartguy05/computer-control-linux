@@ -61,9 +61,15 @@ pub fn configure(setup: &Setup, cfg: &mut Config) {
 }
 
 /// The privacy policy and the desktop: with [`Setup::hidden_app`], an app
-/// marked sensitive covers half the screen.
+/// marked sensitive covers half the screen; with [`Setup::blocked`], the
+/// screen cannot be seen.
 pub fn screen(setup: &Setup) -> (Arc<Policy>, Arc<MockDesktop>) {
-    if setup.hidden_app {
+    if let Some(reason) = setup.blocked {
+        (
+            Arc::new(Policy::new(&[], None)),
+            Arc::new(MockDesktop::with_blocked(reason)),
+        )
+    } else if setup.hidden_app {
         let policy = Arc::new(Policy::new(&[HIDDEN_ID.to_string()], None));
         let desktop = MockDesktop::with_hidden(policy.clone(), HIDDEN_ID, HIDDEN_NAME);
         (policy, Arc::new(desktop))

@@ -25,6 +25,9 @@ pub struct StepContext<'a> {
     pub monitors: Option<String>,
     /// The apps the user has hidden that are on screen.
     pub hidden: Option<String>,
+    /// Why there is no picture this step, when the screen cannot be seen
+    /// (`ScreenBlock::note`: "The screen cannot be seen right now: ...").
+    pub screen: Option<String>,
 }
 
 impl StepContext<'_> {
@@ -74,6 +77,7 @@ mod tests {
             memory: "- likes tea\n",
             monitors: Some("Monitors: two.".into()),
             hidden: Some("Hidden: Signal.".into()),
+            screen: None,
         }
         .render();
         assert!(
@@ -84,5 +88,34 @@ mod tests {
         assert!(text.contains("Firefox\nMonitors: two.\nHidden: Signal.\nAlready done"));
         assert!(text.contains("1. {\"action\":\"done\",\"message\":\"x\"} -> ok"));
         assert!(text.ends_with("User request: open files"));
+    }
+
+    #[test]
+    fn a_step_without_the_screen_says_why_before_the_steps() {
+        let note = "The screen cannot be seen right now: the computer is locked.";
+        let steps = vec![StepRecord {
+            action: Action::done("x"),
+            outcome: "ok".into(),
+        }];
+        let text = StepContext {
+            request: "what time is it",
+            steps: &steps,
+            now: Some("Thursday".into()),
+            screen: Some(note.into()),
+            ..StepContext::default()
+        }
+        .render();
+        assert!(
+            text.contains(&format!("{note}\nAlready done this turn:")),
+            "{text}"
+        );
+        assert_eq!(text.matches(note).count(), 1, "{text}");
+        assert!(text.ends_with("User request: what time is it"));
+        let seen = StepContext {
+            request: "what time is it",
+            ..StepContext::default()
+        }
+        .render();
+        assert!(!seen.contains("cannot be seen"), "{seen}");
     }
 }

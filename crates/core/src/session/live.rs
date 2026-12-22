@@ -36,6 +36,16 @@ pub fn look_reply(monitors: &[crate::traits::MonitorInfo], view: Option<usize>) 
     }
 }
 
+/// What to answer a `look_at_screen` call whose capture failed with `error`.
+/// When the screen cannot be seen right now (`CoreError::ScreenUnavailable`,
+/// or a legacy Windows text) it is the note the turn loop gives the model
+/// ([`ScreenBlock::note`](crate::ScreenBlock::note)), which the session carries
+/// on with; anything else stays `error: ...`.
+pub fn look_failed(error: &crate::CoreError) -> String {
+    let _ = error;
+    todo!("C8: the look_at_screen result when the capture failed")
+}
+
 /// Instructions appended to the live session prompt.
 /// `memory` is the memory core ([`crate::traits::ContextParts::core`]), or empty.
 /// The scam and password protections are always there (the live voice can
@@ -194,6 +204,40 @@ mod tests {
         );
         assert!(!text.contains("yes/no question"), "{text}");
         assert!(!live_instructions(false, &[], "now", "", false).contains("review=true"));
+    }
+
+    #[test]
+    fn a_look_while_the_screen_cannot_be_seen_says_why() {
+        use crate::{CoreError, ScreenBlock};
+        let locked = CoreError::screen_unavailable(ScreenBlock::Locked, "WTS_SESSION_LOCK");
+        assert_eq!(look_failed(&locked), ScreenBlock::Locked.note());
+        assert!(!look_failed(&locked).starts_with("error"));
+        // The Windows desktop's text before it switches to the variant.
+        let legacy = CoreError::Desktop(
+            "secure desktop: Windows is asking for permission. That needs a helper.".into(),
+        );
+        assert_eq!(look_failed(&legacy), ScreenBlock::PermissionPrompt.note());
+        // Ordinary capture errors and hidden apps keep their words.
+        assert_eq!(
+            look_failed(&CoreError::Desktop("the stream ended".into())),
+            "error: desktop: the stream ended"
+        );
+        assert_eq!(
+            look_failed(&CoreError::Hidden("Bank".into())),
+            "error: Bank is hidden by the user"
+        );
+    }
+
+    #[test]
+    fn the_live_voice_knows_what_to_do_when_the_screen_cannot_be_seen() {
+        for control in [true, false] {
+            let text = live_instructions(control, &[], "now", "", false);
+            assert!(
+                text.contains(crate::prompt::SCREEN_UNSEEN_RULE)
+                    && !crate::prompt::SCREEN_UNSEEN_RULE.is_empty(),
+                "{text}"
+            );
+        }
     }
 
     #[test]

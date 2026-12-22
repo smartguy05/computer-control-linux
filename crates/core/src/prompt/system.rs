@@ -13,6 +13,12 @@ pub(crate) const LISTENER: &str = include_str!("templates/listener.md");
 /// The scam and password protections every prompt that sees the desktop
 /// states, under every profile (also in the live voice's instructions).
 pub(crate) const PROTECT: &str = include_str!("templates/protect.md");
+/// The one rule for a step whose user message says the screen cannot be seen
+/// right now (the computer is locked, a permission prompt is up): in every
+/// desktop prompt and the live voice's instructions.
+// C8 (red): render and live_instructions use it once implemented.
+#[allow(dead_code)]
+pub(crate) const SCREEN_UNSEEN_RULE: &str = include_str!("templates/unseen.md");
 
 /// Documentation for one tool, as shown to the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -164,6 +170,34 @@ mod tests {
         // The contract is documented with it.
         let actions = include_str!("../../../../docs/ACTIONS.md");
         assert!(actions.contains("yes/no question"));
+    }
+
+    #[test]
+    fn every_desktop_prompt_says_what_to_do_when_the_screen_cannot_be_seen() {
+        // One general rule (C8): the note itself goes in the user message, so
+        // the system prompt stays the same for every request.
+        for (control, listener) in [(true, false), (false, false), (true, true)] {
+            let text = SystemPrompt {
+                screen: true,
+                control,
+                listener,
+                ..SystemPrompt::default()
+            }
+            .render();
+            assert_eq!(
+                text.matches(SCREEN_UNSEEN_RULE).count(),
+                1,
+                "control {control}, listener {listener}: {text}"
+            );
+        }
+        let rule = SCREEN_UNSEEN_RULE.to_lowercase();
+        assert!(rule.contains("the screen cannot be seen"), "{rule}");
+        assert!(rule.contains("never guess what is on the screen"), "{rule}");
+        assert!(rule.contains("click, scroll or type"), "{rule}");
+        assert!(rule.contains("what the user needs to do"), "{rule}");
+        // A prompt without the screen never gets the note: no rule there.
+        let chat = SystemPrompt::default().render();
+        assert!(!chat.contains(SCREEN_UNSEEN_RULE));
     }
 
     #[test]

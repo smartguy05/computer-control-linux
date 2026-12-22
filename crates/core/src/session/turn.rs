@@ -279,6 +279,7 @@ impl Agent {
                     memory: &matches,
                     monitors,
                     hidden: super::hide::hidden_line(&self.hidden().await),
+                    screen: None,
                 }
                 .render(),
                 image,

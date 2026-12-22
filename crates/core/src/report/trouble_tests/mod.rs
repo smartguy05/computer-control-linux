@@ -3,6 +3,7 @@
 //! (`quiet.rs`: when it must not ask, the cool-down and the daily cap).
 
 mod quiet;
+mod screen;
 
 use super::trouble::*;
 use crate::CoreError;
