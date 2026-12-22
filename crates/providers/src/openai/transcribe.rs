@@ -188,9 +188,9 @@ pub fn form_fields(model: &str, language: &str, hint: Option<&str>) -> Vec<(&'st
         let key = if lists { "languages[]" } else { "language" };
         fields.push((key, language.to_string()));
     }
-    if let Some(hint) = hint.map(str::trim).filter(|h| !h.is_empty()) {
+    if let Some(hint) = hint.map(one_line).filter(|h| !h.is_empty()) {
         let key = if lists { "keywords[]" } else { "prompt" };
-        fields.push((key, hint.to_string()));
+        fields.push((key, hint));
     }
     fields
 }
@@ -216,6 +216,17 @@ pub fn wav_bytes(clip: &AudioClip) -> Vec<u8> {
         out.extend_from_slice(&s.to_le_bytes());
     }
     out
+}
+
+/// `hint` on one line without `<` or `>`: the API rejects the whole request for
+/// any of them in a keyword, and a form field's value must not break the form.
+fn one_line(hint: &str) -> String {
+    let kept: String = hint
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !matches!(c, '<' | '>'))
+        .collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A `multipart/form-data` body: the text fields, then the clip as `file`.

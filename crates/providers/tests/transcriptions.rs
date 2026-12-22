@@ -139,6 +139,17 @@ fn gpt_transcribe_gets_languages_and_keywords() {
 }
 
 #[test]
+fn a_hint_is_one_line_without_angle_brackets() {
+    // The API rejects the whole request for `<`, `>` or a line break in a keyword:
+    // a wake word saved with one would otherwise switch the cloud off for good.
+    let f = form_fields("gpt-transcribe", "en", Some(" hey <juniper>\r\nnow "));
+    let hint = &f.iter().find(|(k, _)| *k == "keywords[]").unwrap().1;
+    assert_eq!(hint, "hey juniper now");
+    let f = form_fields("gpt-transcribe", "en", Some("<>\n"));
+    assert!(f.iter().all(|(k, _)| *k != "keywords[]"));
+}
+
+#[test]
 fn older_models_get_language_and_prompt() {
     for model in ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"] {
         let f = form_fields(model, "en", Some("juniper"));
