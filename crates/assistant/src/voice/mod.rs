@@ -349,7 +349,7 @@ impl Voice {
         *task = Task::Idle;
         *self.follow_up_until.lock().unwrap() = None;
         // Stopped: what he says next is a new command, never joined to it.
-        self.carry.lock().unwrap().close();
+        self.carry.lock().unwrap().close(carry_on::Closed::Over);
         // A stopped turn may still wait for its model reply: never "Still
         // working on it." after the stopped tone.
         if let Some(timer) = self.working.lock().unwrap().take() {

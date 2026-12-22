@@ -20,12 +20,16 @@ fn speech_soon_after_a_command_carries_on() {
     let mut c = sent(t0);
     assert!(c.is_open(t0 + ms(1500)));
     assert!(c.begin(t0 + ms(1500)));
-    let (words, ago) = c.end(t0 + ms(4000)).expect("carried on");
-    assert_eq!(words, "open my email");
-    assert_eq!(ago, ms(4000));
+    assert_eq!(
+        c.end(t0 + ms(4000)),
+        Ending::Join {
+            earlier: "open my email".into(),
+            ago: ms(4000)
+        }
+    );
     // Once only.
     assert!(!c.is_open(t0 + ms(4100)));
-    assert_eq!(c.end(t0 + ms(4200)), None);
+    assert_eq!(c.end(t0 + ms(4200)), Ending::Drop);
 }
 
 #[test]
@@ -37,7 +41,9 @@ fn noise_leaves_the_window_as_it_was() {
     assert!(c.is_open(t0 + ms(2000)), "he may still go on");
     assert!(!c.is_open(t0 + ms(5001)), "to its own end");
     assert!(c.begin(t0 + ms(3000)));
-    assert_eq!(c.end(t0 + ms(4000)).unwrap().0, "open my email");
+    assert!(
+        matches!(c.end(t0 + ms(4000)), Ending::Join { earlier, .. } if earlier == "open my email")
+    );
 }
 
 #[test]
@@ -46,7 +52,7 @@ fn the_window_ends() {
     let mut c = sent(t0);
     assert!(!c.is_open(t0 + ms(5001)));
     assert!(!c.begin(t0 + ms(5001)));
-    assert_eq!(c.end(t0 + ms(6000)), None);
+    assert_eq!(c.end(t0 + ms(6000)), Ending::Drop);
 }
 
 #[test]
@@ -55,7 +61,7 @@ fn speech_begun_in_time_is_held_past_the_end() {
     let t0 = Instant::now();
     let mut c = sent(t0);
     assert!(c.begin(t0 + ms(4900)));
-    assert!(c.end(t0 + ms(8000)).is_some());
+    assert!(matches!(c.end(t0 + ms(8000)), Ending::Join { .. }));
 }
 
 #[test]
@@ -72,20 +78,77 @@ fn nothing_sent_nothing_open() {
     let t0 = Instant::now();
     let mut c = CarryOn::new(ms(5000));
     assert!(!c.is_open(t0));
-    assert_eq!(c.end(t0), None);
+    assert_eq!(c.end(t0), Ending::Drop);
 }
 
 #[test]
 fn closed_by_the_turn_acting_even_while_he_talks() {
     let t0 = Instant::now();
     let mut c = sent(t0);
-    c.close();
+    c.close(Closed::Acted);
     assert!(!c.is_open(t0 + ms(100)));
-    // Closed in the middle of his recording: the new words go the usual way.
+    // Closed in the middle of his recording: a note for the running turn.
     let mut c = sent(t0);
     assert!(c.begin(t0 + ms(500)));
-    c.close();
-    assert_eq!(c.end(t0 + ms(2000)), None);
+    c.close(Closed::Acted);
+    assert_eq!(c.end(t0 + ms(2000)), Ending::Steer);
+}
+
+#[test]
+fn closed_by_the_answer_his_words_go_nowhere() {
+    // The turn answered while he talked: never a new command without the
+    // wake word, even after it acted first.
+    let t0 = Instant::now();
+    let mut c = sent(t0);
+    assert!(c.begin(t0 + ms(500)));
+    c.close(Closed::Acted);
+    c.close(Closed::Over);
+    c.close(Closed::Acted);
+    assert_eq!(c.end(t0 + ms(2000)), Ending::Drop);
+}
+
+#[test]
+fn a_joined_request_can_be_carried_on_again() {
+    let t0 = Instant::now();
+    let mut c = sent(t0);
+    assert!(c.begin(t0 + ms(1000)));
+    assert!(matches!(c.end(t0 + ms(2000)), Ending::Join { .. }));
+    c.carried("open my email from Bob", t0 + ms(2000));
+    assert!(c.begin(t0 + ms(3000)));
+    assert_eq!(
+        c.end(t0 + ms(4000)),
+        Ending::Join {
+            earlier: "open my email from Bob".into(),
+            ago: ms(2000)
+        }
+    );
+    c.carried("open my email from Bob about lunch", t0 + ms(4000));
+    assert!(c.is_open(t0 + ms(4500)));
+    // The third time it is not opened again.
+    c.carried("…and the rest", t0 + ms(5000));
+    assert!(!c.is_open(t0 + ms(5500)));
+    // A new command starts the count again.
+    c.sent("what time is it", t0 + ms(6000));
+    assert!(c.is_open(t0 + ms(6500)));
+}
+
+#[test]
+fn the_replaced_turns_last_events_leave_the_new_window_open() {
+    let t0 = Instant::now();
+    let mut c = sent(t0);
+    c.carried("open my email from Bob", t0 + ms(2000));
+    // The stopped turn still ends: not the joined one acting or answering.
+    c.saw(&AgentEvent::ReplyAbandoned { worker: 0 });
+    c.saw(&AgentEvent::Finished { worker: 0 });
+    assert!(c.is_open(t0 + ms(2500)));
+    // Once the joined turn started, its own events close it.
+    c.saw(&AgentEvent::Started {
+        worker: 0,
+        prompt: "open my email from Bob".into(),
+    });
+    assert!(c.is_open(t0 + ms(2600)));
+    c.saw(&planned(0, ActionKind::Click));
+    assert!(!c.is_open(t0 + ms(2700)));
 }
 
 #[test]
@@ -107,7 +170,9 @@ fn a_newer_command_replaces_the_older() {
     let mut c = sent(t0);
     c.sent("what time is it", t0 + ms(3000));
     assert!(c.begin(t0 + ms(7000)), "the window runs from the newer one");
-    assert_eq!(c.end(t0 + ms(8000)).unwrap().0, "what time is it");
+    assert!(
+        matches!(c.end(t0 + ms(8000)), Ending::Join { earlier, .. } if earlier == "what time is it")
+    );
 }
 
 fn planned(worker: usize, kind: ActionKind) -> AgentEvent {
@@ -124,14 +189,12 @@ fn planned(worker: usize, kind: ActionKind) -> AgentEvent {
 
 #[test]
 fn the_turn_doing_or_saying_anything_closes_it() {
-    for e in [
+    let acting = [
         planned(0, ActionKind::Click),
         planned(0, ActionKind::Type),
         planned(0, ActionKind::Key),
         planned(0, ActionKind::Scroll),
         planned(0, ActionKind::Tool),
-        planned(0, ActionKind::Highlight),
-        planned(0, ActionKind::Point),
         AgentEvent::Executed {
             worker: 0,
             action: Action::done(""),
@@ -142,6 +205,14 @@ fn the_turn_doing_or_saying_anything_closes_it() {
             message: String::new(),
             files: Vec::new(),
         },
+    ];
+    for e in acting {
+        assert_eq!(closes(&e), Some(Closed::Acted), "{e:?}");
+    }
+    for e in [
+        planned(0, ActionKind::Done),
+        planned(0, ActionKind::Highlight),
+        planned(0, ActionKind::Point),
         AgentEvent::Highlight {
             worker: 0,
             rect: Rect {
@@ -166,7 +237,7 @@ fn the_turn_doing_or_saying_anything_closes_it() {
         },
         AgentEvent::Finished { worker: 0 },
     ] {
-        assert!(closes(&e), "{e:?}");
+        assert_eq!(closes(&e), Some(Closed::Over), "{e:?}");
     }
 }
 
@@ -192,7 +263,7 @@ fn looking_and_other_assistants_leave_it_open() {
             worker: cc_core::workers::BACKGROUND_BASE,
         },
     ] {
-        assert!(!closes(&e), "{e:?}");
+        assert_eq!(closes(&e), None, "{e:?}");
     }
 }
 

@@ -159,7 +159,7 @@ async fn going_on_soon_after_a_command_sends_the_joined_words_in_its_place() {
         r.voice.last_exchange.lock().unwrap().0,
         "open my email from Bob"
     );
-    assert!(!r.voice.carry_on_open(), "once only");
+    assert!(r.voice.carry_on_open(), "he may pause again");
 }
 
 #[tokio::test]
@@ -171,12 +171,139 @@ async fn after_the_turn_acted_the_new_words_are_a_steering_note() {
     r.voice
         .carry_on(&mut speech(), Vec::new(), &r.coordinator)
         .await;
-    // The usual path: routed, and the running turn takes it as a note.
-    assert_eq!(*r.routed.lock().unwrap(), ["open my email", "from Bob"]);
+    // The usual mid-task path: the running turn takes it as a note (one it
+    // did not get to read is its next request), never routed again.
+    assert_eq!(*r.routed.lock().unwrap(), ["open my email"]);
+    assert_eq!(
+        more_started(&mut r, Duration::from_millis(1500)).await,
+        ["from Bob"]
+    );
+}
+
+#[tokio::test]
+async fn after_the_turn_answered_the_new_words_are_dropped() {
+    // Without the wake word they are never a new command once it answered.
+    let mut r = rig(5000, "from Bob");
+    sent(&mut r, "open my email").await;
+    r.voice.on_turn_event(&planned_click());
+    r.voice.on_turn_event(&AgentEvent::Reply {
+        worker: 0,
+        text: "Done.".into(),
+    });
+    r.voice
+        .carry_on(&mut speech(), Vec::new(), &r.coordinator)
+        .await;
+    assert_eq!(*r.routed.lock().unwrap(), ["open my email"]);
     assert!(
-        more_started(&mut r, Duration::from_millis(300))
+        more_started(&mut r, Duration::from_millis(1500))
             .await
             .is_empty()
+    );
+}
+
+/// Speech that arrives as he says it (20 ms a chunk): a second of it, then
+/// quiet; the microphone stays open.
+fn live_speech() -> tokio::sync::mpsc::UnboundedReceiver<Vec<i16>> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let loud: Vec<i16> = (0..320)
+            .map(|i| if i % 2 == 0 { 9000 } else { -9000 })
+            .collect();
+        for i in 0..250 {
+            let chunk = if i < 50 { loud.clone() } else { vec![0; 320] };
+            if tx.send(chunk).is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    });
+    rx
+}
+
+#[tokio::test]
+async fn our_own_voice_beginning_as_he_goes_on_drops_the_recording() {
+    // On speakers the clip would hold the reply too ("…tomorrow it's sunny"):
+    // nothing of it is joined, noted or sent.
+    let mut r = rig(5000, "in Boston tomorrow it's sunny");
+    sent(&mut r, "what's the weather").await;
+    let voice = r.voice.clone();
+    let speaking = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        voice
+            .talking
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let mut mic = live_speech();
+    tokio::join!(
+        r.voice.carry_on(&mut mic, Vec::new(), &r.coordinator),
+        speaking
+    );
+    r.voice
+        .talking
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        more_started(&mut r, Duration::from_millis(1500))
+            .await
+            .is_empty()
+    );
+    assert_eq!(*r.routed.lock().unwrap(), ["what's the weather"]);
+    assert!(!r.voice.carry_on_open());
+}
+
+#[tokio::test]
+async fn a_spoken_stop_as_he_goes_on_stops_the_turn() {
+    let mut r = rig(5000, "no wait, stop");
+    sent(&mut r, "delete the file on my desktop").await;
+    r.voice
+        .carry_on(&mut speech(), Vec::new(), &r.coordinator)
+        .await;
+    let mut stopped = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+    while let Ok(Some(e)) = tokio::time::timeout_at(deadline, r.events.recv()).await {
+        match e {
+            AgentEvent::Started { prompt, .. } => panic!("a new turn: {prompt}"),
+            AgentEvent::Error { worker: 0, .. } => stopped = true,
+            AgentEvent::Reply { worker: 0, .. } => panic!("the turn went on"),
+            _ => {}
+        }
+    }
+    assert!(stopped, "the turn was stopped");
+    assert!(!r.voice.carry_on_open());
+}
+
+/// Hears `parts` in turn, one per recording.
+struct Parts(Mutex<Vec<&'static str>>);
+
+#[async_trait::async_trait]
+impl SpeechToText for Parts {
+    async fn transcribe(&self, _: &AudioClip) -> cc_core::Result<String> {
+        Ok(self.0.lock().unwrap().remove(0).to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_second_pause_is_carried_on_too() {
+    let mut r = rig(5000, "");
+    Arc::get_mut(&mut r.voice).unwrap().stt = Arc::new(Parts(Mutex::new(vec![
+        "about Christmas dinner",
+        "and tell him to bring the pie",
+    ])));
+    sent(&mut r, "send an email to my son").await;
+    r.voice
+        .carry_on(&mut speech(), Vec::new(), &r.coordinator)
+        .await;
+    assert_eq!(
+        started(&mut r).await,
+        "send an email to my son about Christmas dinner"
+    );
+    assert!(r.voice.carry_on_open());
+    r.voice
+        .carry_on(&mut speech(), Vec::new(), &r.coordinator)
+        .await;
+    assert_eq!(
+        more_started(&mut r, Duration::from_millis(1500)).await,
+        ["send an email to my son about Christmas dinner and tell him to bring the pie"]
     );
 }
 
