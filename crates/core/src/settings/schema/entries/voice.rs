@@ -88,6 +88,32 @@ pub(super) const ENTRIES: &[Entry] = &[
     )
     .advanced(),
     switch(
+        "voice.adapt_pauses",
+        "Learn how long you pause",
+        "Wait a little longer before sending a request if you often pause mid-sentence; only the lengths of your pauses are kept.",
+    ),
+    whole(
+        "voice.carry_on_ms",
+        "Keep talking after being cut off",
+        "If you go on talking this soon after a request was sent, your words are joined to it and it starts again; 0 turns this off.",
+        (0, 10000, 500),
+        Unit::Milliseconds,
+    ),
+    decimal(
+        "voice.turn_send_at",
+        "How sure before sending at once",
+        "How sure it must be that you have finished to send a request with no extra wait: 1 is certain.",
+        (0.5, 1.0, 0.05),
+    )
+    .advanced(),
+    decimal(
+        "voice.turn_wait_below",
+        "How unsure before the long wait",
+        "Below this it waits the full extra time for you; in between it waits about a second.",
+        (0.0, 1.0, 0.05),
+    )
+    .advanced(),
+    switch(
         "voice.speak_replies",
         "Say answers out loud",
         "Read every answer aloud as well as showing it.",
