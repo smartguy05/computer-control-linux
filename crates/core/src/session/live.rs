@@ -42,8 +42,10 @@ pub fn look_reply(monitors: &[crate::traits::MonitorInfo], view: Option<usize>) 
 /// ([`ScreenBlock::note`](crate::ScreenBlock::note)), which the session carries
 /// on with; anything else stays `error: ...`.
 pub fn look_failed(error: &crate::CoreError) -> String {
-    let _ = error;
-    todo!("C8: the look_at_screen result when the capture failed")
+    match error.screen_block() {
+        Some(reason) => reason.note(),
+        None => format!("error: {error}"),
+    }
 }
 
 /// Instructions appended to the live session prompt.
@@ -70,6 +72,7 @@ pub fn live_instructions(
         s.push_str("You cannot send input: use desktop_action only with point, highlight or annotate to show where to act. annotate takes shapes: arrows (x,y to to_x,to_y), labels (text), boxes and points.\n");
     }
     s.push_str(crate::prompt::PROTECT);
+    s.push_str(crate::prompt::SCREEN_UNSEEN_RULE);
     if listener {
         s.push_str(crate::prompt::LISTENER);
     }

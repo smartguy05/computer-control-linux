@@ -16,8 +16,6 @@ pub(crate) const PROTECT: &str = include_str!("templates/protect.md");
 /// The one rule for a step whose user message says the screen cannot be seen
 /// right now (the computer is locked, a permission prompt is up): in every
 /// desktop prompt and the live voice's instructions.
-// C8 (red): render and live_instructions use it once implemented.
-#[allow(dead_code)]
 pub(crate) const SCREEN_UNSEEN_RULE: &str = include_str!("templates/unseen.md");
 
 /// Documentation for one tool, as shown to the model.
@@ -53,6 +51,7 @@ impl SystemPrompt {
         if self.screen {
             out.push_str(DESKTOP);
             out.push_str(PROTECT);
+            out.push_str(SCREEN_UNSEEN_RULE);
             out.push('\n');
             out.push_str(if self.control { CONTROL } else { GUIDE });
             if self.background {

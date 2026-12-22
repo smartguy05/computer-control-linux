@@ -20,8 +20,12 @@ pub enum Trouble {
 
 impl Trouble {
     /// The kind of failure in an `AgentEvent::Error` message; `None` when the
-    /// user stopped the turn (not a failure).
+    /// user stopped the turn, or the screen could not be seen (the computer is
+    /// locked, a permission prompt is up; `ScreenBlock::in_message`): not a fault.
     pub fn of(message: &str) -> Option<Self> {
+        if crate::ScreenBlock::in_message(message).is_some() {
+            return None;
+        }
         let m = message.to_ascii_lowercase();
         if m.contains("stopped by user") {
             return None;
@@ -99,7 +103,8 @@ fn http_status(m: &str) -> Option<u16> {
 pub enum Ended {
     Ok,
     Failed(Trouble),
-    /// The user stopped it (Stop): not a failure.
+    /// The user stopped it (Stop), or it could not run because the screen
+    /// could not be seen: not a failure.
     Cancelled,
 }
 

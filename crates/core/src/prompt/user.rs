@@ -47,6 +47,9 @@ impl StepContext<'_> {
         if let Some(h) = &self.hidden {
             let _ = writeln!(out, "{h}");
         }
+        if let Some(note) = &self.screen {
+            let _ = writeln!(out, "{note}");
+        }
         if !self.steps.is_empty() {
             out.push_str("Already done this turn:\n");
             for (i, step) in self.steps.iter().enumerate() {

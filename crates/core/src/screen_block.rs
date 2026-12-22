@@ -29,34 +29,67 @@ pub enum ScreenBlock {
 impl ScreenBlock {
     /// Why, in a few plain words: "the computer is locked".
     pub fn plain(self) -> &'static str {
-        todo!("C8: the plain words for {self:?}")
+        match self {
+            Self::Locked => "the computer is locked",
+            Self::PermissionPrompt => "the computer is asking for permission",
+            Self::Other => "the screen is not available",
+        }
     }
 
     /// The line the model's user message carries for a step without a picture:
     /// "The screen cannot be seen right now: the computer is locked."
     pub fn note(self) -> String {
-        todo!("C8: the user-message note for {self:?}")
+        format!("The screen cannot be seen right now: {}.", self.plain())
     }
 
     /// What is said when a turn ends because of this: what the user must do.
     pub fn spoken(self) -> &'static str {
-        todo!("C8: the spoken line for {self:?}")
+        match self {
+            Self::Locked => {
+                "The computer is locked, so I can't see the screen. Unlock it and ask me again."
+            }
+            // SPEC §6.3. Only the Windows desktop reports a permission prompt.
+            Self::PermissionPrompt => "Windows is asking for permission. That needs a helper.",
+            Self::Other => "I can't see the screen right now. Try again in a moment.",
+        }
+    }
+
+    /// Every reason, for matching an error's text.
+    const ALL: [Self; 3] = [Self::Locked, Self::PermissionPrompt, Self::Other];
+
+    /// The reason a legacy `CoreError::Desktop` text gives.
+    fn of_legacy(text: &str) -> Option<Self> {
+        if text.starts_with(LEGACY_LOCKED) {
+            Some(Self::Locked)
+        } else if text.starts_with(LEGACY_SECURE_DESKTOP) {
+            Some(Self::PermissionPrompt)
+        } else {
+            None
+        }
     }
 
     /// The block `error` reports: [`CoreError::ScreenUnavailable`], or a legacy
     /// `CoreError::Desktop` text with one of the prefixes above. `None` for
     /// anything else (hidden apps and ordinary capture errors included).
     pub fn of_error(error: &CoreError) -> Option<Self> {
-        let _ = error;
-        todo!("C8: classify an error")
+        match error {
+            CoreError::ScreenUnavailable { reason, .. } => Some(*reason),
+            CoreError::Desktop(text) => Self::of_legacy(text),
+            _ => None,
+        }
     }
 
     /// The block in an error's text, as `AgentEvent::Error` carries it (what
     /// `CoreError::to_string` gives for the errors [`of_error`](Self::of_error)
     /// knows). `None` for any other text.
     pub fn in_message(message: &str) -> Option<Self> {
-        let _ = message;
-        todo!("C8: classify an error message")
+        let unavailable = Self::ALL.into_iter().find(|reason| {
+            CoreError::screen_unavailable(*reason, "").to_string() == message.trim_end()
+        });
+        unavailable.or_else(|| {
+            let desktop = CoreError::Desktop(String::new()).to_string();
+            Self::of_legacy(message.strip_prefix(&desktop)?)
+        })
     }
 }
 
