@@ -22,3 +22,12 @@
 - A doubtful wake word no longer cuts a reply off before the check accepts it (as before); a confident
   one, or one with no check, cuts it off at once (as before).
 - `RealtimeTts::warm_timed` uses `try_lock`: a reply in progress holds the socket, so warming never waits.
+- The wake word check no longer overlaps the command: recording early gained nothing (the recorder
+  reads queued audio at once) unless transcription also started before the verdict, and that sent
+  overheard look-alikes to the cloud. Cost vs the first B1 version: when the check outlasts his speech,
+  the transcription waits for it (up to the check's time). The pill still shows Listening at once.
+- `AppId::temp_path` is unique per call (a counter): a leaked file is never overwritten later, so
+  every user of it must remove its file on drop (`cc_audio::temp::TempFile`).
+- `whisper_tests.rs` runs a shell script as whisper-cli (Unix only); on Windows those tests are left
+  out (`#![cfg(unix)]`).
+- `turn.rs` is about 410 lines after `rejected_kind`; split it before it grows further.

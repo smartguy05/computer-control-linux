@@ -150,8 +150,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   pill (`overlay/bridge/`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
-  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`); the local wake word double check runs
-  beside the recording (`voice/wake.rs`), never before the listening cue. After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
+  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit_foreground`); the pill shows Listening at
+  the detection, and a doubtful one's local double check runs while his words queue, before anything is
+  recorded, transcribed or sent (`voice/wake.rs`; a rejection leaves the queue to the detector). After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
   (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
   first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). With
   `voice.turn_check`, a pause that sounds unfinished keeps recording (`voice/hear.rs`, `voice/turn.rs`:

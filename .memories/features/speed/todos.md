@@ -28,3 +28,17 @@ Left for later (not this phase):
 - [ ] B5: if ducking persists on real hardware, opt ccwin's own render session out too, or drop the
       Communications category (loses the OS echo canceller): an owner decision.
 - [ ] The Windows binary: `ccwin timings`, `ccwin doctor --timings`, re-pin (see the P1 report).
+
+Review fixes (P1, done):
+- [x] The wake word check runs before anything is recorded or transcribed (privacy: no overheard
+      look-alike reaches the cloud), no tock before it accepts, a rejection leaves `rx` to the detector
+      (`Woke::LookAlike`), `WAKE_CHECK_TIMEOUT` 6 s from the detection (voice/wake_tests.rs).
+- [x] `AppId::temp_path` is unique per call; `WhisperCli` and piper use `cc_audio::temp::TempFile`
+      (removed on drop) and `kill_on_drop` (stt/whisper_tests.rs, Unix shell-script fake).
+- [x] `TurnClock`: the last recording's end and its transcription count (`speech_ended` moves, clears
+      `stt`); the second wake attempt's listening is `more listening`; `PENDING_TTL`;
+      `Coordinator::submit_foreground` + `Voice::submit_timed` drop stamps of non-foreground submissions.
+- [x] Realtime voice: reused socket 2 s then one fresh try; fresh socket `FRESH_FIRST_AUDIO_TIMEOUT` 5 s.
+- [x] `timings` streams (`summarize` takes `AsRef<str>`), a read error is an error.
+- [x] Probes: whisper cold/warm first. Verifier is bare `WhisperCli` (not in `speech to text whisper`).
+- [x] WARN lines: `model reply rejected (kind)` and the follow-up's no-verdict line carry no text.
