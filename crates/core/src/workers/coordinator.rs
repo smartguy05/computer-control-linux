@@ -3,7 +3,7 @@
 
 use super::{BACKGROUND_BASE, MAX_WORKERS, Route, SCHEDULED_BASE, route};
 use crate::event::{AgentEvent, WorkerId};
-use crate::session::{Agent, CancelFlag};
+use crate::session::{Agent, CancelFlag, Supersede};
 use crate::traits::ChatModel;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -131,6 +131,11 @@ impl Coordinator {
                     continue;
                 }
                 cancel.reset();
+                // Stopped between the check and the reset (`cancel_all`,
+                // `restart_foreground` bump the generation first): dropped.
+                if item.generation != gen_now.load(Ordering::SeqCst) {
+                    continue;
+                }
                 // A retry on the stronger model keeps this assistant's history.
                 let swap = item
                     .strong
@@ -199,20 +204,38 @@ impl Coordinator {
     }
 
     /// The voice's carry-on: he went on talking after `request`'s first part
-    /// was sent, before its turn acted or replied. Stops the foreground turn
-    /// running (and drops queued ones and the notes it did not read, as
-    /// [`cancel_all`](Self::cancel_all)) and queues `request`, the joined
-    /// words, as a new primary turn: never a steering note for the turn being
-    /// stopped, never routed or intercepted again (its first part already was).
-    /// Background tasks and extra assistants are left alone.
-    pub fn restart_foreground(&self, request: &str) {
-        // As `cancel_all` for the primary assistant alone: a queued request
-        // of the old generation is dropped, and what he said to the turn
-        // being stopped is in `request` already.
+    /// was sent. When the foreground turn has planned nothing that acts or
+    /// answers ([`CancelFlag::supersede`], checked and stopped under one
+    /// lock, so no step starts in between), it stops quietly (no error, no
+    /// history: it was not him stopping it), queued requests and the notes it
+    /// did not read are dropped, as [`cancel_all`](Self::cancel_all) does for
+    /// the primary assistant, and `request`, the joined words, is queued as a
+    /// new primary turn: never a steering note for the turn being stopped,
+    /// never routed or intercepted again (its first part already was).
+    /// Otherwise nothing changes and the answer says why. Background tasks
+    /// and extra assistants are left alone.
+    pub fn restart_foreground(&self, request: &str) -> Supersede {
+        let outcome = self.primary_cancel.supersede();
+        if outcome == Supersede::Replaced {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+            self.primary_cancel.take_notes();
+            self.queue_primary(request.trim().to_string(), false);
+        }
+        outcome
+    }
+
+    /// Pass `note` to the running foreground turn (read at its next step),
+    /// without routing it; false, and nothing kept, when none runs.
+    pub fn note_foreground(&self, note: &str) -> bool {
+        self.primary_cancel.note_if_running(note.trim())
+    }
+
+    /// Stop the foreground turn and drop its queued requests and unread
+    /// notes (a spoken stop); extra assistants and background tasks go on.
+    pub fn stop_foreground(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
-        self.queue_primary(request.trim().to_string(), false);
     }
 
     fn submit_routed(&self, request: &str) -> Option<(WorkerId, bool)> {

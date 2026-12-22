@@ -4,7 +4,7 @@
 //! being stopped.
 
 use cc_core::AgentEvent;
-use cc_core::session::{Agent, AutoConfirm, ToolBox};
+use cc_core::session::{Agent, AutoConfirm, Supersede, ToolBox};
 use cc_core::testing::MockModel;
 use cc_core::workers::{AgentFactory, Coordinator};
 use std::sync::Arc;
@@ -13,10 +13,17 @@ use tokio::sync::mpsc;
 
 /// Every agent answers once after `delay_ms`, so a turn stays busy meanwhile.
 fn factory(delay_ms: u64) -> AgentFactory {
+    scripted(delay_ms, &[DONE])
+}
+
+const DONE: &str = r#"{"action":"done","message":"done"}"#;
+const CLICK: &str = r#"{"action":"click","x":0.5,"y":0.5}"#;
+
+/// Every agent gives `replies` in turn, each after `delay_ms`.
+fn scripted(delay_ms: u64, replies: &'static [&'static str]) -> AgentFactory {
     Arc::new(move || Agent {
         model: Arc::new(
-            MockModel::new([r#"{"action":"done","message":"done"}"#])
-                .delayed(Duration::from_millis(delay_ms)),
+            MockModel::new(replies.iter().copied()).delayed(Duration::from_millis(delay_ms)),
         ),
         desktop: None,
         tools: ToolBox::new(Vec::new()),
@@ -72,7 +79,10 @@ async fn the_running_turn_stops_and_the_joined_words_run_as_a_new_turn() {
     assert!(coord.submit_foreground("open my email"));
     // The first turn is waiting for its model.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    coord.restart_foreground("open my email from Bob");
+    assert_eq!(
+        coord.restart_foreground("open my email from Bob"),
+        Supersede::Replaced
+    );
     let events = events_until_finished(&mut rx, 2).await;
     assert_eq!(
         prompts(&events),
@@ -154,4 +164,94 @@ async fn the_joined_words_do_not_wait_for_the_stopped_turns_model() {
             .any(|e| matches!(e, AgentEvent::ReplyDelta { .. })),
         "{seen:?}"
     );
+}
+
+fn errors(events: &[AgentEvent]) -> usize {
+    events
+        .iter()
+        .filter(|e| matches!(e, AgentEvent::Error { worker: 0, .. }))
+        .count()
+}
+
+#[tokio::test]
+async fn a_turn_that_planned_a_step_that_acts_is_never_restarted() {
+    // The click was planned (and may be running): replacing the turn could
+    // do it twice, so the joined words are refused and the turn goes on.
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::new(scripted(300, &[CLICK, DONE]), tx);
+    assert!(coord.submit_foreground("type hello"));
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    assert_eq!(
+        coord.restart_foreground("type hello and press enter"),
+        Supersede::Acted
+    );
+    let events = events_until_finished(&mut rx, 1).await;
+    assert_eq!(prompts(&events), ["type hello"]);
+    assert_eq!(replies(&events), 1, "the turn went on: {events:?}");
+    assert!(
+        more(&mut rx, Duration::from_millis(500)).await.is_empty(),
+        "nothing queued"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_that_answered_is_never_restarted() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::new(factory(0), tx);
+    assert!(coord.submit_foreground("what time is it"));
+    events_until_finished(&mut rx, 1).await;
+    assert_eq!(
+        coord.restart_foreground("what time is it in Paris"),
+        Supersede::Answered
+    );
+    assert!(more(&mut rx, Duration::from_millis(300)).await.is_empty());
+}
+
+#[tokio::test]
+async fn the_replaced_turn_leaves_no_error_and_no_history() {
+    // It was not stopped by him: no "Couldn't finish" in the next model
+    // call's history, no Error for the panel, the turn log or the reporter.
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let model = Arc::new(MockModel::new([DONE, DONE]).delayed(Duration::from_millis(300)));
+    let shared = model.clone();
+    let factory: AgentFactory = Arc::new(move || Agent {
+        model: shared.clone(),
+        desktop: None,
+        tools: ToolBox::new(Vec::new()),
+        confirmer: Arc::new(AutoConfirm),
+        settings: Default::default(),
+        history: Default::default(),
+        context: None,
+        privacy: None,
+    });
+    let coord = Coordinator::new(factory, tx);
+    assert!(coord.submit_foreground("open my email"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    coord.restart_foreground("open my email from Bob");
+    let events = events_until_finished(&mut rx, 2).await;
+    assert_eq!(errors(&events), 0, "{events:?}");
+    let calls = model.requests.lock().unwrap();
+    let last = calls.last().expect("the joined turn asked the model");
+    assert!(last.history.is_empty(), "{:?}", last.history);
+}
+
+#[tokio::test]
+async fn a_plain_stop_still_reports_the_stop() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::new(factory(400), tx);
+    assert!(coord.submit_foreground("open my email"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    coord.cancel_all();
+    let events = events_until_finished(&mut rx, 1).await;
+    assert_eq!(errors(&events), 1, "{events:?}");
+}
+
+/// Every primary event within `within`.
+async fn more(rx: &mut mpsc::UnboundedReceiver<AgentEvent>, within: Duration) -> Vec<AgentEvent> {
+    let mut seen = Vec::new();
+    let deadline = tokio::time::Instant::now() + within;
+    while let Ok(Some(e)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+        seen.push(e);
+    }
+    seen
 }

@@ -12,6 +12,30 @@ struct Inner {
     /// Whether a turn is running under this flag, and what the user said while
     /// it ran (for its next step). One lock, so a note never lands between turns.
     notes: Mutex<(bool, Vec<String>)>,
+    /// What the turn did so far, and whether it was replaced: one lock, so a
+    /// step never starts between the check and the stop ([`CancelFlag::supersede`]).
+    steps: Mutex<Steps>,
+}
+
+#[derive(Debug, Default)]
+struct Steps {
+    /// A step other than looking was planned (it may be running).
+    acted: bool,
+    /// A step that ends the turn with an answer was planned.
+    answered: bool,
+    /// Stopped to be replaced by a carried-on request, not by him.
+    superseded: bool,
+}
+
+/// What [`CancelFlag::supersede`] came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Supersede {
+    /// The turn had done nothing yet: it stops, quietly, to be replaced.
+    Replaced,
+    /// It planned a step that acts (it may already have run): left alone.
+    Acted,
+    /// It planned its answer: left alone.
+    Answered,
 }
 
 /// Cheap clonable stop flag, checked between steps. It can also hold a turn
@@ -33,8 +57,40 @@ impl CancelFlag {
     }
     /// Clear before starting a new turn.
     pub fn reset(&self) {
+        let mut steps = self.0.steps.lock().unwrap();
+        *steps = Steps::default();
         self.0.cancelled.store(false, Ordering::SeqCst);
         self.0.paused.store(false, Ordering::SeqCst);
+    }
+    /// The turn is about to plan a step other than looking (`answers`: one
+    /// that ends it with an answer). False when it was stopped meanwhile:
+    /// then the step must not happen. After this the turn is never replaced.
+    pub fn begin_step(&self, answers: bool) -> bool {
+        let mut steps = self.0.steps.lock().unwrap();
+        if self.is_cancelled() {
+            return false;
+        }
+        steps.acted = true;
+        steps.answered |= answers;
+        true
+    }
+    /// Stop the turn to replace it (the voice's carry-on), unless it already
+    /// planned a step that acts or answers: then it is left running.
+    pub fn supersede(&self) -> Supersede {
+        let mut steps = self.0.steps.lock().unwrap();
+        if steps.answered {
+            return Supersede::Answered;
+        }
+        if steps.acted {
+            return Supersede::Acted;
+        }
+        steps.superseded = true;
+        self.cancel();
+        Supersede::Replaced
+    }
+    /// Whether the turn was stopped by [`supersede`](Self::supersede).
+    pub fn is_superseded(&self) -> bool {
+        self.0.steps.lock().unwrap().superseded
     }
     /// A turn starts running under this flag.
     pub fn start_running(&self) {
@@ -154,6 +210,38 @@ mod tests {
         tokio::time::timeout(Duration::from_millis(50), f.cancelled())
             .await
             .expect("at once");
+    }
+
+    #[test]
+    fn a_turn_that_did_nothing_yet_is_replaced() {
+        let f = CancelFlag::new();
+        assert_eq!(f.supersede(), Supersede::Replaced);
+        assert!(f.is_cancelled() && f.is_superseded());
+        // Its next step does not start.
+        assert!(!f.begin_step(false));
+        // A new turn starts clean.
+        f.reset();
+        assert!(!f.is_cancelled() && !f.is_superseded());
+    }
+
+    #[test]
+    fn a_turn_that_acted_or_answered_is_never_replaced() {
+        let f = CancelFlag::new();
+        assert!(f.begin_step(false));
+        assert_eq!(f.supersede(), Supersede::Acted);
+        assert!(!f.is_cancelled() && !f.is_superseded());
+        assert!(f.begin_step(true));
+        assert_eq!(f.supersede(), Supersede::Answered);
+        f.reset();
+        assert_eq!(f.supersede(), Supersede::Replaced);
+    }
+
+    #[test]
+    fn a_plain_stop_is_not_a_replacement() {
+        let f = CancelFlag::new();
+        f.cancel();
+        assert!(!f.begin_step(false));
+        assert!(!f.is_superseded());
     }
 
     #[tokio::test]
