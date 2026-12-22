@@ -28,6 +28,7 @@ pub(super) async fn fan_out(
         mut narrator,
         waiting,
         cues,
+        patience,
     } = after;
     // The primary assistant's step announcements (the only ones, `Narrator`)
     // that would pile up are dropped.
@@ -40,7 +41,7 @@ pub(super) async fn fan_out(
             AgentEvent::Started { worker: 0, prompt } => {
                 request.clone_from(prompt);
                 // The working tone (once), and "Still working on it." later.
-                voice.turn_started(Patience::default(), waiting.clone());
+                voice.turn_started(patience, waiting.clone());
             }
             AgentEvent::Finished { worker: 0 } => voice.turn_ended(),
             _ => {}
@@ -164,6 +165,8 @@ pub(super) struct After {
     pub waiting: crate::voice::Waiting,
     /// With `voice.narrate_steps`: what each unasked step waits for.
     pub cues: Option<Arc<StepCues>>,
+    /// When "Still working on it." is due (`Parts::patience`).
+    pub patience: Patience,
 }
 
 /// An input step the agent runs without asking: it goes through

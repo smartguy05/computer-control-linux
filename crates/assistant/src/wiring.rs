@@ -54,6 +54,9 @@ pub struct Parts {
     pub crashed: bool,
     /// Added to the user message of later requests ("shorter answers").
     pub note: crate::note::RequestNote,
+    /// How long a foreground turn is quiet before "Still working on it."
+    /// (with `voice.state_cues`). The default in the binaries; tests shorten it.
+    pub patience: crate::voice::Patience,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -193,6 +196,7 @@ impl Parts {
             reports: None,
             crashed: false,
             note: crate::note::RequestNote::default(),
+            patience: crate::voice::Patience::default(),
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })

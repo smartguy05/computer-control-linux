@@ -23,6 +23,8 @@ pub struct MockModel {
     pub vision: bool,
     /// Characters per piece when streaming (0: the whole reply at once).
     pub chunk: usize,
+    /// How long each reply takes (none by default).
+    pub delay: std::time::Duration,
 }
 
 impl MockModel {
@@ -36,7 +38,14 @@ impl MockModel {
             requests: Mutex::new(Vec::new()),
             vision: true,
             chunk: 0,
+            delay: std::time::Duration::ZERO,
         }
+    }
+
+    /// Take `delay` over each reply (a model that is slow to answer).
+    pub fn delayed(mut self, delay: std::time::Duration) -> Self {
+        self.delay = delay;
+        self
     }
 
     /// Stream replies in pieces of `chars` characters.
@@ -66,6 +75,9 @@ impl ChatModel for MockModel {
     }
     async fn complete(&self, request: &StepRequest) -> Result<String> {
         self.requests.lock().unwrap().push(request.clone());
+        if !self.delay.is_zero() {
+            tokio::time::sleep(self.delay).await;
+        }
         self.replies
             .lock()
             .unwrap()

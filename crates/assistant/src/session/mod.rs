@@ -263,6 +263,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
             reporter: reporter.clone(),
             narrator: narrator(&cfg),
             cues,
+            patience: parts.patience,
             waiting: {
                 let cards = Arc::downgrade(&confirmer);
                 Arc::new(move || cards.upgrade().is_some_and(|c| c.foreground_waiting()))

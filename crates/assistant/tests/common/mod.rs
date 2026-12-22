@@ -137,6 +137,10 @@ pub struct Setup {
     pub max_per_day: Option<u32>,
     /// Hear the session's lines and tones (`Parts::sounds`).
     pub sounds: Option<Arc<RecordingSounds>>,
+    /// How long the model takes over each reply (none by default).
+    pub model_delay: std::time::Duration,
+    /// When "Still working on it." is due (`Parts::patience`; the default otherwise).
+    pub patience: Option<cc_assistant::voice::Patience>,
     /// A last change to the config (after everything above).
     pub tweak: Option<fn(&mut Config)>,
 }
@@ -188,7 +192,7 @@ pub fn config(setup: &Setup, dir: &std::path::Path) -> Config {
 pub fn start(setup: Setup) -> Running {
     let dir = tempfile::tempdir().unwrap();
     let cfg = config(&setup, dir.path());
-    let model = Arc::new(MockModel::new(setup.replies.iter().copied()));
+    let model = Arc::new(MockModel::new(setup.replies.iter().copied()).delayed(setup.model_delay));
     let (privacy, desktop) = report::screen(&setup);
     let back = Arc::new(MockBackDesk::default());
     let life = Arc::new(Life::default());
@@ -210,6 +214,9 @@ pub fn start(setup: Setup) -> Running {
     parts.model = model.clone();
     parts.hearing = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
     parts.sounds = setup.sounds.clone().map(|s| s as Arc<dyn Sounds>);
+    if let Some(patience) = setup.patience {
+        parts.patience = patience;
+    }
     parts.about = About {
         version: "9.9.9".into(),
         log: None,
