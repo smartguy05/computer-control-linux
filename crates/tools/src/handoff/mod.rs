@@ -6,6 +6,7 @@
 //! the report page ([`report`]).
 
 pub mod report;
+pub mod result;
 
 use async_trait::async_trait;
 use cc_core::traits::{BackDesk, Tool, ToolOutput};
@@ -33,6 +34,9 @@ pub struct HandOff {
     pub title: String,
     /// The page to open on the user's screen.
     pub url: Option<String>,
+    /// A file the task downloaded or made, checked to exist inside his own
+    /// folders ([`result::checked_file`]): "show me" shows it in its folder.
+    pub file: Option<std::path::PathBuf>,
     pub findings: Vec<Finding>,
     /// The back desk at the end (JPEG).
     pub screenshot: Option<Vec<u8>>,
@@ -55,7 +59,18 @@ fn web(url: Option<String>) -> Option<String> {
         .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
 }
 
-/// Parse the model's arguments (pure, for tests).
+/// Parse the model's arguments (pure, for tests). A `file` is kept only when
+/// it is a real file inside `home` ([`result::checked_file`]).
+pub fn parse_in(args: serde_json::Value, home: Option<&std::path::Path>) -> Result<HandOff> {
+    let file = args["file"].as_str().map(str::to_string);
+    let mut h = parse(args)?;
+    h.file = file
+        .zip(home)
+        .and_then(|(f, home)| result::checked_file(&f, home));
+    Ok(h)
+}
+
+/// Parse the model's arguments without its file (pure, for tests).
 pub fn parse(args: serde_json::Value) -> Result<HandOff> {
     let a: Args =
         serde_json::from_value(args).map_err(|e| CoreError::tool("hand_off", e.to_string()))?;
@@ -78,6 +93,7 @@ pub fn parse(args: serde_json::Value) -> Result<HandOff> {
             .unwrap_or_else(|| a.summary.chars().take(60).collect()),
         summary: a.summary,
         url: web(a.url),
+        file: None,
         findings,
         screenshot: None,
     })
@@ -96,10 +112,11 @@ impl Tool for HandOffTool {
         "hand_off"
     }
     fn usage(&self) -> &'static str {
-        r#"finish a background task and give the result to the user. args: {"summary":"one or two sentences to say aloud","url":"https://best-page-to-show","title":"short title","findings":[{"text":"…","url":"https://…"}]}"#
+        r#"finish a background task and give the result to the user. args: {"summary":"one short sentence to say aloud","url":"https://best-page-to-show","file":"~/Downloads/the-file-you-downloaded-or-saved","title":"short title","findings":[{"text":"…","url":"https://…"}]}"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        let mut h = parse(args)?;
+        let home = cc_core::home::home_dir();
+        let mut h = parse_in(args, home.as_deref())?;
         if h.url.is_none() {
             h.url = self.desk.current_url().await;
         }
@@ -135,6 +152,27 @@ mod tests {
         assert_eq!(h.findings.len(), 2);
         assert_eq!(h.findings[1].url, None);
         assert!(h.title.starts_with("The top story"));
+    }
+
+    #[test]
+    fn a_file_is_kept_only_when_it_is_his_and_exists() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("Downloads")).unwrap();
+        std::fs::write(home.path().join("Downloads/f.iso"), b"x").unwrap();
+        let h = parse_in(
+            json!({"summary": "Done.", "file": "~/Downloads/f.iso"}),
+            Some(home.path()),
+        )
+        .unwrap();
+        assert!(
+            h.file
+                .as_ref()
+                .is_some_and(|f| f.ends_with("Downloads/f.iso"))
+        );
+        for file in ["/etc/passwd", "~/Downloads/none.iso", "~/Downloads"] {
+            let h = parse_in(json!({"summary": "Done.", "file": file}), Some(home.path())).unwrap();
+            assert_eq!(h.file, None, "{file}");
+        }
     }
 
     #[test]

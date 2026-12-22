@@ -139,10 +139,16 @@ pub(super) async fn fan_out(
         } else if let AgentEvent::Reply { text, .. } = &event
             && !quiet
         {
-            let (voice, text) = (voice.clone(), text.clone());
             // Only what the user is waiting for keeps the microphone open
             // without a word; a background result must be spoken to do so.
             let background = cc_core::workers::is_background(event.worker());
+            // A background task ends in one short line (and where its file
+            // is); the whole summary is on its card.
+            let text = match &hub {
+                Some(hub) if background => hub.end_line(text),
+                _ => text.clone(),
+            };
+            let voice = voice.clone();
             tokio::spawn(async move {
                 if background {
                     voice.speak(&text).await;

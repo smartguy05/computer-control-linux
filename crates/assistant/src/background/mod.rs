@@ -37,6 +37,9 @@ pub struct Hub {
     coordinator: OnceLock<Weak<Coordinator>>,
     /// Where the task's steps happen, for its approval cards and questions.
     pub place: Arc<TaskPlace>,
+    /// His own folders and where a task's downloads land
+    /// (`result::download_dirs`).
+    files: std::sync::Mutex<(Option<PathBuf>, Vec<PathBuf>)>,
 }
 
 impl Hub {
@@ -60,6 +63,10 @@ impl Hub {
             output_dir,
             cards,
             coordinator: OnceLock::new(),
+            files: std::sync::Mutex::new((
+                cc_core::home::home_dir(),
+                cc_tools::handoff::result::download_dirs(),
+            )),
         })
     }
 
@@ -82,7 +89,15 @@ impl Hub {
         })
     }
 
-    fn deliver(self: &Arc<Self>, h: HandOff) {
+    fn deliver(self: &Arc<Self>, mut h: HandOff) {
+        // A file it downloaded without saying so: the newest finished one
+        // since the task began.
+        let (home, dirs) = self.files.lock().unwrap().clone();
+        if h.file.is_none()
+            && let (Some(since), Some(home)) = (self.handoffs.began(), &home)
+        {
+            h.file = cc_tools::handoff::result::newest_since(&dirs, since, home);
+        }
         let (id, buttons) = self.handoffs.deliver(&h, &self.output_dir);
         let title = format!("Done: {}", h.title);
         let _ = self.ui.try_send(UiEvent::HandOff {
@@ -126,6 +141,7 @@ impl Hub {
                     title: summary.chars().take(60).collect(),
                     summary,
                     url: self.back.desk.current_url().await,
+                    file: None,
                     findings: vec![],
                     screenshot: self.back.desk.screenshot().await.ok().map(|s| s.jpeg),
                 };
@@ -166,6 +182,22 @@ impl Hub {
                 handoff::open_here(self.launcher.as_ref(), Path::new(&url)).await;
                 self.back.desk.release_task().await;
             }
+            // Its folder, with the file in it: never the file itself.
+            Some(Choice::ShowFile(file)) => {
+                self.launcher.focus_next().await;
+                let shown = if file.is_file() {
+                    self.launcher.show_in_folder(&file).await
+                } else {
+                    match file.parent().filter(|d| d.is_dir()) {
+                        Some(dir) => self.launcher.open(dir).await,
+                        None => Err(cc_core::CoreError::Desktop("the file is gone".into())),
+                    }
+                };
+                if let Err(e) = shown {
+                    tracing::debug!("{e}");
+                }
+                self.back.desk.release_task().await;
+            }
             Some(Choice::Report(path)) => handoff::open_here(self.launcher.as_ref(), &path).await,
             Some(Choice::Peek) => self.peek().await,
             Some(Choice::Dismiss) => self.back.desk.release_task().await,
@@ -183,13 +215,30 @@ impl Hub {
     /// Whether a hand-off was delivered so recently that "show me" still
     /// answers it.
     pub fn handoff_waiting(&self) -> bool {
-        self.handoffs.recent_url().is_some()
+        self.handoffs.recent().is_some()
+    }
+
+    /// The one short line said as a background task ends ([`handoff::end_line`]):
+    /// its summary's first sentence and where its file is.
+    pub fn end_line(&self, summary: &str) -> String {
+        let home = self.files.lock().unwrap().0.clone();
+        handoff::end_line(
+            summary,
+            self.handoffs.last_file().as_deref(),
+            home.as_deref(),
+        )
+    }
+
+    /// Take `home` as the user's own folders and look for a task's downloads
+    /// in `dirs` (tests; by default his home and downloads folders).
+    pub fn look_for_files(&self, home: PathBuf, dirs: Vec<PathBuf>) {
+        *self.files.lock().unwrap() = (Some(home), dirs);
     }
 
     /// Requests about background work the daemon answers itself.
     pub fn intercept(self: &Arc<Self>, text: &str) -> Intercepted {
         if is_show_me(text)
-            && let Some((id, _)) = self.handoffs.recent_url()
+            && let Some(id) = self.handoffs.recent()
         {
             return Intercepted::ShowMe(id);
         }
@@ -210,7 +259,7 @@ impl Hub {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intercepted {
     No,
-    /// "Show me": open this hand-off's page.
+    /// "Show me": show this hand-off's result.
     ShowMe(u64),
     StopBackground,
 }

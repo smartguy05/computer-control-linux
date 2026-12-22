@@ -96,7 +96,7 @@ answer, and a turn that fails is kept in the history (`session/recovery.rs`). A 
                            (private bus, XDG_RUNTIME_DIR, keyfile settings)
                               │ org.gnome.Mutter.{RemoteDesktop,ScreenCast} (no portal, no dialog)
                               └─ PipeWire node on the user's daemon ─► capture::ScreenCapture
-hand_off tool ─► background::Hub ─► card + voice + report page; Show me ─► AppLauncher focus_next + open on the user's screen
+hand_off tool ─► background::Hub ─► card + voice + report page; Show the file ─► AppLauncher show_in_folder, Open the page ─► focus_next + open on the user's screen
 ```
 - `desktop/src/backdesk/`: `process.rs` (start, stop, reap a crashed run's shell from `shell.pid`),
   `mutter.rs` (sessions; they live as long as their D-Bus connection), `desktop.rs` (`Desktop` impl;

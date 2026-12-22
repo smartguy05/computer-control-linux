@@ -15,6 +15,11 @@ pub fn home_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
 }
 
+/// The user's downloads folder (its own name on his system), if it has one.
+pub fn downloads_dir() -> Option<PathBuf> {
+    directories::UserDirs::new().and_then(|u| u.download_dir().map(Path::to_path_buf))
+}
+
 /// The prefixes that mean "in the home folder". A backslash is an ordinary file
 /// name character on unix, so `~\` only counts on Windows.
 const PREFIXES: &[&str] = if cfg!(windows) {
