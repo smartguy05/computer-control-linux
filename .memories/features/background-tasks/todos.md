@@ -29,3 +29,26 @@ Done in code and tests (see completed.md); left:
   `UiConfirmer::show_confirm` takes the previous step. Making `UiEvent` `#[non_exhaustive]` would be a
   separate, coordinated change.
 - [ ] A "needs you" look on the dot itself (the chip says it in words now).
+
+## B2 (owner's feedback 2026-12-22, second round)
+Done in code and tests (see completed.md); left:
+- [ ] On the desktop (nothing was run there): the Fedora download in the background end to end (browser,
+  not terminal; one question at most; "It is in your Downloads folder."; Show the file selects it in
+  Files); Run on a card stops its question mid-word; "read the command" by voice.
+- [ ] The download tool (plans.md).
+- [ ] **ccwin, when its shared rev moves past B2** (what its binary must change):
+  - `cc_core::traits::AppLauncher::show_in_folder` has a default (opens the folder); `WinLauncher`
+    should override it with `explorer.exe /select,"<file>"` (through cc-desktop-win's `os`, never
+    opening the file), so "Show the file" selects it.
+  - `cc_core::testing::LaunchCall` has a new `ShowInFolder(PathBuf)` variant (an exhaustive match on it
+    in a ccwin test needs an arm).
+  - `cc_tools::handoff::HandOff` has a new `file: Option<PathBuf>` field (a struct literal needs it, or
+    `..Default::default()`).
+  - `cc_assistant::confirm::ReviewHook` takes a fourth argument, the question's `&voice::Hush`; speak it
+    with `Voice::ask_until` (ccwin has no back desk yet, so nothing sets the hook today).
+  - `cc_core::action::risk::Danger` has a new `Command` variant (verb "run"); any exhaustive match needs it.
+  - Tests asserting "Press Enter to run this command", "Show me" as a button label, or
+    "Your background task couldn't finish: …" must follow the new words (`About::what` for a command is
+    its plain description; buttons are "Show the file" / "Open the page"; `narrate::BACKGROUND_FAILED`).
+  - The viewer/transcript may show `About::warnings()` and the plain words for a command the way
+    `confirm::review_text` does (it already uses `review_text`).

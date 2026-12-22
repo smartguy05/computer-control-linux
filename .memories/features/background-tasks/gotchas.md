@@ -39,3 +39,14 @@
   that hides some ordinary words on purpose. **Unverified** with real background tasks.
 - Under `confirm = "every"` a background step's confirm card is now asked aloud (with
   `background.announce`) and answerable by voice like a review: it was silent and voice-deaf before.
+
+## B2 (2026-12-22) — unverified on the desktop
+- **unverified**: `FileManager1.ShowItems` selects the file in Files on GNOME 50 (else the folder opens).
+- **unverified**: the back desk's browser saves into `~/Downloads` (its `XDG_CONFIG_HOME` is private, so
+  a renamed downloads folder from `user-dirs.dirs` is not known to it; the hub looks in both).
+- **unverified**: a hushed question stops mid-line on real speakers (`play_lines` clears the speaker
+  when its hush is silenced; there is no fake speaker in tests, only the "never started" half is tested).
+- The newest download since the task began is a guess when the model names no `file`: a file the user
+  saved meanwhile into Downloads would be offered. It is only ever shown in its folder, never opened.
+- A step whose task is aborted leaves its `Pending` entry in `UiConfirmer` (pre-existing): its speech is
+  now silenced (`SilenceOnDrop`), but a spoken "yes" could still be matched to it until the next card.

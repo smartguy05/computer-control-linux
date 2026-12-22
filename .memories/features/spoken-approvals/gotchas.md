@@ -62,3 +62,10 @@
   `Voice::is_speaking`, which includes it. That timing is the only thing keeping a late echo of a
   question that ends on yes-words ("Should I go ahead?", "Say 'yes, buy it'.") from being an answer;
   an under-reported Bluetooth latency would weaken it. **unverified by ear.**
+
+- B2 (2026-12-22) **unverified** on real speakers: a hushed question stops mid-word when its card is
+  answered (only "never started after the answer" is tested: there is no fake speaker).
+- The command table is a table: a program it does not know is "a command I cannot describe simply".
+  Add programs in `action/command/{files,software,download,system}.rs` with a row in `tests.rs`.
+- `split.rs` keeps a backslash unless it escapes a shell-special character, so Windows paths
+  (`C:\Users\x`) survive; `\rm` is still seen as `rm` (the program name is the last path part).

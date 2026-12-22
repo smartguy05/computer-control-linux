@@ -26,3 +26,14 @@
   the step's own wording is bounded (80) and `shorten`'s length words count inside the bound; the
   submit title names the chord ("Press Ctrl+Enter …"); sign-in wording and credential-looking text are
   "a password".
+- 2026-12-22 (B2, owner's second round): a background task says a short confirmation, a plain question
+  only when it needs him, and one short line at the end (`background::handoff::end_line`: the summary's
+  first sentence, at most 20 words, then "It is in your Downloads folder."); a failure is
+  `narrate::BACKGROUND_FAILED`; its steps' own `say` is never spoken (prompt changed to match).
+  Commands are said in plain words (`cc_core::action::command`), never read out unless he says "read the
+  command"; warnings from the whole command raise the risk. An answered question falls silent at once
+  (`voice::Hush`, every answer route, `confirm/hush_tests.rs`). "Show me" shows the result: a file
+  (`HandOff::file`, from the hand-off or the newest finished download since the task began,
+  `cc_tools::handoff::result`) shown selected in Files (`AppLauncher::show_in_folder`, FileManager1
+  `ShowItems`), never opened; buttons "Show the file" / "Open the page".
+  Tests: `tests/session_background_speech.rs`, `tests/hub.rs`, `action/command/tests.rs`.

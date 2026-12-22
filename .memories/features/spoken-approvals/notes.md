@@ -148,3 +148,39 @@
   is Skip; Repeat/Explain (and a cut-off question) use no retry but are capped together; while a
   question is asked the interceptor holds back anything submitted except a stop; a background "stop" is `Decision::Stop` for that step.
 - 2026-12-21 (C7): spoken adjustments ("talk slower", `voice/adjust.rs`) sit in the interceptor after the floor check: never taken while a question is asked (`tests/session_voice_commands.rs`). A spoken stop and StopAll share one stopped tone (`stopped_cue` dedupes). See `../eyes-free/`.
+
+## B2 (2026-12-22): commands in plain words, and an answer that silences its question
+Judgement calls, made on the owner's feedback ("it read out the whole command for approvals instead of
+saying what the command does"; "after clicking approve it still continued to read the long command"):
+- **A command is never read out unasked.** `cc_core::action::command::describe` (a fixed table, pure,
+  table-tested) says what it does in one short sentence; `About::gist` is that sentence, `About::full`
+  its detail (what, where from, where to), `About::command` the command itself, read only after "read the
+  command" (`question::is_read_command`; offered by "what is it": `OFFER_COMMAND`). The card keeps the
+  plain words as its title (large) and the exact command under its warnings, for a helper. This reverses
+  B1's "a command in full up to 240": the tests that required it were changed and say so.
+- **Danger comes only from the whole command**, never wording: `Warning` (deletes, erases a disk, runs a
+  download, admin rights, software, starts a program, outside his folders, permissions, overwrites,
+  restarts, closes programs) from every part of a chain, pipeline, subshell, substitution, `sh -c`,
+  `su -c`, `xargs`, `find -exec`, redirects and `tee`; relative paths count as his own until a `cd`
+  goes elsewhere; a path from a variable or substitution counts as outside. Warnings are always said and
+  shown (also past "and N more steps"). `Warning::danger` raises the step through the existing types:
+  deletions → `Danger::Deletion`, software/downloads run → `Software`, the rest → the new
+  `Danger::Command` ("yes, run it"); `Overwrites` is said but stays Normal. In `risk::danger` the whole
+  command is a fallback after every older check (so a card form's Enter stays a Payment), and a
+  deletion it finds wins over the listed `Software` (`dd` onto a disk is "delete").
+- **Unknown is said as unknown**: "a command I cannot describe simply" with its warnings, never the
+  model's or a page's words. **No independent explainer model** for unknown commands: another model's
+  sentence could still make a step sound harmless, it adds latency and a key to a question he is waiting
+  on, and the plain fallback plus the fixed warnings already fail safe. Revisit only with the rules in the
+  owner's brief (only the quoted command, bounded answer, never able to remove a warning or lower risk,
+  off without a key, fast timeout, a fake in tests).
+- A command's question omits its place ("in Terminal" means nothing to him) and offers no "what is it"
+  (`has_more` is false for commands: short). Normal-risk background questions end "Shall I let it?".
+- A background step's own `say` is never spoken (the model, and the page it reads, must not choose the
+  words he hears before he approves); the background prompt says so.
+- **Hush** (`voice/hush.rs`): every background question, and its repeats from the interceptor, is spoken
+  with its card's `Hush`, silenced by `UiConfirmer::answer`, `stop_where`, `withdraw`, a failed send and
+  the step's future being dropped (`SilenceOnDrop`). A silenced line never starts; one playing stops and
+  clears only its own audio (it holds the speech queue). The foreground `both` race no longer bumps the
+  speech generation when the card wins: a question still waiting its turn is dropped without cutting off
+  the line that is playing.
