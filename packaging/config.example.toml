@@ -1,6 +1,8 @@
 # ~/.config/cclinux/config.toml — every key is optional.
 # API keys are NOT stored here: run `cclinux key set anthropic|openai|gemini`.
 # Another file can be used instead by setting CCLINUX_CONFIG=/path/to/file.toml.
+# Every key here can also be changed in the settings window: tray › Settings…, the panel's gear,
+# or `cclinux settings` (docs/SETTINGS.md). It keeps your comments and a backup of this file.
 
 # One switch for someone who listens instead of looks (docs/EYES_FREE.md). It supplies
 # defaults for every key below that this file does NOT set; anything set here still wins.
