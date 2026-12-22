@@ -11,9 +11,11 @@
 //! to local whisper for that clip, which is quicker than a second try. The key
 //! never reaches a log, an error or `Debug`.
 
+use super::DEFAULT_BASE;
+use crate::http;
 use async_trait::async_trait;
-use cc_core::Result;
 use cc_core::traits::{AudioClip, SpeechToText};
+use cc_core::{CoreError, Result};
 use std::time::Duration;
 
 /// The model used when `voice.stt_model` is empty.
@@ -24,16 +26,11 @@ pub const TRANSCRIPTION_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A transcription client.
 pub struct Transcriptions {
-    #[allow(dead_code)]
     key: String,
     model: String,
-    #[allow(dead_code)]
     base: String,
-    #[allow(dead_code)]
     language: String,
-    #[allow(dead_code)]
     hint: Option<String>,
-    #[allow(dead_code)]
     timeout: Duration,
 }
 
@@ -41,61 +38,221 @@ impl Transcriptions {
     /// `model` empty = [`DEFAULT_TRANSCRIPTION_MODEL`]; `base` is the API root
     /// that contains `/audio/transcriptions` (default `https://api.openai.com/v1`).
     pub fn new(key: String, model: &str, base: Option<String>) -> Self {
-        let _ = (key, model, base);
-        todo!("Transcriptions::new")
+        let model = match model.trim() {
+            "" => DEFAULT_TRANSCRIPTION_MODEL,
+            m => m,
+        };
+        let base = base.unwrap_or_else(|| DEFAULT_BASE.into());
+        let base = base
+            .trim_end_matches('/')
+            .trim_end_matches("/audio/transcriptions")
+            .to_string();
+        Self {
+            key,
+            model: model.to_string(),
+            base,
+            language: String::new(),
+            hint: None,
+            timeout: TRANSCRIPTION_TIMEOUT,
+        }
     }
 
     /// The language as local whisper has it (`"en"`, or `"auto"` / empty for
     /// none: the service detects it).
-    pub fn with_language(self, language: &str) -> Self {
-        let _ = language;
-        todo!("Transcriptions::with_language")
+    pub fn with_language(mut self, language: &str) -> Self {
+        self.language = language.trim().to_string();
+        self
     }
 
     /// Vocabulary hint (the wake word), so names are spelled right. Blank = none.
-    pub fn with_hint(self, hint: Option<String>) -> Self {
-        let _ = hint;
-        todo!("Transcriptions::with_hint")
+    pub fn with_hint(mut self, hint: Option<String>) -> Self {
+        self.hint = hint.map(|h| h.trim().to_string()).filter(|h| !h.is_empty());
+        self
     }
 
     /// Replace [`TRANSCRIPTION_TIMEOUT`] (tests).
-    pub fn with_timeout(self, timeout: Duration) -> Self {
-        let _ = timeout;
-        todo!("Transcriptions::with_timeout")
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// The model in use.
     pub fn model(&self) -> &str {
         &self.model
     }
+
+    fn url(&self) -> String {
+        format!("{}/audio/transcriptions", self.base)
+    }
+
+    /// `text` with the key masked, whatever a server or proxy echoed back.
+    fn masked(&self, text: &str) -> String {
+        let text = http::redact(text);
+        if self.key.is_empty() {
+            text
+        } else {
+            text.replace(&self.key, "***")
+        }
+    }
+
+    /// One try, no retry: the caller's fallback is local whisper.
+    async fn send(&self, clip: &AudioClip) -> Result<String> {
+        let fields = form_fields(&self.model, &self.language, self.hint.as_deref());
+        let form = Multipart::new(&fields, &wav_bytes(clip));
+        let resp = http::client()
+            .post(self.url())
+            .timeout(self.timeout)
+            .header("authorization", format!("Bearer {}", self.key))
+            .header("content-type", form.content_type())
+            .body(form.body)
+            .send()
+            .await
+            .map_err(|e| self.unreachable(&e))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| self.unreachable(&e))?;
+        if !status.is_success() {
+            return Err(CoreError::Audio(self.masked(&format!(
+                "OpenAI speech to text failed (HTTP {status}): {}",
+                http::error_message(&text)
+            ))));
+        }
+        let reply: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|e| CoreError::Audio(format!("OpenAI speech to text: bad reply: {e}")))?;
+        reply["text"]
+            .as_str()
+            .map(|t| t.trim().to_string())
+            .ok_or_else(|| CoreError::Audio("OpenAI speech to text: no text in the reply".into()))
+    }
+
+    fn unreachable(&self, e: &reqwest::Error) -> CoreError {
+        let why = if e.is_timeout() {
+            "timed out".to_string()
+        } else {
+            self.masked(&e.to_string())
+        };
+        CoreError::Audio(format!("could not reach OpenAI speech to text: {why}"))
+    }
 }
 
 impl std::fmt::Debug for Transcriptions {
     /// Everything but the key.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let _ = f;
-        todo!("Transcriptions: Debug without the key")
+        f.debug_struct("Transcriptions")
+            .field("model", &self.model)
+            .field("base", &self.base)
+            .field("language", &self.language)
+            .field("hint", &self.hint)
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
     }
+}
+
+/// Whether `model` is `gpt-transcribe` (or a dated snapshot of it), which
+/// takes `languages[]` and `keywords[]` instead of `language` and `prompt`.
+fn takes_lists(model: &str) -> bool {
+    model.starts_with("gpt-transcribe")
 }
 
 /// The form's text fields (all but `file`), in order, for `model`, `language`
 /// (as local whisper has it) and the hint.
 pub fn form_fields(model: &str, language: &str, hint: Option<&str>) -> Vec<(&'static str, String)> {
-    let _ = (model, language, hint);
-    todo!("form_fields")
+    let lists = takes_lists(model);
+    let mut fields = vec![
+        ("model", model.to_string()),
+        ("response_format", "json".to_string()),
+    ];
+    let language = language.trim();
+    if !language.is_empty() && !language.eq_ignore_ascii_case("auto") {
+        let key = if lists { "languages[]" } else { "language" };
+        fields.push((key, language.to_string()));
+    }
+    if let Some(hint) = hint.map(str::trim).filter(|h| !h.is_empty()) {
+        let key = if lists { "keywords[]" } else { "prompt" };
+        fields.push((key, hint.to_string()));
+    }
+    fields
 }
 
 /// `clip` as a mono 16-bit PCM WAV file in memory, at its own sample rate.
+/// A plain copy (about 1 MB for 30 s at 16 kHz): cheap enough for an async task.
 pub fn wav_bytes(clip: &AudioClip) -> Vec<u8> {
-    let _ = clip;
-    todo!("wav_bytes")
+    let data = (clip.samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&clip.sample_rate.to_le_bytes());
+    out.extend_from_slice(&(clip.sample_rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes()); // block align
+    out.extend_from_slice(&16u16.to_le_bytes()); // bits
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for s in &clip.samples {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
+/// A `multipart/form-data` body: the text fields, then the clip as `file`.
+struct Multipart {
+    boundary: String,
+    body: Vec<u8>,
+}
+
+impl Multipart {
+    fn new(fields: &[(&'static str, String)], wav: &[u8]) -> Self {
+        let boundary = boundary();
+        let mut body = Vec::with_capacity(wav.len() + 512);
+        for (name, value) in fields {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(wav);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        Self { boundary, body }
+    }
+
+    fn content_type(&self) -> String {
+        format!("multipart/form-data; boundary={}", self.boundary)
+    }
+}
+
+/// A boundary that will not turn up in a clip by chance.
+fn boundary() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    format!("cc-stt-{nanos:x}-{n:x}-{:x}", std::process::id())
 }
 
 #[async_trait]
 impl SpeechToText for Transcriptions {
     /// The text heard, trimmed; `""` for an empty clip, without a request.
     async fn transcribe(&self, clip: &AudioClip) -> Result<String> {
-        let _ = clip;
-        todo!("Transcriptions::transcribe")
+        if clip.samples.is_empty() {
+            return Ok(String::new());
+        }
+        match tokio::time::timeout(self.timeout, self.send(clip)).await {
+            Ok(result) => result,
+            Err(_) => Err(CoreError::Audio(
+                "could not reach OpenAI speech to text: timed out".into(),
+            )),
+        }
     }
 }
