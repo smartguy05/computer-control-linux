@@ -29,7 +29,13 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     one refusal then the end), input (typed-secret block, approval, execute), history, confirm,
                     cancel, live bridge, hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed; strict: all hidden while a report's picture is taken),
-                    regions (windows → areas to blur)
+                    regions (windows → areas to blur), own (the app's own windows: input refused `own window:`,
+                    hidden while a private window is open; ListNeed None/Try/Must)
+  settings/         the settings window's shared half: schema/ (Entry, Kind, Section; entries/ by section,
+                    NOT_SHOWN with reasons, check), value, read (Reading: value, Source, problem, over_profile),
+                    edit (toml_edit: only what differs, profile first), write (checked atomic save, backups),
+                    form/ (Form both windows drive: views, edits, save), keys (Secret, Keys: never a value),
+                    apply (restart now / ask / nothing; the question), guard (is_private_path)
   workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths (<PREFIX>_CONFIG names another file), tuning (model effort,
@@ -79,13 +85,17 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
-                                report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview).
+                                report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview),
+                                settings (SecretKeys: Keys over Secrets; Activity: Busy from UiEvents);
+                                session::run_restartable (UiCommand::Restart → Ended::Restart(Channels)).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
-crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray.
+crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray,
+                                settings/ (the settings window: window, rows, pages, focus; renders cc_core::settings::Form).
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
 crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
                                 back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
-                                wakeword, ipc, secrets (KeyStore, named `github`), doctor (+ doctor/timings: `--timings`),
+                                wakeword, ipc, secrets (KeyStore, named `github`; store/remove), doctor (+ doctor/timings: `--timings`),
+                                settings (`cclinux settings`, the window's host: keys, cc-audio devices; restart in place),
                                 cli/ (report: `report [--dry-run]`; timings: `timings [FILE]`)
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
                                         arrows and labels (annotations.js), floating pictures (image_card.js),
@@ -247,6 +257,16 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   screenshot). **Never give the model a way to show a hidden app**: only `Confirmer::reveal` (a card)
   and the pill menu (`assistant/src/privacy.rs`) do. Anything new that shows the screen or window titles to a
   model must go through `Desktop`. See `docs/PRIVACY.md`.
+- **Settings window** (`docs/SETTINGS.md`): every rule is in `cc_core::settings` (the Windows window renders
+  the same `Form`); cc-ui only builds widgets. A new config key must get an entry in
+  `settings/schema/entries/` or a reason on `NOT_SHOWN` (`tests/settings_schema.rs` fails otherwise).
+  **Never give the model a way to open, read or write the settings**: nothing model-visible names
+  `settings::edit`/`write`/`form` (`assistant/tests/settings_reach.rs`); `open`/`draft_email` refuse the
+  config folder; the window holds `Policy::private_window()` and `cclinux-settings.lock` while open
+  (every `host::build` policy checks the lock: `Policy::with_open_elsewhere`); input on the app's own
+  windows is refused (`privacy::own`; NOT without the overlay extension: no window list); the session
+  ignores `UiCommand::Settings` while the model works on the desktop. A restart for new settings
+  answers waiting steps Stop, and never happens into settings that cannot start (`apply::checked`).
 - **Problem reports** (`[report]`, off by default; `docs/REPORTS.md`): `cc_core::report::trouble::Detector`
   (pure, `now` passed in) is told finished turns, the retry offer's end, the user's own words, "didn't
   catch that" and a crash on the last run; it offers only after trouble, never during another question

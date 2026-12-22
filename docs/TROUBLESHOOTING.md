@@ -118,6 +118,24 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - Drag the pill by its dot, caption or edge: it follows, stays there, and is in the same place after
       logging out and in. A plain click on the caption still opens the text box, and the buttons still work.
 
+### Settings window (never opened by the agent that wrote it: please try every step)
+See `docs/SETTINGS.md`. Record results in `.memories/features/settings-window/`.
+1. Tray › **Settings…**, the panel's gear and `cclinux settings` each open it; a second request brings
+   the same window to the front. Quit cclinux and run `cclinux settings`: it opens alone.
+2. Tab through it with the keyboard only; with Orca on, every control reads its name and help (and the
+   **Careful:** note). Text is large; the sections are down the side, the profile first, Keys last.
+3. Change the pause, Save: `config.toml` keeps its comments, a `config.toml.*.bak` appears, and the
+   assistant restarts (the pill and tray come back). **Back to default** removes the line.
+4. Type letters into a number: nothing is saved and the setting says why.
+5. Start a request that waits on a card, then Save: it asks first; **Later** leaves the card,
+   **Restart now** skips the step (it is not done).
+6. Keys: paste a key and Save; `cclinux key status` shows it in the keyring; the window only says
+   Stored. Remove it the same way.
+7. Microphone and speaker list the devices found.
+8. With the overlay extension: while the window is open, `cclinux ask --screen "what is on the
+   screen?"` (from the running assistant: ask by voice) shows the panel and the window blurred, and
+   "click the Save button in the settings" is refused (`own window`).
+
 ### Hidden apps (needs the overlay extension v5: reinstall it, log out and in)
 See `docs/PRIVACY.md`. Record results in `.memories/features/privacy/`.
 1. Add an open app to `[privacy] sensitive_apps`, restart cclinux, run `cclinux doctor --screenshot`:

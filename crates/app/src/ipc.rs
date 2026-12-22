@@ -27,6 +27,8 @@ pub fn parse(line: &str) -> Option<Request> {
         "stop" => Request::Command(UiCommand::StopAll),
         "show" => Request::Command(UiCommand::ShowPanel),
         "quit" => Request::Command(UiCommand::Quit),
+        // `cclinux settings`: the user's own command, from a terminal.
+        "settings" => Request::Command(UiCommand::Settings),
         _ => Request::Command(UiCommand::Submit(line.strip_prefix("ask ")?.to_string())),
     })
 }
@@ -101,6 +103,14 @@ mod tests {
             Some(Request::Command(UiCommand::Submit("open files".into())))
         );
         assert_eq!(parse("bogus"), None);
+    }
+
+    #[test]
+    fn the_settings_command_asks_for_the_settings_window() {
+        assert_eq!(
+            parse("settings"),
+            Some(Request::Command(UiCommand::Settings))
+        );
     }
 
     #[test]

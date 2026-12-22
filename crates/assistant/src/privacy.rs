@@ -9,11 +9,30 @@ use std::time::{Duration, Instant};
 
 /// The policy from `[privacy]` and `privacy.toml` in the data folder.
 pub fn open(cfg: &Config) -> Arc<Policy> {
+    open_for(cfg, None, None)
+}
+
+/// [`open`], naming the app's own windows (`own_app`: the panel's and the
+/// settings window's app id as the shell reports it), which the model's input
+/// is then kept off and which are hidden while the settings window is open,
+/// in this process or another (`elsewhere` says whether one is).
+pub fn open_for(
+    cfg: &Config,
+    own_app: Option<&str>,
+    elsewhere: Option<cc_core::privacy::OpenElsewhere>,
+) -> Arc<Policy> {
     let file = cc_core::config::data_dir()
         .ok()
         .map(|d| d.join("privacy.toml"));
     let allow = Duration::from_secs(u64::from(cfg.privacy.allow_minutes.max(1)) * 60);
-    Arc::new(Policy::new(&cfg.privacy.sensitive_apps, file).with_default_allow(allow))
+    let mut policy = Policy::new(&cfg.privacy.sensitive_apps, file).with_default_allow(allow);
+    if let Some(app) = own_app {
+        policy = policy.with_own_app(app);
+    }
+    if let Some(open) = elsewhere {
+        policy = policy.with_open_elsewhere(open);
+    }
+    Arc::new(policy)
 }
 
 /// Apply a choice from the pill's menu. Returns what to tell the user, if anything.
@@ -54,7 +73,10 @@ pub fn snapshot(policy: &Policy) -> String {
 /// Keep the pill's menu in step with the policy: countdowns, an allow that ran
 /// out or ended with its request, and edits to the file. Sends only on change
 /// (seconds aside, once a second while a timed allow runs).
-pub fn watch(policy: Arc<Policy>, ui: async_channel::Sender<UiEvent>) {
+pub fn watch(
+    policy: Arc<Policy>,
+    ui: async_channel::Sender<UiEvent>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut last = String::new();
         loop {
@@ -67,7 +89,7 @@ pub fn watch(policy: Arc<Policy>, ui: async_channel::Sender<UiEvent>) {
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-    });
+    })
 }
 
 #[cfg(test)]

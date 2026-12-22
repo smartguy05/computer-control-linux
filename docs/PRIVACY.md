@@ -97,6 +97,13 @@ Background tasks run on the back desk, which has no extension: hidden apps are n
 - Not yet checked on a real desktop: fractional scaling, and menus or popups of hidden apps
   (`.memories/features/privacy/gotchas.md`).
 
+### The assistant's own windows
+The panel and the settings window are the assistant's own (`dev.cclinux.Assistant`). The model's clicks
+and keys are refused on them (`own window: …`) whenever the overlay extension can say where they are;
+without the extension input works as before. While the settings window is open they are also blurred
+like a hidden app that cannot be allowed, and without the extension no screenshot is taken. See
+[SETTINGS.md](SETTINGS.md#privacy).
+
 ## Problem reports
 
 Off by default (`[report] enabled = false`). Setup for the helper: [REPORTS.md](REPORTS.md).

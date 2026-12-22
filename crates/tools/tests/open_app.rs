@@ -176,6 +176,41 @@ async fn refuses_other_schemes_and_relative_paths_before_opening_anything() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn never_opens_the_config_folder_on_either_desktop() {
+    // The settings are the user's: the model may not open the config file,
+    // its backups or its folder to read or edit them.
+    let dir = cc_core::config::config_dir().unwrap();
+    let desk = Arc::new(cc_core::testing::MockBackDesk::default());
+    let back: Arc<dyn cc_core::traits::BackDesk> = desk.clone();
+    let l = launcher(None, true);
+    for target in [
+        dir.display().to_string(),
+        dir.join("config.toml").display().to_string(),
+        dir.join("config.toml.20261221-101500.bak")
+            .display()
+            .to_string(),
+        dir.join("..")
+            .join(dir.file_name().unwrap())
+            .join("config.toml")
+            .display()
+            .to_string(),
+    ] {
+        for tool in [
+            open(&l),
+            Open {
+                launcher: l.clone(),
+                target: Target::Back(back.clone()),
+            },
+        ] {
+            let err = tool.run(json!({ "target": target })).await.unwrap_err();
+            assert!(err.to_string().contains("settings"), "{target}: {err}");
+        }
+    }
+    assert!(l.calls().is_empty(), "{:?}", l.calls());
+    assert!(desk.calls().is_empty(), "{:?}", desk.calls());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_open_is_an_error() {
     let l = Arc::new(MockLauncher {
         fail: true,

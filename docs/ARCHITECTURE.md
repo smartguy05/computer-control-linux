@@ -465,6 +465,8 @@ over D-Bus (`dev.cclinux.Overlay1` v6, XML in `dbus.js`, client in `desktop/src/
   shield menu marks apps and shows one for a while (`SetPrivacy` in, `PrivacyChanged` out).
 
 ## Hidden apps
+The assistant's own windows (the panel, the settings window) are kept from the model too: see
+[Settings window](#settings-window).
 ```text
 config.toml [privacy] + privacy.toml ─► privacy::Policy ◄─ pill menu (PrivacyChanged) · "Allow once" card
                                              │
@@ -480,6 +482,40 @@ captured while an app is marked. The model cannot change the policy. Details and
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go
   to a hidden transcript behind a temporary button, which expands it in the pill and hides itself 30 s
   after things go quiet. The GTK history window keeps the full conversation.
+
+## Settings window
+```text
+tray Settings… · panel gear · `cclinux settings` (socket) ─► UiCommand::Settings ─► session ─► UiEvent::Settings
+                                                                                        │
+   cc-ui settings/ (GTK: pages, rows) ◄──── renders ──── cc_core::settings::Form ◄──────┘
+     │  edits, Save                                        │ schema (entries, NOT_SHOWN), read (value, Source, problem)
+     ▼                                                     │ edit (toml_edit, only what differs), write (checked, backup, atomic)
+   Form::save ─► config.toml + keyring (Keys over Secrets) │ keys (Secret: never shown)
+     ▼
+   apply::decide(outcome, running, Activity) ─► apply::checked(can_start) ─► idle: UiCommand::Restart
+     │                                                busy: ask "Restart now / Later" · cannot start: no restart
+     ▼
+   session::run_restartable ─► Ended::Restart (turns stopped, waiting steps skipped) ─► cclinux quits its UI
+   and starts again in place (exec, same arguments)
+```
+- All rules are in `cc_core::settings` (pure, tested; the Windows window renders the same form). The
+  GTK window only builds widgets from `Form::sections`, `Form::profile` and `Form::keys`.
+- Every config key is an entry or on `NOT_SHOWN` with a reason (`tests/settings_schema.rs`).
+- `Activity` (cc-assistant) follows every UI event in the daemon (`daemon::follow`, also the cards only
+  the overlay shows) so the window knows whether a restart would stop something.
+- Privacy: the host names the app's own windows (`Policy::with_own_app(APP_ID)`); input on them is
+  refused whenever the window list can be had (`ListNeed::Try`; `Must` with hidden apps or while the
+  window is open). The window holds `Policy::private_window()` and the `cclinux-settings.lock` lock
+  while open; every policy built by `host::build` (the daemon, `cclinux ask`) asks the lock too
+  (`Policy::with_open_elsewhere`): the own windows are hidden in screenshots, no allowance uncovers
+  them, and without the list there is no screenshot (`shield::SETTINGS_OPEN` says why). Under `Try` a
+  missing extension is not asked for again for 30 s (`shield::Backoff`).
+- The session ignores `UiCommand::Settings` while `Coordinator::foreground_running()` and no step waits
+  for the user (`SETTINGS_BUSY`): the tray menu is the shell's and the panel is unguarded without the
+  extension, so the click could be the model's.
+- Without the overlay extension the panel is NOT protected from the model's input (no window list).
+  `settings::guard::is_private_path` keeps `open` and `draft_email` off the config folder.
+  Nothing model-visible names the writer (`assistant/tests/settings_reach.rs`).
 
 ## Problem reports
 
@@ -530,7 +566,10 @@ retry offer declined, "I didn't catch that", last run crashed ────┘   
   (`app/src/instance.rs`); a second start sends `show` and exits. Before any portal call it registers as
   `dev.cclinux.Assistant` (`desktop/src/portal/mod.rs`), which GlobalShortcuts needs, and it owns that bus
   name (`desktop/src/shell/presence.rs`): the overlay clears the pill when the name goes.
-- `cclinux toggle|talk|stop|quit`: send one line over IPC to the running daemon.
+- `cclinux toggle|talk|stop|quit|settings`: send one line over IPC to the running daemon.
+  `settings` with no daemon opens the settings window alone (`cclinux-settings.lock`: one at a time).
+- After a save that needs it, the daemon ends through `session::run_restartable` and `cclinux run`
+  starts itself again in place (`app/src/settings.rs::restart`, exec with the same arguments).
 - `cclinux ask`: a one-shot turn in the terminal with `TerminalConfirmer`, without the daemon. It learns too.
   `ask --background` builds the back desk and runs `cc_assistant::background::ask` (one task, report written).
 - `cclinux memory` / `cclinux schedule`: read and change the data files directly; a running daemon notices.
@@ -544,6 +583,7 @@ retry offer declined, "I didn't catch that", last run crashed ────┘   
 | Path | What |
 |---|---|
 | `~/.config/cclinux/config.toml` | settings (no secrets); `CCLINUX_CONFIG` names another file |
+| `~/.config/cclinux/config.toml.*.bak` | the settings window's backups of the file (newest five) |
 | GNOME keyring, service `cclinux` | API keys, and the `github` token for problem reports |
 | `~/.local/share/cclinux/reports/` | problem reports waiting to be sent, and the day's count (private) |
 | `~/.local/share/cclinux/run-marker` | with reports on: whether the last run crashed |

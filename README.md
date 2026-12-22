@@ -59,6 +59,7 @@ and a screenshot, and `journalctl --user -u cclinux | cclinux timings` sums up t
 | Stop everything | `Super+Alt+Escape` or `cclinux stop` |
 | Correct it while it works | just say it ("no, the other site"): it goes into the running task |
 | Quit the assistant | the tray's Quit, or `cclinux quit` (the pill goes with it) |
+| Change settings | the tray's **Settings…**, the gear in the panel, or `cclinux settings` ([docs/SETTINGS.md](docs/SETTINGS.md)) |
 | Talk | `Super+Alt+Space` (a soft tock, then speak; it ends when you go quiet, press again to cancel), the mic button on the pill or in the panel, `cclinux talk`, or say your wake word |
 | One-off question in a terminal | `cclinux ask "what is 17% of 2300?"` |
 | Ask about the screen | `cclinux ask --screen "what's this error?"` |
@@ -197,8 +198,9 @@ of files you use often. By default that is at most about 2,500 characters of mem
 one short extra call when something you said sounds worth keeping, decided locally, and one after tasks of
 four or more steps. Passwords, keys and card numbers are never saved.
 
-Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to create one, and see
-[`packaging/config.example.toml`](packaging/config.example.toml) for every option.
+Config file: `~/.config/cclinux/config.toml`. Change it in the settings window (tray › Settings…,
+`cclinux settings`; see [docs/SETTINGS.md](docs/SETTINGS.md)), or by hand: run `cclinux config --init`
+to create one, and see [`packaging/config.example.toml`](packaging/config.example.toml) for every option.
 
 ## Docs
 
@@ -207,6 +209,7 @@ Config file: `~/.config/cclinux/config.toml`. Run `cclinux config --init` to cre
 - [docs/PROVIDERS.md](docs/PROVIDERS.md): models, endpoints, keys, local servers
 - [docs/MEMORY.md](docs/MEMORY.md): what is remembered, how it is found, and the schedule
 - [docs/WAYLAND.md](docs/WAYLAND.md): portals, permissions, GNOME limits
+- [docs/SETTINGS.md](docs/SETTINGS.md): the settings window, saving, restarting, privacy
 - [docs/PRIVACY.md](docs/PRIVACY.md): hidden apps, how they are blurred, and the limits; what a problem report holds
 - [docs/REPORTS.md](docs/REPORTS.md): problem reports, setup for the helper (private repo, token, labels)
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): problems and a manual test checklist

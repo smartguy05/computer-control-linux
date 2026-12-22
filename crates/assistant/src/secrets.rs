@@ -20,6 +20,32 @@ pub trait Secrets: Send + Sync {
         let _ = name;
         None
     }
+
+    /// Store `value` as the secret `name` (a provider's `key_name()` or
+    /// `"github"`), replacing any value: for the settings window. Refused by
+    /// default, so implementors that cannot store keys need not change. The
+    /// error never holds the value.
+    fn store(&self, name: &str, value: &cc_core::settings::Secret) -> cc_core::Result<()> {
+        let _ = value;
+        Err(cc_core::CoreError::Config(format!(
+            "the {name} key cannot be changed here"
+        )))
+    }
+
+    /// Whether the environment sets the secret `name` (it then wins over
+    /// what [`Secrets::store`] keeps): for the settings window. Never the value.
+    fn in_environment(&self, name: &str) -> bool {
+        let _ = name;
+        false
+    }
+
+    /// Remove the secret `name` from where it is kept: for the settings
+    /// window. Refused by default.
+    fn remove(&self, name: &str) -> cc_core::Result<()> {
+        Err(cc_core::CoreError::Config(format!(
+            "the {name} key cannot be removed here"
+        )))
+    }
 }
 
 /// No keys at all (the demo, and tests).

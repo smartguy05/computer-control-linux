@@ -105,6 +105,10 @@ fn launched(name: &str, raises: bool) -> String {
     }
 }
 
+/// Why the config folder is never opened.
+pub const PRIVATE: &str = "that is the assistant's settings folder, which only the user opens \
+     (from the tray's Settings); it cannot be opened for you";
+
 /// `open`: a file, folder or http(s) URL with the default handler.
 pub struct Open {
     pub launcher: Arc<dyn AppLauncher>,
@@ -155,6 +159,12 @@ impl Tool for Open {
                 "open",
                 "only http(s) URLs and absolute or ~/ paths are allowed",
             ));
+        }
+        // The settings are the user's: never opened (to read or edit) for the model.
+        if !is_web(target)
+            && cc_core::settings::guard::is_private_path(&cc_core::config::expand_home(target))
+        {
+            return Err(CoreError::tool("open", PRIVATE));
         }
         if let Target::Back(desk) = &self.target {
             if is_web(target) {

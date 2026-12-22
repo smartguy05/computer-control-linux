@@ -4,6 +4,7 @@ use super::input::InputBar;
 use super::preview::Preview;
 use super::step_confirm::ConfirmBar;
 use super::transcript::{Kind, Transcript};
+use crate::settings::SettingsHost;
 use crate::{UiCommand, UiEvent, VoiceState};
 use cc_core::AgentEvent;
 use gtk::prelude::*;
@@ -16,6 +17,7 @@ pub const APP_ID: &str = "dev.cclinux.Assistant";
 
 struct Panel {
     window: gtk::ApplicationWindow,
+    settings: Rc<SettingsHost>,
     transcript: Transcript,
     status: gtk::Label,
     input: InputBar,
@@ -68,6 +70,14 @@ impl Panel {
             // Answered another way (a spoken answer): take the card off the bar.
             UiEvent::DismissCard(id) => self.confirm.dismiss(id),
             UiEvent::Privacy(_) => {}
+            // Only after the user's own command (tray, panel button, `cclinux settings`).
+            UiEvent::Settings => {
+                if let Some(app) = self.window.application()
+                    && !crate::settings::open(&app, self.settings.clone())
+                {
+                    self.status.set_label(crate::settings::ALREADY_OPEN);
+                }
+            }
             UiEvent::Background(n) => {
                 if n > 0 {
                     self.status
@@ -142,7 +152,11 @@ impl Panel {
     }
 }
 
-fn build(app: &gtk::Application, commands: UnboundedSender<UiCommand>) -> Rc<Panel> {
+fn build(
+    app: &gtk::Application,
+    commands: UnboundedSender<UiCommand>,
+    settings: Rc<SettingsHost>,
+) -> Rc<Panel> {
     let provider = gtk::CssProvider::new();
     provider.load_from_data(include_str!("../style.css"));
     if let Some(display) = gtk::gdk::Display::default() {
@@ -194,6 +208,7 @@ fn build(app: &gtk::Application, commands: UnboundedSender<UiCommand>) -> Rc<Pan
     window.add_controller(keys);
     Rc::new(Panel {
         window,
+        settings,
         transcript,
         status,
         input,
@@ -202,12 +217,15 @@ fn build(app: &gtk::Application, commands: UnboundedSender<UiCommand>) -> Rc<Pan
     })
 }
 
-/// Run the GTK main loop on the current (main) thread until Quit.
+/// Run the GTK main loop on the current (main) thread until Quit. `settings`
+/// is what the settings window needs (opened on `UiEvent::Settings`).
 pub fn run(
     events: async_channel::Receiver<UiEvent>,
     commands: UnboundedSender<UiCommand>,
     show: bool,
+    settings: SettingsHost,
 ) -> gtk::glib::ExitCode {
+    let settings = Rc::new(settings);
     let app = gtk::Application::builder()
         .application_id(APP_ID)
         .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
@@ -215,7 +233,7 @@ pub fn run(
     app.connect_activate(move |app| {
         // Keep running with the window hidden (tray / hotkey bring it back).
         std::mem::forget(app.hold());
-        let panel = build(app, commands.clone());
+        let panel = build(app, commands.clone(), settings.clone());
         if show {
             panel.window.present();
         }

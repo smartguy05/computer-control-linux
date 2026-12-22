@@ -808,6 +808,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml",
+ "toml_edit",
  "tracing",
  "tracing-subscriber",
 ]
@@ -883,6 +884,7 @@ dependencies = [
  "cc-assistant",
  "cc-core",
  "gtk4",
+ "jiff",
  "ksni",
  "tokio",
  "tracing",
@@ -4943,6 +4945,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

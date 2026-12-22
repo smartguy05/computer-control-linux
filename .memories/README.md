@@ -18,7 +18,7 @@ Feature folders: providers, voice-pipeline, voice-live, screen-understanding, co
 wayland-portals, ui-panel, tray-hotkey, tools-charts, tools-diagrams, app-control,
 parallel-assistants, background-tasks, config-secrets, packaging, overlay, memory, scheduling,
 annotations, image-gen, privacy, portability, audio-windows, spoken-approvals, problem-reports,
-eyes-free, speed.
+eyes-free, speed, settings-window.
 
 ## Rules
 - When you finish a todo, move it to `completed.md` with the date.

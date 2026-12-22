@@ -21,6 +21,7 @@ pub mod retry;
 pub mod schedule;
 pub mod screen_block;
 pub mod session;
+pub mod settings;
 pub mod store_file;
 pub mod testing;
 pub mod timing;

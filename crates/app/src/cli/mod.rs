@@ -66,6 +66,8 @@ pub enum Command {
     Toggle,
     /// Quit the running assistant.
     Quit,
+    /// Open the settings window (the running assistant's, or one of its own).
+    Settings,
     /// Start talking to the running assistant.
     Talk,
     /// Stop everything the running assistant is doing.
@@ -206,6 +208,10 @@ pub enum KeyAction {
 }
 
 pub fn dispatch(args: Args) -> anyhow::Result<()> {
+    // Before the config is read: the window is how a bad line gets fixed.
+    if matches!(args.command, Some(Command::Settings)) {
+        return crate::settings::open();
+    }
     let mut cfg = config::load().context("reading config")?;
     if args.demo {
         cfg.model.provider = ProviderKind::Demo;
@@ -232,7 +238,11 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
                 return Ok(());
             };
             drop(rt);
-            daemon::run(cfg, !hidden, lock)
+            match daemon::run(cfg, !hidden, lock)? {
+                daemon::Exit::Quit => Ok(()),
+                // New settings: start again in place (the lock and socket are gone).
+                daemon::Exit::Restart => Err(crate::settings::restart()),
+            }
         }
         Command::Ask {
             text,
@@ -292,6 +302,7 @@ pub fn dispatch(args: Args) -> anyhow::Result<()> {
         }
         Command::Toggle => runtime()?.block_on(ipc::send("toggle")),
         Command::Quit => runtime()?.block_on(ipc::send("quit")),
+        Command::Settings => unreachable!("handled before the config is read"),
         Command::Talk => runtime()?.block_on(ipc::send("talk")),
         Command::Stop => runtime()?.block_on(ipc::send("stop")),
         Command::Doctor {

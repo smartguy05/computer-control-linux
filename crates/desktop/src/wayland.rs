@@ -46,6 +46,16 @@ pub struct WaylandDesktop {
     clipboard: Clipboard,
 }
 
+/// A step refused before any input was sent (a hidden app, the assistant's
+/// own window): the input session is fine.
+fn refused_here(e: &cc_core::CoreError) -> bool {
+    match e {
+        cc_core::CoreError::Hidden(_) => true,
+        cc_core::CoreError::Desktop(m) => m.starts_with("own window:"),
+        _ => false,
+    }
+}
+
 /// Add the areas of `more` that `all` does not have yet.
 fn merge(all: &mut Vec<Hidden>, more: Vec<Hidden>) {
     for h in more {
@@ -75,7 +85,8 @@ impl WaylandDesktop {
     /// Refuse pointer input at a fraction of the last screenshot that is on a
     /// hidden app.
     async fn guard_point(&self, s: &InputSession, p: Point) -> Result<()> {
-        let Some(shield) = self.shield() else {
+        // Not only with hidden apps: the assistant's own windows too.
+        let Some(shield) = self.shield.as_ref() else {
             return Ok(());
         };
         let (x, y) = self.global(s, p).await;
@@ -84,7 +95,7 @@ impl WaylandDesktop {
 
     /// Refuse typing and keys while a hidden app has the keyboard.
     async fn guard_keys(&self) -> Result<()> {
-        match self.shield() {
+        match self.shield.as_ref() {
             Some(shield) => shield.check_keys().await,
             None => Ok(()),
         }
@@ -118,7 +129,7 @@ impl WaylandDesktop {
     /// so the next action reconnects.
     async fn check<T>(&self, result: Result<T>) -> Result<T> {
         // A step refused for a hidden app says nothing about the session.
-        if matches!(&result, Err(e) if !matches!(e, cc_core::CoreError::Hidden(_))) {
+        if matches!(&result, Err(e) if !refused_here(e)) {
             *self.input.lock().await = None;
         }
         result

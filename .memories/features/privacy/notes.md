@@ -27,3 +27,9 @@
 - `assistant/src/privacy.rs` `watch` pushes `SetPrivacy` once a second while the snapshot changes
   (countdowns, request allows ending, file edits).
 - Overlay protocol v5: `Windows() -> s`, `SetPrivacy(s)`, signal `PrivacyChanged(app, action, seconds)`.
+
+- 2026-12-22 (settings window): `privacy::own` names the app's own windows (`Policy::with_own_app`,
+  cclinux: `dev.cclinux.Assistant`). Input on them is refused when the window list can be had
+  (`ListNeed::Try`, `Shield::with_list`); `Policy::private_window()` (held by the settings window)
+  hides them like an app no allowance uncovers and makes `is_active` true. See
+  `.memories/features/settings-window/`.

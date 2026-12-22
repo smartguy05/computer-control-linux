@@ -57,6 +57,13 @@ pub struct Policy {
     default_allow: Duration,
     /// [`Strict`] guards alive: every sensitive app is hidden.
     strict: AtomicUsize,
+    /// The app's own windows (`privacy::own`), normalized; empty when not named.
+    pub(super) own: String,
+    /// Private windows open (`Policy::private_window`): the own app is hidden.
+    pub(super) private: AtomicUsize,
+    /// Whether a private window of another process is open
+    /// ([`Policy::with_open_elsewhere`]).
+    pub(super) elsewhere: Option<super::own::OpenElsewhere>,
 }
 
 /// While it lives, [`Policy::is_hidden`] ignores every allowance
@@ -85,6 +92,9 @@ impl Policy {
             allow: Mutex::new(HashMap::new()),
             default_allow: Duration::from_secs(300),
             strict: AtomicUsize::new(0),
+            own: String::new(),
+            private: AtomicUsize::new(0),
+            elsewhere: None,
         }
     }
 
@@ -120,7 +130,7 @@ impl Policy {
 
     /// Whether anything is marked at all. When not, screenshots need no window list.
     pub fn is_active(&self) -> bool {
-        !self.config.is_empty() || !self.marked().is_empty()
+        self.private_open() || !self.config.is_empty() || !self.marked().is_empty()
     }
 
     pub fn is_sensitive(&self, app: &str) -> bool {
@@ -141,6 +151,9 @@ impl Policy {
 
     /// Sensitive and not allowed at `now` (or allowed, while [`Policy::strict`]).
     pub fn is_hidden(&self, app: &str, now: Instant) -> bool {
+        if self.private_open() && self.is_own(app) {
+            return true;
+        }
         self.is_sensitive(app)
             && (self.strict.load(Ordering::SeqCst) > 0
                 || self.allowed(&normalize(app), now).is_none())
