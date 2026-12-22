@@ -37,6 +37,11 @@ impl Tool for OpenApp {
     fn usage(&self) -> &'static str {
         r#"launch an installed app by name, or bring it to the front if it is already open (faster and more reliable than clicking). args: {"name":"Calculator"}"#
     }
+    /// On the user's desktop the app is for them to see (not run while the
+    /// screen cannot be seen); the back desk is never locked with it.
+    fn needs_screen(&self) -> bool {
+        matches!(self.target, Target::Main)
+    }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let name = args["name"]
             .as_str()
@@ -136,6 +141,10 @@ impl Tool for Open {
     }
     fn usage(&self) -> &'static str {
         r#"open a file, folder or web URL with the default app, only when the user asks to open or see it (not to look something up). args: {"target":"https://example.com" | "~/Documents"}"#
+    }
+    /// As for `open_app`: what opens on the user's desktop is for them to see.
+    fn needs_screen(&self) -> bool {
+        matches!(self.target, Target::Main)
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         let target = args["target"]
