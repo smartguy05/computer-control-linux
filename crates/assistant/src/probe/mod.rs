@@ -10,7 +10,8 @@
 //!   sentence to its first audio, the audio thrown away;
 //! - [`screenshot`]: through the `Desktop` trait: warm-up, then a few shots.
 //!
-//! [`kit`] builds the engines the config uses; [`run`] runs them all in order.
+//! [`kit`] builds the engines the config uses; [`run`] runs them all in order,
+//! whisper's cold run first.
 
 use crate::secrets::Secrets;
 use cc_core::config::Config;
@@ -240,16 +241,20 @@ pub fn kit(
     }
 }
 
-/// Every probe in `kit`, in order: speech to text per engine, whisper cold and
-/// warm, the model, the voice, the screenshot. One failing never stops the rest.
+/// Every probe in `kit`, in order: whisper cold and warm first (before any
+/// other run loads its model file, so `cold` is the load from disk the first
+/// command after a start pays), speech to text per engine, the model, the
+/// voice, the screenshot. One failing never stops the rest. `cold` is only
+/// as cold as the OS file cache: a run soon after another one, or after the
+/// assistant used whisper, finds the model file cached.
 pub async fn run(kit: Kit) -> Vec<Probe> {
     let clip = sample_clip();
     let mut probes = Vec::new();
-    for (label, engine) in &kit.stt {
-        probes.push(transcribe(label, engine.as_ref(), &clip).await);
-    }
     if let Some(w) = &kit.whisper {
         probes.push(whisper(w.as_ref(), &clip).await);
+    }
+    for (label, engine) in &kit.stt {
+        probes.push(transcribe(label, engine.as_ref(), &clip).await);
     }
     if let Some(m) = &kit.model {
         probes.push(model(m.as_ref()).await);

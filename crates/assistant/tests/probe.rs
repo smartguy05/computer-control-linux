@@ -256,16 +256,49 @@ async fn run_goes_through_every_probe_and_survives_failures() {
     assert_eq!(
         names,
         [
+            "whisper",
             "stt openai",
             "stt whisper",
-            "whisper",
             "model",
             "voice",
             "screenshot"
         ]
     );
-    assert!(probes[1].result.is_err());
+    assert!(probes[2].result.is_err());
     assert!(probes[0].result.is_ok() && probes[5].result.is_ok());
+}
+
+/// Notes the order its engines ran in.
+struct Noted(&'static str, Arc<Mutex<Vec<&'static str>>>);
+
+#[async_trait]
+impl SpeechToText for Noted {
+    async fn transcribe(&self, _: &AudioClip) -> Result<String> {
+        self.1.lock().unwrap().push(self.0);
+        Ok("okay".into())
+    }
+}
+
+#[tokio::test]
+async fn whispers_cold_run_is_the_first_whisper_run() {
+    // Otherwise the `stt whisper` probe loads the model file first and `cold`
+    // measures a warm run (on a hard disk the real load takes seconds).
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let kit = Kit {
+        stt: vec![(
+            "whisper",
+            Box::new(Noted("stt", order.clone())) as Box<dyn SpeechToText>,
+        )],
+        whisper: Some(Box::new(Noted("cold or warm", order.clone()))),
+        model: None,
+        voice: None,
+        desktop: None,
+    };
+    probe::run(kit).await;
+    assert_eq!(
+        *order.lock().unwrap(),
+        ["cold or warm", "cold or warm", "stt"]
+    );
 }
 
 #[tokio::test]

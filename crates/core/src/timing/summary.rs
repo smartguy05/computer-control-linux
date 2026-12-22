@@ -72,12 +72,14 @@ pub fn fields(line: &str) -> Option<Vec<(String, u64)>> {
     measured(line).map(|v| v.into_iter().map(|(n, v, _)| (n, v)).collect())
 }
 
-/// Sum up `lines` (any log; only timing lines count).
-pub fn summarize<'a>(lines: impl IntoIterator<Item = &'a str>) -> Summary {
+/// Sum up `lines` (any log; only timing lines count). Lines are read one at a
+/// time and only the timing lines' numbers are kept, so a long journal piped
+/// in is never held in memory.
+pub fn summarize<S: AsRef<str>>(lines: impl IntoIterator<Item = S>) -> Summary {
     let mut seen: Vec<(String, bool, Vec<u64>)> = Vec::new();
     let mut read = 0;
     for line in lines {
-        let Some(found) = measured(line) else {
+        let Some(found) = measured(line.as_ref()) else {
             continue;
         };
         read += 1;
