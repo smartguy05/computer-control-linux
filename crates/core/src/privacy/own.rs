@@ -6,6 +6,12 @@
 //! safety switches), the app's own windows also count as a hidden app that no
 //! allowance uncovers, so a screenshot blurs them and, without a window list,
 //! no screenshot is taken at all ([`Policy::private_window`]).
+//!
+//! The settings window may be open in another process (`cclinux settings`
+//! with no assistant running, then the assistant started; or a one-shot
+//! `cclinux ask` while the assistant's window is open): every policy that
+//! screenshots for a model asks [`Policy::with_open_elsewhere`]'s probe too
+//! (on Linux: whether the settings window's lock file is held).
 
 use super::{Policy, Window, normalize, regions};
 use crate::error::{CoreError, Result};
@@ -29,6 +35,10 @@ pub enum ListNeed {
     /// window open).
     Must,
 }
+
+/// Whether a private window of any process is open now (a cheap check: it
+/// runs for every screenshot and input action).
+pub type OpenElsewhere = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// While it lives, the app's own windows are hidden ([`Policy::private_window`]).
 pub struct PrivateWindow {
@@ -54,9 +64,23 @@ impl Policy {
         !self.own.is_empty() && normalize(app) == self.own
     }
 
-    /// Whether a private window is open now.
+    /// Also count a private window that another process has open (`open`
+    /// says whether one is).
+    pub fn with_open_elsewhere(mut self, open: OpenElsewhere) -> Self {
+        self.elsewhere = Some(open);
+        self
+    }
+
+    /// Whether a private window is open now, in this process or another.
     pub(super) fn private_open(&self) -> bool {
         self.private.load(Ordering::SeqCst) > 0
+            || self.elsewhere.as_ref().is_some_and(|open| open())
+    }
+
+    /// A private window is open and no app is hidden: what makes the policy
+    /// active is that window alone (the refusal then says to close it).
+    pub fn only_private_open(&self) -> bool {
+        self.private_open() && self.sensitive().is_empty()
     }
 
     /// A private window opened: until the guard is dropped the own app is

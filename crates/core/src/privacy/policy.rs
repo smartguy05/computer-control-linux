@@ -61,6 +61,9 @@ pub struct Policy {
     pub(super) own: String,
     /// Private windows open (`Policy::private_window`): the own app is hidden.
     pub(super) private: AtomicUsize,
+    /// Whether a private window of another process is open
+    /// ([`Policy::with_open_elsewhere`]).
+    pub(super) elsewhere: Option<super::own::OpenElsewhere>,
 }
 
 /// While it lives, [`Policy::is_hidden`] ignores every allowance
@@ -91,6 +94,7 @@ impl Policy {
             strict: AtomicUsize::new(0),
             own: String::new(),
             private: AtomicUsize::new(0),
+            elsewhere: None,
         }
     }
 

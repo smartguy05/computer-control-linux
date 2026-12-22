@@ -11,7 +11,7 @@ pub mod regions;
 #[cfg(test)]
 mod tests;
 
-pub use own::{ListNeed, OWN_WINDOW, PrivateWindow, check_keys, check_point};
+pub use own::{ListNeed, OWN_WINDOW, OpenElsewhere, PrivateWindow, check_keys, check_point};
 pub use policy::{AppState, Marked, Policy, Strict, normalize};
 pub use regions::{Area, Hidden, HiddenApp, Window};
 

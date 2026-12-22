@@ -151,3 +151,37 @@ fn input_asks_for_the_window_list_as_far_as_it_must() {
         ListNeed::Must
     );
 }
+
+#[test]
+fn a_settings_window_of_another_process_hides_the_own_app_too() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let open = Arc::new(AtomicBool::new(false));
+    let seen = open.clone();
+    let p = Arc::new(
+        Policy::new(&[], None)
+            .with_own_app(OWN)
+            .with_open_elsewhere(Arc::new(move || seen.load(Ordering::SeqCst))),
+    );
+    let now = Instant::now();
+    assert!(!p.is_active() && !p.is_hidden(OWN, now));
+    assert!(!p.only_private_open());
+    open.store(true, Ordering::SeqCst);
+    assert!(p.is_active(), "screenshots need the window list");
+    assert!(p.is_hidden(OWN, now), "the own windows are blurred");
+    assert_eq!(p.input_needs_list(), ListNeed::Must);
+    assert!(p.only_private_open(), "nothing else is hidden");
+    let marked = Arc::new(
+        Policy::new(&["signal".into()], None)
+            .with_own_app(OWN)
+            .with_open_elsewhere(Arc::new(|| true)),
+    );
+    assert!(!marked.only_private_open(), "apps are hidden as well");
+}
+
+#[test]
+fn only_private_open_follows_this_process_window_too() {
+    let p = policy(&[]);
+    assert!(!p.only_private_open());
+    let _open = p.private_window();
+    assert!(p.only_private_open());
+}
