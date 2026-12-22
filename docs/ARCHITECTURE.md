@@ -483,12 +483,15 @@ captured while an app is marked. The model cannot change the policy. Details and
   says it works in the background). The extension draws it from `SetBackground`'s count, so the
   protocol is unchanged and an older extension just shows the chip. The chip's words come from
   `overlay::background_words` ("1 background task needs you" while `UiEvent::BackgroundWaiting`).
-- Review cards' words are `confirm::review_text` over `cc_core::action::about::About` (the same for
-  the v3 card, an older overlay's Allow card and the panel's bar): the title says what will happen and
-  where, the detail the content at stake (quoted, bounded, redacted; "a password"), the reason when it
-  adds something, and `PEEK_HINT` on a background card. The Windows overlay must mirror: cards from
-  `review_text`, the background dot while idle/armed with tasks counted, `set_background_text`'s
-  words on its chip, and the panel line from `background_status`.
+- Review and confirm cards' words are `confirm::review_text` over `cc_core::action::about::About`
+  (`UiEvent::Review` and `UiEvent::Confirm` both carry it; the same for the v3 card, an older
+  overlay's Allow card and the panel's bar): the title says what will happen and where, the detail
+  the content at stake (quoted, bounded, redacted; "a password"), the reason when it adds something,
+  and `PEEK_HINT` only on a background card that has a Peek button (`confirm::Peek::Offered`: the v3
+  card's `peek=Peek`, the panel bar's Peek, which sends `UiCommand::PeekBackground`). The Windows
+  overlay must mirror: cards from `review_text` (with `Peek::NotOffered` unless its card has Peek),
+  the background dot while idle/armed with tasks counted, `set_background_text`'s words on its chip,
+  and the panel line from `background_status`.
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go
   to a hidden transcript behind a temporary button, which expands it in the pill and hides itself 30 s
   after things go quiet. The GTK history window keeps the full conversation.

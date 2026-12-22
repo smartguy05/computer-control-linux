@@ -32,3 +32,10 @@
 - `session_report_guard::a_request_that_mentions_trouble_still_runs` raced (failed most runs, also before
   B1): the request's own failure is offered as soon as its turn ends. It now checks the real property
   (no complaint question over the request) after the turn.
+- B1 review fixes (2026-12-22): `TaskPlace::place(step, previous)` leaves the reviewed step's own effect
+  out (its `Planned` event may or may not have been followed when the card goes up; a repeated step is
+  idempotent, so the current focus is right then). `Action` equality is what tells them apart.
+- Credential look-alikes ("Hunter2!", "Ubuntu24.04", "iPhone15") are said as "a password": a heuristic
+  that hides some ordinary words on purpose. **Unverified** with real background tasks.
+- Under `confirm = "every"` a background step's confirm card is now asked aloud (with
+  `background.announce`) and answerable by voice like a review: it was silent and voice-deaf before.

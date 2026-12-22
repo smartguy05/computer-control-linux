@@ -26,7 +26,7 @@ pub struct UiConfirmer {
     review_seconds: u32,
     next: AtomicU64,
     pending: Mutex<HashMap<ConfirmId, Pending>>,
-    /// Called as a background task's review card goes up (the daemon asks aloud).
+    /// Called as a background task's review or confirm card goes up (the daemon asks aloud).
     on_background_review: OnceLock<ReviewHook>,
     /// With `voice.narrate_steps`: unasked steps wait for their announcement.
     step_cues: OnceLock<Arc<crate::narrate::cue::StepCues>>,
@@ -52,7 +52,7 @@ pub trait PlaceSource: Send + Sync {
 struct Pending {
     worker: WorkerId,
     tx: oneshot::Sender<Decision>,
-    /// A background review's step, the one before it and what it is for, so
+    /// A background card's step (review or confirm), the one before it and what it is for, so
     /// a spoken answer can be checked against that step's own words and risk
     /// (and "what is it" says its content).
     step: Option<(Action, Option<Action>, About)>,

@@ -58,16 +58,26 @@ As a backstop, `core/src/action/risk/` also reviews Enter right after typing, Ct
 Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buying and so on.
 `confirm = "every"` (the default) asks before every input step, and `"never"` never asks.
 
-A review says what it is for (`core/src/action/about/`, `About`): what will happen in plain words
-("Press Enter to run this command"), the content at stake (the text Enter will send, the text about to
-be typed, the button a click presses by the label in its `message`) and, for a background task, where
-(the app it opened, else the site of its page: host only). Content is redacted
-(`memory::guard::redact`), shortened in the middle with its length said past 240 characters on a card
-(80 for spoken prose; a command is read in full up to 240), multi-line prose is its first line and its
-line count, and text typed into a field the step's wording calls a password, passcode or PIN is never
-kept ("a password"). A typed step whose wording names a command or a terminal, or a terminal app as
-the place, is a command. Spoken questions say the gist and, when there is more, "To hear all of it,
-say: what is it" (an Explain answer, which reads `About::full`).
+A review, and a confirm card under `confirm = "every"`, says what it is for (`core/src/action/about/`,
+`About`): what will happen in plain words ("Press Enter to run this command", "Press Ctrl+Enter to send
+what was typed": the chord as pressed), the content at stake (the text Enter will send, the text about
+to be typed, the button a click presses by the label in its `message`) and, for a background task,
+where, only when it is known to be current (`assistant/src/background/place.rs`: the app it focused
+with `open_app`, a terminal opened with Ctrl+Alt+T, the browser's page site, host only, while the
+browser is focused; nothing after a chord with Alt or Super, Ctrl+W/Q, or a click once the task has
+more than one window). Content is redacted (`memory::guard::redact`), shortened in the middle with its
+length said past 240 characters on a card (80 for spoken prose and for the step's own wording; a
+command is read in full up to 240; the length's words count inside the bound), multi-line prose is
+its first line and its line count. Text is never kept ("a password") when the type step's wording
+names a password, passcode, PIN, passkey, credentials, a login or sign-in, a secret or a code, or when
+the text looks like a credential (one token of 6 to 64 characters, not a link, path or e-mail, mixing
+three of lower case, upper case, digits and symbols). A typed step whose wording names a command or a
+terminal, or a terminal app as the place, is a command. Spoken questions say the gist and, when there
+is more, "To hear all of it, say: what is it" (an Explain answer, which reads `About::full`; the
+question after it no longer offers it). A background step's own `say` is preceded by "From your
+background task on ubuntu.com:" when the place is known. A background card with a Peek button (the v3
+overlay's card, the panel's bar) says "Press Peek to see the hidden screen before you answer"; an
+older overlay's Allow card has no Peek and does not say it.
 
 Each click or key is also given a risk level (`risk::risk_level`, `Risk::Normal | High`). High means
 a purchase or payment, sending or transferring money, deleting for good or in bulk (Shift+Delete,

@@ -162,7 +162,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   pill (`overlay/bridge/`), and their reviews always wait. Every review says what it is for
   (`core/src/action/about/`: the text Enter sends, the command it runs, the button by its label, and
   for a background step where; `confirm::review_text` for the cards and the panel, the spoken question
-  says the gist and offers "what is it"); a background card says Peek shows the hidden desk. While the
+  says the gist and offers "what is it"; confirm cards under "every" carry the same `About`); a background
+  card with a Peek button (v3 card, panel bar) says Peek shows the hidden desk, and the place is given only
+  while known to be current (`background/place.rs`). While the
   foreground rests and a task works the pill's dot has its own look (the extension's `look.js`, drawn
   from the chip count: no protocol bump), and the chip and panel say when one needs an answer
   (`UiEvent::BackgroundWaiting`, `overlay::background_words` / `background_status`).

@@ -19,3 +19,10 @@
   (once on, once off), chip words and panel line, the pill's background dot (`look.js`, no protocol bump).
   The start line "Okay, I'm working on that in the background." is said with the default config and the
   eyes-free profile (narrate + background.announce; test in `narrate/tests.rs`).
+- 2026-12-22 (B1 review fixes): the panel's bar has Peek for background steps and `PEEK_HINT` is said only
+  where a Peek button exists (`confirm::Peek`); `TaskPlace` gives a place only while known to be current;
+  a background step's own `say` is preceded by its place; "what is it" uses the stored About and the
+  re-ask drops the offer (`question::background_review_reask`); `UiEvent::Confirm` carries `about`;
+  the step's own wording is bounded (80) and `shorten`'s length words count inside the bound; the
+  submit title names the chord ("Press Ctrl+Enter …"); sign-in wording and credential-looking text are
+  "a password".
