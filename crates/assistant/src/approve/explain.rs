@@ -8,14 +8,25 @@
 
 use cc_core::Action;
 use cc_core::action::ActionKind;
-use cc_core::action::about::{Stake, about};
+use cc_core::action::about::{About, Stake, about};
 use cc_core::memory::guard;
 
 /// "This step will click the Buy now button. It was held because it pays money.
 /// I haven't done it yet." Built from the step's `message` (or `say`), the
 /// reason it was held, and the typed text for a submit; secret values redacted.
 pub fn explanation(action: &Action, previous: Option<&Action>, reason: Option<&str>) -> String {
-    let mut parts = vec![format!("This step will {}.", what(action, previous))];
+    explanation_about(action, previous, reason, &about(action, previous, None))
+}
+
+/// [`explanation`] with what the step is for already known (a background
+/// step's [`About`], with the place that makes its Enter run a command).
+pub fn explanation_about(
+    action: &Action,
+    previous: Option<&Action>,
+    reason: Option<&str>,
+    about: &About,
+) -> String {
+    let mut parts = vec![format!("This step will {}.", what(action, previous, about))];
     if let Some(r) = reason.map(str::trim).filter(|r| !r.is_empty()) {
         let r = guard::redact(r);
         parts.push(format!(
@@ -31,8 +42,7 @@ pub fn explanation(action: &Action, previous: Option<&Action>, reason: Option<&s
 /// `type` or a submit after one (in full up to the card's bound,
 /// `About::full`: the answer to "what is it"; "a password" for a password),
 /// or its kind. Never coordinates or secrets.
-fn what(action: &Action, previous: Option<&Action>) -> String {
-    let about = about(action, previous, None);
+fn what(action: &Action, previous: Option<&Action>, about: &About) -> String {
     let content = || match about.stake {
         Some(Stake::Password) => "a password".to_string(),
         _ => format!("\u{201c}{}\u{201d}", about.full().unwrap_or_default()),

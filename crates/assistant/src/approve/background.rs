@@ -7,12 +7,14 @@
 //! act on ("yes, delete it" to a payment, "yes?") is asked again, never passed
 //! on as a new request.
 
-use super::explain::explanation;
+use super::explain::explanation_about;
 use cc_core::Action;
 use cc_core::action::about::About;
 use cc_core::action::risk::{Risk, risk_level};
 use cc_core::session::approve::needs_explicit_yes_for;
-use cc_core::session::question::{NOT_CAUGHT, background_review_question, explicit_question};
+use cc_core::session::question::{
+    NOT_CAUGHT, background_review_question, background_review_reask, explicit_question,
+};
 use cc_core::session::{
     Answer, Decision, interpret, interpret_for, is_silence_artefact, step_verbs,
 };
@@ -63,10 +65,11 @@ pub fn background_reply(
         Answer::Skip => Reply::Answer(Decision::Skip),
         Answer::Stop => Reply::Answer(Decision::Stop),
         Answer::Repeat => Reply::AskAgain(question()),
+        // All of it was just said: asked again without the offer to hear it.
         Answer::Explain => Reply::AskAgain(format!(
             "{} {}",
-            explanation(action, previous, None),
-            question()
+            explanation_about(action, previous, None, about),
+            background_review_reask(action, previous, about)
         )),
         // A second bare yes: they never said what it does.
         Answer::Unclear if needs_explicit_yes_for(text, risk, &verbs) && sure_asked => {
@@ -220,7 +223,8 @@ mod tests {
             match background_reply(words, &enter, Some(&t), &ab, false) {
                 Reply::AskAgain(line) => {
                     assert!(line.contains(&ab.full().unwrap()), "{words}: {line}");
-                    assert!(line.ends_with(&question), "{words}: {line}");
+                    let again = question::background_review_reask(&enter, Some(&t), &ab);
+                    assert!(line.ends_with(&again), "{words}: {line}");
                 }
                 other => panic!("{words}: {other:?}"),
             }
@@ -229,6 +233,37 @@ mod tests {
             background_reply("pardon", &enter, Some(&t), &ab, false),
             Reply::AskAgain(question)
         );
+    }
+
+    #[test]
+    fn what_is_it_uses_the_place_and_never_offers_it_again() {
+        use cc_core::action::about::Place;
+        let t = typed("rm -rf ~/old", "Type it");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), Some(Place::App("Terminal".into())));
+        let Reply::AskAgain(line) = background_reply("what is it", &enter, Some(&t), &ab, false)
+        else {
+            panic!("what is it must explain");
+        };
+        assert!(line.contains("running the command"), "{line}");
+        assert!(!line.contains("sending what I typed"), "{line}");
+        // Long text: read in full, then asked without the offer to hear it.
+        let long = format!(
+            "Dear Sam, {} love, Ann",
+            "it was lovely to see you ".repeat(6)
+        );
+        let t = typed(&long, "Type the reply");
+        let ab = about(&enter, Some(&t), None);
+        assert!(
+            question::background_review_question(&enter, Some(&t), &ab)
+                .contains(question::OFFER_MORE)
+        );
+        let Reply::AskAgain(line) = background_reply("what is it", &enter, Some(&t), &ab, false)
+        else {
+            panic!("what is it must explain");
+        };
+        assert!(line.contains(&ab.full().unwrap()), "{line}");
+        assert!(!line.contains(question::OFFER_MORE), "{line}");
     }
 
     #[test]
