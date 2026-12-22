@@ -78,4 +78,9 @@ pub trait ChatModel: Send + Sync {
         on_text(&reply);
         Ok(reply)
     }
+
+    /// Open a connection to the provider ahead of a request, sending no user
+    /// content and no key (called when the user starts talking). The default
+    /// does nothing; failures are not errors anyone needs to hear about.
+    async fn warm(&self) {}
 }

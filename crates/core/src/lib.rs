@@ -23,6 +23,7 @@ pub mod screen_block;
 pub mod session;
 pub mod store_file;
 pub mod testing;
+pub mod timing;
 pub mod traits;
 pub mod uri;
 pub mod workers;
