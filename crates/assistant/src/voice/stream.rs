@@ -65,10 +65,12 @@ pub(super) struct Synthesized {
 }
 
 /// Synthesize the text arriving on `text` into `audio`, see the module docs.
+/// `seen` is shown each piece as it arrives, before any of it is synthesized.
 pub(super) async fn synthesize(
     tts: &dyn TextToSpeech,
     mut text: UnboundedReceiver<String>,
     audio: UnboundedSender<AudioClip>,
+    mut seen: impl FnMut(&str),
 ) -> Synthesized {
     let mut sentences = Sentences::new();
     let mut ready: Vec<String> = Vec::new();
@@ -80,6 +82,7 @@ pub(super) async fn synthesize(
         while open && ready.is_empty() {
             match text.recv().await {
                 Some(piece) => {
+                    seen(&piece);
                     heard.push_str(&piece);
                     ready.extend(sentences.push(&piece));
                 }
@@ -89,6 +92,7 @@ pub(super) async fn synthesize(
         while open {
             match text.try_recv() {
                 Ok(piece) => {
+                    seen(&piece);
                     heard.push_str(&piece);
                     ready.extend(sentences.push(&piece));
                 }
@@ -148,7 +152,7 @@ mod tests {
         let (audio, mut clips) = mpsc::unbounded_channel();
         tx.send("One. Two! **Three**".to_string()).unwrap();
         drop(tx);
-        let heard = synthesize(&tts, rx, audio).await;
+        let heard = synthesize(&tts, rx, audio, |_| {}).await;
         assert_eq!(heard.text, "One. Two! **Three**");
         assert!(heard.whole);
         assert_eq!(*tts.said.lock().unwrap(), ["One. Two! Three"]);
@@ -162,7 +166,7 @@ mod tests {
         let (audio, _clips) = mpsc::unbounded_channel();
         let speaking = {
             let tts = tts.clone();
-            tokio::spawn(async move { synthesize(tts.as_ref(), rx, audio).await })
+            tokio::spawn(async move { synthesize(tts.as_ref(), rx, audio, |_| {}).await })
         };
         for piece in ["It is ", "sunny", ". Highs ", "of 21."] {
             tx.send(piece.to_string()).unwrap();
@@ -182,12 +186,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_piece_is_seen_before_it_is_said() {
+        // The echo guard must know a line names the wake word before its
+        // audio plays.
+        let tts = Recorder::default();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (audio, _clips) = mpsc::unbounded_channel();
+        for piece in ["It is sunny. ", "Say Juni", "per again."] {
+            tx.send(piece.to_string()).unwrap();
+        }
+        drop(tx);
+        let seen = std::sync::Mutex::new(Vec::new());
+        synthesize(&tts, rx, audio, |p| {
+            assert!(
+                tts.said.lock().unwrap().is_empty(),
+                "seen before any of it is said"
+            );
+            seen.lock().unwrap().push(p.to_string());
+        })
+        .await;
+        assert_eq!(
+            seen.into_inner().unwrap(),
+            ["It is sunny. ", "Say Juni", "per again."]
+        );
+    }
+
+    #[tokio::test]
     async fn nothing_is_said_for_no_text() {
         let tts = Recorder::default();
         let (tx, rx) = mpsc::unbounded_channel::<String>();
         let (audio, _clips) = mpsc::unbounded_channel();
         drop(tx);
-        let heard = synthesize(&tts, rx, audio).await;
+        let heard = synthesize(&tts, rx, audio, |_| {}).await;
         assert_eq!(heard.text, "");
         assert!(tts.said.lock().unwrap().is_empty());
     }
@@ -218,7 +248,7 @@ mod tests {
         let (audio, mut clips) = mpsc::unbounded_channel();
         let speaking = {
             let tts = tts.clone();
-            tokio::spawn(async move { synthesize(tts.as_ref(), rx, audio).await })
+            tokio::spawn(async move { synthesize(tts.as_ref(), rx, audio, |_| {}).await })
         };
         tx.send("I'm about to pay £20. ".to_string()).unwrap();
         assert!(clips.recv().await.is_some(), "the first part played");

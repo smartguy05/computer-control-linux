@@ -16,3 +16,11 @@
       and the follow-up window still opens after the reply.
 - [ ] Verify streamed replies by voice (2026-12-18): first-audio time with RealtimeTts vs piper, gaps between
       batches, Stop mid-stream, and the follow-up window after a streamed reply. Compare with `stream_replies = false`.
+- [ ] P2 follow-ups: try the carry-on and graded wait by voice with the owner (log lines `hands-free: he went on`,
+      `turn check: 0.xx`, timings `extra wait` / `carried on`); tune `turn_send_at` from real scores; a
+      test for the session fan-out calling `Voice::on_turn_event` (wired in `session/events.rs`, no test).
+- [ ] P3 follow-ups (echo on speakers), by ear with the owner at his speakers: the greeting no longer
+      wakes it (`hands-free: the wake word in our own line; not a barge-in`), "Juniper, stop" over the
+      greeting stops it, a follow-up said 0.5 s after a reply is heard whole, and `held for him` values.
+      If a room echoes longer than 400 ms, measure it before raising `echo::ECHO_TAIL` (every exchange
+      pays it). Check `Speaker::sounding_until` on a Bluetooth speaker (does cpal report its latency?).

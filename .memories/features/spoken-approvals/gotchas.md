@@ -57,3 +57,8 @@
   ("o-kay", "uh, yes") still count. It resets only when dropped speech ends.
 - `play_from` returns false when the voice failed on any part of the line (`Synthesized::whole`), so a
   half-played question is Unplayed (unheard), never answered.
+- 2026-12-22: the window opens at the speaker's **real** end of sound (`Speaker::wait` now waits for
+  `sounding_until`, the device's playback timestamp) + `GUARD`, and `record::answer`'s `speaking()` is
+  `Voice::is_speaking`, which includes it. That timing is the only thing keeping a late echo of a
+  question that ends on yes-words ("Should I go ahead?", "Say 'yes, buy it'.") from being an answer;
+  an under-reported Bluetooth latency would weaken it. **unverified by ear.**

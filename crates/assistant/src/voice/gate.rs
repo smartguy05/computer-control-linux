@@ -7,19 +7,43 @@ pub enum Decision {
     Nothing,
     /// The wake word was heard: chime and take a command.
     Wake,
+    /// The detector fired while a line of ours that names the wake word
+    /// plays, or just after (`echo.rs`): our own word, never a barge-in.
+    /// Only a stop said over it is taken (`own_wake.rs`).
+    OwnWake,
     /// The user started talking inside the follow-up window: take it as a command.
     FollowUp,
+    /// The user started talking again just after a command was sent, before
+    /// its turn did anything: he was cut off (`carry_on.rs`).
+    CarryOn,
+}
+
+/// Which window takes speech without the wake word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    /// Only the wake word.
+    Closed,
+    /// A reply just finished (`follow_up.rs`).
+    FollowUp,
+    /// A command was just sent and its turn has done nothing yet.
+    CarryOn,
 }
 
 /// `wake_hit`: the detector fired. `speech_started`: the VAD saw speech begin.
-/// `speaking`: our own reply is playing. `in_follow_up`: a reply just finished.
+/// `speaking`: our own reply (or a cue) is playing, or its echo still rings.
+/// `guarded`: a line of ours naming the wake word plays or just ended
+/// (`echo::OwnVoice::guarded`). `window`: which window is open.
 pub fn decide(
     wake_hit: bool,
     speech_started: bool,
     speaking: bool,
-    in_follow_up: bool,
+    guarded: bool,
+    window: Window,
 ) -> Decision {
     if wake_hit {
+        if guarded {
+            return Decision::OwnWake;
+        }
         // Barge-in: the wake word interrupts a reply.
         return Decision::Wake;
     }
@@ -27,10 +51,11 @@ pub fn decide(
         // Never treat our own voice (echo from speakers) as a follow-up.
         return Decision::Nothing;
     }
-    if in_follow_up && speech_started {
-        return Decision::FollowUp;
+    match window {
+        Window::FollowUp if speech_started => Decision::FollowUp,
+        Window::CarryOn if speech_started => Decision::CarryOn,
+        _ => Decision::Nothing,
     }
-    Decision::Nothing
 }
 
 /// Whisper emits these for silence or noise; they are not commands.
@@ -102,6 +127,105 @@ pub fn strip_wake(transcript: &str, phrase: &str) -> String {
         .to_string()
 }
 
+/// The command in what was heard after a wake word said over our own line
+/// (a barge-in): the clip's pre-roll holds our words before his name, so
+/// everything up to the first word (or two words run together) the wake
+/// check would take as the name goes. With no such word only a clipped tail
+/// of the name at the start is a sign of him ([`strip_wake`]); with none at
+/// all the clip may be only our own line (a confident fire on one of our
+/// words): nothing is his command, so it is heard as nothing (fails closed).
+pub fn after_wake(transcript: &str, phrase: &str) -> String {
+    let Some(last) = last_word(phrase) else {
+        return transcript.trim().to_string();
+    };
+    let words: Vec<&str> = transcript.split_whitespace().collect();
+    match name_ends(&words, &last).first() {
+        Some(&end) => tidy(&words[end..]),
+        None => {
+            let stripped = strip_wake(transcript, phrase);
+            if stripped == transcript.trim() {
+                String::new()
+            } else {
+                stripped
+            }
+        }
+    }
+}
+
+/// The `n` words after each word (or two run together) the wake check
+/// would take as the name in `transcript`, in order ("Juniper, stop now"
+/// with `n` 2: "stop now").
+pub fn after_names(transcript: &str, phrase: &str, n: usize) -> Vec<String> {
+    let Some(last) = last_word(phrase) else {
+        return Vec::new();
+    };
+    let words: Vec<&str> = transcript.split_whitespace().collect();
+    name_ends(&words, &last)
+        .into_iter()
+        .map(|end| tidy(&words[end..(end + n).min(words.len())]))
+        .collect()
+}
+
+/// Whether `text` says the wake phrase itself: its last word, or two words
+/// run together, spelled as it is or (for a name of five letters or more)
+/// one letter off ("Juniper's", "June per"). Strict, unlike
+/// [`heard_phrase`]: ordinary words that start like the name ("junior",
+/// "completed") are not it.
+pub fn says_phrase(text: &str, phrase: &str) -> bool {
+    let Some(last) = last_word(phrase) else {
+        return false;
+    };
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(bare)
+        .filter(|w| !w.is_empty())
+        .collect();
+    let pairs = words.windows(2).map(|p| format!("{}{}", p[0], p[1]));
+    let close = |w: &str| w == last || (last.chars().count() >= 5 && distance(w, &last) <= 1);
+    words.iter().cloned().chain(pairs).any(|w| close(&w))
+}
+
+/// The phrase's last word, bare (none for an empty phrase).
+fn last_word(phrase: &str) -> Option<String> {
+    phrase
+        .split_whitespace()
+        .next_back()
+        .map(bare)
+        .filter(|w| !w.is_empty())
+}
+
+/// Index after each word (or pair of words) of `words` that sounds like
+/// `last` (as the wake check hears it).
+fn name_ends(words: &[&str], last: &str) -> Vec<usize> {
+    let bares: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    let mut ends = Vec::new();
+    let mut i = 0;
+    while i < bares.len() {
+        if !bares[i].is_empty() && sounds_like(&bares[i], last) {
+            ends.push(i + 1);
+            i += 1;
+            continue;
+        }
+        let pair = bares.get(i + 1).map(|next| format!("{}{next}", bares[i]));
+        if pair.is_some_and(|p| !bares[i].is_empty() && sounds_like(&p, last)) {
+            ends.push(i + 2);
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    ends
+}
+
+/// `words` joined, without leading punctuation.
+fn tidy(words: &[&str]) -> String {
+    words
+        .join(" ")
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .trim()
+        .to_string()
+}
+
 /// A follow-up that starts with the wake word ("Juniper, and the cheaper one?") is
 /// plainly meant for the assistant: the command without the name, else `None`.
 pub fn addressed_by_name(transcript: &str, phrase: &str) -> Option<String> {
@@ -150,120 +274,5 @@ pub fn confident(score: f32, threshold: f32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn verifies_the_wake_phrase_and_rejects_look_alikes() {
-        for heard in [
-            "Juniper.",
-            "Tuniper",
-            "juniper open my email",
-            "Hey, Juniper!",
-            "Jennifer go ahead and",
-            "June per",
-            "Junipur",
-        ] {
-            assert!(heard_phrase(heard, "juniper"), "{heard}");
-        }
-        for heard in [
-            "Paper",
-            "Tune.",
-            "June",
-            "Jenny",
-            "Juno",
-            "dinner",
-            "",
-            "[BLANK_AUDIO]",
-            "the paper",
-        ] {
-            assert!(!heard_phrase(heard, "juniper"), "{heard}");
-        }
-        assert!(heard_phrase("hey computer", "hey computer"));
-    }
-
-    #[test]
-    fn confident_detections_skip_the_whisper_check() {
-        assert!(confident(0.7, 0.45));
-        assert!(!confident(0.5, 0.45));
-        assert!(!confident(0.62, 0.5));
-        assert!(confident(0.71, 0.5));
-    }
-
-    #[test]
-    fn strips_wake_phrase_and_clipped_tails() {
-        assert_eq!(
-            strip_wake("Juniper, open my email.", "juniper"),
-            "open my email."
-        );
-        assert_eq!(strip_wake("per open my email", "juniper"), "open my email");
-        assert_eq!(
-            strip_wake("tuniper, open my email.", "juniper"),
-            "open my email."
-        );
-        assert_eq!(strip_wake("Junipers open files", "juniper"), "open files");
-        assert_eq!(strip_wake("niper... open files", "juniper"), "open files");
-        assert_eq!(strip_wake("Juniper.", "juniper"), "");
-        assert_eq!(
-            strip_wake("Hey computer, what time is it?", "hey computer"),
-            "what time is it?"
-        );
-        assert_eq!(strip_wake("open my email", "juniper"), "open my email");
-        // A real word that merely ends the same way is kept if it is one letter.
-        assert_eq!(strip_wake("r is a letter", "juniper"), "r is a letter");
-        // Unrelated first words are never removed.
-        assert_eq!(
-            strip_wake("paper towels please", "juniper"),
-            "paper towels please"
-        );
-    }
-
-    #[test]
-    fn follow_ups_that_start_with_the_name_are_addressed() {
-        assert_eq!(
-            addressed_by_name("Juniper, and the cheaper one?", "juniper").as_deref(),
-            Some("and the cheaper one?")
-        );
-        assert_eq!(
-            addressed_by_name("hmm, I'll have to think about this", "juniper"),
-            None
-        );
-        assert_eq!(addressed_by_name("paper towels", "juniper"), None);
-    }
-
-    #[test]
-    fn wake_word_always_wins() {
-        assert_eq!(decide(true, false, true, false), Decision::Wake);
-        assert_eq!(decide(true, true, false, true), Decision::Wake);
-    }
-
-    #[test]
-    fn follow_up_only_in_window_and_not_while_speaking() {
-        assert_eq!(decide(false, true, false, true), Decision::FollowUp);
-        assert_eq!(decide(false, true, false, false), Decision::Nothing);
-        assert_eq!(decide(false, true, true, true), Decision::Nothing);
-    }
-
-    #[test]
-    fn silence_does_nothing() {
-        assert_eq!(decide(false, false, false, true), Decision::Nothing);
-        assert_eq!(decide(false, false, false, false), Decision::Nothing);
-    }
-
-    #[test]
-    fn whisper_noise_markers() {
-        for t in [
-            "",
-            "  ",
-            "[BLANK_AUDIO]",
-            "(music)",
-            "*coughs*",
-            "...",
-            "[ Silence ]",
-        ] {
-            assert!(is_noise(t), "{t:?}");
-        }
-        assert!(!is_noise("open firefox"));
-        assert!(!is_noise("What's the time?"));
-    }
-}
+#[path = "gate_tests.rs"]
+mod tests;

@@ -77,6 +77,10 @@ impl Voice {
     ) {
         self.clock.dropped();
         self.state(VoiceState::Listening);
+        // Our lines wait while he is heard (`hold.rs`); one that begins
+        // anyway would be in the clip, so then nothing is taken.
+        let hearing = self.hearing_him(self.command_hold());
+        let seen = self.lines_begun();
         let result = async {
             let mut clip = record_utterance(rx, self.vad_config(), Duration::from_secs(2)).await?;
             self.clock.speech_ended(Instant::now());
@@ -86,11 +90,23 @@ impl Voice {
                 clip.samples = samples;
             }
             self.hear(rx, clip).await
-        }
-        .await;
+        };
+        let result = tokio::select! {
+            result = result => Some(result),
+            () = self.until_new_line(seen) => None,
+        };
+        drop(hearing);
         let heard = match result {
-            Ok(t) => t,
-            Err(e) => {
+            None => {
+                tracing::info!(
+                    "hands-free: the assistant began speaking in his follow-up; not taken"
+                );
+                self.clock.dropped();
+                self.state(self.rest_state());
+                return;
+            }
+            Some(Ok(t)) => t,
+            Some(Err(e)) => {
                 // Usually no speech after all (a cough set the VAD off).
                 tracing::debug!("follow-up: nothing usable ({e})");
                 self.clock.dropped();

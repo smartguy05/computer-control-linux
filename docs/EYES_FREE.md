@@ -43,7 +43,9 @@ you can set either alone.
 | `voice.wake`, `voice.greet` | on | He says the name ("Juniper") instead of finding a button. The hello at start-up names the word. |
 | `voice.follow_up_ms` | 30000 | He can go on without the name for 30 seconds after an answer. |
 | `voice.turn_check` | `"if_key"` | When an OpenAI key exists, a pause that sounds unfinished ("open my email and…") keeps listening. |
-| `voice.silence_ms`, `long_pause_ms` | not changed | Slow speech with pauses is never cut off sooner than for anyone else. |
+| `voice.silence_ms`, `long_pause_ms` | not changed | Slow speech with pauses is never cut off sooner than for anyone else, and a clear command is not slowed: a longer fixed pause would be paid on every command. |
+| `voice.carry_on_ms` | `5000` | Cut off anyway? Go on talking within 5 s, before it did anything: it stops and takes the whole sentence, no wake word needed. |
+| `voice.adapt_pauses` | `true` | It learns how long you pause (numbers only, `pace.json`) and waits that long for you, never less than `silence_ms` and never more than 2 s. |
 | `voice.stt` | `openai` | Speech to text in the cloud, so a modest PC does no heavy work. **His spoken requests (and spoken answers to questions) are sent to OpenAI** to be turned into text. So is speech in the follow-up window after an answer, before it is judged whether it was meant for the assistant: side talk in the room just then is uploaded too. A wake-word detection the local check accepts (or skips: a very confident score, `wake_verify = false`, or no whisper installed) starts a recording that is uploaded, so after a false detection what the room says next is sent as well. Offline, without an OpenAI key or on an error, local whisper hears that request instead when it is installed. The wake word and its double check always stay on the computer. Set `stt = "whisper"` to keep speech local. |
 | `voice.tts`, `tts_style` | `openai`, "calm, clear, unhurried" | A natural voice. Without an OpenAI key or offline, piper, then the system voice. |
 | `voice.speech_rate` | 0.9 | A little slower than normal. |

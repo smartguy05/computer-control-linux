@@ -20,3 +20,36 @@
 - 2026-12-17 **not confirmed by voice**: longer thinking pauses, talking on during transcription, and the loudness rule that keeps background voices out (synthetic audio in tests only; the first version failed in a noisy room).
 - 2026-12-18 **unverified by voice**: turn check latency (Decisions API) and its verdicts on real transcripts; watch `turn check:` lines in run.log.
 - 2026-12-22: OpenAI transcription (`gpt-transcribe`, `languages[]`/`keywords[]`) is tested only against a local mock server. Against the live API it is **unverified** (field names from the docs, see providers/notes.md). Never send both `language` and `languages[]`.
+- 2026-12-22 **unverified by voice**: the graded wait's numbers for older speakers, the carry-on on
+  speakers (echo: our voice, cues and a 400 ms tail are deaf; a long room echo may still count), and
+  whether the learnt pace settles (it learns from cut-offs too, so it can only lengthen up to 2 s).
+- 2026-12-22: a carry-on recording is dropped whole when a line of ours begins in it: on speakers his
+  words are lost then and he says the wake word again. Now our lines wait up to `carry_on::HOLD` (3 s)
+  while he is heard (`voice/hold.rs`), so only a continuation longer than that loses him.
+  **unverified by voice.**
+- 2026-12-22 **speakers, no echo cancellation** (the owner's setup, and the normal one for the people
+  this is for; Windows 10 has none either): the assistant woke itself on its greeting (journal 17:43:42
+  first audio, 17:43:47 `wake word (score 0.52)` after a 744 ms check that agreed, because the word
+  really was said, then it answered its own greeting). Fixed by the own-voice guard (`voice/echo.rs`,
+  `voice/own.rs`). What remains **unverified by ear**:
+  - `echo::ECHO_TAIL` (400 ms) against a real room's reverberation at full volume; a longer echo would
+    still start a follow-up (the "was that for me?" check is then the only filter).
+  - `Speaker::sounding_until` relies on cpal's reported playback timestamp. PipeWire's should be right;
+    a Bluetooth speaker whose latency is under-reported plays past it, and a spoken approval's window
+    (real end + 300 ms) could then open on the question's own last words. They could approve only if
+    they began after a quiet in the window, and "Should I go ahead?" / "Should I send it?" /
+    "Say 'yes, buy it'." do end on words that would be a yes: a reordering of the questions was left
+    out on purpose (it changes the SPEC's wording and would reject natural answers like "go ahead").
+  - The spoken stop over a guarded line: whisper must hear "stop" over our own voice in a 3 s clip.
+    Without a local whisper (`wake_verifier` none) only the Stop key stops such a line.
+  - Review fixes (2026-12-22): the stop check runs while the loop keeps gating (nothing dropped);
+    lines are guarded only when they say the name (one letter off at most), so a reply naming
+    "Jennifer" is not guarded: a detection on it is a barge-in, checked, and with our line paused
+    during the check and `after_wake` failing closed only a few of our words after the name could
+    become a command. **unverified by ear.**
+  - The detector reset at the guard's end loses a wake word he began inside the 400 ms tail (as any
+    speech in the tail): he says it again.
+  - `Speaker::pause` (a doubtful barge-in's check) holds our line up to `WAKE_CHECK_TIMEOUT` (6 s) of
+    silence on a hung whisper. **unverified by ear.**
+  - A learnt pause's capture instant is estimated from the queue behind it (chunks × the last
+    chunk's length): exact for a steady backend, off by a chunk or two otherwise.

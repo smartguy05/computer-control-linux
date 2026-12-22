@@ -38,6 +38,8 @@ pub(super) async fn fan_out(
     let mut request = String::new();
     while let Some(event) = events_rx.recv().await {
         super::timing::on_event(&voice, &event);
+        // The turn acting or answering ends the carry-on window.
+        voice.on_turn_event(&event);
         match &event {
             AgentEvent::Started { worker: 0, prompt } => {
                 request.clone_from(prompt);

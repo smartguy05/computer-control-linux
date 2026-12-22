@@ -152,8 +152,10 @@ check, the turn and follow-up checks, the voice connect and the speaker start. T
 into one `turn timing: id N, …` line per foreground turn (`assistant/src/timing.rs` `TurnClock`, fed by
 the voice and `session/timing.rs`; the line is `cc_core::timing::TurnTiming::line`): wake to listening,
 speech to text (by engine: the first transcription of the last recording, so a command said after
-the name and a pause is timed on its own clip), more listening (also that pause), turn check, speech end to transcript, queued,
-first token, first audio and speech end to first audio (the headline, from the last end of speech),
+the name and a pause is timed on its own clip), more listening (also that pause), turn check, extra wait (the graded wait it asked for, part of more
+listening), carried on (how long a turn stopped by the carry-on had run), speech end to transcript, queued,
+first token, first audio, held for him (our lines waiting while he was heard, `voice/hold.rs`) and
+speech end to first audio (the headline, from the last end of speech),
 steps and their split, total. Only fixed labels and numbers. A command that starts no foreground turn
 (a background request, a steering note, one the interceptor handled: `Coordinator::submit_foreground`)
 drops its stamps, and stamps no turn picked up within `timing::PENDING_TTL` (30 s) are ignored. `cclinux timings [FILE]` sums such lines up (median, worst, count per
@@ -203,7 +205,7 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
-with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
+with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that may be unfinished waits a graded time more (`turn::wait`: nothing at `turn_send_at` and up, 1.5 s down to 0.7 s between the bars, `thinking_pause_ms` below `turn_wait_below`; `turn::trails_on` waits without asking, also with `if_key` and no key): `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API; with `adapt_pauses` the trailing silence is his learnt pace, `voice/pace.rs`, `voice/paced.rs`) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
 `voice.stt = "openai"` with a key, whisper alone otherwise; one try at the cloud per clip (5 s + half the clip, at most 15 s), then whisper for
 that clip, and a cloud that failed is tried after whisper for 45 s (`stt::REST`); `providers/src/openai/transcribe.rs` sends a WAV built in memory) →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → system voice)`
@@ -213,6 +215,28 @@ Windows) → speaker. Stop, `Esc Esc` or the wake word interrupt it at once. Eve
 `--length_scale` (1/rate), espeak-ng's `-s` (175 × rate), OneCore's rate (`tts::onecore::AtRate`), and
 for the OpenAI voice, which has no rate parameter, words in its instructions (`realtime/openai/pace.rs`;
 a changed rate opens a fresh socket). At 1.0 nothing extra is passed.
+
+Carrying on after a cut-off (`voice.carry_on_ms`, hands-free, off by default; `voice/carry_on.rs`
+decides, `voice/carry.rs` acts): a command that starts a foreground turn opens a window; the fan-out
+(`session/events.rs`) closes it on the turn's first worker-0 event that plans a step other than Look
+(acted), or plans its answer, shows something, begins or gives a reply, fails or finishes (over); cues
+and our own voice (plus `echo::ECHO_TAIL`) are never him. Speech starting in it needs no wake word and
+no follow-up check: it is recorded and heard. While it is heard, a line of ours about to start (a
+streamed reply, "Still working on it.", a narration, a spoken question) waits for him, up to
+`carry_on::HOLD` (3 s, `voice/hold.rs`; the turn timing line says `held for him N ms`); one that
+waited that long plays and the recording is dropped whole: on speakers our voice would be in it.
+Every other recording of his holds our lines the same way (`Voice::hearing_him`): a command after
+the wake word or the Talk key with its transcription, backlog and graded wait, and a follow-up, up to
+`voice.max_command_secs` + 20 s; a line that begins anyway drops that recording (a command is then
+"didn't catch that"), and "Still working on it." counts him as speaking while his words are
+transcribed. A stop word stops the turn. If the window still holds, `Coordinator::restart_foreground` replaces
+the turn: `CancelFlag::supersede` refuses, under the same lock the agent takes in `begin_step` before
+every step that acts or answers, once such a step was planned, so a step never runs twice; a replaced
+turn's model call ends at once (`session/ask.rs`) and it ends with `Finished` alone (no error, nothing
+in the history). The joined words run as a new turn, skipping the interceptor and routing, and open a
+window of their own (up to 3 carries). Noise leaves the turn and the window alone; if the turn acted
+meanwhile the words are a steering note for it; after it answered they are dropped (never a new
+command without the wake word). The joined turn's timing line says `carried on N ms`.
 
 With `voice.stream_replies` (default on) the answer starts before the model has finished writing it:
 ```text
@@ -276,8 +300,33 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   offer stays open ("say that again", then "yes", still retries). Session only: the rate goes to the shared `SpeechRate`, the
   gain scales playback (0.25 to 2.0), "shorter answers" goes into the user message of later requests
   (`note.rs`, `Parts::note`), never the system prompt.
-- `echo.rs`: one start-up line saying whether the OS cancels echo for the speaker in use
-  (`Voice::os_echo_cancel`); nothing depends on it yet.
+- `echo.rs` + `own.rs`: **our own voice in the microphone**. Every path assumes loud speakers and no
+  echo cancellation (Linux, Windows 10; the one start-up line says whether the OS cancels it,
+  `Voice::os_echo_cancel`, and nothing depends on it). `echo::OwnVoice` keeps each line's start, text
+  and real end and each cue's end; the end is the speaker's own signal (`cc_audio::Speaker::sounding`,
+  `audio/io/sounding.rs`: the device callback's playback timestamp plus the samples it was given,
+  latency capped at 1 s), not when the queue drained, and `Speaker::wait` waits for it.
+  `Voice::hears_itself` is true while a line or cue plays and for `echo::ECHO_TAIL` (400 ms: room
+  reverberation, capture buffering, the detector's decision) after its real end: no speech then
+  starts a follow-up or a carry-on (the carry-on's deafness runs one tail from the real end,
+  `Voice::own_sound_end`), and their pre-roll (`Ears::prefix_clean`) holds nothing from then. A pause
+  is never learnt when our sound played or rang when he went on: judged for that frame's capture
+  (`cc_audio::record_*_noting` estimate it from the backlog behind it) against `OwnVoice::heard_at`
+  (our recent sounds, start to end), not for when a backlog is read (`paced.rs`). A line whose text
+  says the wake word (`echo::names_wake` = `gate::says_phrase`: the word, or one letter off, never the
+  wake check's tolerance, so "completed" or "Janice" do not guard a reply; the greeting, the idle
+  reminder, a reply, a streamed sentence seen before it is synthesized) is **guarded** while it plays
+  and for the tail: a detection then is `gate::Decision::OwnWake`, never a barge-in (no tock, no
+  recording, nothing sent; logged at INFO without words), and the detector is reset as the guard
+  ends. A stop said over a guarded line still works: the moment plus 1.5 s more (`own::StopCheck`)
+  is checked by local whisper only, **while the loop goes on** gating every chunk (nothing is
+  dropped, so his own wake word during the check is still taken), and `echo::spoken_stop` (a stop just
+  after the name, unless the line says one just after it; or any stop when the line has no stop word)
+  stops it the Stop key's way; the Stop key always works. Lines that do not say the wake word keep the
+  barge-in: whether we were heard is noted at the detection, a doubtful one pauses our line while it
+  is checked (`cc_audio::Speaker::pause`; it goes on if it was a look-alike), and the command loses our
+  words before his name (`gate::after_wake`; with no sign of the name it is heard as nothing). Spoken
+  approvals listen only after the speaker's real end plus `approve::window::GUARD`.
 
 With `voice.narrate_steps` the narrator (`narrate/`, the one narration path) also announces each
 on-screen step before it runs (`narrate/steps.rs::step_line`: "Clicking Reply.", "Typing.", "Scrolling
@@ -294,7 +343,8 @@ and the step waits for the longer of the pause and the announcement's start, at 
 `profile = "eyes_free"` (`core/src/config/profile.rs`) is one switch for a listener: `config::parse`
 reads the file to a TOML table, lays it over the profile's table (tables merge, the file's values win,
 `confirm_each_step` in the file keeps the profile's `confirm` out) and only then deserializes. It never
-touches `silence_ms` or `long_pause_ms`; `turn_check = "if_key"` is resolved by the voice
+touches `silence_ms` or `long_pause_ms` (a longer fixed pause costs every command); it sets
+`carry_on_ms = 5000` and `adapt_pauses` instead, and `turn_check = "if_key"` is resolved by the voice
 (`TurnCheck::wanted`). `<app> config --show` prints the result (`config::describe`). An unknown name
 is a config error that lists the names; a `profile` key inside a table (written below a `[section]`)
 does nothing, as before, but becomes a `Config::warnings` entry that `config`, `doctor` and the log at

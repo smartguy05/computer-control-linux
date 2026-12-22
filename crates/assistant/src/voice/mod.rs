@@ -6,6 +6,8 @@
 pub mod adjust;
 mod approval;
 mod build;
+mod carry;
+pub mod carry_on;
 mod cue;
 mod ears;
 pub mod echo;
@@ -14,10 +16,14 @@ mod follow_up;
 pub mod gate;
 mod greet;
 mod hear;
+mod hold;
 pub mod idle;
 mod intent;
 mod listen;
 mod live;
+mod own;
+pub mod pace;
+mod paced;
 pub mod sound;
 mod speak;
 mod state;
@@ -128,6 +134,21 @@ pub struct Voice {
     clock: TurnClock,
     /// Opens the session's connections when he starts talking (`on_warm`).
     on_warm: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// The last command's carry-on window (`voice.carry_on_ms`, `carry.rs`).
+    carry: Mutex<carry_on::CarryOn>,
+    /// His learnt pace (`voice.adapt_pauses`, `pace.rs`); kept in memory,
+    /// stored only by the session.
+    pace: Mutex<pace::Pace>,
+    /// Where his pace is kept (`keep_pace`: the session's `pace.json`).
+    pace_store: OnceLock<Arc<cc_core::store_file::StoreFile<pace::Pace>>>,
+    /// When our own voice and cues play, and whether the line playing names
+    /// the wake word (`echo.rs`, `own.rs`).
+    own: Mutex<echo::OwnVoice>,
+    /// While he is heard, how long each recording lets our lines wait
+    /// (`hold.rs`).
+    hearing: Mutex<Vec<std::time::Duration>>,
+    /// Lines begun so far: a recording a line begins in is not taken.
+    lines: AtomicU64,
 }
 
 impl Voice {
@@ -151,6 +172,7 @@ impl Voice {
             .and_then(|p| cc_audio::wake::enroll::phrase(&p));
         let stt = Arc::new(stt::engines(cfg, secrets.as_ref(), wake_phrase.clone()));
         let rate = SpeechRate::new(cfg.voice.speech_rate);
+        let own = Mutex::new(echo::OwnVoice::new(wake_phrase.as_deref()));
         Arc::new(Self {
             cfg: cfg.clone(),
             ui,
@@ -186,6 +208,14 @@ impl Voice {
             note: OnceLock::new(),
             clock: TurnClock::new(),
             on_warm: OnceLock::new(),
+            carry: Mutex::new(carry_on::CarryOn::new(std::time::Duration::from_millis(
+                cfg.voice.carry_on_ms.into(),
+            ))),
+            pace: Mutex::new(pace::Pace::default()),
+            pace_store: OnceLock::new(),
+            own,
+            hearing: Mutex::new(Vec::new()),
+            lines: AtomicU64::new(0),
         })
     }
 
@@ -332,6 +362,8 @@ impl Voice {
         }
         *task = Task::Idle;
         *self.follow_up_until.lock().unwrap() = None;
+        // Stopped: what he says next is a new command, never joined to it.
+        self.carry.lock().unwrap().close(carry_on::Closed::Over);
         // A stopped turn may still wait for its model reply: never "Still
         // working on it." after the stopped tone.
         if let Some(timer) = self.working.lock().unwrap().take() {

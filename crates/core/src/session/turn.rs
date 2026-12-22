@@ -192,6 +192,12 @@ impl Agent {
                     text: answer.clone(),
                 });
             }
+            // Replaced by a carried-on request (`Coordinator::restart_foreground`):
+            // he did not stop it, so no "Couldn't finish" in the history the
+            // joined request reads and no error for the panel or the turn log.
+            Err(CoreError::Cancelled) if cancel.is_superseded() => {
+                tracing::info!("turn replaced by the carried-on request");
+            }
             Err(e) => {
                 // A follow-up ("no, the other site") needs to know what went wrong.
                 self.history
@@ -337,7 +343,7 @@ impl Agent {
                     parse_failures += 1;
                     // The error quotes the reply, whose text to type is often
                     // his words: only its kind at WARN, the rest at DEBUG.
-                    tracing::warn!("model reply rejected ({})", rejected_kind(&e));
+                    tracing::warn!("model reply rejected ({})", recovery::rejected_kind(&e));
                     tracing::debug!("model reply rejected: {e}");
                     turn.record(
                         Action::done("(invalid reply)"),
@@ -351,6 +357,13 @@ impl Agent {
             let (action, refused) = input::screen(action, &turn.steps);
             // The step's wording can carry his words: never at INFO.
             tracing::debug!("step: {}", action.summary());
+            // From here the step may act or answer: a carry-on can no longer
+            // replace the turn, and one that just did never sees it start.
+            let kind = action.action;
+            if kind != ActionKind::Look && !turn.cancel.begin_step(kind.is_terminal()) {
+                abandon(turn);
+                return Err(CoreError::Cancelled);
+            }
             let unseen = self.unseen_now(turn, &action).await;
             let previous = turn.steps.last().map(|s| &s.action);
             let plan = self.plan(&action, previous, refused.is_some() || unseen);
@@ -398,14 +411,5 @@ impl Agent {
                 Ok(None)
             }
         }
-    }
-}
-
-/// What kind of reply was rejected, in fixed words (never the reply's text).
-fn rejected_kind(e: &CoreError) -> &'static str {
-    match e {
-        CoreError::Parse(_) => "it does not parse",
-        CoreError::InvalidAction(_) => "an invalid action",
-        _ => "an unusable reply",
     }
 }

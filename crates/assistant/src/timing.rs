@@ -64,7 +64,9 @@ struct Spoken {
     stt: Option<(&'static str, Duration)>,
     more_listening: Option<Duration>,
     turn_check: Option<Duration>,
+    extra_wait: Option<Duration>,
     follow_up_check: Option<Duration>,
+    carried_on: Option<Duration>,
     submitted: Option<Instant>,
 }
 
@@ -76,6 +78,8 @@ struct Running {
     steps: usize,
     parts: StepTimes,
     ended: Option<Instant>,
+    /// Our lines waited for him (`held`).
+    held: Option<Duration>,
 }
 
 fn add(to: &mut Option<Duration>, took: Duration) {
@@ -159,6 +163,20 @@ impl TurnClock {
         self.with(|i| add(&mut i.pending.turn_check, took));
     }
 
+    /// The turn check's graded wait listened `took` (summed over a command),
+    /// whether or not he went on.
+    pub fn waited(&self, took: Duration) {
+        self.with(|i| add(&mut i.pending.extra_wait, took));
+    }
+
+    /// He went on talking after his command was sent: the turn started for it
+    /// ran `took` before it was stopped, and the joined words are this
+    /// command. Kept with the pending stamps (a later `wake_heard` or
+    /// `dropped` clears it, as the others).
+    pub fn carried_on(&self, took: Duration) {
+        self.with(|i| i.pending.carried_on = Some(took));
+    }
+
     /// The follow-up's "meant for me?" check took `took`.
     pub fn follow_up_checked(&self, took: Duration) {
         self.with(|i| add(&mut i.pending.follow_up_check, took));
@@ -203,6 +221,7 @@ impl TurnClock {
                 steps,
                 parts,
                 ended: None,
+                held: None,
             });
         });
     }
@@ -220,6 +239,12 @@ impl TurnClock {
         self.heard(|r| {
             r.first_audio.get_or_insert(at);
         });
+    }
+
+    /// One of this turn's lines waited `took` to start while he carried on
+    /// (summed).
+    pub fn held(&self, took: Duration) {
+        self.heard(|r| add(&mut r.held, took));
     }
 
     /// One step of the turn is over.
@@ -295,11 +320,14 @@ impl Inner {
             stt: s.stt,
             more_listening: s.more_listening,
             turn_check: s.turn_check,
+            extra_wait: s.extra_wait,
             follow_up_check: s.follow_up_check,
+            carried_on: s.carried_on,
             speech_end_to_transcript: between(s.speech_ended, s.submitted),
             queued: between(s.submitted, Some(r.started)),
             first_token: between(Some(from), r.first_token),
             first_audio: between(Some(from), r.first_audio),
+            held: r.held,
             speech_end_to_first_audio: between(s.speech_ended, r.first_audio),
             steps: r.steps,
             parts: r.parts,

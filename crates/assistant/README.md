@@ -55,7 +55,7 @@ background task in the terminal (`<app> ask --background`).
 - `voice/`: the hands-free loop (`listen`; `ears`, its per-chunk gate, which yields while an approval
   listens), spoken approvals' audio
   (`approval`), follow-ups (`follow_up`, `intent`), replies (`speak`,
-  `stream`), cues, the startup hello (`greet`), pure decisions (`gate`), the turn check (`hear`, `turn`)
+  `stream`), cues, the startup hello (`greet`), pure decisions (`gate`), the turn check and its graded wait (`hear`, `turn`), carrying on after a cut-off (`carry_on`, `carry`), his learnt pace (`pace`, `paced`)
   and live sessions (`live`). The reply voices in order (`engines::plan`, ending in the system voice).
   State tones through `Voice::chime` (`state`), told with every spoken line to `Parts::sounds`
   (`sound`: `Sounds`, `RecordingSounds` for tests). "Still working on it." (`still`, `working`), the

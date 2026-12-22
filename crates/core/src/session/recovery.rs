@@ -84,6 +84,15 @@ pub(super) fn failure_summary(error: &CoreError, steps: &[StepRecord]) -> String
     out
 }
 
+/// What kind of reply was rejected, in fixed words (never the reply's text).
+pub(super) fn rejected_kind(e: &CoreError) -> &'static str {
+    match e {
+        CoreError::Parse(_) => "it does not parse",
+        CoreError::InvalidAction(_) => "an invalid action",
+        _ => "an unusable reply",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -132,6 +132,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_end_of_the_question_still_sounding_is_never_an_answer() {
+        // The speaker still plays the question's last words ("…yes, buy
+        // it") after its queue drained: `speaking()` is the speaker's own
+        // signal, so they are dropped, and what runs on into the window
+        // began before it: never a yes.
+        let start = Instant::now();
+        let mut rx = microphone(start, &[(700, 1300)]);
+        let tone = tokio::time::sleep_until(start + Duration::from_millis(TONE_MS));
+        let still = start + Duration::from_millis(1200);
+        let h = listen_on(
+            &mut rx,
+            tone,
+            vad(),
+            Duration::from_secs(3),
+            || Instant::now() < still,
+            |_| async { Ok::<_, String>("yes, buy it".to_string()) },
+        )
+        .await;
+        assert_eq!(h, Heard::Nothing);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn an_answer_in_the_open_window_is_heard() {
         let (h, clip) = heard(&[(1400, 1800)]).await;
         assert_eq!(h, Heard::Said("yes".into()));
