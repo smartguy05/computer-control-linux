@@ -46,10 +46,10 @@ async fn other_tasks_keep_running_meanwhile() {
     let took = started.elapsed();
     let during = ticks.load(Ordering::SeqCst) - before;
     ticker.abort();
-    // Ticks every 2 ms while it ran (allowing for a slow, busy machine).
-    let expected = (took.as_millis() / 2) as usize / 4;
+    // Work done inline would allow no tick at all. A few are proof enough: how
+    // many depends on the system's timer (about 15 ms on Windows, not 2 ms).
     assert!(
-        during >= expected.max(3),
+        during >= 3,
         "{during} ticks in {took:?}: the encode held up the runtime"
     );
 }
