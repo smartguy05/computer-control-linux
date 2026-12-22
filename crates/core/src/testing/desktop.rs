@@ -37,6 +37,9 @@ pub struct MockDesktop {
     shots: Mutex<Vec<Vec<String>>>,
     /// The screen cannot be seen: see [`MockDesktop::with_blocked`].
     blocked: Mutex<Option<ScreenBlock>>,
+    /// The block is not told by [`Desktop::screen_block`]: see
+    /// [`MockDesktop::with_unreported_block`].
+    unreported: bool,
     /// Captures fail with `CoreError::Desktop(this)`: see
     /// [`MockDesktop::with_capture_error`].
     capture_error: Option<String>,
@@ -73,6 +76,15 @@ impl MockDesktop {
         Self {
             blocked: Mutex::new(Some(reason)),
             ..Self::default()
+        }
+    }
+    /// As [`with_blocked`](Self::with_blocked), but [`Desktop::screen_block`]
+    /// does not tell it (a desktop that only refuses, as ccwin before it
+    /// re-pins).
+    pub fn with_unreported_block(reason: ScreenBlock) -> Self {
+        Self {
+            unreported: true,
+            ..Self::with_blocked(reason)
         }
     }
     /// Block the screen for `reason`, or unblock it with `None`.

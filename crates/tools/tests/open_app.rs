@@ -183,3 +183,28 @@ async fn a_failed_open_is_an_error() {
     });
     assert!(open(&l).run(json!({"target": "/tmp"})).await.is_err());
 }
+
+#[test]
+fn on_the_users_desktop_they_need_the_screen_and_on_the_back_desk_not() {
+    // While the screen cannot be seen (the PC is locked) the agent does not
+    // run a tool that needs it: nothing is launched behind the lock.
+    let l = launcher(Some(&[]), true);
+    assert!(open_app(&l).needs_screen());
+    let open = Open {
+        launcher: l.clone(),
+        target: Target::Main,
+    };
+    assert!(open.needs_screen());
+    let back: Arc<dyn cc_core::traits::BackDesk> =
+        Arc::new(cc_core::testing::MockBackDesk::default());
+    let open_back = Open {
+        launcher: l.clone(),
+        target: Target::Back(back.clone()),
+    };
+    assert!(!open_back.needs_screen());
+    let app_back = OpenApp {
+        target: Target::Back(back),
+        ..open_app(&l)
+    };
+    assert!(!app_back.needs_screen());
+}

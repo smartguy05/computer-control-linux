@@ -215,3 +215,32 @@ fn background_tasks_announce_the_start_and_failures_only() {
     assert!(n.line(&stopped).is_none());
     assert!(n.line(&start(0)).is_none());
 }
+
+fn refused(mut e: AgentEvent) -> AgentEvent {
+    if let AgentEvent::Planned { plan, .. } = &mut e {
+        *plan = cc_core::StepPlan::Refused;
+    }
+    e
+}
+
+#[test]
+fn a_refused_step_is_never_announced() {
+    // The screen cannot be seen (or a secret would be typed): the step will not
+    // run, so "Opening your email." must not be said as if it did.
+    let mut n = Narrator::with_steps();
+    n.line(&start(0));
+    let click = refused(step(ActionKind::Click, Some("Opening your email.")));
+    assert!(n.line(&click).is_none());
+    let open = refused(with_say(
+        tool(0, "open_app", json!({"name": "Mail"})),
+        "Opening Mail.",
+    ));
+    assert!(n.line(&open).is_none());
+    let search = refused(tool(0, "web_search", json!({"query": "a"})));
+    assert!(n.line(&search).is_none());
+    // Nothing ran: an empty answer still asks to say it another way.
+    assert!(n.line(&reply("")).unwrap().contains("say it another way"));
+    // A step that runs after them still has its say.
+    let next = step(ActionKind::Click, Some("I'll open it."));
+    assert_eq!(n.line(&next).as_deref(), Some("I'll open it."));
+}

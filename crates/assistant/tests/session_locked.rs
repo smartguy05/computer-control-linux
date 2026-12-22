@@ -88,6 +88,26 @@ async fn a_request_that_needs_the_screen_says_to_unlock() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_refused_step_is_not_announced_as_if_it_ran() {
+    const OPENING: &str =
+        r#"{"action":"click","x":0.5,"y":0.5,"say":"Opening your email.","message":"Open mail"}"#;
+    let sounds = Arc::new(RecordingSounds::default());
+    let s = locked(vec![OPENING; 6], &sounds);
+    turn(&s, "open my email").await;
+    eventually("the lock's line", || {
+        sounds.lines().iter().any(|l| l == LOCKED_LINE)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let lines = sounds.lines();
+    assert!(
+        !lines.iter().any(|l| l == "Opening your email."),
+        "{lines:?}"
+    );
+    s.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn locked_turns_never_offer_a_problem_report() {
     let hearing = Arc::new(ScriptedHearing::answers(["yes"]));
     let tracker = Arc::new(MockTracker::new());

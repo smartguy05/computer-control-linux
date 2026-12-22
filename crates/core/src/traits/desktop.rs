@@ -81,6 +81,14 @@ pub trait Desktop: Send + Sync {
     async fn warm_up(&self) -> Result<()> {
         Ok(())
     }
+    /// Why the screen cannot be seen or used right now, when the desktop knows
+    /// it cheaply and for certain (the computer is locked, a permission prompt
+    /// is up); `None` otherwise, and by default. The agent asks before a step
+    /// that needs the screen, so no approval is asked for a step that cannot
+    /// run. Captures and input still refuse with `CoreError::ScreenUnavailable`.
+    async fn screen_block(&self) -> Option<crate::ScreenBlock> {
+        None
+    }
     /// Move the pointer.
     async fn move_pointer(&self, to: Point) -> Result<()>;
     /// Click (after moving to `at`).
