@@ -91,3 +91,32 @@
 - `tts::system_voice()` is the platform's last voice (espeak-ng here). The app still builds its own chain.
 - State sounds `tones::{heard, working, waiting, failed}` and `stopped` exist but are not played yet.
 - 2026-12-21 (C7): tones go through `Voice::chime(Tone)` (`voice/state.rs`), lines and tones are told to `Parts::sounds`; spoken adjustments, "still working", step announcements: see `../eyes-free/notes.md`.
+
+## Speech to text in the cloud (`voice.stt = "openai"`, 2026-12-22)
+- Asked for so the eyes-free PC (modest Windows box) does no heavy work. `voice/stt.rs`: `plan` =
+  [OpenAi, Whisper] only with stt = openai AND an OpenAI key, else [Whisper] (a key alone sends nothing).
+  `Fallback` tries in order; an error falls through silently (logged), `Ok("")` is an answer (gate.rs
+  calls it noise); all failing returns the FIRST error (the chosen engine's honest reason).
+- `Voice::new` uses `stt::engines(cfg, secrets, wake_phrase)` for `self.stt`, so commands (`hear.rs`),
+  follow-ups and spoken approvals (`approval.rs`) all go through the chain. The cloud gets whisper's
+  language (`WhisperCli::new(..).language`: "en" for `.en` models, else none) and the wake phrase as
+  `keywords[]` (gpt-transcribe) or `prompt` (older models).
+- `stt::wake_verifier` is local whisper only: audio from a bare wake-word detection never leaves the
+  machine. Missing whisper there = the existing fail-open.
+- Follow-up window audio (no wake word, right after an exchange) does go to the cloud under stt = openai,
+  before the "was that for me?" check. Accepted as "the user has started talking to the assistant";
+  flagged to the owner and stated in README, EYES_FREE.md and PRIVACY.md (review fix). So does the
+  recording after a wake detection the local check accepts or skips (confident score, wake_verify off,
+  no whisper: fail-open).
+- Latency on a dead network (review fix): `Fallback` rests a failed engine for `stt::REST` (45 s): it
+  is tried after the others, never dropped (no whisper = the cloud is still the one chance), and an
+  answer ends the rest; among resting engines the chain's order holds, and the error said is the
+  lowest-index one's. The client's timeout is `transcribe::timeout_for(clip length)` = 5 s + half the
+  clip, capped at `TRANSCRIPTION_TIMEOUT` (15 s); `with_timeout` fixes it (tests). So a silent packet
+  drop costs one ~6 s wait per 45 s, not 15 s on every clip and every `hear()` round.
+- Client: `providers/src/openai/transcribe.rs` (`Transcriptions`), multipart built by hand (no reqwest
+  `multipart` feature, so Cargo.lock is unchanged), WAV in memory (a plain copy, ~1 MB per 30 s: no
+  blocking work worth a thread), the shared `http::client()` with a per-request timeout (`timeout_for`) and an outer
+  `tokio::time::timeout`; one try, no retry (whisper is the retry). The key is masked out of every error.
+- Doctor: `stt::health(stt, whisper_ready, has_key)`; cclinux prints it via `app/src/doctor/stt.rs`
+  (a `!` note for Warn, not counted as a problem).

@@ -24,3 +24,4 @@
   `core/action/stream.rs` + `session/ask.rs`). See notes.
 - 2026-12-18: Spoken commands are no longer capped at 30 s: `voice.max_command_secs` (120) is the safety stop; trailing silence ends a command.
 - 2026-12-18: Turn check (`voice.turn_check`, Decisions API): a pause that sounds unfinished keeps listening `thinking_pause_ms` longer.
+- 2026-12-22: Cloud speech to text (`voice.stt = "openai"`, `voice.stt_model`; eyes-free profile sets it): OpenAI transcription first, local whisper per clip on any failure; wake word check stays local; doctor notes instead of failing when one of the two is missing.

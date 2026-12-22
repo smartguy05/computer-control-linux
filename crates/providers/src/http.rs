@@ -95,7 +95,7 @@ async fn send(url: &str, headers: &[(&str, String)], body: &Value) -> Result<req
 }
 
 /// Pull `error.message` out of a provider error body, else a short snippet.
-fn error_message(body: &str) -> String {
+pub(crate) fn error_message(body: &str) -> String {
     serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
@@ -103,7 +103,7 @@ fn error_message(body: &str) -> String {
 }
 
 /// Never echo query-string keys (Gemini accepts `?key=`) into logs or errors.
-fn redact(text: &str) -> String {
+pub(crate) fn redact(text: &str) -> String {
     match text.find("key=") {
         Some(i) => {
             let end = text[i..]

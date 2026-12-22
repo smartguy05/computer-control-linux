@@ -167,8 +167,15 @@ their helper, and only on a clear yes files an issue in the helper's **private**
 "Report a problem" or "tell Anthony it's broken" asks at any time. Setup: [docs/REPORTS.md](docs/REPORTS.md).
 
 ### Privacy and cost
-The wake word and speech-to-text run locally, so nothing is sent until you say your phrase. Only the
-transcribed request goes to the model. Each generated picture is a paid request to OpenAI or Gemini
+The wake word and speech-to-text run locally, so nothing is sent until you say your phrase.
+With `voice.stt = "openai"` (the eyes-free profile sets it) what is recorded after the wake word or
+Talk is sent to OpenAI to be transcribed, which keeps the CPU free; local whisper is the fallback when
+that fails. That includes speech in the follow-up window after a reply (`voice.follow_up_ms`): it is
+sent before the assistant decides whether it was meant for it, so side talk in the room just after an
+answer is uploaded too. A wake-word detection the local double check accepts (or does not run: a very
+confident score, `wake_verify = false`, or no whisper installed) starts such a recording, so after a
+false detection what the room says next is uploaded as well. The wake word and its double check
+always stay local. Only the transcribed request goes to the model. Each generated picture is a paid request to OpenAI or Gemini
 (`[image] provider = "off"` removes the tool). `voice.tts = "openai"` sends reply text to OpenAI for a natural
 voice, at a small cost per reply. `piper` is the free, offline alternative. With hands-free on, the
 startup hello and the follow-up check ("was that said to me?") are two more short model calls. The

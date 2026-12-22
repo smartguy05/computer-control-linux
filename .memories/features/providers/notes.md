@@ -19,3 +19,18 @@
   (official API only; compatible servers may reject it), Gemini `:streamGenerateContent?alt=sse`. `http::send` retries
   429/5xx/connect once, but only before the reply starts. Event shapes came from memory of the docs, **not checked
   against the live APIs** yet. The demo model streams 6 characters at a time.
+
+## OpenAI transcription API (voice.stt = "openai"; checked in OpenAI's docs 2026-12-22)
+- `POST {base}/audio/transcriptions`, `multipart/form-data`, `Authorization: Bearer <key>`.
+  Fields: `file` (with a filename and extension; flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm;
+  up to 25 MB), `model`, `response_format` (`json`, the only one `gpt-transcribe` takes), optional
+  `temperature`. Reply: `{"text": "...", "usage": {...}}`.
+- Models: `gpt-transcribe` is the recommended one (our default). `whisper-1`, `gpt-4o-transcribe`,
+  `gpt-4o-mini-transcribe`, `gpt-4o-transcribe-diarize` are legacy; whisper-1 and the diarize model
+  shut down on 2027-02-26.
+- `gpt-transcribe` takes `languages[]` (array, ISO 639-1; replaces singular `language`, never send
+  both) and `keywords[]` (literal terms expected: the wake word) plus `prompt` (free context). The
+  older models take `language` and `prompt`. Live audio would be Realtime `gpt-live-transcribe`
+  (not used).
+- Sources: developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create
+  and developers.openai.com/api/docs/guides/speech-to-text.

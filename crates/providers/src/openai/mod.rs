@@ -6,11 +6,13 @@ mod request;
 mod response;
 mod search;
 mod stream;
+pub mod transcribe;
 
 pub use decisions::Decisions;
 pub use request::{apply_tuning, build_body};
 pub use response::extract_text;
 pub use search::WebSearch;
+pub use transcribe::{DEFAULT_TRANSCRIPTION_MODEL, Transcriptions};
 
 use crate::{catalog, http};
 use async_trait::async_trait;

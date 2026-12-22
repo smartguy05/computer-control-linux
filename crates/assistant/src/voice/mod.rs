@@ -22,6 +22,7 @@ mod speak;
 mod state;
 pub mod still;
 mod stream;
+pub mod stt;
 mod tune;
 mod turn;
 mod working;
@@ -38,7 +39,6 @@ use crate::secrets::Secrets;
 use crate::{UiEvent, VoiceState};
 use cc_audio::MicHub;
 use cc_audio::Speaker;
-use cc_audio::stt::WhisperCli;
 use cc_audio::tts::{Fallback, Piper};
 use cc_core::AgentEvent;
 use cc_core::config::{Config, ProviderKind, TtsEngine, VoiceMode, expand_home};
@@ -65,7 +65,8 @@ pub struct Voice {
     ui: async_channel::Sender<UiEvent>,
     speaker: Option<Speaker>,
     stt: Arc<dyn SpeechToText>,
-    /// Unprompted whisper used to double-check wake word detections.
+    /// Unprompted local whisper used to double-check wake word detections
+    /// (never the cloud: `stt::wake_verifier`).
     verifier: Option<Arc<dyn SpeechToText>>,
     tts: Arc<dyn TextToSpeech>,
     /// Decides whether a pause means the user is done (`voice.turn_check`).
@@ -194,32 +195,22 @@ impl Voice {
         let speaker = Speaker::open_on(&cfg.voice.output_device)
             .map_err(|e| tracing::warn!("no audio output: {e}"))
             .ok();
-        // Hint whisper with the wake word so "Juniper" is not heard as "tuniper".
+        // Hint speech to text with the wake word so "Juniper" is not heard as
+        // "tuniper"; the cloud first under `voice.stt = "openai"` (`stt.rs`).
         let wake_phrase = cfg
             .voice
             .wake
             .then(cc_audio::wake::enroll::default_path)
             .flatten()
             .and_then(|p| cc_audio::wake::enroll::phrase(&p));
-        let stt = Arc::new(
-            WhisperCli::new(
-                cfg.voice.whisper_bin.clone(),
-                expand_home(&cfg.voice.whisper_model),
-            )
-            .with_prompt(wake_phrase.clone()),
-        );
+        let stt = Arc::new(stt::engines(cfg, secrets.as_ref(), wake_phrase.clone()));
         let rate = SpeechRate::new(cfg.voice.speech_rate);
         Arc::new(Self {
             cfg: cfg.clone(),
             ui,
             speaker,
             stt,
-            verifier: (cfg.voice.wake && cfg.voice.wake_verify).then(|| {
-                Arc::new(WhisperCli::new(
-                    cfg.voice.whisper_bin.clone(),
-                    expand_home(&cfg.voice.whisper_model),
-                )) as Arc<dyn SpeechToText>
-            }),
+            verifier: stt::wake_verifier(cfg).map(|v| Arc::new(v) as Arc<dyn SpeechToText>),
             tts: Arc::new(Fallback(tts_engines(cfg, secrets.as_ref(), &rate))),
             judge: turn_judge(cfg, secrets.as_ref()),
             task: Mutex::new(Task::Idle),

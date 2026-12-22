@@ -17,7 +17,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | hotkey does nothing | look for `global shortcut ready` or `portals:` in `journalctl --user -b \| grep cclinux`; accept the GNOME shortcut dialog. "An app id is required" means the app id registration failed (is `dev.cclinux.Assistant.desktop` installed?). Otherwise bind `cclinux talk` as a custom shortcut |
 | `toggle`: "is cclinux running?" | start `cclinux run` (or install with `--autostart`) |
 | no mic or speaker | `pactl list short sources` / `sinks`; check the default device in Settings → Sound |
-| STT empty | check `whisper_bin` and `whisper_model` paths (`scripts/download-models.sh`) |
+| STT empty | check `whisper_bin` and `whisper_model` paths (`scripts/download-models.sh`); with `voice.stt = "openai"`, `cclinux key set openai` and the network (whisper is the fallback) |
 | no speech | check `piper_bin` and `piper_voice`; espeak-ng is used as a fallback |
 | pill disappears after a reply | the installed overlay is older than the app (no `followup` state): `scripts/install-extension.sh`, then log out and in |
 | it answers things you said to yourself | the follow-up check let it through; lower `voice.follow_up_ms`. `CCLINUX_LOG=info` shows `follow-up not for me` for dropped speech |
