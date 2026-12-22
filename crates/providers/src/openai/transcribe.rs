@@ -7,9 +7,10 @@
 //! older models (`whisper-1`, `gpt-4o-*-transcribe`) take `language` and
 //! `prompt` instead (OpenAI's API reference, checked 2026-12-22).
 //!
-//! One try per clip, within `timeout`: on any failure the assistant falls back
-//! to local whisper for that clip, which is quicker than a second try. The key
-//! never reaches a log, an error or `Debug`.
+//! One try per clip, within [`timeout_for`] the clip's length (a short command
+//! waits a few seconds, never the whole [`TRANSCRIPTION_TIMEOUT`]): on any
+//! failure the assistant falls back to local whisper for that clip, which is
+//! quicker than a second try. The key never reaches a log, an error or `Debug`.
 
 use super::DEFAULT_BASE;
 use crate::http;
@@ -21,8 +22,24 @@ use std::time::Duration;
 /// The model used when `voice.stt_model` is empty.
 pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "gpt-transcribe";
 
-/// How long one clip may take, end to end, before the local fallback is used.
+/// The longest one clip may take, end to end, before the local fallback is used.
 pub const TRANSCRIPTION_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// What every clip gets before its length counts: the round trip and the reply.
+const TIMEOUT_BASE: Duration = Duration::from_secs(5);
+
+/// How long a clip of `length` may take: [`TIMEOUT_BASE`] plus half its length
+/// (the upload and the hearing grow with it), at most [`TRANSCRIPTION_TIMEOUT`].
+/// A two second command waits 6 s.
+pub fn timeout_for(length: Duration) -> Duration {
+    (TIMEOUT_BASE + length / 2).min(TRANSCRIPTION_TIMEOUT)
+}
+
+/// `clip`'s length.
+fn length(clip: &AudioClip) -> Duration {
+    let rate = u64::from(clip.sample_rate.max(1));
+    Duration::from_millis(clip.samples.len() as u64 * 1000 / rate)
+}
 
 /// A transcription client.
 pub struct Transcriptions {
@@ -31,7 +48,8 @@ pub struct Transcriptions {
     base: String,
     language: String,
     hint: Option<String>,
-    timeout: Duration,
+    /// A fixed timeout (tests); `None` = [`timeout_for`] each clip.
+    timeout: Option<Duration>,
 }
 
 impl Transcriptions {
@@ -53,7 +71,7 @@ impl Transcriptions {
             base,
             language: String::new(),
             hint: None,
-            timeout: TRANSCRIPTION_TIMEOUT,
+            timeout: None,
         }
     }
 
@@ -70,9 +88,9 @@ impl Transcriptions {
         self
     }
 
-    /// Replace [`TRANSCRIPTION_TIMEOUT`] (tests).
+    /// One timeout for every clip in place of [`timeout_for`] (tests).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
+        self.timeout = Some(timeout);
         self
     }
 
@@ -96,12 +114,16 @@ impl Transcriptions {
     }
 
     /// One try, no retry: the caller's fallback is local whisper.
-    async fn send(&self, clip: &AudioClip) -> Result<String> {
+    fn timeout(&self, clip: &AudioClip) -> Duration {
+        self.timeout.unwrap_or_else(|| timeout_for(length(clip)))
+    }
+
+    async fn send(&self, clip: &AudioClip, timeout: Duration) -> Result<String> {
         let fields = form_fields(&self.model, &self.language, self.hint.as_deref());
         let form = Multipart::new(&fields, &wav_bytes(clip));
         let resp = http::client()
             .post(self.url())
-            .timeout(self.timeout)
+            .timeout(timeout)
             .header("authorization", format!("Bearer {}", self.key))
             .header("content-type", form.content_type())
             .body(form.body)
@@ -248,7 +270,8 @@ impl SpeechToText for Transcriptions {
         if clip.samples.is_empty() {
             return Ok(String::new());
         }
-        match tokio::time::timeout(self.timeout, self.send(clip)).await {
+        let timeout = self.timeout(clip);
+        match tokio::time::timeout(timeout, self.send(clip, timeout)).await {
             Ok(result) => result,
             Err(_) => Err(CoreError::Audio(
                 "could not reach OpenAI speech to text: timed out".into(),

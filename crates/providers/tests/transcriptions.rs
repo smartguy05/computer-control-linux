@@ -2,7 +2,9 @@
 //! local mock server only: these tests never reach OpenAI.
 
 use cc_core::traits::{AudioClip, SpeechToText};
-use cc_providers::openai::transcribe::{TRANSCRIPTION_TIMEOUT, form_fields, wav_bytes};
+use cc_providers::openai::transcribe::{
+    TRANSCRIPTION_TIMEOUT, form_fields, timeout_for, wav_bytes,
+};
 use cc_providers::openai::{DEFAULT_TRANSCRIPTION_MODEL, Transcriptions};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -107,6 +109,20 @@ async fn the_default_model_is_the_current_one() {
         TRANSCRIPTION_TIMEOUT <= Duration::from_secs(20),
         "a short clip must not hang a turn: {TRANSCRIPTION_TIMEOUT:?}"
     );
+}
+
+#[test]
+fn a_short_clip_waits_less_than_a_long_one() {
+    // A two second command must not wait the whole cap before whisper is tried.
+    let short = timeout_for(Duration::from_secs(2));
+    assert!(short <= Duration::from_secs(8), "{short:?}");
+    assert!(
+        short >= Duration::from_secs(4),
+        "room for an upload: {short:?}"
+    );
+    let long = timeout_for(Duration::from_secs(20));
+    assert!(long > short, "{long:?}");
+    assert_eq!(timeout_for(Duration::from_secs(600)), TRANSCRIPTION_TIMEOUT);
 }
 
 #[test]
@@ -219,11 +235,9 @@ async fn a_slow_server_times_out_quickly() {
 
 #[tokio::test]
 async fn offline_is_an_error_not_a_hang() {
-    // Nothing listens on this port once the server is gone.
-    let uri = {
-        let server = MockServer::start().await;
-        server.uri()
-    };
+    // Port 1 is privileged and unused. (Not a dropped mock server's address:
+    // wiremock pools its servers, so a parallel test may be served there.)
+    let uri = "http://127.0.0.1:1".to_string();
     let stt = Transcriptions::new(KEY.into(), "", Some(uri)).with_timeout(Duration::from_secs(2));
     let started = Instant::now();
     let err = stt.transcribe(&clip()).await.unwrap_err();
