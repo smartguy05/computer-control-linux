@@ -97,6 +97,20 @@ pub fn prepare_image(
     })
 }
 
+/// [`prepare_image`] on the runtime's blocking pool (`spawn_blocking`), so the
+/// resize and the JPEG encode (tens to hundreds of milliseconds on an old CPU)
+/// never hold up a runtime worker that the microphone and the voice need. The
+/// result is the same.
+pub async fn prepare_image_async(
+    img: image::DynamicImage,
+    crop: Option<(u32, u32, u32, u32)>,
+    max_side: u32,
+    quality: u8,
+) -> Result<Screenshot> {
+    let _ = (img, crop, max_side, quality);
+    todo!("prepare_image_async")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

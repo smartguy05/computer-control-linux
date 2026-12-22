@@ -7,6 +7,7 @@
 //! (`sys.rs`, with `#![allow(unsafe_code)]` and a SAFETY comment on every block).
 #![cfg_attr(not(windows), allow(dead_code))]
 
+pub(crate) mod duck;
 pub(crate) mod echo;
 pub(crate) mod format;
 pub(crate) mod pump;

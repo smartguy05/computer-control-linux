@@ -18,6 +18,14 @@ add to it, or comment on it.";
 /// Give up on a reply that produces no audio for this long.
 const STALL: Duration = Duration::from_secs(15);
 
+/// Longest the socket's connect (TCP, TLS, WebSocket handshake) may take.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Longest a reply may take to its first audio: a socket that went dead while
+/// idle (half-open) fails over to the next voice this soon, not after [`STALL`],
+/// which still holds between chunks.
+pub const FIRST_AUDIO_TIMEOUT: Duration = Duration::from_secs(2);
+
 type Conn = (WsSession, mpsc::Receiver<RealtimeEvent>);
 
 pub struct RealtimeTts {
@@ -71,6 +79,13 @@ impl RealtimeTts {
     pub fn with_url(mut self, url: &str) -> Self {
         self.url = url.to_string();
         self
+    }
+
+    /// Open the socket and set up the session now, if none is open (nothing to
+    /// read is sent): how long that took, or `None` when one was already open.
+    /// Logged as `voice timing: voice connect N ms`.
+    pub async fn warm_timed(&self) -> Result<Option<Duration>> {
+        todo!("RealtimeTts::warm_timed")
     }
 
     async fn connect(&self) -> Result<Conn> {
@@ -127,6 +142,10 @@ impl RealtimeTts {
 
 #[async_trait]
 impl TextToSpeech for RealtimeTts {
+    async fn warm(&self) -> Result<()> {
+        self.warm_timed().await.map(|_| ())
+    }
+
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
         let (tx, mut rx) = mpsc::unbounded_channel();
         self.stream(text, tx).await?;
@@ -195,6 +214,10 @@ impl RealtimeTts {
         Err(CoreError::Audio("voice connection closed".into()))
     }
 }
+
+#[cfg(test)]
+#[path = "tts_warm_tests.rs"]
+mod warm_tests;
 
 #[cfg(test)]
 mod tests {

@@ -160,6 +160,30 @@ mod tests {
         }
     }
 
+    /// Counts how often it was warmed.
+    #[derive(Default)]
+    struct Warmable(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    #[async_trait]
+    impl TextToSpeech for Warmable {
+        async fn synthesize(&self, _: &str) -> Result<AudioClip> {
+            Ok(AudioClip::default())
+        }
+        async fn warm(&self) -> Result<()> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn warming_the_chain_warms_its_first_engine_only() {
+        let (first, second) = (Warmable::default(), Warmable::default());
+        let (a, b) = (first.0.clone(), second.0.clone());
+        let tts = Fallback(vec![Box::new(first), Box::new(second)]);
+        tts.warm().await.unwrap();
+        assert_eq!(a.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(b.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
     #[tokio::test]
     async fn stream_falls_back_to_next_engine() {
         let tts = Fallback(vec![Box::new(Failing), Box::new(Tone)]);
