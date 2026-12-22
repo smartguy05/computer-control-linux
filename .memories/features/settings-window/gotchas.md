@@ -11,6 +11,13 @@
 - **Unverified**: input refused on the panel with the extension (`ListNeed::Try` asks the extension's
   window list before every input action; without the extension each action tries to connect once and
   logs "overlay extension not running" at info).
+- **Unverified**: focus and scroll kept across a page rebuild (`settings/focus.rs`, by widget names
+  `setting:<key>`, `reset:<key>`, `key:<name>`, …; scroll set in an idle after the rebuild).
+- **Unverified**: the cross-process lock (`cclinux-settings.lock`, flock; `instance::held` takes a
+  shared lock for a moment, so `lock_soon` retries the window's own claim).
+- A file line the config does not take counts as `Source::File` (with its problem), so "Back to
+  default" can remove it; dirty = the value or the presence of the file's line changes.
+- `control.confirm`'s edits also remove the legacy `confirm_each_step` line.
 - Decimal settings are f32 in `Config`: read them from the TOML text (0.9, not 0.8999999761581421);
   `Value::shortest` and `Value::same` compare as f32.
 - `control.confirm` is None by default: its value in effect comes from `confirm_policy()`, and a file

@@ -7,7 +7,11 @@
 - [ ] Windows (ccwin, the other repo): render the same `Form` in a native Win32 window; see notes.md
       "What the Windows binary must implement".
 - [ ] Maybe: apply some settings without a restart (`Applies::Now`), e.g. the speech rate.
-- [ ] Maybe: a standalone `cclinux settings` window could tell a concurrent `cclinux ask` it is open
-      (today only the running assistant's own policy knows).
+- [x] Every process's policy knows a settings window is open (the lock, `Policy::with_open_elsewhere`).
+- [ ] Maybe: a desktop notification when a restart for new settings fails to start anyway (today
+      `apply::checked` refuses the restart when the model's key is missing; other start failures are
+      not foreseen).
+- [ ] The panel is unprotected from the model's input without the overlay extension (no window list);
+      consider guarding it another way (e.g. ignore panel input while a model input action runs).
 - [ ] Maybe: a desktop-entry action "Settings" (left out: the `open_app` tool launches desktop entries,
       and whether it can reach an action was not checked).

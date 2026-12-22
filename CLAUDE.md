@@ -90,7 +90,7 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 session::run_restartable (UiCommand::Restart → Ended::Restart(Channels)).
                                 Seams the binary fills: host.rs (Host, BackHost, BackDeskLife, Notifier), Secrets, OverlaySink, PeekSource
 crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_confirm, preview), peek (back desk view), tray,
-                                settings/ (the settings window: window, rows, pages; renders cc_core::settings::Form).
+                                settings/ (the settings window: window, rows, pages, focus; renders cc_core::settings::Form).
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
 crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
                                 back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
@@ -225,8 +225,11 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   `settings/schema/entries/` or a reason on `NOT_SHOWN` (`tests/settings_schema.rs` fails otherwise).
   **Never give the model a way to open, read or write the settings**: nothing model-visible names
   `settings::edit`/`write`/`form` (`assistant/tests/settings_reach.rs`); `open`/`draft_email` refuse the
-  config folder; the window holds `Policy::private_window()` while open; input on the app's own
-  windows is refused (`privacy::own`). A restart for new settings answers waiting steps Stop.
+  config folder; the window holds `Policy::private_window()` and `cclinux-settings.lock` while open
+  (every `host::build` policy checks the lock: `Policy::with_open_elsewhere`); input on the app's own
+  windows is refused (`privacy::own`; NOT without the overlay extension: no window list); the session
+  ignores `UiCommand::Settings` while the model works on the desktop. A restart for new settings
+  answers waiting steps Stop, and never happens into settings that cannot start (`apply::checked`).
 - **Problem reports** (`[report]`, off by default; `docs/REPORTS.md`): `cc_core::report::trouble::Detector`
   (pure, `now` passed in) is told finished turns, the retry offer's end, the user's own words, "didn't
   catch that" and a crash on the last run; it offers only after trouble, never during another question

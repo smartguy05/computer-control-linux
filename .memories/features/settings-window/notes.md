@@ -29,7 +29,11 @@
   `Form::profile`, `Form::keys`; opened from the tray, a button and `ccwin settings` (a pipe line that
   sends `UiCommand::Settings`); one at a time.
 - Keeping it out of captures: `WDA_EXCLUDEFROMCAPTURE` on the window (and/or hold
-  `Policy::private_window()` while open; name its own app with `Policy::with_own_app`).
+  `Policy::private_window()` while open; name its own app with `Policy::with_own_app`), and a
+  cross-process "open" marker for `Policy::with_open_elsewhere` (a named mutex or lock file) so a
+  one-shot `ccwin ask` hides it too; `SettingsHost`-like `claim` for one window at a time.
+- `Secrets::in_environment` on its KeyStore (CCWIN_* variables win over Credential Manager).
+- A start check after Save: `cc_assistant::settings::can_start` then `apply::checked`.
 - Its guard already refuses input on `ccwin.*` windows (`ccwin window:`).
 - After Save: `apply::decide` with an `Activity` fed from every UiEvent, then `UiCommand::Restart`
   with `run_restartable` (or a relaunch through its quit/start path).

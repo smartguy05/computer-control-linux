@@ -442,7 +442,8 @@ tray Settings… · panel gear · `cclinux settings` (socket) ─► UiCommand::
      ▼                                                     │ edit (toml_edit, only what differs), write (checked, backup, atomic)
    Form::save ─► config.toml + keyring (Keys over Secrets) │ keys (Secret: never shown)
      ▼
-   apply::decide(outcome, running, Activity) ─► idle: UiCommand::Restart · busy: ask "Restart now / Later"
+   apply::decide(outcome, running, Activity) ─► apply::checked(can_start) ─► idle: UiCommand::Restart
+     │                                                busy: ask "Restart now / Later" · cannot start: no restart
      ▼
    session::run_restartable ─► Ended::Restart (turns stopped, waiting steps skipped) ─► cclinux quits its UI
    and starts again in place (exec, same arguments)
@@ -454,8 +455,15 @@ tray Settings… · panel gear · `cclinux settings` (socket) ─► UiCommand::
   the overlay shows) so the window knows whether a restart would stop something.
 - Privacy: the host names the app's own windows (`Policy::with_own_app(APP_ID)`); input on them is
   refused whenever the window list can be had (`ListNeed::Try`; `Must` with hidden apps or while the
-  window is open). The window holds `Policy::private_window()` while open: the own windows are hidden
-  in screenshots, no allowance uncovers them, and without the list there is no screenshot.
+  window is open). The window holds `Policy::private_window()` and the `cclinux-settings.lock` lock
+  while open; every policy built by `host::build` (the daemon, `cclinux ask`) asks the lock too
+  (`Policy::with_open_elsewhere`): the own windows are hidden in screenshots, no allowance uncovers
+  them, and without the list there is no screenshot (`shield::SETTINGS_OPEN` says why). Under `Try` a
+  missing extension is not asked for again for 30 s (`shield::Backoff`).
+- The session ignores `UiCommand::Settings` while `Coordinator::foreground_running()` and no step waits
+  for the user (`SETTINGS_BUSY`): the tray menu is the shell's and the panel is unguarded without the
+  extension, so the click could be the model's.
+- Without the overlay extension the panel is NOT protected from the model's input (no window list).
   `settings::guard::is_private_path` keeps `open` and `draft_email` off the config folder.
   Nothing model-visible names the writer (`assistant/tests/settings_reach.rs`).
 
