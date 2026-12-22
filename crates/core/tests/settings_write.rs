@@ -168,6 +168,8 @@ fn only_the_newest_backups_are_kept() {
     );
 }
 
+// Making a link needs a privilege on Windows; the rule is the same code there.
+#[cfg(unix)]
 #[test]
 fn a_linked_file_is_replaced_at_its_target_and_the_link_stays() {
     let dir = tempfile::tempdir().unwrap();
