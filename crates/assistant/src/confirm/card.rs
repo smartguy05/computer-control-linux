@@ -39,7 +39,7 @@ impl UiConfirmer {
         previous: Option<&Action>,
     ) -> Card {
         let about = cc_core::action::about::about(action, previous, None);
-        self.show(worker, None, |id| UiEvent::Confirm {
+        self.show(worker, None, None, |id| UiEvent::Confirm {
             id,
             worker,
             action: action.clone(),
@@ -60,7 +60,7 @@ impl UiConfirmer {
         seconds: u32,
     ) -> Card {
         let about = cc_core::action::about::about(action, previous, None);
-        self.show(worker, None, |id| UiEvent::Review {
+        self.show(worker, None, None, |id| UiEvent::Review {
             id,
             worker,
             action: action.clone(),
@@ -75,7 +75,7 @@ impl UiConfirmer {
     /// `Run` for "Allow once".
     pub async fn show_reveal(&self, worker: WorkerId, app: &str) -> Card {
         let (title, summary) = reveal_card(app);
-        self.show(worker, None, |id| UiEvent::HandOff {
+        self.show(worker, None, None, |id| UiEvent::HandOff {
             id,
             title,
             summary,
@@ -88,7 +88,9 @@ impl UiConfirmer {
     /// press does nothing) and take its card down (`UiEvent::DismissCard`).
     pub async fn withdraw(&self, id: ConfirmId) {
         // Dropping the sender: the card's own answer becomes `Stop`.
-        self.pending.lock().unwrap().remove(&id);
+        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+            p.silence();
+        }
         let _ = self.ui.send(UiEvent::DismissCard(id)).await;
         self.background_settled().await;
     }

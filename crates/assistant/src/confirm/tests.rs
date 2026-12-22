@@ -101,7 +101,7 @@ async fn background_reviews_are_announced_and_answerable_by_id() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
     c.on_background_review(Arc::new(
-        move |a: &Action, _: Option<&Action>, _: &About| {
+        move |a: &Action, _: Option<&Action>, _: &About, _: &crate::voice::Hush| {
             log.lock().unwrap().push(review_question(a));
         },
     ));

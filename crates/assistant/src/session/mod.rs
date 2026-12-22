@@ -247,11 +247,13 @@ async fn session(
         confirmer.on_background_review(Arc::new(
             move |action: &cc_core::Action,
                   previous: Option<&cc_core::Action>,
-                  about: &cc_core::action::about::About| {
+                  about: &cc_core::action::about::About,
+                  hush: &crate::voice::Hush| {
                 let question =
                     cc_core::session::question::background_review_question(action, previous, about);
-                let voice = voice.clone();
-                tokio::spawn(async move { voice.speak(&question).await });
+                let (voice, hush) = (voice.clone(), hush.clone());
+                // Falls silent the moment it is answered, by any route.
+                tokio::spawn(async move { voice.ask_until(&question, &hush).await });
             },
         ));
     }

@@ -1,6 +1,7 @@
 //! Confirmers: the panel and overlay (through `UiEvent`s), and a terminal prompt
 //! for `<app> ask`.
 
+use crate::voice::{Hush, SilenceOnDrop};
 use crate::{ConfirmId, UiEvent};
 use async_trait::async_trait;
 use cc_core::Action;
@@ -52,6 +53,9 @@ pub trait PlaceSource: Send + Sync {
 struct Pending {
     worker: WorkerId,
     tx: oneshot::Sender<Decision>,
+    /// A background question's speech: silenced as it is answered, by any
+    /// route (`voice::hush`).
+    hush: Option<Hush>,
     /// A background card's step (review or confirm), the one before it and what it is for, so
     /// a spoken answer can be checked against that step's own words and risk
     /// (and "what is it" says its content).
@@ -59,8 +63,10 @@ struct Pending {
 }
 
 /// See [`UiConfirmer::on_background_review`]: the step, the step before it
-/// and what it is for (`question::background_review_question` of the three).
-pub type ReviewHook = Arc<dyn Fn(&Action, Option<&Action>, &About) + Send + Sync>;
+/// and what it is for (`question::background_review_question` of the three),
+/// and the question's [`Hush`]: speak it with `Voice::ask_until`, so it stops
+/// the moment the question is answered.
+pub type ReviewHook = Arc<dyn Fn(&Action, Option<&Action>, &About, &Hush) + Send + Sync>;
 
 /// What to ask aloud when a background step waits for approval: the model's own
 /// question (`say`), or one built from the step's description. The wording lives
@@ -151,11 +157,18 @@ impl UiConfirmer {
         }
     }
 
-    /// Deliver the user's answer.
+    /// Deliver the user's answer. Its question falls silent at once.
     pub fn answer(&self, id: ConfirmId, decision: Decision) {
         if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+            p.silence();
             let _ = p.tx.send(decision);
         }
+    }
+
+    /// The hush of the background question `id` (its repeats and "what is
+    /// it" are spoken with it), while it waits.
+    pub fn background_hush(&self, id: ConfirmId) -> Option<Hush> {
+        self.pending.lock().unwrap().get(&id)?.hush.clone()
     }
 
     /// Answer `Stop` to every foreground request (Stop button / hotkey). Background
@@ -178,8 +191,17 @@ impl UiConfirmer {
             .collect();
         for id in ids {
             if let Some(p) = pending.remove(&id) {
+                p.silence();
                 let _ = p.tx.send(Decision::Stop);
             }
+        }
+    }
+}
+
+impl Pending {
+    fn silence(&self) {
+        if let Some(h) = &self.hush {
+            h.silence();
         }
     }
 }
@@ -191,20 +213,31 @@ impl UiConfirmer {
         &self,
         worker: WorkerId,
         step: Option<(Action, Option<Action>, About)>,
+        hush: Option<Hush>,
         event: impl FnOnce(ConfirmId) -> UiEvent,
     ) -> Card {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         let first_wait = {
             let mut pending = self.pending.lock().unwrap();
-            pending.insert(id, Pending { worker, tx, step });
+            pending.insert(
+                id,
+                Pending {
+                    worker,
+                    tx,
+                    step,
+                    hush,
+                },
+            );
             is_background(worker) && !self.waiting_told.swap(true, Ordering::SeqCst)
         };
         if first_wait {
             let _ = self.ui.send(UiEvent::BackgroundWaiting(true)).await;
         }
-        if self.ui.send(event(id)).await.is_err() {
-            self.pending.lock().unwrap().remove(&id);
+        if self.ui.send(event(id)).await.is_err()
+            && let Some(p) = self.pending.lock().unwrap().remove(&id)
+        {
+            p.silence();
         }
         Card::new(id, rx)
     }
@@ -242,10 +275,14 @@ impl UiConfirmer {
             _ => None,
         };
         let about = about(action, previous, place);
+        // Its spoken question stops as it is answered, or as this step goes
+        // away unanswered (its task stopped or superseded).
+        let hush = background.then(Hush::new);
+        let _silenced = hush.clone().map(SilenceOnDrop);
         // A background task's step waits for the user, however long it takes.
-        let seconds = if background {
+        let seconds = if let Some(h) = &hush {
             if let Some(hook) = self.on_background_review.get() {
-                hook(action, previous, &about);
+                hook(action, previous, &about, h);
             }
             0
         } else {
@@ -253,7 +290,7 @@ impl UiConfirmer {
         };
         let step = background.then(|| (action.clone(), previous.cloned(), about.clone()));
         let decision = self
-            .show(worker, step, |id| match reason {
+            .show(worker, step, hush, |id| match reason {
                 Some(reason) => UiEvent::Review {
                     id,
                     worker,
@@ -386,5 +423,7 @@ impl Confirmer for TerminalConfirmer {
 
 #[cfg(test)]
 mod about_tests;
+#[cfg(test)]
+mod hush_tests;
 #[cfg(test)]
 mod tests;

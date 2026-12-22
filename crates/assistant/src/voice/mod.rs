@@ -17,6 +17,7 @@ pub mod gate;
 mod greet;
 mod hear;
 mod hold;
+pub mod hush;
 pub mod idle;
 mod intent;
 mod listen;
@@ -36,6 +37,7 @@ mod wake;
 mod working;
 
 pub use adjust::{Tuning, VoiceCommand, voice_command};
+pub use hush::{Hush, SilenceOnDrop};
 pub use sound::{RecordingSounds, Sound, Sounds, Tone};
 pub(crate) use speak::Started;
 pub use still::{Patience, STILL_WORKING, StillWorking};

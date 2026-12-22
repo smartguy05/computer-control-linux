@@ -70,7 +70,7 @@ async fn a_background_review_says_what_enter_runs_and_where() {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let log = heard.clone();
     c.on_background_review(Arc::new(
-        move |_: &Action, _: Option<&Action>, about: &About| {
+        move |_: &Action, _: Option<&Action>, about: &About, _: &crate::voice::Hush| {
             log.lock().unwrap().push(about.clone());
         },
     ));
@@ -172,7 +172,7 @@ async fn a_background_confirm_says_what_it_is_for_too() {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let log = heard.clone();
     c.on_background_review(Arc::new(
-        move |_: &Action, _: Option<&Action>, about: &About| {
+        move |_: &Action, _: Option<&Action>, about: &About, _: &crate::voice::Hush| {
             log.lock().unwrap().push(about.clone());
         },
     ));

@@ -157,7 +157,9 @@ pub(super) fn interceptor(
                 Reply::AskAgain(line) | Reply::ToBeSure(line) => {
                     if let Some(voice) = voice.upgrade() {
                         voice.notice(line.clone());
-                        tokio::spawn(async move { voice.speak(&line).await });
+                        // The question's own hush: an answer stops it too.
+                        let hush = confirm.background_hush(id).unwrap_or_default();
+                        tokio::spawn(async move { voice.ask_until(&line, &hush).await });
                     }
                     return true;
                 }

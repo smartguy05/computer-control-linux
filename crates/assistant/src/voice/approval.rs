@@ -10,6 +10,7 @@
 //! (`interpret` gives Stop). While the question plays the floor is not open:
 //! the wake word cuts it off as it cuts off any reply.
 
+use super::hush::Hush;
 use super::{Tone, Voice};
 use crate::VoiceState;
 use crate::approve::{Heard, Played, listen_on};
@@ -38,13 +39,20 @@ impl Drop for AtRest<'_> {
 }
 
 /// Stops a question still playing when it is no longer wanted (under `both`
-/// the card answered first and the question's future was dropped).
-struct Hush<'a>(&'a Voice, bool);
+/// the card answered first and the question's future was dropped): its own
+/// audio only. A question still waiting its turn is just dropped: the line
+/// playing then belongs to something else.
+struct HushOnDrop<'a>(&'a Voice, Hush, bool);
 
-impl Drop for Hush<'_> {
+impl Drop for HushOnDrop<'_> {
     fn drop(&mut self) {
-        if self.1 {
-            self.0.interrupt_speech();
+        if self.2 {
+            self.1.silence();
+            if self.1.is_playing()
+                && let Some(s) = &self.0.speaker
+            {
+                s.interrupt();
+            }
         }
     }
 }
@@ -67,9 +75,12 @@ impl Voice {
         let _ = tx.send(line.to_string());
         drop(tx);
         let generation = self.speech.load(Ordering::SeqCst);
-        let mut hush = Hush(self, true);
-        let played = self.play_from(rx, false, generation, None, true).await;
-        hush.1 = false;
+        let mut hush = HushOnDrop(self, Hush::new(), true);
+        let line = hush.1.clone();
+        let played = self
+            .play_lines(rx, false, generation, None, true, Some(&line))
+            .await;
+        hush.2 = false;
         if played {
             Played::Whole
         } else if self.speech.load(Ordering::SeqCst) != generation {
