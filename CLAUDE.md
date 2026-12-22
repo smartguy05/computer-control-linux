@@ -44,7 +44,7 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   store_file.rs     locked, atomic, hand-editable data files
   testing/          MockModel, MockDesktop, ScriptedConfirm, EchoTool, used by every test;
                     platform.rs: MockLauncher, MockBackDesk, MockFileIndex (call logs LaunchCall, BackCall)
-crates/providers  cc-providers  anthropic/ openai/ gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket),
+crates/providers  cc-providers  anthropic/ openai/ (+ transcribe: speech to text) gemini/ demo/ (HTTP), image (generate_image) + realtime/{openai,gemini} (WebSocket),
                                 github/ (IssueTracker: issues, labels, comments, screenshots in a files repo)
 crates/capture    cc-capture    platform-neutral screen/input helpers shared by the desktop crates: geometry (fit, crop, JPEG),
                                 layout (monitors, fractions), frame (compose monitors), redact (hidden-app blur),
@@ -69,7 +69,7 @@ crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runt
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
                                 session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, commands),
                                 wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
-                                engines,state,sound,still,working,idle,adjust,tune,echo}, note (later requests' user-message line),
+                                engines,stt,state,sound,still,working,idle,adjust,tune,echo}, note (later requests' user-message line),
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
@@ -152,6 +152,12 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   espeak-ng on Linux, OneCore on Windows), all at the shared `SpeechRate` (`voice.speech_rate`). `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
   `/v1/audio/speech` models shut down on 2027-01-06.
+  Speech to text is `voice/stt.rs`: `voice.stt = "whisper"` (default, local) or `"openai"` (the eyes-free
+  profile): `Fallback(OpenAI Transcriptions → whisper)` with a key (`providers/src/openai/transcribe.rs`,
+  `voice.stt_model`, empty = `DEFAULT_TRANSCRIPTION_MODEL`; one try within 15 s, then whisper for that clip; the error
+  said is the cloud's). Commands, follow-ups and spoken approvals use it: **their audio goes to OpenAI**.
+  The wake word check (`stt::wake_verifier`) is local whisper only. `stt::health` is doctor's verdict on
+  every platform (openai without whisper or without a key: a note, not a failure; neither: a failure).
 
 - **Eyes-free** (`profile = "eyes_free"`, opt-in, `docs/EYES_FREE.md`): `config::parse` lays the file
   over the profile's TOML table, so anything the file sets wins; it never lowers `silence_ms`/`long_pause_ms`.
@@ -248,13 +254,14 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `secrets::KeyStore`). Never put them in config, logs, errors or tests.
   `http.rs` redacts `key=`.
 - **Safety defaults stay off**: `screen_context=false`, `allow_actions=false`, `confirm` = `every`,
-  `approve_by=card`, `voice.wake=false`, `voice.tts=piper`, `memory.learn=false`,
+  `approve_by=card`, `voice.wake=false`, `voice.tts=piper`, `voice.stt=whisper`, `memory.learn=false`,
   `memory.gnome_recents=false`, `privacy.sensitive_apps=[]`, `report.enabled=false`. Only a user's own config turns them on
   (`profile = "eyes_free"` is such a choice: it is opt-in, and a config without it is unchanged).
   The model never types passwords (prompt rule), typed card numbers are refused (`session/input.rs`), and window
   titles are passed as untrusted data.
 - No model identifiers in commit messages. Model IDs live only in `config/model.rs`
-  (`ProviderKind::default_model`, `default_image_model`, `default_decision_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`).
+  (`ProviderKind::default_model`, `default_image_model`, `default_decision_model`) and `providers/src/realtime/*/mod.rs` (`DEFAULT_MODEL`, `TTS_MODEL`), `providers/src/openai/transcribe.rs`
+  (`DEFAULT_TRANSCRIPTION_MODEL`).
   They go stale fast, so check them against the provider docs.
 - The action protocol is a public contract. If you change it, update `prompt/templates/*.md`,
   `docs/ACTIONS.md`, `core/src/session/live.rs` (the live tool schema) and the parser tests together.

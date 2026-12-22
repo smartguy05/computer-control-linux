@@ -187,7 +187,9 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
-with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → WAV → `whisper-cli` →
+with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
+`voice.stt = "openai"` with a key, whisper alone otherwise; one try at the cloud per clip, then whisper for
+that clip; `providers/src/openai/transcribe.rs` sends a WAV built in memory) →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → system voice)`
 (`voice/engines.rs::plan`; the system voice is `tts::system_voice_at`: espeak-ng on Linux, OneCore on
 Windows) → speaker. Stop, `Esc Esc` or the wake word interrupt it at once. Every engine reads one shared
@@ -209,7 +211,7 @@ streamed answer is not spoken a second time.
 
 The microphone is one long-lived `MicHub` (`audio/io/hub.rs`), so Bluetooth headsets are not switched
 into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
-- `listen.rs`: the hands-free loop. rustpotter hears the wake word, unprompted whisper double-checks
+- `listen.rs`: the hands-free loop. rustpotter hears the wake word, unprompted local whisper (never the cloud: `stt::wake_verifier`) double-checks
   look-alikes (`gate::heard_phrase`), and recording starts at once with 800 ms of pre-roll, so
   "Juniper, open my email" works in one breath. `gate::strip_wake` removes the name. `cue.rs` plays a
   soft tock only if the user pauses after the name.

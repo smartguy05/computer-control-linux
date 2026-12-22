@@ -34,6 +34,10 @@ mode = "pipeline"               # off | pipeline (local STT/TTS, any model) | li
 speak_replies = true
 stream_replies = true           # start speaking (and show the caption) while the model is still writing
 narrate = true                  # say what happens out of sight ("Searching the web for …")
+# stt = "whisper"               # whisper (local, free: nothing is sent) | openai (OpenAI's transcription, light on the CPU:
+                                #   your spoken requests are sent to OpenAI; local whisper below is the offline fallback;
+                                #   needs `cclinux key set openai`; the wake word and its check stay local)
+# stt_model = ""                #   empty = gpt-transcribe
 whisper_bin = "whisper-cli"
 whisper_model = "~/.local/share/cclinux/models/ggml-base.en.bin"
 piper_bin = "piper"

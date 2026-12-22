@@ -44,6 +44,7 @@ you can set either alone.
 | `voice.follow_up_ms` | 30000 | He can go on without the name for 30 seconds after an answer. |
 | `voice.turn_check` | `"if_key"` | When an OpenAI key exists, a pause that sounds unfinished ("open my email and…") keeps listening. |
 | `voice.silence_ms`, `long_pause_ms` | not changed | Slow speech with pauses is never cut off sooner than for anyone else. |
+| `voice.stt` | `openai` | Speech to text in the cloud, so a modest PC does no heavy work. **His spoken requests (and spoken answers to questions) are sent to OpenAI** to be turned into text. Offline, without an OpenAI key or on an error, local whisper hears that request instead when it is installed. The wake word and its double check always stay on the computer. Set `stt = "whisper"` to keep speech local. |
 | `voice.tts`, `tts_style` | `openai`, "calm, clear, unhurried" | A natural voice. Without an OpenAI key or offline, piper, then the system voice. |
 | `voice.speech_rate` | 0.9 | A little slower than normal. |
 | `voice.cue_volume` | 1.5 | The state sounds are easier to hear. |

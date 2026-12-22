@@ -37,8 +37,8 @@ The list is empty by default, and then nothing changes.
   Only a clear spoken yes (or the card's **Allow once** under `both`) shows it; silence, an unclear
   answer or a missing microphone keeps it hidden. The model still has no way to.
 - Spoken answers are recorded only after the question has finished playing (plus 300 ms), on the
-  same local microphone stream as the wake word, and transcribed by the local whisper. Nothing is
-  kept.
+  same local microphone stream as the wake word, and transcribed by the local whisper (by OpenAI under `voice.stt = "openai"`, with local whisper as
+  the fallback). Nothing is kept.
 
 ### How it works
 | step | where |
