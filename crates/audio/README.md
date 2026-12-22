@@ -16,8 +16,10 @@ Microphone, speaker, VAD and local speech engines. Implements `SpeechToText` and
 - `io/playback.rs`: `Speaker` (`play`, `push` streaming PCM, `interrupt`, `wait`).
 - `io/hub.rs`: `MicHub`, one microphone kept open and shared. `io/device.rs`: picks devices by name.
 - `io/resample.rs`: linear resampling between device and model rates.
-- `vad.rs`: energy VAD (900 ms of silence ends an utterance, 200 ms minimum speech, 30 s maximum).
-  `record.rs`: `record_utterance` with 300 ms pre-roll (the hands-free loop keeps 800 ms of its own).
+- `vad.rs`: energy VAD (900 ms of silence ends an utterance, 200 ms minimum speech, 120 s maximum);
+  `Vad::take_pause` tells a pause (≥ 250 ms) the speaker went on after, for `voice.adapt_pauses`.
+  `record.rs`: `record_utterance` with 300 ms pre-roll (the hands-free loop keeps 800 ms of its own);
+  the `_noting` variants also report those pauses.
 - `wake/`: local wake word detection (rustpotter) and enrolment. `tones.rs`: the listening cues
   (`listening`, `done`) and the state sounds of spec §5.2 (`heard`, `working`, `waiting`, `failed`,
   `stopped`), played by cc-assistant's `Voice::chime`.

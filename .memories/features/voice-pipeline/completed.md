@@ -25,3 +25,6 @@
 - 2026-12-18: Spoken commands are no longer capped at 30 s: `voice.max_command_secs` (120) is the safety stop; trailing silence ends a command.
 - 2026-12-18: Turn check (`voice.turn_check`, Decisions API): a pause that sounds unfinished keeps listening `thinking_pause_ms` longer.
 - 2026-12-22: Cloud speech to text (`voice.stt = "openai"`, `voice.stt_model`; eyes-free profile sets it): OpenAI transcription first, local whisper per clip on any failure; wake word check stays local; doctor notes instead of failing when one of the two is missing.
+- 2026-12-22 (P2): graded turn-check wait (`turn::wait`, `voice.turn_send_at`/`turn_wait_below`), the local
+  trailing-word rule (`turn::trails_on`), carry-on after a cut-off (`voice.carry_on_ms`, `Coordinator::restart_foreground`),
+  learnt pace (`voice.adapt_pauses`, `pace.json`), `extra wait` / `carried on` in the turn timing line.

@@ -12,7 +12,12 @@ Helper-facing doc: `docs/EYES_FREE.md`.
   Unknown name: `Profile::named` errors listing `Profile::ALL`. A `profile` key in any table (TOML puts
   a line after `[ui]` there) is ignored as before but pushed to `Config::warnings` (`#[serde(skip)]`):
   printed by `config`, `config --show`, `doctor`, and `tracing::warn!` once in `session::run`.
-- The profile leaves `silence_ms`/`long_pause_ms` alone (never shortened). `turn_check = "if_key"`:
+- The profile leaves `silence_ms`/`long_pause_ms` alone (never shortened, and not lengthened: a longer
+  fixed pause is paid on every command). For older speakers who pause longer it sets `carry_on_ms = 5000`
+  (go on within 5 s of a command that has done nothing yet: joined and sent again) and
+  `adapt_pauses = true` (his pace lengthens `silence_ms` up to 2 s), 2026-12-22; with `turn_check` the
+  graded wait (0.7–1.5 s for a doubtful score) applies to everyone. 5 s: a slow speaker restarts late,
+  and the window closes anyway as soon as the turn plans a step or begins its reply. `turn_check = "if_key"`:
   `TurnCheck {Off, On, IfKey}` written `false | true | "if_key"`; `TurnCheck::wanted(has_key)` in
   `assistant/src/voice/mod.rs::turn_judge` (IfKey without a key is quietly off; On warns).
 - `config_path()` honours `<PREFIX>_CONFIG` (`config_path_from`, pure; blank = default; `~/` expanded).

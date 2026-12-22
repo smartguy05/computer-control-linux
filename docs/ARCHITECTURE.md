@@ -152,7 +152,8 @@ check, the turn and follow-up checks, the voice connect and the speaker start. T
 into one `turn timing: id N, …` line per foreground turn (`assistant/src/timing.rs` `TurnClock`, fed by
 the voice and `session/timing.rs`; the line is `cc_core::timing::TurnTiming::line`): wake to listening,
 speech to text (by engine: the first transcription of the last recording, so a command said after
-the name and a pause is timed on its own clip), more listening (also that pause), turn check, speech end to transcript, queued,
+the name and a pause is timed on its own clip), more listening (also that pause), turn check, extra wait (the graded wait it asked for, part of more
+listening), carried on (how long a turn stopped by the carry-on had run), speech end to transcript, queued,
 first token, first audio and speech end to first audio (the headline, from the last end of speech),
 steps and their split, total. Only fixed labels and numbers. A command that starts no foreground turn
 (a background request, a steering note, one the interceptor handled: `Coordinator::submit_foreground`)
@@ -203,7 +204,7 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
-with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
+with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that may be unfinished waits a graded time more (`turn::wait`: nothing at `turn_send_at` and up, 1.5 s down to 0.7 s between the bars, `thinking_pause_ms` below `turn_wait_below`; `turn::trails_on` waits without asking): `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API; with `adapt_pauses` the trailing silence is his learnt pace, `voice/pace.rs`, `voice/paced.rs`) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
 `voice.stt = "openai"` with a key, whisper alone otherwise; one try at the cloud per clip (5 s + half the clip, at most 15 s), then whisper for
 that clip, and a cloud that failed is tried after whisper for 45 s (`stt::REST`); `providers/src/openai/transcribe.rs` sends a WAV built in memory) →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → system voice)`
@@ -213,6 +214,16 @@ Windows) → speaker. Stop, `Esc Esc` or the wake word interrupt it at once. Eve
 `--length_scale` (1/rate), espeak-ng's `-s` (175 × rate), OneCore's rate (`tts::onecore::AtRate`), and
 for the OpenAI voice, which has no rate parameter, words in its instructions (`realtime/openai/pace.rs`;
 a changed rate opens a fresh socket). At 1.0 nothing extra is passed.
+
+Carrying on after a cut-off (`voice.carry_on_ms`, hands-free, off by default; `voice/carry_on.rs`
+decides, `voice/carry.rs` acts): a command that starts a foreground turn opens a window; the fan-out
+(`session/events.rs`) closes it on the turn's first worker-0 event that plans a step other than Look,
+shows or writes something, begins or gives a reply, fails or finishes; cues and our own voice (plus
+`ears::ECHO_TAIL`) are never him. Speech starting in it needs no wake word and no follow-up check: it is
+recorded and heard, and if the window still holds, `Coordinator::restart_foreground` stops the turn
+(its model call ends at once, `session/ask.rs`) and runs the joined words as a new turn, skipping the
+interceptor and routing. Noise leaves the turn and the window alone; if the turn acted meanwhile the
+words take the usual path (a steering note). The joined turn's timing line says `carried on N ms`.
 
 With `voice.stream_replies` (default on) the answer starts before the model has finished writing it:
 ```text
@@ -294,7 +305,8 @@ and the step waits for the longer of the pause and the announcement's start, at 
 `profile = "eyes_free"` (`core/src/config/profile.rs`) is one switch for a listener: `config::parse`
 reads the file to a TOML table, lays it over the profile's table (tables merge, the file's values win,
 `confirm_each_step` in the file keeps the profile's `confirm` out) and only then deserializes. It never
-touches `silence_ms` or `long_pause_ms`; `turn_check = "if_key"` is resolved by the voice
+touches `silence_ms` or `long_pause_ms` (a longer fixed pause costs every command); it sets
+`carry_on_ms = 5000` and `adapt_pauses` instead, and `turn_check = "if_key"` is resolved by the voice
 (`TurnCheck::wanted`). `<app> config --show` prints the result (`config::describe`). An unknown name
 is a config error that lists the names; a `profile` key inside a table (written below a `[section]`)
 does nothing, as before, but becomes a `Config::warnings` entry that `config`, `doctor` and the log at

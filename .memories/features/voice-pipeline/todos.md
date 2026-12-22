@@ -16,3 +16,6 @@
       and the follow-up window still opens after the reply.
 - [ ] Verify streamed replies by voice (2026-12-18): first-audio time with RealtimeTts vs piper, gaps between
       batches, Stop mid-stream, and the follow-up window after a streamed reply. Compare with `stream_replies = false`.
+- [ ] P2 follow-ups: try the carry-on and graded wait by voice with the owner (log lines `hands-free: he went on`,
+      `turn check: 0.xx`, timings `extra wait` / `carried on`); tune `turn_send_at` from real scores; a
+      test for the session fan-out calling `Voice::on_turn_event` (wired in `session/events.rs`, no test).

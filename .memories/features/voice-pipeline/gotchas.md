@@ -20,3 +20,6 @@
 - 2026-12-17 **not confirmed by voice**: longer thinking pauses, talking on during transcription, and the loudness rule that keeps background voices out (synthetic audio in tests only; the first version failed in a noisy room).
 - 2026-12-18 **unverified by voice**: turn check latency (Decisions API) and its verdicts on real transcripts; watch `turn check:` lines in run.log.
 - 2026-12-22: OpenAI transcription (`gpt-transcribe`, `languages[]`/`keywords[]`) is tested only against a local mock server. Against the live API it is **unverified** (field names from the docs, see providers/notes.md). Never send both `language` and `languages[]`.
+- 2026-12-22 **unverified by voice**: the graded wait's numbers for older speakers, the carry-on on
+  speakers (echo: our voice, cues and a 400 ms tail are deaf; a long room echo may still count), and
+  whether the learnt pace settles (it learns from cut-offs too, so it can only lengthen up to 2 s).

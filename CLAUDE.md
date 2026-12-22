@@ -156,7 +156,19 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
   first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). With
   `voice.turn_check`, a pause that sounds unfinished keeps recording (`voice/hear.rs`, `voice/turn.rs`:
-  OpenAI's Decisions API behind `traits::Judge`, fails to "finished"). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
+  OpenAI's Decisions API behind `traits::Judge`, fails to "finished"): the wait is graded (`turn::wait`:
+  at or above `voice.turn_send_at` 0.8 nothing, below `turn_wait_below` 0.5 `thinking_pause_ms`, between
+  1.5 s down to 0.7 s), and `turn::trails_on` ("…and", "um", a comma) waits without asking, never the other
+  way. **Carry-on** (`voice.carry_on_ms`, 0 = off; eyes-free 5000): `take_command` opens
+  `carry_on::CarryOn` when a command starts a foreground turn; the session's fan-out closes it on any
+  worker-0 event that plans a non-Look step, shows, writes, replies, fails or finishes
+  (`carry_on::closes`); our voice, cues and `ears::ECHO_TAIL` after them are deaf; speech in it
+  (`gate::Window::CarryOn`) is recorded and heard (`voice/carry.rs`) and, if still open, joined
+  (`carry_on::join`) and sent with `Coordinator::restart_foreground` (stops the turn, skips the
+  interceptor and routing; no follow-up check), else taken as usual (a steering note). A stopped turn's
+  model call ends at once and streams nothing (`session/ask.rs`). **Pace** (`voice.adapt_pauses`):
+  `Vad::take_pause` and the quiet before a resumption feed `pace::Pace` (numbers only, `pace.json` via
+  `Voice::keep_pace`), which lengthens `silence_ms` up to 2 s (`voice/paced.rs`). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → system voice)` (`voice/engines.rs`;
   espeak-ng on Linux, OneCore on Windows), all at the shared `SpeechRate` (`voice.speech_rate`). `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
@@ -171,7 +183,8 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   every platform (openai without whisper or without a key: a note, not a failure; neither: a failure).
 
 - **Eyes-free** (`profile = "eyes_free"`, opt-in, `docs/EYES_FREE.md`): `config::parse` lays the file
-  over the profile's TOML table, so anything the file sets wins; it never lowers `silence_ms`/`long_pause_ms`.
+  over the profile's TOML table, so anything the file sets wins; it never changes `silence_ms`/`long_pause_ms`
+  (it sets `carry_on_ms = 5000` and `adapt_pauses` instead: they cost a clear command nothing).
   An unknown profile name is a `CoreError::Config` listing the names; a `profile` key inside a table is ignored
   as before but lands in `Config::warnings` (`#[serde(skip)]`), shown by `config`, `config --show`, `doctor` and
   one log line at session start (no `deny_unknown_fields`: old files must keep parsing).

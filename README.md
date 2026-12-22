@@ -150,6 +150,14 @@ with Open, Show in Files and Close. They are also saved in `~/Pictures/cclinux`.
   "hmm, I'll have to think about that" does nothing and the window keeps running. A follow-up that
   starts with the name is always taken. If the check takes longer than `voice.follow_up_check_ms` it
   accepts the speech, so a real question is never lost.
+- Pausing mid-sentence: a pause of `voice.silence_ms` (900 ms) ends a short command. With
+  `voice.turn_check` a quick check asks whether the words sound finished: a clear yes is sent at once,
+  a doubtful one listens 0.7 to 1.5 s more for the rest (`voice.turn_send_at`, `turn_wait_below`), an
+  unfinished one `voice.thinking_pause_ms` (4 s); words ending "…and", "…the", "um" or a comma wait
+  without asking. Hands-free, with `voice.carry_on_ms` (5 s under the eyes-free profile), going on
+  talking soon after a command was sent, before it did anything, stops it and sends the whole sentence
+  instead, with no wake word. `voice.adapt_pauses` learns how long you pause and waits longer for you,
+  up to 2 s. `cclinux timings` shows what this costs (`extra wait`, `carried on`).
 - A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
   use the card), says if it fails, and reads its summary when it is done.
 
@@ -171,7 +179,8 @@ their helper, and only on a clear yes files an issue in the helper's **private**
 The wake word and speech-to-text run locally, so nothing is sent until you say your phrase.
 With `voice.stt = "openai"` (the eyes-free profile sets it) what is recorded after the wake word or
 Talk is sent to OpenAI to be transcribed, which keeps the CPU free; local whisper is the fallback when
-that fails. That includes speech in the follow-up window after a reply (`voice.follow_up_ms`): it is
+that fails. That includes speech that carries a command on (`voice.carry_on_ms`) and speech in the
+follow-up window after a reply (`voice.follow_up_ms`): it is
 sent before the assistant decides whether it was meant for it, so side talk in the room just after an
 answer is uploaded too. A wake-word detection the local double check accepts (or does not run: a very
 confident score, `wake_verify = false`, or no whisper installed) starts such a recording, so after a
