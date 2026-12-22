@@ -24,7 +24,7 @@ pub struct ScriptedHearing {
     /// How long each line takes to say.
     line: Duration,
     /// How many `say`s from now on are cut off.
-    cuts: AtomicUsize,
+    cuts: Mutex<usize>,
     says: AtomicUsize,
     said: Mutex<Vec<String>>,
     listens: AtomicUsize,
@@ -55,7 +55,7 @@ impl ScriptedHearing {
             release,
             speaker: true,
             line: Duration::ZERO,
-            cuts: AtomicUsize::new(0),
+            cuts: Mutex::new(0),
             says: AtomicUsize::new(0),
             said: Mutex::new(Vec::new()),
             listens: AtomicUsize::new(0),
@@ -99,7 +99,7 @@ impl ScriptedHearing {
 
     /// The first `n` lines said are cut off (the wake word) before they end.
     pub fn cut_off(self, n: usize) -> Self {
-        self.cuts.store(n, Ordering::SeqCst);
+        *self.cuts.lock().unwrap() = n;
         self
     }
 
@@ -168,11 +168,12 @@ impl Hearing for ScriptedHearing {
         if !self.line.is_zero() {
             tokio::time::sleep(self.line).await;
         }
-        let cut = self
-            .cuts
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok();
-        if cut { Played::Cut } else { Played::Whole }
+        let mut cuts = self.cuts.lock().unwrap();
+        if *cuts == 0 {
+            return Played::Whole;
+        }
+        *cuts -= 1;
+        Played::Cut
     }
 
     async fn listen(&self, window: Duration) -> Heard {
