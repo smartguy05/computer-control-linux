@@ -156,7 +156,12 @@ impl Voice {
             ears.vad = Vad::new(ears.cfg);
         }
         ears.keep(chunk);
-        let decision = gate::decide(score.is_some(), speech_started, speaking, in_follow_up);
+        let window = if in_follow_up {
+            gate::Window::FollowUp
+        } else {
+            gate::Window::Closed
+        };
+        let decision = gate::decide(score.is_some(), speech_started, speaking, window);
         (decision, score)
     }
 }

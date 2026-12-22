@@ -47,8 +47,16 @@ pub struct TurnTiming {
     pub more_listening: Option<Duration>,
     /// The "done, or just thinking?" check, all rounds together.
     pub turn_check: Option<Duration>,
+    /// Listening the turn check asked for (its graded wait, short or full),
+    /// whether or not he went on: the cost of not cutting him off. Part of
+    /// `more_listening`.
+    pub extra_wait: Option<Duration>,
     /// The "was that meant for me?" check on a follow-up.
     pub follow_up_check: Option<Duration>,
+    /// A carried-on turn: he went on talking after his command was sent, so
+    /// the turn started for it was stopped and the joined words sent. How
+    /// long that first turn had run (the work thrown away).
+    pub carried_on: Option<Duration>,
     /// End of speech to the transcript being submitted, everything included.
     pub speech_end_to_transcript: Option<Duration>,
     /// Submitted to the turn starting.

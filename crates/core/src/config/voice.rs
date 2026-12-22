@@ -151,6 +151,20 @@ pub struct VoiceConfig {
     pub turn_check: TurnCheck,
     /// After a pause that sounds unfinished, wait this much longer for you to go on.
     pub thinking_pause_ms: u32,
+    /// The turn check's graded wait: at or above this chance of being finished
+    /// the command is sent at once (no added time).
+    pub turn_send_at: f32,
+    /// Below this chance the full `thinking_pause_ms` is waited; between the
+    /// two bars a short wait (about 0.7 to 1.5 s, longer the more doubtful).
+    pub turn_wait_below: f32,
+    /// Hands-free: if you start talking again this soon after a command was
+    /// sent (before it acted on the screen or began its reply), the turn is
+    /// stopped and your words are joined and sent again. 0 = off.
+    pub carry_on_ms: u32,
+    /// Learn how long your pauses are and lengthen `silence_ms` for you, up to
+    /// about 2 s (numbers only are kept). Off unless set or the eyes-free
+    /// profile is on.
+    pub adapt_pauses: bool,
     /// Microphone: part of the device name (empty = system default). Pick a
     /// webcam/USB/built-in mic so a Bluetooth headset is not forced into call mode.
     pub input_device: String,
@@ -229,6 +243,10 @@ impl Default for VoiceConfig {
             max_command_secs: 120,
             turn_check: TurnCheck::Off,
             thinking_pause_ms: 4000,
+            turn_send_at: 0.8,
+            turn_wait_below: 0.5,
+            carry_on_ms: 0,
+            adapt_pauses: false,
             input_device: String::new(),
             output_device: String::new(),
             tts: TtsEngine::Piper,

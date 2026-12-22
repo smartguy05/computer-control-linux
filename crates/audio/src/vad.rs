@@ -50,6 +50,9 @@ const PEAK: f32 = 2.0;
 /// How fast audible speech under the bar pulls the level down, per frame.
 const SETTLE: f32 = 0.008;
 
+/// Shorter silences inside speech are gaps between words, not pauses.
+pub const MIN_PAUSE_MS: u32 = 250;
+
 /// What a frame changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VadEvent {
@@ -96,6 +99,15 @@ impl Vad {
 
     pub fn is_speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// The pause he just went on talking after, once: how long the silence
+    /// inside this utterance lasted (ms) when speech came back after at least
+    /// [`MIN_PAUSE_MS`]. A pause that ended the utterance is never one (he did
+    /// not go on in it), nor a gap between words. For learning his pace
+    /// (`voice.adapt_pauses`): numbers only.
+    pub fn take_pause(&mut self) -> Option<u32> {
+        todo!("P2: the pause speech just resumed after")
     }
 
     /// How loud the speech in `samples` is: the average of its loudest quarter of
@@ -410,3 +422,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "vad_pause_tests.rs"]
+mod pause_tests;

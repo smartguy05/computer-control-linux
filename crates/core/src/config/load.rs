@@ -321,6 +321,11 @@ mod example_tests {
             "stop_hotkey",
             "high_contrast",
             "\"if_key\"",
+            // The pause keys (graded wait, carry-on, learnt pace).
+            "turn_send_at",
+            "turn_wait_below",
+            "carry_on_ms",
+            "adapt_pauses",
         ] {
             assert!(
                 text.contains(key),

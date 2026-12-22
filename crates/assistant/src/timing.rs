@@ -64,7 +64,9 @@ struct Spoken {
     stt: Option<(&'static str, Duration)>,
     more_listening: Option<Duration>,
     turn_check: Option<Duration>,
+    extra_wait: Option<Duration>,
     follow_up_check: Option<Duration>,
+    carried_on: Option<Duration>,
     submitted: Option<Instant>,
 }
 
@@ -157,6 +159,22 @@ impl TurnClock {
     /// One turn check took `took` (summed over a command).
     pub fn turn_checked(&self, took: Duration) {
         self.with(|i| add(&mut i.pending.turn_check, took));
+    }
+
+    /// The turn check's graded wait listened `took` (summed over a command),
+    /// whether or not he went on.
+    pub fn waited(&self, took: Duration) {
+        let _ = took;
+        todo!("P2: note the graded wait as `extra wait`")
+    }
+
+    /// He went on talking after his command was sent: the turn started for it
+    /// ran `took` before it was stopped, and the joined words are this
+    /// command. Kept with the pending stamps (a later `wake_heard` or
+    /// `dropped` clears it, as the others).
+    pub fn carried_on(&self, took: Duration) {
+        let _ = took;
+        todo!("P2: note the carried-on turn")
     }
 
     /// The follow-up's "meant for me?" check took `took`.
@@ -295,7 +313,9 @@ impl Inner {
             stt: s.stt,
             more_listening: s.more_listening,
             turn_check: s.turn_check,
+            extra_wait: s.extra_wait,
             follow_up_check: s.follow_up_check,
+            carried_on: s.carried_on,
             speech_end_to_transcript: between(s.speech_ended, s.submitted),
             queued: between(s.submitted, Some(r.started)),
             first_token: between(Some(from), r.first_token),

@@ -198,6 +198,18 @@ impl Coordinator {
             .is_some_and(|(_, queued)| queued)
     }
 
+    /// The voice's carry-on: he went on talking after `request`'s first part
+    /// was sent, before its turn acted or replied. Stops the foreground turn
+    /// running (and drops queued ones and the notes it did not read, as
+    /// [`cancel_all`](Self::cancel_all)) and queues `request`, the joined
+    /// words, as a new primary turn: never a steering note for the turn being
+    /// stopped, never routed or intercepted again (its first part already was).
+    /// Background tasks and extra assistants are left alone.
+    pub fn restart_foreground(&self, request: &str) {
+        let _ = request;
+        todo!("P2: stop the foreground turn and queue the joined request")
+    }
+
     fn submit_routed(&self, request: &str) -> Option<(WorkerId, bool)> {
         let intercept = self.intercept.lock().unwrap().clone();
         if intercept.is_some_and(|f| f(request.trim())) {

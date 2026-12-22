@@ -9,16 +9,25 @@ pub enum Decision {
     Wake,
     /// The user started talking inside the follow-up window: take it as a command.
     FollowUp,
+    /// The user started talking again just after a command was sent, before
+    /// its turn did anything: he was cut off (`carry_on.rs`).
+    CarryOn,
+}
+
+/// Which window takes speech without the wake word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    /// Only the wake word.
+    Closed,
+    /// A reply just finished (`follow_up.rs`).
+    FollowUp,
+    /// A command was just sent and its turn has done nothing yet.
+    CarryOn,
 }
 
 /// `wake_hit`: the detector fired. `speech_started`: the VAD saw speech begin.
-/// `speaking`: our own reply is playing. `in_follow_up`: a reply just finished.
-pub fn decide(
-    wake_hit: bool,
-    speech_started: bool,
-    speaking: bool,
-    in_follow_up: bool,
-) -> Decision {
+/// `speaking`: our own reply (or a cue) is playing. `window`: which window is open.
+pub fn decide(wake_hit: bool, speech_started: bool, speaking: bool, window: Window) -> Decision {
     if wake_hit {
         // Barge-in: the wake word interrupts a reply.
         return Decision::Wake;
@@ -27,10 +36,11 @@ pub fn decide(
         // Never treat our own voice (echo from speakers) as a follow-up.
         return Decision::Nothing;
     }
-    if in_follow_up && speech_started {
-        return Decision::FollowUp;
+    match window {
+        Window::FollowUp if speech_started => Decision::FollowUp,
+        Window::CarryOn => todo!("P2: speech in the carry-on window"),
+        _ => Decision::Nothing,
     }
-    Decision::Nothing
 }
 
 /// Whisper emits these for silence or noise; they are not commands.
@@ -233,21 +243,62 @@ mod tests {
 
     #[test]
     fn wake_word_always_wins() {
-        assert_eq!(decide(true, false, true, false), Decision::Wake);
-        assert_eq!(decide(true, true, false, true), Decision::Wake);
+        assert_eq!(decide(true, false, true, Window::Closed), Decision::Wake);
+        assert_eq!(decide(true, true, false, Window::FollowUp), Decision::Wake);
     }
 
     #[test]
     fn follow_up_only_in_window_and_not_while_speaking() {
-        assert_eq!(decide(false, true, false, true), Decision::FollowUp);
-        assert_eq!(decide(false, true, false, false), Decision::Nothing);
-        assert_eq!(decide(false, true, true, true), Decision::Nothing);
+        assert_eq!(
+            decide(false, true, false, Window::FollowUp),
+            Decision::FollowUp
+        );
+        assert_eq!(
+            decide(false, true, false, Window::Closed),
+            Decision::Nothing
+        );
+        assert_eq!(
+            decide(false, true, true, Window::FollowUp),
+            Decision::Nothing
+        );
     }
 
     #[test]
     fn silence_does_nothing() {
-        assert_eq!(decide(false, false, false, true), Decision::Nothing);
-        assert_eq!(decide(false, false, false, false), Decision::Nothing);
+        assert_eq!(
+            decide(false, false, false, Window::FollowUp),
+            Decision::Nothing
+        );
+        assert_eq!(
+            decide(false, false, false, Window::Closed),
+            Decision::Nothing
+        );
+    }
+
+    #[test]
+    fn speech_just_after_a_command_carries_on() {
+        assert_eq!(
+            decide(false, true, false, Window::CarryOn),
+            Decision::CarryOn
+        );
+    }
+
+    #[test]
+    fn the_carry_on_never_hears_our_own_voice_or_silence() {
+        // Our reply, the heard or working tone: never him going on.
+        assert_eq!(
+            decide(false, true, true, Window::CarryOn),
+            Decision::Nothing
+        );
+        assert_eq!(
+            decide(false, false, false, Window::CarryOn),
+            Decision::Nothing
+        );
+    }
+
+    #[test]
+    fn the_wake_word_in_the_carry_on_window_is_a_new_command() {
+        assert_eq!(decide(true, true, false, Window::CarryOn), Decision::Wake);
     }
 
     #[test]

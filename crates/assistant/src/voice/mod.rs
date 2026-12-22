@@ -6,6 +6,8 @@
 pub mod adjust;
 mod approval;
 mod build;
+mod carry;
+pub mod carry_on;
 mod cue;
 mod ears;
 pub mod echo;
@@ -18,6 +20,7 @@ pub mod idle;
 mod intent;
 mod listen;
 mod live;
+pub mod pace;
 pub mod sound;
 mod speak;
 mod state;
@@ -128,6 +131,11 @@ pub struct Voice {
     clock: TurnClock,
     /// Opens the session's connections when he starts talking (`on_warm`).
     on_warm: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// The last command's carry-on window (`voice.carry_on_ms`, `carry.rs`).
+    carry: Mutex<carry_on::CarryOn>,
+    /// His learnt pace (`voice.adapt_pauses`, `pace.rs`); kept in memory,
+    /// stored only by the session.
+    pace: Mutex<pace::Pace>,
 }
 
 impl Voice {
@@ -186,6 +194,8 @@ impl Voice {
             note: OnceLock::new(),
             clock: TurnClock::new(),
             on_warm: OnceLock::new(),
+            carry: Mutex::new(carry_on::CarryOn::default()),
+            pace: Mutex::new(pace::Pace::default()),
         })
     }
 

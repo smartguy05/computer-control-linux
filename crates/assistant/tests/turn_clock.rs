@@ -200,3 +200,59 @@ fn stamps_no_turn_picked_up_soon_never_reach_a_later_one() {
     assert_eq!(t.stt, None);
     assert_eq!(t.total, ms(1000));
 }
+
+#[test]
+fn the_graded_wait_is_summed_as_extra_wait() {
+    let clock = TurnClock::new();
+    let t0 = Instant::now();
+    clock.speech_ended(t0);
+    clock.turn_checked(ms(200));
+    clock.waited(ms(900));
+    clock.listened_more(ms(900));
+    clock.turn_checked(ms(150));
+    clock.waited(ms(700));
+    clock.listened_more(ms(700));
+    clock.submitted(t0 + ms(2000));
+    clock.started(t0 + ms(2001));
+    let t = clock.finished(t0 + ms(3000)).unwrap();
+    assert_eq!(t.extra_wait, Some(ms(1600)));
+    assert_eq!(t.more_listening, Some(ms(1600)));
+    assert_eq!(t.carried_on, None);
+}
+
+#[test]
+fn a_carried_on_turn_says_how_long_the_stopped_one_ran() {
+    let clock = TurnClock::new();
+    let t0 = Instant::now();
+    // His command, cut off: sent, and its turn starts.
+    clock.speech_ended(t0);
+    clock.submitted(t0 + ms(600));
+    clock.started(t0 + ms(601));
+    // He goes on; the first turn is stopped and the joined words sent.
+    clock.listening(t0 + ms(1500));
+    clock.speech_ended(t0 + ms(3000));
+    clock.transcribed("openai", ms(400));
+    clock.carried_on(ms(2900));
+    clock.submitted(t0 + ms(3500));
+    clock.ended(t0 + ms(3501));
+    clock.started(t0 + ms(3502));
+    let t = clock.finished(t0 + ms(6000)).unwrap();
+    assert_eq!(t.carried_on, Some(ms(2900)));
+    assert_eq!(t.stt, Some(("openai", ms(400))));
+    assert_eq!(t.speech_end_to_transcript, Some(ms(500)));
+    // The stopped turn has its own record, without the carry-on.
+    let stopped = clock.close();
+    assert_eq!(stopped.len(), 1);
+    assert_eq!(stopped[0].carried_on, None);
+}
+
+#[test]
+fn a_dropped_command_forgets_its_extra_wait() {
+    let clock = TurnClock::new();
+    clock.waited(ms(900));
+    clock.carried_on(ms(1000));
+    clock.dropped();
+    clock.started(Instant::now());
+    let t = clock.finished(Instant::now()).unwrap();
+    assert_eq!((t.extra_wait, t.carried_on), (None, None));
+}

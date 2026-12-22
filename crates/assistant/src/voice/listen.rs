@@ -269,6 +269,7 @@ impl Voice {
                     self.follow_up(&mut rx, prefix, &coordinator, model.as_ref())
                         .await;
                 }
+                Decision::CarryOn => todo!("P2: carry on after a cut-off"),
             }
             detector.reset();
             ears.restart(self.in_follow_up());

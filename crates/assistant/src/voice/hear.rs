@@ -298,3 +298,7 @@ mod tests {
         assert!(text.starts_with("pass 1"), "{text}");
     }
 }
+
+#[cfg(test)]
+#[path = "hear_wait_tests.rs"]
+mod wait_tests;
