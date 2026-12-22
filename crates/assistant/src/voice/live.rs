@@ -172,7 +172,8 @@ impl Voice {
                             Err(e) => format!("error: {e}"),
                         }
                     }
-                    Err(e) => format!("error: {e}"),
+                    // The computer is locked: say why, and the session goes on.
+                    Err(e) => live::look_failed(&e),
                 }
             }
             LiveCall::Act(action) => live::run_action(agent, 0, *action, events).await,

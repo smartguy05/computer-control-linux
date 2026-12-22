@@ -61,7 +61,8 @@ background task in the terminal (`<app> ask --background`).
   (`sound`: `Sounds`, `RecordingSounds` for tests). "Still working on it." (`still`, `working`), the
   idle reminder (`idle`), spoken adjustments ("talk slower", "say that again": `adjust` is the pure
   phrase table, `tune` applies them for the session), the echo-cancel start-up line (`echo`).
-- `narrate/`: the one narration path: out-of-sight work, failures (`failure`) and, with
+- `narrate/`: the one narration path: out-of-sight work, failures (`failure`; a turn that
+  ended because the screen cannot be seen says `ScreenBlock::spoken`, "Unlock it and ask me again.") and, with
   `voice.narrate_steps`, each on-screen step (`steps`: `step_line`, `StepPacer`). `note.rs`: the line
   "shorter answers" adds to later user messages (`Parts::note`).
 - `overlay/`: `forward`, `apply` and `bridge/`, the pure `UiEvent` to `Call` mapping (`agent.rs`: an

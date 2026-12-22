@@ -1,10 +1,12 @@
 //! What is said when a foreground request does not finish. Before 2026-12-21 a
 //! request that ran out of steps ended in silence (only the pill's caption said
-//! so), and an empty answer said nothing at all.
+//! so), and an empty answer said nothing at all. A turn that ended because the
+//! screen could not be seen (the computer is locked) says what the user must do
+//! instead (`ScreenBlock::spoken`), and offers no retry.
 
-use cc_core::CoreError;
 use cc_core::event::AgentEvent;
 use cc_core::workers::is_background;
+use cc_core::{CoreError, ScreenBlock};
 
 /// The line for a foreground turn that failed, or `None` (it was stopped, it is
 /// background work, or it did not fail). With `retry`, a step-limit failure ends
@@ -15,6 +17,9 @@ pub fn line(event: &AgentEvent, retry: bool) -> Option<String> {
     };
     if is_background(*worker) || *message == CoreError::Cancelled.to_string() {
         return None;
+    }
+    if let Some(block) = ScreenBlock::in_message(message) {
+        return Some(block.spoken().into());
     }
     if let Some(n) = step_limit(message) {
         let line = format!("I couldn't finish that in {n} steps.");
@@ -94,7 +99,6 @@ mod tests {
 
     #[test]
     fn a_screen_that_cannot_be_seen_says_what_to_do_and_offers_no_retry() {
-        use cc_core::ScreenBlock;
         const LOCKED: &str =
             "The computer is locked, so I can't see the screen. Unlock it and ask me again.";
         const PERMISSION: &str = "Windows is asking for permission. That needs a helper.";
