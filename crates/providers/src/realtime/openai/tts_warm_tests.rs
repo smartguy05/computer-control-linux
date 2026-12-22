@@ -1,7 +1,10 @@
 //! The reply voice's socket: warmed ahead of a reply (when he starts talking)
-//! with nothing to read sent, its connect timed apart from the first audio, and
-//! a dead socket or server costing about `CONNECT_TIMEOUT` or
-//! `FIRST_AUDIO_TIMEOUT`, not the 15 s stall. Local fake servers only.
+//! with nothing to read sent, its connect timed apart from the first audio. A
+//! socket left open (warmed or idle) that says nothing costs about
+//! `FIRST_AUDIO_TIMEOUT`, then the reply is asked again on a fresh one, so a
+//! live but slow reply is still spoken by this voice; a fresh socket gets
+//! `FRESH_FIRST_AUDIO_TIMEOUT`, then the next voice takes over, not after the
+//! 15 s stall. Local fake servers only.
 
 use super::*;
 use futures_util::{SinkExt, StreamExt};
@@ -17,6 +20,10 @@ enum Answers {
     Audio,
     /// Nothing at all (a socket gone dead while idle looks like this).
     Nothing,
+    /// Nothing on its first socket (dead while idle), audio on later ones.
+    DeadFirst,
+    /// Audio after this many milliseconds (a slow but live API).
+    After(u64),
 }
 
 /// A fake Realtime server. Returns its URL and every message it received.
@@ -25,15 +32,25 @@ async fn server(answers: Answers) -> (String, mpsc::UnboundedReceiver<Value>) {
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let (seen_tx, seen_rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
+        let mut socket = 0;
         while let Ok((tcp, _)) = listener.accept().await {
             let seen = seen_tx.clone();
+            socket += 1;
+            let answers = match answers {
+                Answers::DeadFirst if socket == 1 => Answers::Nothing,
+                Answers::DeadFirst => Answers::Audio,
+                other => other,
+            };
             tokio::spawn(async move {
                 let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
                 while let Some(Ok(Message::Text(t))) = ws.next().await {
                     let v: Value = serde_json::from_str(&t).unwrap();
                     let request = v["type"] == "response.create";
                     let _ = seen.send(v);
-                    if request && matches!(answers, Answers::Audio) {
+                    if let (true, Answers::After(wait)) = (request, answers) {
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                    }
+                    if request && matches!(answers, Answers::Audio | Answers::After(_)) {
                         let pcm = crate::realtime::pcm_to_b64(&[1, 2]);
                         let delta = json!({"type":"response.output_audio.delta","delta":pcm});
                         let _ = ws.send(Message::Text(delta.to_string().into())).await;
@@ -101,13 +118,46 @@ async fn a_server_that_never_finishes_the_handshake_costs_the_connect_timeout() 
 }
 
 #[tokio::test]
-async fn a_silent_socket_fails_over_in_about_two_seconds_not_fifteen() {
+async fn a_socket_dead_while_idle_costs_about_two_seconds_then_a_fresh_one_speaks() {
     assert!(FIRST_AUDIO_TIMEOUT <= Duration::from_millis(2500));
+    let (url, mut seen) = server(Answers::DeadFirst).await;
+    let tts = RealtimeTts::new("k".into(), None, None, "").with_url(&url);
+    tts.warm_timed().await.unwrap();
+    let started = Instant::now();
+    let clip = tts.synthesize("Hi").await.unwrap();
+    let took = started.elapsed();
+    assert_eq!(clip.samples, vec![1, 2], "this voice, on a fresh socket");
+    assert!(
+        took >= FIRST_AUDIO_TIMEOUT && took < FIRST_AUDIO_TIMEOUT + Duration::from_secs(1),
+        "{took:?}"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let t = types(&mut seen);
+    assert_eq!(
+        t.iter().filter(|t| *t == "session.update").count(),
+        2,
+        "{t:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_slow_but_live_reply_on_a_fresh_socket_is_still_this_voice() {
+    // An API slowdown: 2.5 s to the first audio. It must not fail over to a
+    // local voice (local CPU, a second voice in one answer).
+    assert!(FRESH_FIRST_AUDIO_TIMEOUT >= Duration::from_secs(4));
+    let (url, _seen) = server(Answers::After(2500)).await;
+    let tts = RealtimeTts::new("k".into(), None, None, "").with_url(&url);
+    assert_eq!(tts.synthesize("Hi").await.unwrap().samples, vec![1, 2]);
+}
+
+#[tokio::test]
+async fn a_server_that_never_speaks_fails_over_in_seconds_not_fifteen() {
     let (url, _seen) = server(Answers::Nothing).await;
     let tts = RealtimeTts::new("k".into(), None, None, "").with_url(&url);
     tts.warm_timed().await.unwrap();
     let started = Instant::now();
-    let limit = FIRST_AUDIO_TIMEOUT * 2 + Duration::from_secs(1);
+    let limit = FIRST_AUDIO_TIMEOUT + FRESH_FIRST_AUDIO_TIMEOUT + Duration::from_secs(1);
+    assert!(limit < STALL, "{limit:?}");
     let said = tokio::time::timeout(limit, tts.synthesize("Hi")).await;
     assert!(
         matches!(said, Ok(Err(_))),
