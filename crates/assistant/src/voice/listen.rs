@@ -66,6 +66,10 @@ impl Voice {
         cue: bool,
         coordinator: &Coordinator,
     ) -> bool {
+        let wake = wake.map(|phrase| Wake {
+            phrase,
+            over_us: false,
+        });
         let heard = self.record_command(rx, prefix, wait, wake, cue).await;
         self.take_command(heard, coordinator).await
     }
@@ -121,7 +125,7 @@ impl Voice {
         rx: &mut UnboundedReceiver<Vec<i16>>,
         prefix: Vec<i16>,
         wait: Duration,
-        wake: Option<&str>,
+        wake: Option<Wake<'_>>,
         cue: bool,
     ) -> Heard {
         let mut prefix = Some(prefix);
@@ -165,7 +169,9 @@ impl Voice {
             self.state(self.rest_state());
             let text = match result {
                 Ok(t) => match wake {
-                    Some(phrase) => gate::strip_wake(&t, phrase),
+                    // Our words before his name are not his command.
+                    Some(w) if w.over_us => gate::after_wake(&t, w.phrase),
+                    Some(w) => gate::strip_wake(&t, w.phrase),
                     None => t,
                 },
                 Err(e) => return Heard::Failed(e.to_string()),
@@ -269,17 +275,23 @@ impl Voice {
                         continue;
                     }
                 }
+                Decision::OwnWake => {
+                    // Our own line names the wake word (`echo.rs`): never a
+                    // barge-in; only a stop said over it is taken.
+                    let heard = ears.heard();
+                    self.own_wake(&mut rx, heard, &coordinator).await;
+                }
                 Decision::FollowUp => {
                     // The window stays open while this is judged; `follow_up` closes
                     // it only if the speech was meant for us.
-                    let prefix = ears.prefix();
+                    let prefix = ears.prefix_clean();
                     self.follow_up(&mut rx, prefix, &coordinator, model.as_ref())
                         .await;
                 }
                 Decision::CarryOn => {
                     // He went on just after his command was sent: no wake
                     // word and no "was that for me?" check (`carry.rs`).
-                    let prefix = ears.prefix();
+                    let prefix = ears.prefix_clean();
                     self.carry_on(&mut rx, prefix, &coordinator).await;
                 }
             }
@@ -287,6 +299,16 @@ impl Voice {
             ears.restart(self.in_follow_up());
         }
     }
+}
+
+/// The wake word a command was taken after.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Wake<'a> {
+    /// The enrolled phrase, removed from the transcript.
+    pub phrase: &'a str,
+    /// Said over our own voice (a barge-in): what came before the name is
+    /// ours (`gate::after_wake`).
+    pub over_us: bool,
 }
 
 /// What one recorded command came to.

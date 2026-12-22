@@ -47,10 +47,13 @@ impl Voice {
             // The tone and its echo in the microphone are not him going on
             // (`carry_on.rs`); the echo tail also covers one queued tone.
             let length = std::time::Duration::from_secs_f32(sound.seconds());
+            let ends = std::time::Instant::now() + length;
             self.carry
                 .lock()
                 .unwrap()
-                .cue_until(std::time::Instant::now() + length + super::ears::ECHO_TAIL);
+                .cue_until(ends + super::ears::ECHO_TAIL);
+            // Until the speaker's own signal takes over (`own.rs`).
+            self.cue_sounds_until(ends);
             s.play(&tones::scaled(sound, volume));
         }
     }
@@ -94,7 +97,7 @@ impl Voice {
 
     /// Whether the OS cancels echo for the speaker in use (`None` until the
     /// microphone has been opened; always false on Linux). Nothing depends on
-    /// it yet: barge-in comes later.
+    /// it yet: every listening path assumes it does not (`echo.rs`).
     pub fn os_echo_cancel(&self) -> Option<bool> {
         self.echo_cancel.get().copied()
     }

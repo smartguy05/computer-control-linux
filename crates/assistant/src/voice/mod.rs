@@ -20,6 +20,7 @@ pub mod idle;
 mod intent;
 mod listen;
 mod live;
+mod own;
 pub mod pace;
 mod paced;
 pub mod sound;
@@ -139,6 +140,9 @@ pub struct Voice {
     pace: Mutex<pace::Pace>,
     /// Where his pace is kept (`keep_pace`: the session's `pace.json`).
     pace_store: OnceLock<Arc<cc_core::store_file::StoreFile<pace::Pace>>>,
+    /// When our own voice and cues play, and whether the line playing names
+    /// the wake word (`echo.rs`, `own.rs`).
+    own: Mutex<echo::OwnVoice>,
 }
 
 impl Voice {
@@ -162,6 +166,7 @@ impl Voice {
             .and_then(|p| cc_audio::wake::enroll::phrase(&p));
         let stt = Arc::new(stt::engines(cfg, secrets.as_ref(), wake_phrase.clone()));
         let rate = SpeechRate::new(cfg.voice.speech_rate);
+        let own = Mutex::new(echo::OwnVoice::new(wake_phrase.as_deref()));
         Arc::new(Self {
             cfg: cfg.clone(),
             ui,
@@ -202,6 +207,7 @@ impl Voice {
             ))),
             pace: Mutex::new(pace::Pace::default()),
             pace_store: OnceLock::new(),
+            own,
         })
     }
 

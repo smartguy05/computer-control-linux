@@ -8,6 +8,13 @@
 //! its buffer are reset and nothing is decided, so an answer ("Juniper, yes")
 //! is never also a wake word, a follow-up or a command. While a question only
 //! plays (the floor is not open) the wake word still interrupts it.
+//!
+//! Our own voice (`echo.rs`): while a line or cue plays and for the echo
+//! tail after its real end, no speech starts a follow-up or a carry-on, and
+//! their pre-roll ([`Ears::prefix_clean`]) holds nothing from then. A wake
+//! detection while a line naming the wake word plays, or in its tail, is
+//! [`Decision::OwnWake`]; as that guard ends the detector is reset, so the
+//! end of our own word never fires afterwards.
 
 use super::Voice;
 use super::gate::{self, Decision};
@@ -25,7 +32,7 @@ const PRE_ROLL_MS: usize = 800;
 /// phrase plus the detector's delay.
 const VERIFY_MS: usize = 1600;
 /// After our own voice or a cue stops, the room may still echo it this long.
-pub(super) const ECHO_TAIL: Duration = Duration::from_millis(400);
+pub(super) const ECHO_TAIL: Duration = super::echo::ECHO_TAIL;
 
 /// The wake word detector, as the gate uses it.
 pub(super) trait Wake {
@@ -57,6 +64,10 @@ pub(super) struct Ears {
     /// The last [`VERIFY_MS`]: what whisper checks a wake word against.
     window: VecDeque<i16>,
     was_following: bool,
+    /// The last chunk was in a guarded line's time (`echo.rs`).
+    was_guarded: bool,
+    /// Samples at the end of `recent` kept since our own sound ended.
+    clean: usize,
 }
 
 impl Ears {
@@ -74,12 +85,22 @@ impl Ears {
             recent: VecDeque::with_capacity(pre_roll * 2),
             window: VecDeque::with_capacity(verify_len * 2),
             was_following: false,
+            was_guarded: false,
+            clean: 0,
         }
     }
 
-    /// The start of what was just said (pre-roll).
+    /// The start of what was just said (pre-roll), our own voice and all:
+    /// for the wake word, whose command [`gate::after_wake`] cleans.
     pub fn prefix(&self) -> Vec<i16> {
         self.recent.iter().copied().collect()
+    }
+
+    /// The pre-roll captured since our own sound and its echo ended: the
+    /// start of a follow-up or a carry-on, never our words.
+    pub fn prefix_clean(&self) -> Vec<i16> {
+        let skip = self.recent.len().saturating_sub(self.clean);
+        self.recent.iter().skip(skip).copied().collect()
     }
 
     /// What whisper checks a wake word against.
@@ -94,6 +115,7 @@ impl Ears {
     pub fn forget(&mut self) {
         self.recent.clear();
         self.window.clear();
+        self.clean = 0;
     }
 
     /// After a command or follow-up was taken: start afresh.
@@ -104,11 +126,17 @@ impl Ears {
         self.was_following = following;
     }
 
-    fn keep(&mut self, chunk: &[i16]) {
+    /// Keep `chunk`; `own`: our own sound may be in it.
+    fn keep(&mut self, chunk: &[i16], own: bool) {
         self.recent.extend(chunk.iter().copied());
         while self.recent.len() > self.pre_roll {
             self.recent.pop_front();
         }
+        self.clean = if own {
+            0
+        } else {
+            (self.clean + chunk.len()).min(self.recent.len())
+        };
         self.window.extend(chunk.iter().copied());
         while self.window.len() > self.verify_len {
             self.window.pop_front();
@@ -139,8 +167,15 @@ impl Voice {
             ears.was_following = false;
             return (Decision::Nothing, None);
         }
+        // Our own sound, or its echo just after (`echo.rs`).
+        let speaking = self.hears_itself();
+        let guarded = self.own_guarded();
+        if ears.was_guarded && !guarded {
+            // The guard ends: what the detector holds is our own word.
+            wake.reset();
+        }
+        ears.was_guarded = guarded;
         let score = wake.push(chunk);
-        let speaking = self.is_speaking();
         if speaking {
             // Our own voice or a cue, and its echo just after: never him
             // going on with his command.
@@ -167,7 +202,7 @@ impl Voice {
             ears.pending.clear();
             ears.vad = Vad::new(ears.cfg);
         }
-        ears.keep(chunk);
+        ears.keep(chunk, speaking);
         // Just after a command, speech carries it on; the follow-up check
         // is for speech after a reply.
         let window = if carrying {
@@ -177,7 +212,7 @@ impl Voice {
         } else {
             gate::Window::Closed
         };
-        let decision = gate::decide(score.is_some(), speech_started, speaking, window);
+        let decision = gate::decide(score.is_some(), speech_started, speaking, guarded, window);
         (decision, score)
     }
 }
@@ -218,11 +253,14 @@ mod tests {
         cfg.voice.mode = VoiceMode::Pipeline;
         cfg.voice.wake = true;
         cfg.voice.output_device = "no such speaker (test)".into();
-        Voice::new(
+        let v = Voice::new(
             &cfg,
             async_channel::unbounded().0,
             Arc::new(crate::NoSecrets),
-        )
+        );
+        // The same phrase whatever is enrolled on this machine.
+        *v.own.lock().unwrap() = super::super::echo::OwnVoice::new(Some("juniper"));
+        v
     }
 
     fn loud() -> Vec<i16> {
@@ -304,6 +342,104 @@ mod tests {
         v.talking.store(false, std::sync::atomic::Ordering::SeqCst);
         assert!((0..15).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing));
         assert!(!v.carry_on_open(), "deaf for the echo");
+    }
+
+    /// A wake detector that fires on every chunk once `fire` is set.
+    #[derive(Default)]
+    struct Counting {
+        fire: bool,
+        resets: usize,
+    }
+
+    impl Wake for Counting {
+        fn push(&mut self, _chunk: &[i16]) -> Option<f32> {
+            self.fire.then_some(0.9)
+        }
+        fn reset(&mut self) {
+            self.resets += 1;
+        }
+    }
+
+    fn line(v: &Voice, text: &str) {
+        v.own.lock().unwrap().began();
+        v.own.lock().unwrap().text(text);
+        v.talking.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn line_ends(v: &Voice, at: Instant) {
+        v.talking.store(false, std::sync::atomic::Ordering::SeqCst);
+        v.own.lock().unwrap().ended(at);
+    }
+
+    #[test]
+    fn the_wake_word_in_our_own_line_never_wakes_us() {
+        let v = voice();
+        let mut ears = Ears::new(v.vad_config());
+        line(&v, "Hello! Just say Juniper when you need me.");
+        let (d, _) = v.gate(&mut ears, &mut Always::default(), &loud());
+        assert_eq!(d, Decision::OwnWake, "while it plays");
+        // Its real end was just now: the room still rings.
+        line_ends(&v, Instant::now());
+        let (d, _) = v.gate(&mut ears, &mut Always::default(), &loud());
+        assert_eq!(d, Decision::OwnWake, "in the echo tail");
+    }
+
+    #[test]
+    fn a_line_without_the_wake_word_is_still_cut_off_by_it() {
+        let v = voice();
+        let mut ears = Ears::new(v.vad_config());
+        line(&v, "It is sunny all day today.");
+        let (d, _) = v.gate(&mut ears, &mut Always::default(), &loud());
+        assert_eq!(d, Decision::Wake, "the barge-in stays");
+    }
+
+    #[test]
+    fn the_detector_forgets_our_own_word_when_the_guard_ends() {
+        let v = voice();
+        let mut ears = Ears::new(v.vad_config());
+        let mut wake = Counting::default();
+        line(&v, "Say Juniper when you need me.");
+        v.gate(&mut ears, &mut wake, &loud());
+        assert_eq!(wake.resets, 0);
+        // The line's guard is over (it ended more than the tail ago).
+        line_ends(&v, Instant::now() - super::super::echo::ECHO_TAIL);
+        v.gate(&mut ears, &mut wake, &loud());
+        assert_eq!(wake.resets, 1, "reset once, as the guard ends");
+        v.gate(&mut ears, &mut wake, &loud());
+        assert_eq!(wake.resets, 1, "only once");
+        wake.fire = true;
+        let (d, _) = v.gate(&mut ears, &mut wake, &loud());
+        assert_eq!(d, Decision::Wake, "his own wake word after it counts");
+    }
+
+    #[test]
+    fn our_echo_just_after_a_reply_is_never_a_follow_up() {
+        let v = voice();
+        follow_up_open(&v);
+        let mut ears = Ears::new(v.vad_config());
+        line(&v, "It is 3 PM.");
+        line_ends(&v, Instant::now());
+        // 300 ms of loud echo right after the real end.
+        assert!(
+            (0..15).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing),
+            "the echo tail is not him"
+        );
+    }
+
+    #[test]
+    fn a_follow_up_prefix_never_holds_our_own_voice() {
+        let v = voice();
+        let mut ears = Ears::new(v.vad_config());
+        line(&v, "It is 3 PM.");
+        for _ in 0..40 {
+            v.gate(&mut ears, &mut Never, &loud());
+        }
+        assert!(!ears.prefix().is_empty(), "the wake word's pre-roll keeps it");
+        assert!(ears.prefix_clean().is_empty(), "nothing of him yet");
+        // The line and its tail are over.
+        line_ends(&v, Instant::now() - super::super::echo::ECHO_TAIL);
+        v.gate(&mut ears, &mut Never, &vec![7; 320]);
+        assert_eq!(ears.prefix_clean(), vec![7; 320], "only what came after");
     }
 
     #[test]

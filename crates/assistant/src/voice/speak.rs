@@ -5,18 +5,20 @@ use crate::VoiceState;
 use cc_core::config::VoiceMode;
 use cc_core::traits::ChatModel;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// Sent at a line's first audio (a step waits for its announcement).
 pub(crate) type Started = tokio::sync::oneshot::Sender<()>;
 
-/// Clears `Voice::talking` when a line ends, however it ends.
-struct Talking<'a>(&'a AtomicBool);
+/// Clears `Voice::talking` when a line ends, however it ends, and marks its
+/// end for the echo guard (`own.rs`).
+struct Talking<'a>(&'a Voice);
 
 impl Drop for Talking<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.talking.store(false, Ordering::SeqCst);
+        self.0.line_ended();
     }
 }
 
@@ -133,8 +135,9 @@ impl Voice {
             return false;
         }
         self.talking.store(true, Ordering::SeqCst);
+        self.line_began();
         // Also when this future is dropped (a spoken question the card answered).
-        let _talking = Talking(&self.talking);
+        let _talking = Talking(self);
         let asked = std::time::Instant::now();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let play = async {
@@ -173,7 +176,11 @@ impl Voice {
                 tokio::time::sleep(Duration::from_millis(30)).await;
             }
         };
-        let synth = super::stream::synthesize(self.tts.as_ref(), text, tx);
+        // Each piece is seen before it is synthesized: a line that names the
+        // wake word is guarded before its audio plays (`echo.rs`).
+        let synth = super::stream::synthesize(self.tts.as_ref(), text, tx, |piece| {
+            self.line_text(piece)
+        });
         let (heard, started) = tokio::select! {
             (heard, started) = async { tokio::join!(synth, play) } => {
                 if started {
@@ -230,9 +237,10 @@ impl Voice {
         }
     }
 
-    /// Playing, or still generating a reply that will play.
+    /// Playing (until its last sound has left the speaker), or still
+    /// generating a reply that will play.
     pub(super) fn is_speaking(&self) -> bool {
-        self.talking.load(Ordering::SeqCst) || self.speaker.as_ref().is_some_and(|s| s.is_playing())
+        self.talking.load(Ordering::SeqCst) || self.speaker.as_ref().is_some_and(|s| s.sounding())
     }
 
     /// Stop the current reply now, including the part not generated yet.

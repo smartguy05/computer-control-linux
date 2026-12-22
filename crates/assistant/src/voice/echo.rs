@@ -1,7 +1,147 @@
-//! Whether the operating system cancels the assistant's own voice in the
-//! microphone (`MicHub::os_echo_cancel_for(output_device)`; always false on
-//! Linux). Nothing changes with it yet: the session can read it, and one line
-//! is logged at start-up. Barge-in keyword detection is a later phase.
+//! The assistant's own voice in the microphone. On speakers, with no echo
+//! cancellation (Linux, Windows 10, most of the people this is for), every
+//! line and cue reaches the microphone at full strength, and the room still
+//! rings for a moment after the speaker's last sound ([`ECHO_TAIL`]).
+//!
+//! - [`OwnVoice`] keeps when our own sound plays: each line from its start to
+//!   its real end (the speaker's own signal, not when it was queued) and each
+//!   cue. While it [hears itself](OwnVoice::hears_itself) no speech is a
+//!   follow-up, a carry-on or a pause he went on after.
+//! - A line that [names the wake word](names_wake) (the greeting, the idle
+//!   reminder, help or a reply that says it) is [guarded](OwnVoice::guarded)
+//!   while it plays and for the tail: a wake detection then is our own word,
+//!   never a barge-in. Only a stop said over it counts ([`spoken_stop`]); the
+//!   Stop key always works. Lines that do not name it keep today's barge-in.
+//! - [`startup_line`]: whether the operating system cancels the echo
+//!   (`MicHub::os_echo_cancel_for(output_device)`; always false on Linux),
+//!   logged once. Nothing else depends on it yet.
+//!
+//! Pure: instants are passed in.
+
+use super::gate;
+use cc_core::action::risk::Risk;
+use cc_core::session::{Answer, interpret};
+use std::time::{Duration, Instant};
+
+/// After our own sound has really left the speaker, how long the microphone
+/// may still hear it: the room's reverberation above the voice detector's
+/// level (a living room's decays in about 0.3 s), the microphone's own
+/// buffering (a 20 ms chunk plus 10-40 ms of capture latency), and the wake
+/// word detector's decision a few frames after the word. Paid only by speech
+/// starting this soon after a line; kept as short as that allows.
+pub const ECHO_TAIL: Duration = Duration::from_millis(400);
+
+/// Whether `text` names the wake phrase: a word the wake word check
+/// ([`gate::heard_phrase`]) would accept as it ("Juniper", "Jennifer", two
+/// words run together). Spoken, the detector may hear it as the wake word.
+pub fn names_wake(text: &str, phrase: &str) -> bool {
+    gate::heard_phrase(text, phrase)
+}
+
+/// Whether `heard` (what whisper heard after a wake detection during a
+/// guarded line) is him saying stop over `line`: a stop phrase as the
+/// approvals take it ("stop", "cancel", "never mind", …), and none in the
+/// line itself, since its echo would say the same.
+pub fn spoken_stop(heard: &str, line: &str) -> bool {
+    interpret(heard, Risk::Normal) == Answer::Stop && interpret(line, Risk::Normal) != Answer::Stop
+}
+
+/// When our own voice and cues play (see the module docs).
+#[derive(Debug, Default)]
+pub struct OwnVoice {
+    phrase: Option<String>,
+    /// The line playing now.
+    line: Option<Line>,
+    /// The last line that named the wake word: its words, and when its
+    /// guard ends.
+    named: Option<(String, Instant)>,
+    /// When our last sound (a line or a cue) leaves the speaker.
+    sound_until: Option<Instant>,
+}
+
+#[derive(Debug, Default)]
+struct Line {
+    text: String,
+    names: bool,
+}
+
+impl OwnVoice {
+    /// For the enrolled wake `phrase` (none: no line is guarded).
+    pub fn new(phrase: Option<&str>) -> Self {
+        Self {
+            phrase: phrase
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(String::from),
+            ..Self::default()
+        }
+    }
+
+    /// A line starts (it holds the speech queue).
+    pub fn began(&mut self) {
+        self.line = Some(Line::default());
+    }
+
+    /// More of the playing line's text, before its audio is made.
+    pub fn text(&mut self, piece: &str) {
+        let Some(line) = &mut self.line else { return };
+        line.text.push_str(piece);
+        if !line.names
+            && let Some(phrase) = &self.phrase
+        {
+            line.names = names_wake(&line.text, phrase);
+        }
+    }
+
+    /// The line is over; its last sound leaves the speaker at `sound_until`.
+    pub fn ended(&mut self, sound_until: Instant) {
+        if let Some(line) = self.line.take()
+            && line.names
+        {
+            let until = sound_until + ECHO_TAIL;
+            let later = self.named.as_ref().is_none_or(|(_, u)| until > *u);
+            if later {
+                self.named = Some((line.text, until));
+            }
+        }
+        self.cue(sound_until);
+    }
+
+    /// A cue's sound leaves the speaker at `until`.
+    pub fn cue(&mut self, until: Instant) {
+        self.sound_until = Some(self.sound_until.map_or(until, |u| u.max(until)));
+    }
+
+    /// Whether the microphone may hear our own sound at `now`: a line is
+    /// playing, or our last sound (also `speaker_until`, the speaker's own
+    /// signal) ended less than [`ECHO_TAIL`] ago.
+    pub fn hears_itself(&self, now: Instant, speaker_until: Option<Instant>) -> bool {
+        if self.line.is_some() {
+            return true;
+        }
+        let end = match (self.sound_until, speaker_until) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        end.is_some_and(|e| now < e + ECHO_TAIL)
+    }
+
+    /// Whether a wake detection at `now` is our own word: a line naming it
+    /// plays, or one ended less than [`ECHO_TAIL`] ago.
+    pub fn guarded(&self, now: Instant) -> bool {
+        self.line.as_ref().is_some_and(|l| l.names)
+            || self.named.as_ref().is_some_and(|(_, until)| now < *until)
+    }
+
+    /// The words of the line that named the wake word (the one playing, else
+    /// the last), for [`spoken_stop`].
+    pub fn guarded_line(&self) -> Option<&str> {
+        match &self.line {
+            Some(l) if l.names => Some(&l.text),
+            _ => self.named.as_ref().map(|(t, _)| t.as_str()),
+        }
+    }
+}
 
 /// The start-up log line for whether the OS cancels echo for `output_device`
 /// (empty = the default speaker).
@@ -23,17 +163,5 @@ pub fn startup_line(os_echo_cancel: bool, output_device: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_clear_line_either_way() {
-        let on = startup_line(true, "");
-        assert!(on.contains("echo cancellation"), "{on}");
-        assert!(on.contains("default speaker"), "{on}");
-        let off = startup_line(false, "USB Headset");
-        assert!(off.contains("no echo cancellation"), "{off}");
-        assert!(off.contains("USB Headset"), "{off}");
-        assert!(!off.contains('\n') && !on.contains('\n'));
-    }
-}
+#[path = "echo_tests.rs"]
+mod tests;

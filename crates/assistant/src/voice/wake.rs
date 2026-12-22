@@ -115,12 +115,15 @@ impl Voice {
                 return self.rejected();
             }
         }
+        // Said over our own voice (a barge-in): its pre-roll holds our words.
+        let over_us = self.hears_itself();
         // A reply being spoken stops only once the wake word stands, as
         // before: a look-alike never cuts it off.
         self.wake_accepted(score);
         let wait = Duration::from_secs(6);
+        let wake = super::listen::Wake { phrase, over_us };
         let command = self
-            .record_command(rx, prefix, wait, Some(phrase), true)
+            .record_command(rx, prefix, wait, Some(wake), true)
             .await;
         let submitted = self.take_command(command, coordinator).await;
         if !submitted {

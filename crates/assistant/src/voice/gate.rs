@@ -7,6 +7,10 @@ pub enum Decision {
     Nothing,
     /// The wake word was heard: chime and take a command.
     Wake,
+    /// The detector fired while a line of ours that names the wake word
+    /// plays, or just after (`echo.rs`): our own word, never a barge-in.
+    /// Only a stop said over it is taken (`own_wake.rs`).
+    OwnWake,
     /// The user started talking inside the follow-up window: take it as a command.
     FollowUp,
     /// The user started talking again just after a command was sent, before
@@ -26,9 +30,20 @@ pub enum Window {
 }
 
 /// `wake_hit`: the detector fired. `speech_started`: the VAD saw speech begin.
-/// `speaking`: our own reply (or a cue) is playing. `window`: which window is open.
-pub fn decide(wake_hit: bool, speech_started: bool, speaking: bool, window: Window) -> Decision {
+/// `speaking`: our own reply (or a cue) is playing, or its echo still rings.
+/// `guarded`: a line of ours naming the wake word plays or just ended
+/// (`echo::OwnVoice::guarded`). `window`: which window is open.
+pub fn decide(
+    wake_hit: bool,
+    speech_started: bool,
+    speaking: bool,
+    guarded: bool,
+    window: Window,
+) -> Decision {
     if wake_hit {
+        if guarded {
+            return Decision::OwnWake;
+        }
         // Barge-in: the wake word interrupts a reply.
         return Decision::Wake;
     }
@@ -110,6 +125,34 @@ pub fn strip_wake(transcript: &str, phrase: &str) -> String {
     rest.trim_start_matches(|c: char| !c.is_alphanumeric())
         .trim()
         .to_string()
+}
+
+/// The command in what was heard after a wake word said over our own line
+/// (a barge-in): the clip's pre-roll holds our words before his name, so
+/// everything up to the first word (or two words run together) the wake
+/// check would take as the name goes. With no such word, as [`strip_wake`].
+pub fn after_wake(transcript: &str, phrase: &str) -> String {
+    let name: Vec<String> = phrase.split_whitespace().map(bare).collect();
+    let Some(last) = name.last().filter(|w| !w.is_empty()) else {
+        return transcript.trim().to_string();
+    };
+    let words: Vec<&str> = transcript.split_whitespace().collect();
+    let bares: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    let end = (0..bares.len()).find_map(|i| {
+        if !bares[i].is_empty() && sounds_like(&bares[i], last) {
+            return Some(i + 1);
+        }
+        let pair = bares.get(i + 1).map(|next| format!("{}{next}", bares[i]))?;
+        sounds_like(&pair, last).then_some(i + 2)
+    });
+    match end {
+        Some(end) => words[end..]
+            .join(" ")
+            .trim_start_matches(|c: char| !c.is_alphanumeric())
+            .trim()
+            .to_string(),
+        None => strip_wake(transcript, phrase),
+    }
 }
 
 /// A follow-up that starts with the wake word ("Juniper, and the cheaper one?") is
@@ -229,6 +272,31 @@ mod tests {
     }
 
     #[test]
+    fn a_barge_in_drops_our_own_words_before_the_wake_word() {
+        // He said the name over our reply: the clip starts with our words.
+        for (heard, command) in [
+            ("sunny all day. Juniper, what time is it?", "what time is it?"),
+            ("the weather is Jennifer open my email", "open my email"),
+            ("is June per stop", "stop"),
+            ("Juniper, stop.", "stop."),
+            // Only the first: a name in the command itself stays.
+            (
+                "it is. Juniper, open the Juniper folder",
+                "open the Juniper folder",
+            ),
+            // No name heard at all: as `strip_wake`.
+            ("per open my email", "open my email"),
+            ("open my email", "open my email"),
+        ] {
+            assert_eq!(after_wake(heard, "juniper"), command, "{heard}");
+        }
+        assert_eq!(
+            after_wake("so it said hey computer what time", "hey computer"),
+            "what time"
+        );
+    }
+
+    #[test]
     fn follow_ups_that_start_with_the_name_are_addressed() {
         assert_eq!(
             addressed_by_name("Juniper, and the cheaper one?", "juniper").as_deref(),
@@ -242,23 +310,38 @@ mod tests {
     }
 
     #[test]
+    fn the_wake_word_in_our_own_line_is_never_a_barge_in() {
+        // A line naming it plays (or just ended): our own word, checked
+        // only for a stop said over it.
+        for window in [Window::Closed, Window::FollowUp, Window::CarryOn] {
+            assert_eq!(decide(true, true, true, true, window), Decision::OwnWake);
+            assert_eq!(decide(true, false, false, true, window), Decision::OwnWake);
+        }
+        // Without a detection the guard changes nothing.
+        assert_eq!(
+            decide(false, true, false, true, Window::FollowUp),
+            Decision::FollowUp
+        );
+    }
+
+    #[test]
     fn wake_word_always_wins() {
-        assert_eq!(decide(true, false, true, Window::Closed), Decision::Wake);
-        assert_eq!(decide(true, true, false, Window::FollowUp), Decision::Wake);
+        assert_eq!(decide(true, false, true, false, Window::Closed), Decision::Wake);
+        assert_eq!(decide(true, true, false, false, Window::FollowUp), Decision::Wake);
     }
 
     #[test]
     fn follow_up_only_in_window_and_not_while_speaking() {
         assert_eq!(
-            decide(false, true, false, Window::FollowUp),
+            decide(false, true, false, false, Window::FollowUp),
             Decision::FollowUp
         );
         assert_eq!(
-            decide(false, true, false, Window::Closed),
+            decide(false, true, false, false, Window::Closed),
             Decision::Nothing
         );
         assert_eq!(
-            decide(false, true, true, Window::FollowUp),
+            decide(false, true, true, false, Window::FollowUp),
             Decision::Nothing
         );
     }
@@ -266,11 +349,11 @@ mod tests {
     #[test]
     fn silence_does_nothing() {
         assert_eq!(
-            decide(false, false, false, Window::FollowUp),
+            decide(false, false, false, false, Window::FollowUp),
             Decision::Nothing
         );
         assert_eq!(
-            decide(false, false, false, Window::Closed),
+            decide(false, false, false, false, Window::Closed),
             Decision::Nothing
         );
     }
@@ -278,7 +361,7 @@ mod tests {
     #[test]
     fn speech_just_after_a_command_carries_on() {
         assert_eq!(
-            decide(false, true, false, Window::CarryOn),
+            decide(false, true, false, false, Window::CarryOn),
             Decision::CarryOn
         );
     }
@@ -287,18 +370,18 @@ mod tests {
     fn the_carry_on_never_hears_our_own_voice_or_silence() {
         // Our reply, the heard or working tone: never him going on.
         assert_eq!(
-            decide(false, true, true, Window::CarryOn),
+            decide(false, true, true, false, Window::CarryOn),
             Decision::Nothing
         );
         assert_eq!(
-            decide(false, false, false, Window::CarryOn),
+            decide(false, false, false, false, Window::CarryOn),
             Decision::Nothing
         );
     }
 
     #[test]
     fn the_wake_word_in_the_carry_on_window_is_a_new_command() {
-        assert_eq!(decide(true, true, false, Window::CarryOn), Decision::Wake);
+        assert_eq!(decide(true, true, false, false, Window::CarryOn), Decision::Wake);
     }
 
     #[test]
