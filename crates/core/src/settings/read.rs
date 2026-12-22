@@ -115,6 +115,20 @@ pub fn read(text: Option<&str>) -> Result<Reading> {
     })
 }
 
+/// The value in effect for one entry of `text`: one parse when the whole
+/// file is good (what the form's every keystroke needs), else [`read`].
+pub(crate) fn value_of(text: &str, e: &Entry) -> Result<Value> {
+    if let Ok(cfg) = config::parse(text)
+        && let Ok(resolved) = toml::Table::try_from(&cfg)
+    {
+        return Ok(in_effect(&cfg, &resolved, e));
+    }
+    Ok(read(Some(text))?
+        .get(e.key)
+        .map(|c| c.value.clone())
+        .unwrap_or(Value::Text(String::new())))
+}
+
 /// The file without the lines the config does not take, and a plain problem
 /// for each such line of an entry.
 fn without_bad_lines(file: &toml::Table) -> (toml::Table, Vec<(&'static str, String)>) {

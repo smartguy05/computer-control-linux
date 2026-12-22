@@ -17,7 +17,7 @@
 //!
 //! The same edits over their own result give the same text.
 
-use super::read::{not_toml, read};
+use super::read::{not_toml, read, value_of};
 use super::{Entry, Value, entry};
 use crate::config::Profile;
 use crate::error::{CoreError, Result};
@@ -126,9 +126,8 @@ fn set_profile(doc: &mut DocumentMut, profile: Option<Profile>) -> bool {
 fn set(doc: &mut DocumentMut, entry: &Entry, value: &Value) -> Result<bool> {
     let mut without = doc.clone();
     let had = remove(&mut without, entry);
-    let base = read(Some(&without.to_string()))?;
-    let applies = base.get(entry.key).map(|c| &c.value);
-    if applies.is_some_and(|v| v.same(value)) {
+    let applies = value_of(&without.to_string(), entry)?;
+    if applies.same(value) {
         if had {
             *doc = without;
         }
