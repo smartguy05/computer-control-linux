@@ -31,3 +31,12 @@ lto = "thin"
 codegen-units = 1
 strip = true
 opt-level = 3
+
+# Debug builds: keep file and line numbers for panics and backtraces, but not the
+# full debug info. With it, each of the many test binaries links hundreds of MB
+# and a build folder grows past 90 GB.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
