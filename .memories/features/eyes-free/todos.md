@@ -1,7 +1,7 @@
 # Eyes-free: open work
 
-- [ ] A session test for "Still working on it." (needs a slow mock model or a `Parts::patience` seam;
-  the paused-clock tests in `voice/still.rs` and `voice/working_tests.rs` cover it now).
+- [ ] A session test for the heard tone (needs a microphone fake in the session; `voice/working_tests.rs`
+  covers `chime(Tone::Heard)` with `state_cues`).
 - [ ] A session test for the stronger-model offer kept open by "say that again" (needs a strong model
   in the test session; `session/retry.rs` unit tests cover `Taken::Again`).
 - [ ] A test with a speaker fake: the working tone after a queued `heard` tone (`Speaker` is a

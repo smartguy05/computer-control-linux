@@ -17,3 +17,7 @@
   profile) for heard/working/failed, the Stop key's stopped tone and "still working"; a default-config
   session test records nothing new. Step announcements only for the primary worker. Unknown profile
   names list the valid ones; a misplaced `profile` key is a warning (config, doctor, log).
+- 2026-12-21: Second plan-owner pass. Spoken adjustments opt-in (`voice.spoken_adjustments`, profile on)
+  and only where replies are spoken; the example config comments out the profile's keys (tested with
+  `profile` uncommented); files without `profile` parse with `toml::from_str` (errors keep their line);
+  a session test for "Still working on it." (`Parts::patience`, `MockModel::delayed`).
