@@ -25,4 +25,4 @@ pub use profile::{Profile, describe, parse};
 pub use report::{DEFAULT_HELPER, ReportConfig, split_repo};
 pub use tuning::{Effort, Tuning};
 pub use ui::UiConfig;
-pub use voice::{LiveProvider, TtsEngine, TurnCheck, VoiceConfig, VoiceMode};
+pub use voice::{LiveProvider, SttEngine, TtsEngine, TurnCheck, VoiceConfig, VoiceMode};

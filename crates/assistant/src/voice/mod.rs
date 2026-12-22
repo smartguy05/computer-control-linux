@@ -22,6 +22,7 @@ mod speak;
 mod state;
 pub mod still;
 mod stream;
+pub mod stt;
 mod tune;
 mod turn;
 mod working;

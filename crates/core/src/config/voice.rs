@@ -37,6 +37,20 @@ pub enum TtsEngine {
     OpenAi,
 }
 
+/// Which engine turns speech into text in pipeline mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SttEngine {
+    /// Local whisper.cpp. Free and offline: nothing is sent anywhere.
+    #[default]
+    Whisper,
+    /// OpenAI's transcription API: light on the CPU, needs the openai key.
+    /// Spoken requests are sent to OpenAI. Falls back to local whisper for a
+    /// clip when offline, without a key, or on an error (when it is installed).
+    /// The wake word check stays local.
+    OpenAi,
+}
+
 /// `voice.turn_check`: whether a pause is checked for "sounds unfinished".
 ///
 /// Written `true`, `false` or `"if_key"` in the config file. `IfKey` is what the
@@ -109,6 +123,10 @@ pub struct VoiceConfig {
     /// Also say what is happening out of sight ("Searching the web for …",
     /// "Working on that in the background").
     pub narrate: bool,
+    /// Engine for speech to text (`"whisper"` or `"openai"`).
+    pub stt: SttEngine,
+    /// Transcription model for `stt = "openai"`; empty = provider default.
+    pub stt_model: String,
     /// whisper.cpp CLI binary (`whisper-cli`) and model file.
     pub whisper_bin: String,
     pub whisper_model: String,
@@ -197,6 +215,8 @@ impl Default for VoiceConfig {
             speak_replies: true,
             stream_replies: true,
             narrate: true,
+            stt: SttEngine::Whisper,
+            stt_model: String::new(),
             whisper_bin: "whisper-cli".into(),
             whisper_model: default_data_file(app, "models/ggml-base.en.bin"),
             piper_bin: "piper".into(),
