@@ -28,8 +28,13 @@ pub const WARM_TIMEOUT: Duration = Duration::from_secs(5);
 /// body and nothing of the user's. Whatever the server answers is ignored, and
 /// so is a failure; it gives up after [`WARM_TIMEOUT`].
 pub async fn warm(url: &str) {
-    let _ = url;
-    todo!("http::warm")
+    let bare = url.split(['?', '#']).next().unwrap_or(url);
+    let request = client().head(bare).timeout(WARM_TIMEOUT).send();
+    match tokio::time::timeout(WARM_TIMEOUT, request).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::debug!("warming a connection failed: {e}"),
+        Err(_) => tracing::debug!("warming a connection timed out"),
+    }
 }
 
 /// POST `body` as JSON and return the parsed JSON reply.

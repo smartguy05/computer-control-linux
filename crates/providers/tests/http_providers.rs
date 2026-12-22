@@ -18,7 +18,7 @@ async fn anthropic_round_trip() {
         .and(header("x-api-key", "k"))
         .and(header("anthropic-version", "2023-06-01"))
         .and(body_partial_json(
-            json!({"model":"claude-test","system":"system text"}),
+            json!({"model":"claude-test","system":[{"type":"text","text":"system text","cache_control":{"type":"ephemeral"}}]}),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             json!({"content":[{"type":"text","text":"{\"action\":\"done\",\"message\":\"hey\"}"}]}),

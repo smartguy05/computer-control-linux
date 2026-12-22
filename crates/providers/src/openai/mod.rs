@@ -66,6 +66,10 @@ impl OpenAi {
 
 #[async_trait]
 impl ChatModel for OpenAi {
+    /// Opens the connection to the API's host: no key, no body.
+    async fn warm(&self) {
+        http::warm(&self.url()).await;
+    }
     fn name(&self) -> String {
         format!("openai/{}", self.model)
     }

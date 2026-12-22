@@ -84,13 +84,32 @@ impl RealtimeTts {
     /// Open the socket and set up the session now, if none is open (nothing to
     /// read is sent): how long that took, or `None` when one was already open.
     /// Logged as `voice timing: voice connect N ms`.
+    /// A reply in progress holds the socket: that is warm enough.
     pub async fn warm_timed(&self) -> Result<Option<Duration>> {
-        todo!("RealtimeTts::warm_timed")
+        let Ok(mut guard) = self.conn.try_lock() else {
+            return Ok(None);
+        };
+        if guard.is_some() && !self.stale() {
+            return Ok(None);
+        }
+        let started = std::time::Instant::now();
+        *guard = Some(self.connect().await?);
+        let took = started.elapsed();
+        tracing::info!("voice timing: voice connect {} ms", took.as_millis());
+        Ok(Some(took))
+    }
+
+    /// The rate changed since the open socket was set up.
+    fn stale(&self) -> bool {
+        *self.sent.lock().unwrap_or_else(|e| e.into_inner()) != self.instructions()
     }
 
     async fn connect(&self) -> Result<Conn> {
         let headers = [("authorization", format!("Bearer {}", self.key))];
-        let mut ws = WsSession::connect(&self.url, &headers, events::map_event).await?;
+        let connecting = WsSession::connect(&self.url, &headers, events::map_event);
+        let mut ws = tokio::time::timeout(CONNECT_TIMEOUT, connecting)
+            .await
+            .map_err(|_| CoreError::Audio("voice connection timed out".into()))??;
         let instructions = self.instructions();
         ws.send(&events::tts_session_update(
             &self.model,
@@ -115,10 +134,18 @@ impl RealtimeTts {
             return Ok(false);
         }
         let mut got_audio = false;
+        // Until the first audio a dead socket must cost little; then the stall wait.
+        let first_by = tokio::time::Instant::now() + FIRST_AUDIO_TIMEOUT;
         loop {
-            let event = tokio::time::timeout(STALL, rx.recv())
-                .await
-                .map_err(|_| CoreError::Audio("voice reply timed out".into()))?;
+            let wait = if got_audio {
+                tokio::time::sleep(STALL)
+            } else {
+                tokio::time::sleep_until(first_by)
+            };
+            let event = tokio::select! {
+                event = rx.recv() => event,
+                () = wait => return Err(CoreError::Audio("voice reply timed out".into())),
+            };
             match event {
                 Some(RealtimeEvent::Audio(pcm)) if !pcm.is_empty() => {
                     got_audio = true;
@@ -191,9 +218,7 @@ impl RealtimeTts {
         out: &mpsc::UnboundedSender<AudioClip>,
     ) -> Result<()> {
         // The rate changed since the socket was set up: start a fresh one.
-        if guard.is_some()
-            && *self.sent.lock().unwrap_or_else(|e| e.into_inner()) != self.instructions()
-        {
+        if guard.is_some() && self.stale() {
             *guard = None;
         }
         for attempt in 0..2 {

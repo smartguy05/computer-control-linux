@@ -24,12 +24,25 @@ pub fn build_body(model: &str, req: &StepRequest) -> Value {
     }
     content.push(json!({"type":"text","text": req.user}));
     messages.push(json!({"role":"user","content": content}));
-    json!({
+    let mut body = json!({
         "model": model,
         "max_tokens": req.max_tokens,
-        "system": req.system,
         "messages": messages,
-    })
+    });
+    // The system prompt stays the same from step to step: one cache breakpoint
+    // on it (prompt caching; the prefix is tools, then system). The per-step
+    // user message never repeats, so nothing after it is marked. An empty text
+    // block cannot be cached, so an empty prompt is sent as before.
+    body["system"] = if req.system.is_empty() {
+        json!(req.system)
+    } else {
+        json!([{
+            "type": "text",
+            "text": req.system,
+            "cache_control": {"type": "ephemeral"},
+        }])
+    };
+    body
 }
 
 /// Add the speed settings: `output_config.effort`, and `speed: "fast"` (fast mode,
