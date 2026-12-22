@@ -75,6 +75,37 @@ impl TurnTiming {
     /// review 0 ms, total 4100 ms`: in this order, `None` fields left out,
     /// `steps` a count, everything else whole milliseconds.
     pub fn line(&self) -> String {
-        todo!("turn timing line")
+        let ms = |d: Duration| format!("{} ms", d.as_millis());
+        let mut parts = vec![format!("id {}", self.id)];
+        let mut opt = |label: &str, d: Option<Duration>| {
+            if let Some(d) = d {
+                parts.push(format!("{label} {}", ms(d)));
+            }
+        };
+        opt("wake check", self.wake_check);
+        opt("wake to listening", self.wake_to_listening);
+        if let Some((engine, d)) = self.stt {
+            opt(&format!("stt {engine}"), Some(d));
+        }
+        opt("more listening", self.more_listening);
+        opt("turn check", self.turn_check);
+        opt("follow-up check", self.follow_up_check);
+        opt("speech end to transcript", self.speech_end_to_transcript);
+        opt("queued", self.queued);
+        opt("first token", self.first_token);
+        opt("first audio", self.first_audio);
+        opt("speech end to first audio", self.speech_end_to_first_audio);
+        parts.push(format!("steps {}", self.steps));
+        let p = &self.parts;
+        for (label, d) in [
+            ("model", p.model),
+            ("act", p.act),
+            ("paced", p.paced),
+            ("review", p.review),
+            ("total", self.total),
+        ] {
+            parts.push(format!("{label} {}", ms(d)));
+        }
+        format!("{PREFIX}{}", parts.join(", "))
     }
 }

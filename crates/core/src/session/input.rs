@@ -30,6 +30,7 @@ use crate::event::AgentEvent;
 use crate::memory::guard;
 use crate::prompt::StepRecord;
 use crate::traits::Desktop;
+use std::time::Instant;
 
 /// The outcome the model gets for a refused secret, e.g. "blocked: that text
 /// looks like a payment card number …".
@@ -172,8 +173,12 @@ impl Agent {
             );
             return Ok(());
         };
+        let asking = Instant::now();
         let approval = self.approval(turn, &action).await;
         let asked = approval.is_some();
+        if asked {
+            turn.waits.review += asking.elapsed();
+        }
         if let Some(decision) = approval {
             match decision {
                 Decision::Run => {}
@@ -192,11 +197,13 @@ impl Agent {
             return Err(CoreError::Cancelled);
         }
         let pause = self.settings.pace.before_input();
+        let pacing = Instant::now();
         if asked {
             tokio::time::sleep(pause).await;
         } else {
             self.confirmer.before_input(worker, &action, pause).await;
         }
+        turn.waits.paced += pacing.elapsed();
         let mut outcome = execute(desktop.as_ref(), &action).await;
         // A hidden app: only the user can show it. If they do, the step runs.
         if let Err(CoreError::Hidden(app)) = &outcome
@@ -210,7 +217,9 @@ impl Agent {
                     worker,
                     action: action.clone(),
                 });
+                let settling = Instant::now();
                 tokio::time::sleep(self.settings.pace.settle(&action)).await;
+                turn.waits.paced += settling.elapsed();
                 turn.record(action, "ok");
             }
             Err(CoreError::Hidden(app)) => turn.record(action, super::hide::blocked(&app)),

@@ -100,9 +100,33 @@ pub(super) struct Turn<'a> {
     pub(super) blocked: Option<ScreenBlock>,
     /// Steps refused this turn because the screen could not be seen.
     pub(super) unseen: usize,
+    /// This step's deliberate waits and questions so far (`timing::StepTimes`).
+    pub(super) waits: super::timing::Waits,
 }
 
-impl Turn<'_> {
+impl<'a> Turn<'a> {
+    fn new(
+        worker: WorkerId,
+        request: &'a str,
+        events: &'a UnboundedSender<AgentEvent>,
+        cancel: &'a CancelFlag,
+        whole_request: bool,
+    ) -> Self {
+        Self {
+            worker,
+            request,
+            events,
+            cancel,
+            steps: Vec::new(),
+            view: None,
+            asked: Vec::new(),
+            whole_request,
+            blocked: None,
+            unseen: 0,
+            waits: Default::default(),
+        }
+    }
+
     pub(super) fn emit(&self, event: AgentEvent) {
         // A closed receiver just means nobody is listening; the turn still completes.
         let _ = self.events.send(event);
@@ -149,18 +173,7 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let mut turn = Turn {
-            worker,
-            request,
-            events,
-            cancel,
-            steps: Vec::new(),
-            view: None,
-            asked: Vec::new(),
-            whole_request: true,
-            blocked: None,
-            unseen: 0,
-        };
+        let mut turn = Turn::new(worker, request, events, cancel, true);
         turn.emit(AgentEvent::Started {
             worker,
             prompt: request.into(),
@@ -204,18 +217,7 @@ impl Agent {
     ) -> Result<String> {
         let (action, refused) = input::screen(action.validated()?, &[]);
         let at = self.desktop_point(&action).await;
-        let mut turn = Turn {
-            worker,
-            request: "",
-            events,
-            cancel,
-            steps: Vec::new(),
-            view: None,
-            asked: Vec::new(),
-            whole_request: false,
-            blocked: None,
-            unseen: 0,
-        };
+        let mut turn = Turn::new(worker, "", events, cancel, false);
         // Live voice has no capture per step: the desktop says if it is blocked.
         let unseen = self.unseen_now(&mut turn, &action).await;
         let plan = self.plan(&action, None, refused.is_some() || unseen);
@@ -331,8 +333,7 @@ impl Agent {
                     a
                 }
                 Err(e) if parse_failures < MAX_PARSE_RETRIES => {
-                    tracing::info!("{}", timing.line(step));
-                    timing = StepTiming::start();
+                    self.step_done(turn, &mut timing, step);
                     parse_failures += 1;
                     tracing::warn!("model reply rejected: {e}");
                     turn.record(
@@ -345,7 +346,8 @@ impl Agent {
             };
             // Secret values out of the wording before anything logs or shows it.
             let (action, refused) = input::screen(action, &turn.steps);
-            tracing::info!("step: {}", action.summary());
+            // The step's wording can carry his words: never at INFO.
+            tracing::debug!("step: {}", action.summary());
             let unseen = self.unseen_now(turn, &action).await;
             let previous = turn.steps.last().map(|s| &s.action);
             let plan = self.plan(&action, previous, refused.is_some() || unseen);
@@ -356,9 +358,7 @@ impl Agent {
                 plan,
             });
             let applied = self.apply_screened(turn, action, refused).await;
-            timing.mark("act (with any review)");
-            tracing::info!("{}", timing.line(step));
-            timing = StepTiming::start();
+            self.step_done(turn, &mut timing, step);
             if let Some(answer) = applied? {
                 return Ok(answer);
             }

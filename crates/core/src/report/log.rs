@@ -12,6 +12,7 @@
 /// INFO messages that carry no user content, by how they start.
 const SAFE_INFO: &[&str] = &[
     "voice timing: ",
+    crate::timing::PREFIX,
     "answer began ",
     "tokens (",
     "model: ",
