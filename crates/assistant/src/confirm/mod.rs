@@ -17,7 +17,7 @@ mod card;
 mod text;
 
 pub use card::Card;
-pub use text::{PEEK_HINT, ReviewText, review_text};
+pub use text::{PEEK_HINT, Peek, ReviewText, review_text};
 
 /// Sends a request to the panel and waits for the button press.
 pub struct UiConfirmer {
@@ -222,15 +222,17 @@ impl UiConfirmer {
         }
     }
 
-    /// A review card: a background task's waits for the user (and is
-    /// announced), a foreground one counts down from `review_seconds` (or
-    /// waits too, [`without_countdown`](Self::without_countdown)).
-    async fn review_with(
+    /// A confirm card (`reason: None`) or a review card: a background task's
+    /// waits for the user (and is announced), a foreground review counts down
+    /// from `review_seconds` (or waits too,
+    /// [`without_countdown`](Self::without_countdown)). Either says what it
+    /// is for ([`About`]; a background step's with its place).
+    async fn card_for(
         &self,
         worker: WorkerId,
         action: &Action,
         previous: Option<&Action>,
-        reason: &str,
+        reason: Option<&str>,
     ) -> Decision {
         let background = is_background(worker);
         // Where it happens: only a background task's (the back desk's page is
@@ -240,7 +242,7 @@ impl UiConfirmer {
             _ => None,
         };
         let about = about(action, previous, place);
-        // A background task's risky step waits for the user, however long it takes.
+        // A background task's step waits for the user, however long it takes.
         let seconds = if background {
             if let Some(hook) = self.on_background_review.get() {
                 hook(action, previous, &about);
@@ -251,20 +253,26 @@ impl UiConfirmer {
         };
         let step = background.then(|| (action.clone(), previous.cloned(), about.clone()));
         let decision = self
-            .show(worker, step, |id| UiEvent::Review {
-                id,
-                worker,
-                action: action.clone(),
-                reason: reason.to_string(),
-                seconds,
-                about,
+            .show(worker, step, |id| match reason {
+                Some(reason) => UiEvent::Review {
+                    id,
+                    worker,
+                    action: action.clone(),
+                    reason: reason.to_string(),
+                    seconds,
+                    about,
+                },
+                None => UiEvent::Confirm {
+                    id,
+                    worker,
+                    action: action.clone(),
+                    about,
+                },
             })
             .await
             .answer()
             .await;
-        if background {
-            self.background_settled().await;
-        }
+        self.background_settled().await;
         decision
     }
 }
@@ -272,13 +280,18 @@ impl UiConfirmer {
 #[async_trait]
 impl Confirmer for UiConfirmer {
     async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
-        let decision = self.show_confirm(worker, action).await.answer().await;
-        self.background_settled().await;
-        decision
+        self.card_for(worker, action, None, None).await
     }
 
     async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
-        self.review_with(worker, action, None, reason).await
+        self.card_for(worker, action, None, Some(reason)).await
+    }
+
+    /// Like `confirm`, keeping the step before it (what an Enter submits) and,
+    /// for a background step, its place and a spoken answer.
+    async fn confirm_step(&self, ask: Ask<'_>) -> Decision {
+        self.card_for(ask.worker, ask.action, ask.previous, None)
+            .await
     }
 
     /// The pace's pause, or longer while the step's announcement is still to
@@ -303,7 +316,7 @@ impl Confirmer for UiConfirmer {
     /// background step ([`UiConfirmer::only_background_step`]).
     async fn review_step(&self, ask: Ask<'_>) -> Decision {
         let reason = ask.reason.unwrap_or_default();
-        self.review_with(ask.worker, ask.action, ask.previous, reason)
+        self.card_for(ask.worker, ask.action, ask.previous, Some(reason))
             .await
     }
 

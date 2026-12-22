@@ -47,8 +47,10 @@ impl Panel {
     fn handle(&self, event: UiEvent) {
         match event {
             UiEvent::Agent(e) => self.agent(e),
-            UiEvent::Confirm { id, worker, action } => {
-                self.confirm.ask(id, worker, &action);
+            UiEvent::Confirm {
+                id, worker, about, ..
+            } => {
+                self.confirm.ask(id, worker, &about);
                 self.window.present();
             }
             UiEvent::Review {

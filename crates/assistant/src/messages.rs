@@ -27,11 +27,13 @@ pub enum VoiceState {
 #[derive(Debug, Clone)]
 pub enum UiEvent {
     Agent(AgentEvent),
-    /// Ask the user to approve an input action.
+    /// Ask the user to approve an input action (`confirm = "every"`).
     Confirm {
         id: ConfirmId,
         worker: usize,
         action: Action,
+        /// What approving it does, as for [`UiEvent::Review`].
+        about: About,
     },
     /// A step that is hard to undo: runs after `seconds` unless the user cancels.
     Review {

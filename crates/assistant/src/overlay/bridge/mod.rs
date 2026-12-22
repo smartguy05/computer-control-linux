@@ -7,8 +7,9 @@
 mod agent;
 
 use super::{OverlayCaps, background_words};
-use crate::confirm::review_text;
+use crate::confirm::{Peek, review_text};
 use crate::{UiEvent, VoiceState};
+use cc_core::action::about::About;
 use cc_core::workers::is_background;
 
 /// One overlay method call.
@@ -127,20 +128,10 @@ impl Bridge {
                 reason,
                 about,
                 ..
-            } if is_background(*worker) => {
-                let card = review_text(*worker, about, reason);
-                if self.cards {
-                    vec![Call::Card(
-                        *id,
-                        card.title,
-                        card.detail,
-                        REVIEW_BUTTONS.iter().map(|s| s.to_string()).collect(),
-                    )]
-                } else {
-                    // Older overlays only have countdown or Allow cards: never a countdown.
-                    vec![Call::Ask(*id, card.title, card.detail)]
-                }
-            }
+            } if is_background(*worker) => self.background_card(*id, *worker, about, reason),
+            UiEvent::Confirm {
+                id, worker, about, ..
+            } if is_background(*worker) => self.background_card(*id, *worker, about, ""),
             UiEvent::HandOff {
                 id,
                 title,
@@ -177,11 +168,12 @@ impl Bridge {
                 }
             }
             UiEvent::Peek(_) => vec![],
-            UiEvent::Confirm { id, action, .. } => vec![Call::Ask(
-                *id,
-                action.label(),
-                action.message.clone().unwrap_or_default(),
-            )],
+            UiEvent::Confirm {
+                id, worker, about, ..
+            } => {
+                let card = review_text(*worker, about, "", Peek::NotOffered);
+                vec![Call::Ask(*id, card.title, card.detail)]
+            }
             UiEvent::Review {
                 id,
                 worker,
@@ -190,11 +182,29 @@ impl Bridge {
                 about,
                 ..
             } => {
-                let card = review_text(*worker, about, reason);
+                let card = review_text(*worker, about, reason, Peek::NotOffered);
                 vec![Call::Review(*id, card.title, card.detail, *seconds)]
             }
             UiEvent::Agent(e) => self.agent(e),
             UiEvent::Toggle | UiEvent::Show => vec![],
+        }
+    }
+
+    /// A background step's card (review or confirm): v3's card with Approve,
+    /// Skip, Peek and Stop task, else an older overlay's Allow card (never a
+    /// countdown), which has no Peek and so never mentions it.
+    fn background_card(&self, id: u64, worker: usize, about: &About, reason: &str) -> Vec<Call> {
+        if self.cards {
+            let card = review_text(worker, about, reason, Peek::Offered);
+            vec![Call::Card(
+                id,
+                card.title,
+                card.detail,
+                REVIEW_BUTTONS.iter().map(|s| s.to_string()).collect(),
+            )]
+        } else {
+            let card = review_text(worker, about, reason, Peek::NotOffered);
+            vec![Call::Ask(id, card.title, card.detail)]
         }
     }
 

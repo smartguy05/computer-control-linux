@@ -122,7 +122,11 @@ impl VoiceConfirmer {
                     .show_review(ask.worker, ask.action, ask.previous, reason, 0)
                     .await
             }
-            None => self.cards.show_confirm(ask.worker, ask.action).await,
+            None => {
+                self.cards
+                    .show_confirm(ask.worker, ask.action, ask.previous)
+                    .await
+            }
         };
         self.race(card, &q).await.0
     }

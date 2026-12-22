@@ -30,12 +30,20 @@ impl Card {
 /// Cards that can be raced against a spoken answer (`approve::VoiceConfirmer`
 /// under `approve_by = "both"`).
 impl UiConfirmer {
-    /// Put up the confirm card for `action` and return at once.
-    pub async fn show_confirm(&self, worker: WorkerId, action: &Action) -> Card {
+    /// Put up the confirm card for `action` (after `previous`) and return at
+    /// once.
+    pub async fn show_confirm(
+        &self,
+        worker: WorkerId,
+        action: &Action,
+        previous: Option<&Action>,
+    ) -> Card {
+        let about = cc_core::action::about::about(action, previous, None);
         self.show(worker, None, |id| UiEvent::Confirm {
             id,
             worker,
             action: action.clone(),
+            about,
         })
         .await
     }

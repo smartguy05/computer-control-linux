@@ -179,6 +179,7 @@ async fn confirmations_go_to_the_overlay_not_the_panel() {
             id: 8,
             worker: 0,
             action: click("Delete"),
+            about: cc_core::action::about::about(&click("Delete"), None, None),
         },
         UiEvent::Notice("hi".into()),
     ];
@@ -187,7 +188,8 @@ async fn confirmations_go_to_the_overlay_not_the_panel() {
         sink.calls(),
         [
             "review 7 Send / Send the email 3s",
-            "ask 8 Click at 25%, 50% / Delete",
+            // What it is for, in words: never coordinates.
+            "ask 8 Delete / ",
             "caption notice: hi",
         ]
     );
@@ -242,6 +244,7 @@ async fn without_an_overlay_everything_goes_to_the_panel() {
             id: 1,
             worker: 0,
             action: click("Delete"),
+            about: cc_core::action::about::about(&click("Delete"), None, None),
         },
         UiEvent::Privacy("[]".into()),
         UiEvent::Toggle,

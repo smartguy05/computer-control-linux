@@ -152,7 +152,7 @@ async fn with_two_background_reviews_waiting_neither_is_the_only_one() {
 async fn a_shown_card_returns_at_once_and_is_answered_by_id() {
     let (tx, rx) = async_channel::unbounded();
     let c = UiConfirmer::new(tx, 3);
-    let card = c.show_confirm(0, &Action::done("Click Send")).await;
+    let card = c.show_confirm(0, &Action::done("Click Send"), None).await;
     let UiEvent::Confirm { id, worker: 0, .. } = rx.recv().await.unwrap() else {
         panic!("expected the confirm card");
     };

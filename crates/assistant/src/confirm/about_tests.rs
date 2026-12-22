@@ -161,3 +161,56 @@ async fn a_background_wait_starts_with_its_card() {
         "a stopped task waits no more"
     );
 }
+
+/// Under `confirm = "every"` a background step's card says what it is for and
+/// where, is asked aloud and can be answered by voice like a review.
+#[tokio::test]
+async fn a_background_confirm_says_what_it_is_for_too() {
+    let (tx, rx) = async_channel::unbounded();
+    let c = Arc::new(UiConfirmer::new(tx, 3));
+    c.with_place(Arc::new(At(Some(Place::App("Terminal".into())))));
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let log = heard.clone();
+    c.on_background_review(Arc::new(
+        move |_: &Action, _: Option<&Action>, about: &About| {
+            log.lock().unwrap().push(about.clone());
+        },
+    ));
+    let task = {
+        let c = c.clone();
+        tokio::spawn(async move {
+            let (t, e) = (typed("rm -rf ~/old"), enter());
+            c.confirm_step(Ask::new(BACKGROUND_BASE, &e, Some(&t), None))
+                .await
+        })
+    };
+    let (id, about) = loop {
+        if let UiEvent::Confirm { id, about, .. } = next(&rx).await {
+            break (id, about);
+        }
+    };
+    assert_eq!(about.stake, Some(Stake::Command("rm -rf ~/old".into())));
+    assert_eq!(about.place, Some(Place::App("Terminal".into())));
+    assert_eq!(
+        heard.lock().unwrap().as_slice(),
+        std::slice::from_ref(&about)
+    );
+    assert_eq!(c.only_background_review(), Some(id), "answerable by voice");
+    c.answer(id, Decision::Run);
+    assert_eq!(task.await.unwrap(), Decision::Run);
+}
+
+/// A foreground confirm card says what it is for, without a place.
+#[tokio::test]
+async fn a_foreground_confirm_card_has_its_about() {
+    let (tx, rx) = async_channel::unbounded();
+    let c = UiConfirmer::new(tx, 3);
+    let (t, e) = (typed("ls"), enter());
+    let card = c.show_confirm(0, &e, Some(&t)).await;
+    let UiEvent::Confirm { about, .. } = next(&rx).await else {
+        panic!("expected the confirm card");
+    };
+    assert_eq!(about.what, "Press Enter to run this command");
+    assert_eq!(about.place, None);
+    c.answer(card.id, Decision::Skip);
+}
