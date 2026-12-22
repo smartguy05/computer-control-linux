@@ -102,7 +102,9 @@ fn a_carried_on_turn_says_so_after_the_checks() {
         line.contains("turn check 200 ms, extra wait 900 ms, carried on 1200 ms, speech end to transcript 1700 ms"),
         "{line}"
     );
-    let fields = summary::fields(&line).expect("a timing line");
+    // `fields` reads only logged INFO lines.
+    let logged = format!("2026-12-22T10:00:00.123Z  INFO cc_assistant::timing: {line}");
+    let fields = summary::fields(&logged).expect("a timing line");
     let get = |name: &str| fields.iter().find(|(n, _)| n == name).map(|(_, v)| *v);
     assert_eq!(get("extra wait"), Some(900));
     assert_eq!(get("carried on"), Some(1200));

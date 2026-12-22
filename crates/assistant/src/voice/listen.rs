@@ -7,7 +7,7 @@ use super::wake::Woke;
 use super::{Task, Tone, Voice};
 use crate::{UiEvent, VoiceState};
 use cc_audio::wake::{WakeDetector, enroll};
-use cc_audio::{MicHub, VadConfig, VadEvent, record_utterance_with};
+use cc_audio::{MicHub, VadConfig, VadEvent, record_utterance_noting};
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
@@ -18,7 +18,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 impl Voice {
     pub(super) fn vad_config(&self) -> VadConfig {
         VadConfig {
-            silence_ms: self.cfg.voice.silence_ms,
+            silence_ms: self.silence_ms(),
             long_silence_ms: self.cfg.voice.long_pause_ms,
             max_ms: self.cfg.voice.max_command_secs.saturating_mul(1000),
             ..VadConfig::default()
@@ -79,7 +79,10 @@ impl Voice {
                 self.chime(Tone::Heard);
                 self.last_exchange.lock().unwrap().0 = text.clone();
                 let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-                self.submit_timed(&text, coordinator);
+                if self.submit_timed(&text, coordinator) {
+                    // He may not have finished: going on soon joins the words.
+                    self.carry.lock().unwrap().sent(&text, Instant::now());
+                }
                 true
             }
             Heard::Nothing => {
@@ -101,11 +104,14 @@ impl Voice {
     /// Submit `text`, stamped for the turn clock; its stamps are dropped when
     /// it starts no foreground turn (a background request, a steering note, a
     /// voice command the interceptor handled), so they never reach a later one.
-    pub(super) fn submit_timed(&self, text: &str, coordinator: &Coordinator) {
+    /// Returns whether it started (or queued) a foreground turn.
+    pub(super) fn submit_timed(&self, text: &str, coordinator: &Coordinator) -> bool {
         self.clock.submitted(Instant::now());
-        if !coordinator.submit_foreground(text) {
+        let foreground = coordinator.submit_foreground(text);
+        if !foreground {
             self.clock.dropped();
         }
+        foreground
     }
 
     /// Record and transcribe one command (see [`command`](Self::command)),
@@ -132,7 +138,8 @@ impl Voice {
                         self.chime(Tone::Listening);
                     }
                 };
-                let mut clip = record_utterance_with(rx, vad, wait, on_frame).await?;
+                let learn = |ms| self.learn_pause(ms);
+                let mut clip = record_utterance_noting(rx, vad, wait, on_frame, learn).await?;
                 let speech_end = Instant::now();
                 if attempt > 0 {
                     // He said only the name, then the command: the wait for
@@ -269,7 +276,12 @@ impl Voice {
                     self.follow_up(&mut rx, prefix, &coordinator, model.as_ref())
                         .await;
                 }
-                Decision::CarryOn => todo!("P2: carry on after a cut-off"),
+                Decision::CarryOn => {
+                    // He went on just after his command was sent: no wake
+                    // word and no "was that for me?" check (`carry.rs`).
+                    let prefix = ears.prefix();
+                    self.carry_on(&mut rx, prefix, &coordinator).await;
+                }
             }
             detector.reset();
             ears.restart(self.in_follow_up());

@@ -43,7 +43,15 @@ impl Voice {
             sounds.heard(Sound::Tone(tone));
         }
         if let Some(s) = &self.speaker {
-            s.play(&tones::scaled(clip(tone), volume));
+            let sound = clip(tone);
+            // The tone and its echo in the microphone are not him going on
+            // (`carry_on.rs`); the echo tail also covers one queued tone.
+            let length = std::time::Duration::from_secs_f32(sound.seconds());
+            self.carry
+                .lock()
+                .unwrap()
+                .cue_until(std::time::Instant::now() + length + super::ears::ECHO_TAIL);
+            s.play(&tones::scaled(sound, volume));
         }
     }
 

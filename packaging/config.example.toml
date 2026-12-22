@@ -11,7 +11,7 @@
 # the OpenAI voice with a calm style at speech_rate 0.9, narrate_steps, describe_for_listening,
 # louder cues (1.5) and state_cues (the heard, working, failed and stopped sounds and
 # "Still working on it."), spoken_adjustments ("talk slower", "say that again"),
-# turn_check = "if_key", and ui.big_key = "Scroll_Lock" (scale 2.0,
+# turn_check = "if_key", carry_on_ms = 5000 and adapt_pauses, and ui.big_key = "Scroll_Lock" (scale 2.0,
 # high_contrast for platforms that use them). It never shortens silence_ms or long_pause_ms.
 # Without the line nothing changes. Keep it here, above every [section]: below one it
 # belongs to that section and does nothing (`cclinux config` and `cclinux doctor` warn).
@@ -50,6 +50,13 @@ long_pause_ms = 1600            # once you have talked for 2 s, pauses up to thi
 max_command_secs = 120          # longest one spoken command may run; normally it ends when you stop talking
 # turn_check = false            # true | false | "if_key" (only when an OpenAI key exists). On a pause, ask OpenAI's Decisions API if you sound finished (sends the words; needs an OpenAI key)
 thinking_pause_ms = 4000        #   if you sound unfinished ("open my email and…"), wait this much longer
+turn_send_at = 0.8              #   the check's chance you are finished: at or above, sent at once (no added time);
+turn_wait_below = 0.5           #   below this the full thinking pause; between, a short wait (1.5 s down to 0.7 s)
+                                #   for you to go on. Words ending "…and", "…the", "um" or a comma wait without asking
+# carry_on_ms = 0               # hands-free: start talking again this soon after a command was sent (before it acted
+                                #   or began its reply) and it is stopped and your words joined and sent; 0 = off
+# adapt_pauses = false          # learn how long you pause and lengthen silence_ms for you (up to 2 s); only the
+                                #   numbers are kept (pace.json in the data folder), never audio or words
 input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
 output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
 # tts = "piper"                # piper (local, free) | openai (natural voice, tiny cost per reply)

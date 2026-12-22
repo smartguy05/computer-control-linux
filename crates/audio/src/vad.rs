@@ -74,6 +74,9 @@ pub struct Vad {
     speech_ms: u32,
     silence_ms: u32,
     total_ms: u32,
+    /// The last pause inside this utterance that speech came back after,
+    /// until [`take_pause`](Self::take_pause).
+    pause_ms: Option<u32>,
 }
 
 impl Vad {
@@ -89,6 +92,7 @@ impl Vad {
             speech_ms: 0,
             silence_ms: 0,
             total_ms: 0,
+            pause_ms: None,
         }
     }
 
@@ -107,7 +111,7 @@ impl Vad {
     /// not go on in it), nor a gap between words. For learning his pace
     /// (`voice.adapt_pauses`): numbers only.
     pub fn take_pause(&mut self) -> Option<u32> {
-        todo!("P2: the pause speech just resumed after")
+        self.pause_ms.take()
     }
 
     /// How loud the speech in `samples` is: the average of its loudest quarter of
@@ -192,7 +196,12 @@ impl Vad {
                 self.speech_ms = 0;
                 self.level = 0.0;
             }
-            (true, true) => self.silence_ms = 0,
+            (true, true) => {
+                if self.silence_ms >= MIN_PAUSE_MS {
+                    self.pause_ms = Some(self.silence_ms);
+                }
+                self.silence_ms = 0;
+            }
             (true, false) => self.silence_ms += ms,
         }
         // How long they had talked when this pause began.

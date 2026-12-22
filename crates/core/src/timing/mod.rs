@@ -77,7 +77,8 @@ pub struct TurnTiming {
 
 impl TurnTiming {
     /// `turn timing: id 3, wake check 400 ms, wake to listening 20 ms, stt openai
-    /// 640 ms, more listening 0 ms, turn check 210 ms, follow-up check 300 ms, speech end to transcript
+    /// 640 ms, more listening 0 ms, turn check 210 ms, extra wait 850 ms,
+    /// follow-up check 300 ms, carried on 1200 ms, speech end to transcript
     /// 900 ms, queued 2 ms, first token 1400 ms, first audio 1900 ms, speech end to
     /// first audio 2800 ms, steps 2, model 2300 ms, act 140 ms, paced 1550 ms,
     /// review 0 ms, total 4100 ms`: in this order, `None` fields left out,
@@ -97,7 +98,9 @@ impl TurnTiming {
         }
         opt("more listening", self.more_listening);
         opt("turn check", self.turn_check);
+        opt("extra wait", self.extra_wait);
         opt("follow-up check", self.follow_up_check);
+        opt("carried on", self.carried_on);
         opt("speech end to transcript", self.speech_end_to_transcript);
         opt("queued", self.queued);
         opt("first token", self.first_token);

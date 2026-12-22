@@ -16,14 +16,14 @@ question or answer that could be acted on as it is. False if they stopped mid-se
 mid-thought: it ends on a word such as \"and\", \"so\", \"but\", \"the\", \"um\" or \"like\", \
 announces more to come (\"first\", \"here's the thing\"), or trails off unfinished.";
 
-/// Below this chance of being finished, keep listening.
-pub const THRESHOLD: f32 = 0.5;
-
 /// The graded wait's short end: just under the bar to send at once.
 pub const SHORTEST_WAIT: Duration = Duration::from_millis(700);
 
 /// The graded wait's long end: just above the bar for the full thinking pause.
 pub const LONGEST_SHORT_WAIT: Duration = Duration::from_millis(1500);
+
+/// Longest the check may take; then the words are taken as finished.
+pub const TIMEOUT: Duration = Duration::from_millis(2000);
 
 /// The two bars of the graded wait (`voice.turn_send_at`, `voice.turn_wait_below`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,8 +37,12 @@ pub struct Bars {
 impl Bars {
     /// Both kept within 0..=1, and `wait_below` never above `send_at`.
     pub fn new(send_at: f32, wait_below: f32) -> Self {
-        let _ = (send_at, wait_below);
-        todo!("P2: the graded wait's bars")
+        let unit = |x: f32, or: f32| if x.is_nan() { or } else { x.clamp(0.0, 1.0) };
+        let send_at = unit(send_at, 0.8);
+        Self {
+            send_at,
+            wait_below: unit(wait_below, 0.5).min(send_at),
+        }
     }
 
     /// The bars `cfg` sets.
@@ -53,9 +57,25 @@ impl Bars {
 /// above `wait_below` down to [`SHORTEST_WAIT`] just under `send_at`. Never
 /// longer than `thinking` (the full pause, `voice.thinking_pause_ms`).
 pub fn wait(score: Option<f32>, bars: Bars, thinking: Duration) -> Duration {
-    let _ = (score, bars, thinking);
-    todo!("P2: the graded wait")
+    let Some(p) = score.filter(|p| !p.is_nan()) else {
+        return Duration::ZERO;
+    };
+    if p >= bars.send_at {
+        return Duration::ZERO;
+    }
+    if p < bars.wait_below {
+        return thinking;
+    }
+    // `send_at > wait_below` here: the range between them is not empty.
+    let doubt = (bars.send_at - p) / (bars.send_at - bars.wait_below);
+    let span = LONGEST_SHORT_WAIT - SHORTEST_WAIT;
+    (SHORTEST_WAIT + span.mul_f32(doubt.clamp(0.0, 1.0))).min(thinking)
 }
+
+/// Words after which a sentence always goes on.
+const LEADS_ON: [&str; 12] = [
+    "and", "but", "or", "so", "because", "to", "the", "a", "an", "my", "um", "uh",
+];
 
 /// Whether `heard` plainly stops mid-sentence: it ends on a word that always
 /// leads on ("and", "but", "or", "so", "because", "to", "the", "a", "an", "my",
@@ -63,38 +83,43 @@ pub fn wait(score: Option<f32>, bars: Bars, thinking: Duration) -> Duration {
 /// on a comma, a dash or an ellipsis. Decided locally, so no check is asked
 /// for; only ever "unfinished", never "finished".
 pub fn trails_on(heard: &str) -> bool {
-    let _ = heard;
-    todo!("P2: the local trailing-word rule")
+    let text = heard.trim_end();
+    if text.ends_with("...") {
+        return true;
+    }
+    match text.chars().last() {
+        None => return false,
+        Some(',' | '-' | '\u{2013}' | '\u{2014}' | '\u{2026}') => return true,
+        Some(_) => {}
+    }
+    let last = text.rsplit(char::is_whitespace).next().unwrap_or_default();
+    // A closing quote or bracket does not end the sentence; a stop does.
+    let word = last.trim_end_matches(['"', '\'', ')', '\u{201d}', '\u{2019}']);
+    if word.ends_with(['.', '?', '!']) {
+        return false;
+    }
+    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
+    LEADS_ON.contains(&word.to_lowercase().as_str())
 }
 
 /// The check's chance that `heard` is finished, or `None` on an error, a
 /// timeout or a refusal (then the words count as finished). Logged as a
 /// number at INFO, the words only at DEBUG.
 pub async fn score(judge: &dyn Judge, heard: &str, timeout: Duration) -> Option<f32> {
-    let _ = (judge, heard, timeout);
-    todo!("P2: the check's score")
-}
-
-/// Longest the check may take; then the words are taken as finished.
-pub const TIMEOUT: Duration = Duration::from_millis(2000);
-
-/// Whether `heard` sounds finished. True on an error, timeout or refusal, so a
-/// failing check only falls back to the plain pause rule.
-pub async fn finished(judge: &dyn Judge, heard: &str, timeout: Duration) -> bool {
     match tokio::time::timeout(timeout, judge.probability(heard, QUESTION)).await {
         Ok(Ok(p)) => {
             // His words only at DEBUG; the number is enough at INFO.
             tracing::info!("turn check: {p:.2} finished");
             tracing::debug!("turn check: {p:.2} finished for {:?}", heard.trim());
-            p >= THRESHOLD
+            Some(p)
         }
         Ok(Err(e)) => {
             tracing::warn!("turn check failed ({e}); taking the command as finished");
-            true
+            None
         }
         Err(_) => {
             tracing::warn!("turn check timed out; taking the command as finished");
-            true
+            None
         }
     }
 }
@@ -117,15 +142,6 @@ pub(super) mod tests {
                 None => Err(CoreError::Model("down".into())),
             }
         }
-    }
-
-    #[tokio::test]
-    async fn follows_the_judge_and_fails_to_finished() {
-        let t = Duration::from_millis(50);
-        assert!(!finished(&Fixed(Some(Some(0.1))), "open my email and", t).await);
-        assert!(finished(&Fixed(Some(Some(0.9))), "open my email", t).await);
-        assert!(finished(&Fixed(None), "open my email and", t).await);
-        assert!(finished(&Fixed(Some(None)), "open my email and", t).await);
     }
 
     fn ms(n: u64) -> Duration {
@@ -294,21 +310,6 @@ pub(super) mod tests {
         )
         .await;
         score(&Fixed(None), "call Bartholomew and", t).await;
-        logs.assert_never("Bartholomew");
-        logs.assert_never("pills");
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn his_words_never_reach_the_log_at_info() {
-        let logs = crate::testlog::Capture::start();
-        let t = Duration::from_millis(50);
-        finished(
-            &Fixed(Some(Some(0.9))),
-            "call Bartholomew about the pills",
-            t,
-        )
-        .await;
-        finished(&Fixed(Some(Some(0.1))), "call Bartholomew and", t).await;
         logs.assert_never("Bartholomew");
         logs.assert_never("pills");
     }

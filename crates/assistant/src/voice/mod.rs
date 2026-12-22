@@ -21,6 +21,7 @@ mod intent;
 mod listen;
 mod live;
 pub mod pace;
+mod paced;
 pub mod sound;
 mod speak;
 mod state;
@@ -136,6 +137,8 @@ pub struct Voice {
     /// His learnt pace (`voice.adapt_pauses`, `pace.rs`); kept in memory,
     /// stored only by the session.
     pace: Mutex<pace::Pace>,
+    /// Where his pace is kept (`keep_pace`: the session's `pace.json`).
+    pace_store: OnceLock<Arc<cc_core::store_file::StoreFile<pace::Pace>>>,
 }
 
 impl Voice {
@@ -194,8 +197,11 @@ impl Voice {
             note: OnceLock::new(),
             clock: TurnClock::new(),
             on_warm: OnceLock::new(),
-            carry: Mutex::new(carry_on::CarryOn::default()),
+            carry: Mutex::new(carry_on::CarryOn::new(std::time::Duration::from_millis(
+                cfg.voice.carry_on_ms.into(),
+            ))),
             pace: Mutex::new(pace::Pace::default()),
+            pace_store: OnceLock::new(),
         })
     }
 
@@ -342,6 +348,8 @@ impl Voice {
         }
         *task = Task::Idle;
         *self.follow_up_until.lock().unwrap() = None;
+        // Stopped: what he says next is a new command, never joined to it.
+        self.carry.lock().unwrap().close();
         // A stopped turn may still wait for its model reply: never "Still
         // working on it." after the stopped tone.
         if let Some(timer) = self.working.lock().unwrap().take() {

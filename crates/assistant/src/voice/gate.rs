@@ -38,7 +38,7 @@ pub fn decide(wake_hit: bool, speech_started: bool, speaking: bool, window: Wind
     }
     match window {
         Window::FollowUp if speech_started => Decision::FollowUp,
-        Window::CarryOn => todo!("P2: speech in the carry-on window"),
+        Window::CarryOn if speech_started => Decision::CarryOn,
         _ => Decision::Nothing,
     }
 }

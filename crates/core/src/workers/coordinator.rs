@@ -206,8 +206,13 @@ impl Coordinator {
     /// stopped, never routed or intercepted again (its first part already was).
     /// Background tasks and extra assistants are left alone.
     pub fn restart_foreground(&self, request: &str) {
-        let _ = request;
-        todo!("P2: stop the foreground turn and queue the joined request")
+        // As `cancel_all` for the primary assistant alone: a queued request
+        // of the old generation is dropped, and what he said to the turn
+        // being stopped is in `request` already.
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.primary_cancel.cancel();
+        self.primary_cancel.take_notes();
+        self.queue_primary(request.trim().to_string(), false);
     }
 
     fn submit_routed(&self, request: &str) -> Option<(WorkerId, bool)> {

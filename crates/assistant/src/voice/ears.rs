@@ -15,6 +15,7 @@ use cc_audio::wake::WakeDetector;
 use cc_audio::{Vad, VadConfig, VadEvent};
 use cc_core::traits::AudioClip;
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 /// Audio kept from just before the wake word fired or follow-up speech started. The
 /// detector fires a moment after the phrase ends, so this holds the first words of
@@ -23,6 +24,8 @@ const PRE_ROLL_MS: usize = 800;
 /// Audio checked by whisper when the detector fires: long enough to hold the whole
 /// phrase plus the detector's delay.
 const VERIFY_MS: usize = 1600;
+/// After our own voice or a cue stops, the room may still echo it this long.
+pub(super) const ECHO_TAIL: Duration = Duration::from_millis(400);
 
 /// The wake word detector, as the gate uses it.
 pub(super) trait Wake {
@@ -138,6 +141,15 @@ impl Voice {
         }
         let score = wake.push(chunk);
         let speaking = self.is_speaking();
+        if speaking {
+            // Our own voice or a cue, and its echo just after: never him
+            // going on with his command.
+            self.carry
+                .lock()
+                .unwrap()
+                .cue_until(Instant::now() + ECHO_TAIL);
+        }
+        let carrying = self.carry_on_open();
         let in_follow_up = self.in_follow_up();
         if ears.was_following && !in_follow_up && !speaking {
             // The window ran out with nothing for us: back to the wake word.
@@ -145,7 +157,7 @@ impl Voice {
         }
         ears.was_following = in_follow_up;
         let mut speech_started = false;
-        if in_follow_up && !speaking {
+        if (in_follow_up || carrying) && !speaking {
             ears.pending.extend_from_slice(chunk);
             while ears.pending.len() >= ears.frame {
                 let f: Vec<i16> = ears.pending.drain(..ears.frame).collect();
@@ -156,7 +168,11 @@ impl Voice {
             ears.vad = Vad::new(ears.cfg);
         }
         ears.keep(chunk);
-        let window = if in_follow_up {
+        // Just after a command, speech carries it on; the follow-up check
+        // is for speech after a reply.
+        let window = if carrying {
+            gate::Window::CarryOn
+        } else if in_follow_up {
             gate::Window::FollowUp
         } else {
             gate::Window::Closed
@@ -171,7 +187,6 @@ mod tests {
     use super::*;
     use cc_core::config::{Config, VoiceMode};
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
 
     /// A wake detector that fires on every chunk, counting resets.
     #[derive(Default)]
@@ -256,5 +271,47 @@ mod tests {
         let started =
             (0..50).any(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::FollowUp);
         assert!(started, "a follow-up after the question is heard");
+    }
+
+    fn carry_on_open(v: &Voice) {
+        let mut c = super::super::carry_on::CarryOn::new(Duration::from_secs(60));
+        c.sent("open my email", Instant::now());
+        *v.carry.lock().unwrap() = c;
+    }
+
+    #[test]
+    fn speech_just_after_a_command_carries_it_on() {
+        let v = voice();
+        carry_on_open(&v);
+        let mut ears = Ears::new(v.vad_config());
+        let carried =
+            (0..50).any(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::CarryOn);
+        assert!(carried);
+        // Without the window: only the wake word.
+        let v = voice();
+        let mut ears = Ears::new(v.vad_config());
+        assert!((0..50).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing));
+    }
+
+    #[test]
+    fn our_own_voice_and_its_echo_never_carry_a_command_on() {
+        let v = voice();
+        carry_on_open(&v);
+        let mut ears = Ears::new(v.vad_config());
+        v.talking.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!((0..50).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing));
+        // Just after it stops, the room still echoes it.
+        v.talking.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!((0..15).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing));
+        assert!(!v.carry_on_open(), "deaf for the echo");
+    }
+
+    #[test]
+    fn a_spoken_approval_listening_is_never_a_carry_on() {
+        let v = voice();
+        carry_on_open(&v);
+        let mut ears = Ears::new(v.vad_config());
+        let _open = v.floor.open();
+        assert!((0..50).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing));
     }
 }

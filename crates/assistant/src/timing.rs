@@ -164,8 +164,7 @@ impl TurnClock {
     /// The turn check's graded wait listened `took` (summed over a command),
     /// whether or not he went on.
     pub fn waited(&self, took: Duration) {
-        let _ = took;
-        todo!("P2: note the graded wait as `extra wait`")
+        self.with(|i| add(&mut i.pending.extra_wait, took));
     }
 
     /// He went on talking after his command was sent: the turn started for it
@@ -173,8 +172,7 @@ impl TurnClock {
     /// command. Kept with the pending stamps (a later `wake_heard` or
     /// `dropped` clears it, as the others).
     pub fn carried_on(&self, took: Duration) {
-        let _ = took;
-        todo!("P2: note the carried-on turn")
+        self.with(|i| i.pending.carried_on = Some(took));
     }
 
     /// The follow-up's "meant for me?" check took `took`.

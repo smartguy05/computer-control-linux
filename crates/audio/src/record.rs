@@ -24,7 +24,20 @@ pub async fn record_utterance_with(
     chunks: &mut UnboundedReceiver<Vec<i16>>,
     cfg: VadConfig,
     wait_for_speech: Duration,
+    on_frame: impl FnMut(&[i16], VadEvent),
+) -> Result<AudioClip> {
+    record_utterance_noting(chunks, cfg, wait_for_speech, on_frame, |_| {}).await
+}
+
+/// [`record_utterance_with`], also calling `on_pause` with each pause inside
+/// the utterance that the speaker went on after ([`Vad::take_pause`], in ms):
+/// numbers for learning his pace.
+pub async fn record_utterance_noting(
+    chunks: &mut UnboundedReceiver<Vec<i16>>,
+    cfg: VadConfig,
+    wait_for_speech: Duration,
     mut on_frame: impl FnMut(&[i16], VadEvent),
+    mut on_pause: impl FnMut(u32),
 ) -> Result<AudioClip> {
     let mut vad = Vad::new(cfg);
     let pre_roll = (cfg.sample_rate as usize * 300) / 1000;
@@ -50,6 +63,9 @@ pub async fn record_utterance_with(
             samples.extend_from_slice(&f);
             let event = vad.push(&f);
             on_frame(&f, event);
+            if let Some(ms) = vad.take_pause() {
+                on_pause(ms);
+            }
             match event {
                 VadEvent::SpeechEnd => {
                     let (level, noise) = vad.levels();
@@ -82,6 +98,17 @@ pub async fn record_more(
     cfg: VadConfig,
     on_resume: impl FnOnce(),
 ) -> Option<Vec<i16>> {
+    record_more_noting(chunks, cfg, on_resume, |_| {}).await
+}
+
+/// [`record_more`], also calling `on_pause` with each pause inside what was
+/// said that the speaker went on after (as [`record_utterance_noting`]).
+pub async fn record_more_noting(
+    chunks: &mut UnboundedReceiver<Vec<i16>>,
+    cfg: VadConfig,
+    on_resume: impl FnOnce(),
+    mut on_pause: impl FnMut(u32),
+) -> Option<Vec<i16>> {
     let mut vad = Vad::new(cfg);
     let frame = (cfg.sample_rate as usize * 20) / 1000;
     let mut samples: Vec<i16> = Vec::new();
@@ -100,7 +127,11 @@ pub async fn record_more(
         while pending.len() >= frame {
             let f: Vec<i16> = pending.drain(..frame).collect();
             samples.extend_from_slice(&f);
-            match vad.push(&f) {
+            let event = vad.push(&f);
+            if let Some(ms) = vad.take_pause() {
+                on_pause(ms);
+            }
+            match event {
                 VadEvent::SpeechStart => {
                     if let Some(f) = on_resume.take() {
                         f();
@@ -229,5 +260,34 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn a_pause_he_went_on_after_is_told() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for _ in 0..30 {
+            tx.send(loud()).unwrap();
+        }
+        // 500 ms of quiet, then more words, then the end.
+        for chunk in vec![vec![0; 320]; 25] {
+            tx.send(chunk).unwrap();
+        }
+        for _ in 0..20 {
+            tx.send(loud()).unwrap();
+        }
+        for chunk in vec![vec![0; 320]; 60] {
+            tx.send(chunk).unwrap();
+        }
+        let mut pauses = Vec::new();
+        record_utterance_noting(
+            &mut rx,
+            VadConfig::default(),
+            Duration::from_secs(1),
+            |_, _| {},
+            |ms| pauses.push(ms),
+        )
+        .await
+        .unwrap();
+        assert_eq!(pauses, [500]);
     }
 }

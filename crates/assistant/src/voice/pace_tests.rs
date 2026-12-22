@@ -27,7 +27,7 @@ fn nothing_known_is_the_configured_silence() {
 #[test]
 fn longer_pauses_lengthen_it() {
     let s = with(&[1200; 10]).silence_ms(900);
-    assert!(s >= 1200 + MARGIN_MS && s <= LONGEST, "{s}");
+    assert!((1200 + MARGIN_MS..=LONGEST).contains(&s), "{s}");
 }
 
 #[test]

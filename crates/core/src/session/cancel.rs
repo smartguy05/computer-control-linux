@@ -77,6 +77,16 @@ impl CancelFlag {
     pub fn is_paused(&self) -> bool {
         self.0.paused.load(Ordering::SeqCst)
     }
+    /// Wait until the turn is asked to stop (at once when it already was).
+    pub async fn cancelled(&self) {
+        loop {
+            let changed = self.0.changed.notified();
+            if self.is_cancelled() {
+                return;
+            }
+            changed.await;
+        }
+    }
     /// Wait while paused (cancelling also ends the wait). Returns whether it waited.
     pub async fn wait_while_paused(&self) -> bool {
         let mut waited = false;
@@ -126,6 +136,24 @@ mod tests {
         assert!(!waiter.is_finished());
         f.resume();
         assert!(waiter.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn cancelled_waits_for_the_stop() {
+        let f = CancelFlag::new();
+        let g = f.clone();
+        let waiter = tokio::spawn(async move { g.cancelled().await });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!waiter.is_finished());
+        f.cancel();
+        tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .expect("woken")
+            .unwrap();
+        // Already stopped: no wait.
+        tokio::time::timeout(Duration::from_millis(50), f.cancelled())
+            .await
+            .expect("at once");
     }
 
     #[tokio::test]

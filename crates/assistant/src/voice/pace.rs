@@ -33,8 +33,11 @@ pub struct Pace {
 impl Pace {
     /// He went on talking after a pause of `ms`.
     pub fn heard(&mut self, ms: u32) {
-        let _ = ms;
-        todo!("P2: remember a pause")
+        self.pauses.push(ms);
+        if self.pauses.len() > KEPT {
+            let extra = self.pauses.len() - KEPT;
+            self.pauses.drain(..extra);
+        }
     }
 
     /// Pauses remembered.
@@ -52,8 +55,16 @@ impl Pace {
     /// the pause nine in ten of his fit in plus [`MARGIN_MS`], within
     /// `configured..=max(configured, LONGEST)`.
     pub fn silence_ms(&self, configured: u32) -> u32 {
-        let _ = configured;
-        todo!("P2: his trailing silence")
+        let highest = configured.max(LONGEST);
+        if self.pauses.len() < ENOUGH {
+            return configured;
+        }
+        let mut sorted = self.pauses.clone();
+        sorted.sort_unstable();
+        // The pause nine in ten fit into (nearest rank).
+        let rank = (sorted.len() * 9).div_ceil(10).max(1) - 1;
+        let usual = sorted[rank].saturating_add(MARGIN_MS);
+        usual.clamp(configured, highest)
     }
 }
 
