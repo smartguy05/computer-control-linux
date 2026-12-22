@@ -9,5 +9,15 @@ pub struct NotShown {
     pub reason: &'static str,
 }
 
-/// The keys the window leaves out. (Not written yet: the settings phase fills it.)
-pub const NOT_SHOWN: &[NotShown] = &[];
+/// The keys the window leaves out.
+pub const NOT_SHOWN: &[NotShown] = &[
+    NotShown {
+        key: "profile",
+        reason: "the eyes-free profile has its own switch at the top of the window (Form::profile)",
+    },
+    NotShown {
+        key: "control.confirm_each_step",
+        reason: "the legacy switch for control.confirm, which the window shows instead; \
+                 reading counts it as the file's confirm while confirm is unset",
+    },
+];

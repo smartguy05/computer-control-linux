@@ -7,9 +7,10 @@
 //! allowance uncovers, so a screenshot blurs them and, without a window list,
 //! no screenshot is taken at all ([`Policy::private_window`]).
 
-use super::{Policy, Window};
-use crate::error::Result;
+use super::{Policy, Window, normalize, regions};
+use crate::error::{CoreError, Result};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 /// The refusal for input on one of the assistant's own windows (a stable
@@ -31,32 +32,51 @@ pub enum ListNeed {
 
 /// While it lives, the app's own windows are hidden ([`Policy::private_window`]).
 pub struct PrivateWindow {
-    _policy: Arc<Policy>,
+    policy: Arc<Policy>,
+}
+
+impl Drop for PrivateWindow {
+    fn drop(&mut self) {
+        self.policy.private.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Policy {
     /// Name the app's own windows (`dev.cclinux.Assistant`, the panel's GTK
     /// application id, as the shell reports it).
-    pub fn with_own_app(self, app: &str) -> Self {
-        let _ = app;
-        todo!("settings: Policy::with_own_app")
+    pub fn with_own_app(mut self, app: &str) -> Self {
+        self.own = normalize(app);
+        self
     }
 
     /// Whether `app` is the app's own (normalized as [`super::normalize`]).
     pub fn is_own(&self, app: &str) -> bool {
-        let _ = app;
-        todo!("settings: Policy::is_own")
+        !self.own.is_empty() && normalize(app) == self.own
+    }
+
+    /// Whether a private window is open now.
+    pub(super) fn private_open(&self) -> bool {
+        self.private.load(Ordering::SeqCst) > 0
     }
 
     /// A private window opened: until the guard is dropped the own app is
     /// hidden whatever is allowed, and [`Policy::is_active`] is true.
     pub fn private_window(self: &Arc<Self>) -> PrivateWindow {
-        todo!("settings: Policy::private_window")
+        self.private.fetch_add(1, Ordering::SeqCst);
+        PrivateWindow {
+            policy: self.clone(),
+        }
     }
 
     /// What an input action needs to know first.
     pub fn input_needs_list(&self) -> ListNeed {
-        todo!("settings: Policy::input_needs_list")
+        if self.is_active() {
+            ListNeed::Must
+        } else if !self.own.is_empty() {
+            ListNeed::Try
+        } else {
+            ListNeed::None
+        }
     }
 }
 
@@ -70,12 +90,24 @@ pub fn check_point(
     y: f64,
     now: Instant,
 ) -> Result<()> {
-    let _ = (windows, policy, x, y, now);
-    todo!("settings: privacy::check_point")
+    let hidden = regions::hidden(windows, policy, now);
+    if let Some(name) = regions::blocks(x, y, &hidden) {
+        return Err(CoreError::Hidden(name.to_string()));
+    }
+    let top = windows.iter().find(|w| w.area.contains(x, y));
+    match top {
+        Some(w) if policy.is_own(&w.app) => Err(CoreError::Desktop(OWN_WINDOW.into())),
+        _ => Ok(()),
+    }
 }
 
 /// Refuse typing and keys while a hidden app or the own app has the keyboard.
 pub fn check_keys(windows: &[Window], policy: &Policy, now: Instant) -> Result<()> {
-    let _ = (windows, policy, now);
-    todo!("settings: privacy::check_keys")
+    if let Some(name) = regions::focused_hidden(windows, policy, now) {
+        return Err(CoreError::Hidden(name));
+    }
+    match windows.iter().find(|w| w.focused) {
+        Some(w) if policy.is_own(&w.app) => Err(CoreError::Desktop(OWN_WINDOW.into())),
+        _ => Ok(()),
+    }
 }

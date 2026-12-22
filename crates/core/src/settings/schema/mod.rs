@@ -7,9 +7,11 @@
 //! [`NOT_SHOWN`] with the reason (`tests/settings_schema.rs` fails otherwise),
 //! so a key added later cannot be forgotten.
 
+mod check;
 mod entries;
 mod hidden;
 
+pub(crate) use check::decimal;
 pub use hidden::{NOT_SHOWN, NotShown};
 
 /// A group of entries: one table of the config file, with a plain title.
@@ -65,7 +67,18 @@ impl Section {
 
     /// Its title in plain words ("Talking and listening").
     pub fn title(self) -> &'static str {
-        todo!("settings: section titles")
+        match self {
+            Self::Control => "What the assistant may do",
+            Self::Voice => "Talking and listening",
+            Self::Ui => "Keys and cards",
+            Self::Privacy => "Hidden apps",
+            Self::Memory => "What it remembers",
+            Self::Model => "The AI service",
+            Self::Schedule => "Reminders",
+            Self::Background => "Background tasks",
+            Self::Image => "Pictures",
+            Self::Report => "Problem reports",
+        }
     }
 }
 
@@ -130,7 +143,18 @@ pub enum Unit {
 impl Unit {
     /// Shown beside the number in plain words; empty for [`Unit::None`].
     pub fn label(self) -> &'static str {
-        todo!("settings: unit labels")
+        match self {
+            Self::None => "",
+            Self::Milliseconds => "milliseconds (1000 is one second)",
+            Self::Seconds => "seconds",
+            Self::Minutes => "minutes",
+            Self::Pixels => "pixels",
+            Self::Characters => "characters",
+            Self::Steps => "steps",
+            Self::Times => "times",
+            Self::Tokens => "pieces of text",
+            Self::Percent => "percent",
+        }
     }
 }
 
@@ -210,14 +234,13 @@ impl Entry {
     /// `value` checked against the kind (type, range, one of the choices): a
     /// plain sentence naming the label when it does not fit.
     pub fn check(&self, value: &super::Value) -> Result<(), String> {
-        let _ = value;
-        todo!("settings: Entry::check")
+        check::check(self, value)
     }
 }
 
 /// Every entry, in the order the window shows them within a section.
 pub fn entries() -> &'static [Entry] {
-    entries::ALL
+    entries::all()
 }
 
 /// The entry for a dotted key.

@@ -17,9 +17,11 @@
 //!
 //! The same edits over their own result give the same text.
 
-use super::Value;
+use super::read::{not_toml, read};
+use super::{Entry, Value, entry};
 use crate::config::Profile;
-use crate::error::Result;
+use crate::error::{CoreError, Result};
+use toml_edit::{DocumentMut, Item, Table};
 
 /// One change to the file.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,145 @@ impl Edit {
 
 /// The text for `edits` over `existing` (`None`: no file yet).
 pub fn apply(existing: Option<&str>, edits: &[Edit]) -> Result<String> {
-    let _ = (existing, edits);
-    todo!("settings: edit::apply")
+    let text = edited(existing, edits)?;
+    validate(&text)?;
+    Ok(text)
+}
+
+/// [`apply`] without the last check of the whole result: what the form shows
+/// while a line elsewhere in the file still has a problem.
+pub(crate) fn edited(existing: Option<&str>, edits: &[Edit]) -> Result<String> {
+    let original = existing.unwrap_or("");
+    let mut doc: DocumentMut = original.parse().map_err(not_toml)?;
+    let mut changed = false;
+    // The profile first: what a line would be without it depends on it.
+    let profile = edits.iter().rev().find_map(|e| match e {
+        Edit::Profile(p) => Some(*p),
+        _ => None,
+    });
+    if let Some(p) = profile {
+        changed |= set_profile(&mut doc, p);
+    }
+    for e in edits {
+        match e {
+            Edit::Set { key, value } => {
+                let entry = known(key)?;
+                entry.check(value).map_err(CoreError::Config)?;
+                changed |= set(&mut doc, entry, value)?;
+            }
+            Edit::Remove { key } => changed |= remove(&mut doc, known(key)?),
+            Edit::Profile(_) => {}
+        }
+    }
+    Ok(if changed {
+        doc.to_string()
+    } else {
+        original.to_string()
+    })
+}
+
+/// The whole text must parse as a config; when it does not, the first entry
+/// with a problem says why in plain words.
+pub(crate) fn validate(text: &str) -> Result<()> {
+    let Err(e) = crate::config::parse(text) else {
+        return Ok(());
+    };
+    let reading = read(Some(text))?;
+    let why = super::entries()
+        .iter()
+        .find_map(|en| reading.get(en.key).and_then(|c| c.problem.clone()));
+    Err(match why {
+        Some(why) => CoreError::Config(why),
+        None => e,
+    })
+}
+
+fn known(key: &str) -> Result<&'static Entry> {
+    entry(key).ok_or_else(|| CoreError::Config(format!("there is no setting called {key}")))
+}
+
+/// Choose `profile` or none: its line first, above every table.
+fn set_profile(doc: &mut DocumentMut, profile: Option<Profile>) -> bool {
+    let root = doc.as_table_mut();
+    match profile {
+        None => root.remove("profile").is_some(),
+        Some(p) if root.get("profile").and_then(|i| i.as_str()) == Some(p.name()) => false,
+        Some(p) => {
+            root.insert("profile", toml_edit::value(p.name()));
+            root.sort_values_by(|a, _, b, _| (a.get() != "profile").cmp(&(b.get() != "profile")));
+            true
+        }
+    }
+}
+
+/// Set the entry's line, or drop it when the value is what applies without it.
+fn set(doc: &mut DocumentMut, entry: &Entry, value: &Value) -> Result<bool> {
+    let mut without = doc.clone();
+    let had = remove(&mut without, entry);
+    let base = read(Some(&without.to_string()))?;
+    let applies = base.get(entry.key).map(|c| &c.value);
+    if applies.is_some_and(|v| v.same(value)) {
+        if had {
+            *doc = without;
+        }
+        return Ok(had);
+    }
+    let empty = doc.to_string().trim().is_empty();
+    let table = table_in(doc.as_table_mut(), entry.table(), empty)?;
+    match table.get_mut(entry.name()) {
+        Some(item) => match item.as_value_mut() {
+            Some(old) if plain(old).is_some_and(|v| v.same(value)) => Ok(false),
+            Some(old) => {
+                let decor = old.decor().clone();
+                *old = value.to_edit();
+                *old.decor_mut() = decor;
+                Ok(true)
+            }
+            None => {
+                *item = Item::Value(value.to_edit());
+                Ok(true)
+            }
+        },
+        None => {
+            table.insert(entry.name(), Item::Value(value.to_edit()));
+            Ok(true)
+        }
+    }
+}
+
+/// Remove the entry's line; whether there was one.
+fn remove(doc: &mut DocumentMut, entry: &Entry) -> bool {
+    doc.get_mut(entry.table())
+        .and_then(|t| t.as_table_like_mut())
+        .is_some_and(|t| t.remove(entry.name()).is_some())
+}
+
+/// The table `name` at the top of the file, made when it is not there.
+fn table_in<'a>(
+    root: &'a mut Table,
+    name: &str,
+    first: bool,
+) -> Result<&'a mut dyn toml_edit::TableLike> {
+    if !root.contains_key(name) {
+        let mut t = Table::new();
+        if !first {
+            t.decor_mut().set_prefix("\n");
+        }
+        root.insert(name, Item::Table(t));
+    }
+    root.get_mut(name)
+        .and_then(|i| i.as_table_like_mut())
+        .ok_or_else(|| {
+            CoreError::Config(format!(
+                "`{name}` in the settings file is not a [{name}] section; fix it by hand first"
+            ))
+        })
+}
+
+/// A value of the file as the form holds it.
+fn plain(value: &toml_edit::Value) -> Option<Value> {
+    let mut value = value.clone();
+    value.decor_mut().clear();
+    let table: toml::Table = format!("v = {value}").parse().ok()?;
+    table.get("v").and_then(Value::from_toml)
 }

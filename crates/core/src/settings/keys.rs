@@ -17,8 +17,34 @@ pub struct KeyName {
     pub help: &'static str,
 }
 
-/// Every key the window offers. (Not written yet: the settings phase fills it.)
-pub const KEYS: &[KeyName] = &[];
+/// Every key the window offers.
+pub const KEYS: &[KeyName] = &[
+    KeyName {
+        name: "anthropic",
+        label: "Anthropic key",
+        help: "Lets the assistant use Anthropic's Claude.",
+    },
+    KeyName {
+        name: "openai",
+        label: "OpenAI key",
+        help: "Lets the assistant use OpenAI, and OpenAI's voice and speech to words.",
+    },
+    KeyName {
+        name: "gemini",
+        label: "Google Gemini key",
+        help: "Lets the assistant use Google Gemini, and Google's pictures.",
+    },
+    KeyName {
+        name: "github",
+        label: "GitHub token for problem reports",
+        help: "Lets problem reports reach your helper's private GitHub place.",
+    },
+];
+
+/// The key the window offers as `name`.
+pub fn key_name(name: &str) -> Option<&'static KeyName> {
+    KEYS.iter().find(|k| k.name == name)
+}
 
 /// A key typed into the window, on its way to the keyring.
 #[derive(Clone, PartialEq, Eq)]

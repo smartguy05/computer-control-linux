@@ -25,7 +25,7 @@ pub mod write;
 pub use apply::{Apply, Busy};
 pub use edit::Edit;
 pub use form::{EntryView, Form, Input, Outcome, SectionView};
-pub use keys::{KEYS, KeyName, Keys, Secret};
+pub use keys::{KEYS, KeyName, Keys, Secret, key_name};
 pub use read::{Current, Reading, Source};
 pub use schema::{
     Applies, Choice, DeviceKind, Entry, Kind, Level, Literal, NOT_SHOWN, NotShown, Section, Unit,
