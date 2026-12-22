@@ -204,7 +204,7 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
-with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that may be unfinished waits a graded time more (`turn::wait`: nothing at `turn_send_at` and up, 1.5 s down to 0.7 s between the bars, `thinking_pause_ms` below `turn_wait_below`; `turn::trails_on` waits without asking): `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API; with `adapt_pauses` the trailing silence is his learnt pace, `voice/pace.rs`, `voice/paced.rs`) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
+with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that may be unfinished waits a graded time more (`turn::wait`: nothing at `turn_send_at` and up, 1.5 s down to 0.7 s between the bars, `thinking_pause_ms` below `turn_wait_below`; `turn::trails_on` waits without asking, also with `if_key` and no key): `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API; with `adapt_pauses` the trailing silence is his learnt pace, `voice/pace.rs`, `voice/paced.rs`) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
 `voice.stt = "openai"` with a key, whisper alone otherwise; one try at the cloud per clip (5 s + half the clip, at most 15 s), then whisper for
 that clip, and a cloud that failed is tried after whisper for 45 s (`stt::REST`); `providers/src/openai/transcribe.rs` sends a WAV built in memory) →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → system voice)`
@@ -217,13 +217,19 @@ a changed rate opens a fresh socket). At 1.0 nothing extra is passed.
 
 Carrying on after a cut-off (`voice.carry_on_ms`, hands-free, off by default; `voice/carry_on.rs`
 decides, `voice/carry.rs` acts): a command that starts a foreground turn opens a window; the fan-out
-(`session/events.rs`) closes it on the turn's first worker-0 event that plans a step other than Look,
-shows or writes something, begins or gives a reply, fails or finishes; cues and our own voice (plus
-`ears::ECHO_TAIL`) are never him. Speech starting in it needs no wake word and no follow-up check: it is
-recorded and heard, and if the window still holds, `Coordinator::restart_foreground` stops the turn
-(its model call ends at once, `session/ask.rs`) and runs the joined words as a new turn, skipping the
-interceptor and routing. Noise leaves the turn and the window alone; if the turn acted meanwhile the
-words take the usual path (a steering note). The joined turn's timing line says `carried on N ms`.
+(`session/events.rs`) closes it on the turn's first worker-0 event that plans a step other than Look
+(acted), or plans its answer, shows something, begins or gives a reply, fails or finishes (over); cues
+and our own voice (plus `ears::ECHO_TAIL`) are never him. Speech starting in it needs no wake word and
+no follow-up check: it is recorded and heard. If a line of ours begins meanwhile (a streamed reply,
+"Still working on it.", a narration), the recording is dropped whole: on speakers our voice would be in
+it. A stop word stops the turn. If the window still holds, `Coordinator::restart_foreground` replaces
+the turn: `CancelFlag::supersede` refuses, under the same lock the agent takes in `begin_step` before
+every step that acts or answers, once such a step was planned, so a step never runs twice; a replaced
+turn's model call ends at once (`session/ask.rs`) and it ends with `Finished` alone (no error, nothing
+in the history). The joined words run as a new turn, skipping the interceptor and routing, and open a
+window of their own (up to 3 carries). Noise leaves the turn and the window alone; if the turn acted
+meanwhile the words are a steering note for it; after it answered they are dropped (never a new
+command without the wake word). The joined turn's timing line says `carried on N ms`.
 
 With `voice.stream_replies` (default on) the answer starts before the model has finished writing it:
 ```text

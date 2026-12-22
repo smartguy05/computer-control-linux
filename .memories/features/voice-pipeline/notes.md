@@ -129,24 +129,37 @@
   (as before), between a linear 1.5 s (just above 0.5) down to 0.7 s (just under 0.8): 0.52 → 1.45 s,
   0.69 → 0.99 s, 0.73 → 0.89 s. None / NaN / failure / timeout = send now, as before. Equal bars = the
   old single threshold. `turn::trails_on` ("…and/but/or/so/because/to/the/a/an/my/um/uh" with no stop
-  after it, or a trailing comma/dash/ellipsis) waits the full pause without asking, only when the
-  turn check is on (so cclinux's defaults are unchanged); it never decides "finished".
+  after it, or a trailing comma/dash/ellipsis) waits the full pause without asking, whenever a judge
+  is set or `turn_check` is not `false` (so `if_key` with no key still has it; cclinux's defaults,
+  `false`, are unchanged); it never decides "finished".
 - Carry-on (`voice.carry_on_ms`, 0 default, eyes-free 5000): see CLAUDE.md "Voice" and
-  docs/ARCHITECTURE.md. How it meets the old paths: the stop path is `restart_foreground` (generation
-  bump + cancel + take_notes, as `cancel_all` for the primary alone); a turn that acted or answered
-  first gets the words as a **steering note** (`take_command` → `submit_timed`); the follow-up listener
-  is not involved (the window closes on Reply; carry-on wins over a stale follow-up window in the gate);
-  spoken approvals: `ears.yields()` plus the Planned event closing it.
+  docs/ARCHITECTURE.md. How it meets the old paths: the stop path is `restart_foreground`
+  (`CancelFlag::supersede` + generation bump + take_notes, as `cancel_all` for the primary alone); a
+  turn that acted first gets the words as a **steering note** (`Coordinator::note_foreground`, not
+  routed); after it answered (`Closed::Over`, or `supersede` says `Answered`) they are dropped; the
+  follow-up listener is not involved (the window closes on Reply; carry-on wins over a stale follow-up
+  window in the gate); spoken approvals: `ears.yields()` plus the Planned event closing it; a stop word
+  in the new words is a stop (`stop_foreground` + `Voice::stop`), never joined.
+- Review fixes (2026-12-22): our voice beginning during the carry-on's recording or hearing drops it
+  (`until_saying` polls `Voice::talking`; speakers have no echo cancel on Linux). The race between a
+  step's Planned event and the fan-out is closed in core: `begin_step` (before every non-Look Planned)
+  and `supersede` share one lock, so a replaced turn never acts and an acting one is never replaced.
+  A replaced turn emits `Finished` only (no Error, no history entry: `is_superseded`). The queue loop
+  rechecks the generation after `reset` (a stop between the check and the reset was lost). A joined
+  request opens its own window (`MAX_CARRIES` 3), ignoring the replaced turn's events until its own
+  `Started` (matched by prompt).
 - `session/ask.rs` now races the step's model call against `CancelFlag::cancelled()` and drops deltas
   of a cancelled turn: without it the joined turn waited for the stopped turn's model (seconds), and the
   stale answer streamed into the voice. Also makes Stop end a model call at once (cclinux too).
 - Pace (`voice.adapt_pauses`, `pace::Pace`, `voice/paced.rs`): pauses he went on after = `Vad::take_pause`
-  (inside a recording, ≥ 250 ms, via `record_utterance_noting` / `record_more_noting`) and, when he went on
+  (inside a recording, ≥ 250 ms, only those the short silence governs: begun before `long_after_ms` of
+  talking unless `long_silence_ms` is no longer; via `record_utterance_noting` / `record_more_noting`)
+  and, when he went on
   after a recording ended, `silence_ms + lead_in_ms` of the new audio (queued while transcribing: sample
   count; after a graded wait: wall clock from the last end). 90th percentile + 150 ms, clamped to
-  `silence_ms..=max(silence_ms, 2000)`, 5 needed, last 40 kept. `pace.json` in data_dir, written with
-  spawn_blocking; numbers only.
+  `silence_ms..=max(silence_ms, 2000)`, 5 needed, last 40 kept; a pause over 2000 ms is never learnt
+  (and ignored if an older file has one): no silence it can ask for bridges it, and a few would make
+  every command wait 2 s. `pace.json` in data_dir, written with spawn_blocking; numbers only.
 - Rejected again: a longer `silence_ms` in the profile (every command pays it).
-- Residual race (documented): a step that acts between its Planned event and the fan-out closing the
-  window. The carry-on decides only after his new words are recorded and transcribed (≥ 1 s), and the
-  agent checks cancel before input, so it needs the fan-out to lag by that long.
+- The race between a step's Planned event and the fan-out closing the window is closed (see the review
+  fixes above): `restart_foreground` returns `Supersede::Acted` / `Answered` and the voice falls back.

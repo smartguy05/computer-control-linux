@@ -23,3 +23,5 @@
 - 2026-12-22 **unverified by voice**: the graded wait's numbers for older speakers, the carry-on on
   speakers (echo: our voice, cues and a 400 ms tail are deaf; a long room echo may still count), and
   whether the learnt pace settles (it learns from cut-offs too, so it can only lengthen up to 2 s).
+- 2026-12-22: a carry-on recording is dropped whole when a line of ours begins in it (no hold-back of the
+  reply yet): on speakers his words are lost then and he says the wake word again. **unverified by voice.**

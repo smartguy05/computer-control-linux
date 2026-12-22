@@ -156,8 +156,9 @@ with Open, Show in Files and Close. They are also saved in `~/Pictures/cclinux`.
   unfinished one `voice.thinking_pause_ms` (4 s); words ending "…and", "…the", "um" or a comma wait
   without asking. Hands-free, with `voice.carry_on_ms` (5 s under the eyes-free profile), going on
   talking soon after a command was sent, before it did anything, stops it and sends the whole sentence
-  instead, with no wake word. `voice.adapt_pauses` learns how long you pause and waits longer for you,
-  up to 2 s. `cclinux timings` shows what this costs (`extra wait`, `carried on`).
+  instead, with no wake word (a pause after that is carried on too; "stop" stops it). If it already
+  did something, what you say steers it; once it answered, say the wake word again.
+  `voice.adapt_pauses` learns how long you pause mid-sentence and waits longer for you, up to 2 s. `cclinux timings` shows what this costs (`extra wait`, `carried on`).
 - A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
   use the card), says if it fails, and reads its summary when it is done.
 

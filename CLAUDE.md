@@ -159,16 +159,24 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   OpenAI's Decisions API behind `traits::Judge`, fails to "finished"): the wait is graded (`turn::wait`:
   at or above `voice.turn_send_at` 0.8 nothing, below `turn_wait_below` 0.5 `thinking_pause_ms`, between
   1.5 s down to 0.7 s), and `turn::trails_on` ("…and", "um", a comma) waits without asking, never the other
-  way. **Carry-on** (`voice.carry_on_ms`, 0 = off; eyes-free 5000): `take_command` opens
+  way; it needs no judge (`turn_check = "if_key"` with no key still uses it; `false` and no judge: off). **Carry-on** (`voice.carry_on_ms`, 0 = off; eyes-free 5000): `take_command` opens
   `carry_on::CarryOn` when a command starts a foreground turn; the session's fan-out closes it on any
-  worker-0 event that plans a non-Look step, shows, writes, replies, fails or finishes
-  (`carry_on::closes`); our voice, cues and `ears::ECHO_TAIL` after them are deaf; speech in it
-  (`gate::Window::CarryOn`) is recorded and heard (`voice/carry.rs`) and, if still open, joined
-  (`carry_on::join`) and sent with `Coordinator::restart_foreground` (stops the turn, skips the
-  interceptor and routing; no follow-up check), else taken as usual (a steering note). A stopped turn's
-  model call ends at once and streams nothing (`session/ask.rs`). **Pace** (`voice.adapt_pauses`):
-  `Vad::take_pause` and the quiet before a resumption feed `pace::Pace` (numbers only, `pace.json` via
-  `Voice::keep_pace`), which lengthens `silence_ms` up to 2 s (`voice/paced.rs`). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
+  worker-0 event that plans a non-Look step (`Closed::Acted`), plans its answer, shows, replies, fails or
+  finishes (`Closed::Over`; `carry_on::closes`); our voice, cues and `ears::ECHO_TAIL` after them are
+  deaf; speech in it (`gate::Window::CarryOn`) is recorded and heard (`voice/carry.rs`), dropped whole if
+  a line of ours begins meanwhile (`Voice::talking`: on speakers it would be in the clip). A stop word
+  (`session::interpret`) stops the turn (`Coordinator::stop_foreground` + `Voice::stop`). Else, if still
+  open, joined (`carry_on::join`) and sent with `Coordinator::restart_foreground`: `CancelFlag::supersede`
+  refuses under one lock with `begin_step` once the turn planned a step that acts or answers (the
+  agent calls `begin_step` before every non-Look `Planned`), and a replaced turn ends with only
+  `Finished` (no Error, no history: `is_superseded`). The joined request opens its own window
+  (`CarryOn::carried`, `MAX_CARRIES` 3; the replaced turn's last events are ignored until the joined
+  turn's `Started`). Closed by `Acted`: a steering note (`Coordinator::note_foreground`); by `Over`:
+  dropped. No follow-up check. A stopped turn's model call ends at once and streams nothing
+  (`session/ask.rs`). **Pace** (`voice.adapt_pauses`): `Vad::take_pause` (only pauses the short
+  silence governs: begun before `long_after_ms`) and the quiet before a resumption feed `pace::Pace`
+  (numbers only, `pace.json` via `Voice::keep_pace`; pauses over 2 s are never learnt), which lengthens
+  `silence_ms` up to 2 s (`voice/paced.rs`). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → system voice)` (`voice/engines.rs`;
   espeak-ng on Linux, OneCore on Windows), all at the shared `SpeechRate` (`voice.speech_rate`). `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's
