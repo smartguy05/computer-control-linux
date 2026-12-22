@@ -25,6 +25,7 @@ fn spoken() -> TurnTiming {
         queued: Some(ms(2)),
         first_token: Some(ms(1400)),
         first_audio: Some(ms(1900)),
+        held: None,
         speech_end_to_first_audio: Some(ms(2800)),
         steps: 2,
         parts: StepTimes {

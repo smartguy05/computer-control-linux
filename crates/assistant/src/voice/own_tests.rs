@@ -35,7 +35,10 @@ async fn our_own_wake_word_is_not_a_barge_in() {
     assert!(r.submitted.lock().unwrap().is_empty(), "nothing submitted");
     assert_eq!(r.ears.calls.load(Ordering::SeqCst), 0, "nothing recorded");
     assert!(r.sounds.tones().is_empty(), "{:?}", r.sounds.tones());
-    assert!(rx.try_recv().is_err(), "what queued over our line is dropped");
+    assert!(
+        rx.try_recv().is_err(),
+        "what queued over our line is dropped"
+    );
     logs.assert_never("need me");
 }
 
@@ -93,8 +96,7 @@ async fn a_barge_in_over_our_reply_drops_our_own_words() {
 async fn a_command_after_our_voice_is_left_as_said() {
     // Not over our voice: a name later in the command stays.
     let mut r = rig(Some(Ok("Juniper")), 0);
-    Arc::get_mut(&mut r.voice).unwrap().stt =
-        Arc::new(says("per, tell me about Juniper berries"));
+    Arc::get_mut(&mut r.voice).unwrap().stt = Arc::new(says("per, tell me about Juniper berries"));
     assert!(wake(&r, 0.95).await.unwrap());
     assert_eq!(
         *r.submitted.lock().unwrap(),

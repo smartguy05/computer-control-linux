@@ -275,7 +275,10 @@ mod tests {
     fn a_barge_in_drops_our_own_words_before_the_wake_word() {
         // He said the name over our reply: the clip starts with our words.
         for (heard, command) in [
-            ("sunny all day. Juniper, what time is it?", "what time is it?"),
+            (
+                "sunny all day. Juniper, what time is it?",
+                "what time is it?",
+            ),
             ("the weather is Jennifer open my email", "open my email"),
             ("is June per stop", "stop"),
             ("Juniper, stop.", "stop."),
@@ -326,8 +329,14 @@ mod tests {
 
     #[test]
     fn wake_word_always_wins() {
-        assert_eq!(decide(true, false, true, false, Window::Closed), Decision::Wake);
-        assert_eq!(decide(true, true, false, false, Window::FollowUp), Decision::Wake);
+        assert_eq!(
+            decide(true, false, true, false, Window::Closed),
+            Decision::Wake
+        );
+        assert_eq!(
+            decide(true, true, false, false, Window::FollowUp),
+            Decision::Wake
+        );
     }
 
     #[test]
@@ -381,7 +390,10 @@ mod tests {
 
     #[test]
     fn the_wake_word_in_the_carry_on_window_is_a_new_command() {
-        assert_eq!(decide(true, true, false, false, Window::CarryOn), Decision::Wake);
+        assert_eq!(
+            decide(true, true, false, false, Window::CarryOn),
+            Decision::Wake
+        );
     }
 
     #[test]

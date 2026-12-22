@@ -434,7 +434,10 @@ mod tests {
         for _ in 0..40 {
             v.gate(&mut ears, &mut Never, &loud());
         }
-        assert!(!ears.prefix().is_empty(), "the wake word's pre-roll keeps it");
+        assert!(
+            !ears.prefix().is_empty(),
+            "the wake word's pre-roll keeps it"
+        );
         assert!(ears.prefix_clean().is_empty(), "nothing of him yet");
         // The line and its tail are over.
         line_ends(&v, Instant::now() - super::super::echo::ECHO_TAIL);

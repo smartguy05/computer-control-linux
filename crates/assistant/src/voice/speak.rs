@@ -184,9 +184,8 @@ impl Voice {
         };
         // Each piece is seen before it is synthesized: a line that names the
         // wake word is guarded before its audio plays (`echo.rs`).
-        let synth = super::stream::synthesize(self.tts.as_ref(), text, tx, |piece| {
-            self.line_text(piece)
-        });
+        let synth =
+            super::stream::synthesize(self.tts.as_ref(), text, tx, |piece| self.line_text(piece));
         let (heard, started) = tokio::select! {
             (heard, started) = async { tokio::join!(synth, play) } => {
                 if started {

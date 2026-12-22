@@ -46,8 +46,15 @@ mod tests {
     #[test]
     fn an_odd_latency_is_capped() {
         let now = Instant::now();
-        assert_eq!(ends(now, Duration::from_secs(90), 0, 48_000), now + MAX_LATENCY);
-        assert_eq!(ends(now, Duration::ZERO, 0, 0), now, "a zero rate never panics");
+        assert_eq!(
+            ends(now, Duration::from_secs(90), 0, 48_000),
+            now + MAX_LATENCY
+        );
+        assert_eq!(
+            ends(now, Duration::ZERO, 0, 0),
+            now,
+            "a zero rate never panics"
+        );
     }
 
     #[test]
