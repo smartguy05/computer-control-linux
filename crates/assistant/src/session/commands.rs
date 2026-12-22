@@ -38,6 +38,10 @@ pub(super) struct Loop {
 
 /// Said when the assistant restarts for new settings.
 pub const RESTARTING: &str = "Restarting with the new settings.";
+/// Said when the settings are asked for while the model works on the desktop
+/// (it could have clicked the panel's button or the tray's item itself).
+pub const SETTINGS_BUSY: &str = "The settings open once the assistant has finished what it is \
+     doing. Press Stop to end it now, then open the settings again.";
 /// Said when a session that cannot restart gets new settings.
 pub const NEXT_START: &str = "The new settings apply the next time the assistant starts.";
 
@@ -160,7 +164,15 @@ impl Loop {
                 UiCommand::ShowPanel => {
                     let _ = ui.send(UiEvent::Show).await;
                 }
-                // Only the user's own click, tray item or command sends it.
+                // Only the user's own click, tray item or command opens it:
+                // while the model works on the desktop the click could be
+                // its own, so not then (a step waiting for the user's answer
+                // has the model stopped: that click is the user's).
+                UiCommand::Settings
+                    if coordinator.foreground_running() && !confirmer.foreground_waiting() =>
+                {
+                    let _ = ui.send(UiEvent::Notice(SETTINGS_BUSY.into())).await;
+                }
                 UiCommand::Settings => {
                     let _ = ui.send(UiEvent::Settings).await;
                 }

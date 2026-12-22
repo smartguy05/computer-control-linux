@@ -177,6 +177,12 @@ impl Coordinator {
         self.extras.lock().unwrap().len()
     }
 
+    /// Whether an assistant is working on the user's own desktop now (the
+    /// primary turn or an extra assistant; not the back desk's).
+    pub fn foreground_running(&self) -> bool {
+        self.primary_cancel.is_running() || self.active_extras() > 0
+    }
+
     /// Submit a request; returns the worker that will handle it (`0` too when the
     /// interceptor handled it).
     pub fn submit(&self, request: &str) -> WorkerId {

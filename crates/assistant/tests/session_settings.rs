@@ -50,6 +50,70 @@ async fn the_settings_command_opens_the_window_through_the_panel() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_settings_do_not_open_while_the_model_is_working_on_the_desktop() {
+    // The model could click the panel's button or the tray's item, or type
+    // `<app> settings`: while a request runs (and waits for no answer) the
+    // command only says when the window can open.
+    let s = start(Setup {
+        replies: vec![CLICK, r#"{"action":"done","message":"Done."}"#],
+        control: true,
+        confirm: Some(ConfirmPolicy::Never),
+        model_delay: std::time::Duration::from_millis(800),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit("click the button".into()));
+    s.agent("the turn", |e| {
+        matches!(e, AgentEvent::Started { worker: 0, .. })
+    })
+    .await;
+    s.send(UiCommand::Settings);
+    s.request(Request::Command(UiCommand::Settings));
+    let told = std::cell::Cell::new(0);
+    let seen = s
+        .until("the turn's end", |e| {
+            if matches!(e, UiEvent::Notice(n) if n.contains("settings") && n.contains("Stop")) {
+                told.set(told.get() + 1);
+            }
+            matches!(
+                e,
+                UiEvent::Settings | UiEvent::Agent(AgentEvent::Finished { worker: 0 })
+            )
+        })
+        .await;
+    assert!(
+        !matches!(seen, UiEvent::Settings),
+        "no settings window while the model was working"
+    );
+    assert_eq!(told.get(), 2, "both commands say what to do instead");
+    // Afterwards the user's command opens it.
+    s.send(UiCommand::Settings);
+    s.until("the settings window", |e| matches!(e, UiEvent::Settings))
+        .await;
+    s.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_open_while_a_step_waits_for_the_users_answer() {
+    // The model is stopped then: the click is the user's.
+    let s = start(Setup {
+        replies: vec![CLICK],
+        control: true,
+        confirm: Some(ConfirmPolicy::Every),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit("click the button".into()));
+    s.until("the confirmation", |e| {
+        matches!(e, UiEvent::Confirm { worker: 0, .. })
+    })
+    .await;
+    s.send(UiCommand::Settings);
+    s.until("the settings window", |e| matches!(e, UiEvent::Settings))
+        .await;
+    assert!(!clicked(&s.desktop.calls()), "opening it approves nothing");
+    s.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_request_to_open_the_settings_is_an_ordinary_request_for_the_model() {
     // Words are never the settings command: only the user's click or command is.
     let s = start(Setup {
