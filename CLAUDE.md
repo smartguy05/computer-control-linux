@@ -175,8 +175,12 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
 - **Screen cannot be seen** (locked PC, permission prompt; C8): a desktop says so with
   `CoreError::ScreenUnavailable { reason: ScreenBlock, detail }` (`detail` is for logs only, never shown).
   The turn goes on without a picture, the user message says why (`ScreenBlock::note`), the system prompt
-  only has the one rule (`templates/unseen.md`); a step that needs the screen is refused once, then the
-  turn ends and the session says `ScreenBlock::spoken`. It is not trouble (`Trouble::of` is `None`) and
+  only has the one rule (`templates/unseen.md`); a step that needs the screen (input, point/highlight/
+  annotate, `look`, a tool with `Tool::needs_screen` such as `open_app`/`open` on the main desktop) is
+  refused once, then the turn ends and the session says `ScreenBlock::spoken`; so does a tool or input the
+  desktop refuses that way, and running out of steps while blocked. Without a capture (screen_context off,
+  live voice) `Desktop::screen_block` (default `None`) is asked first so no approval is asked; a refused
+  step's `say` is never spoken (`StepPlan::Refused`). It is not trouble (`Trouble::of` is `None`) and
   offers no retry. Hidden apps (`CoreError::Hidden`) and other capture errors are not this. Linux maps
   nothing to it yet. See `.memories/bugs/locked-screen-fails-turn/`.
 - **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the

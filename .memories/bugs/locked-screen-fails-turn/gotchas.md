@@ -8,3 +8,6 @@
 - The permission-prompt spoken line names Windows (SPEC §6.3) although it is shared code; Linux never
   reports that reason.
 - MockDesktop's blocked input is not logged in `calls()`, so "nothing sent" is checked by an empty log.
+- Live voice builds a fresh `Turn` per `desktop_action`, so "one refusal then the end" never applies
+  there: each call just answers the refusal text (there is no turn to end); the probe keeps it from asking.
+- `turn.rs` is at ~400 lines: new blocked-screen logic goes in `observe.rs`.

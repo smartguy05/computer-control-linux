@@ -121,8 +121,13 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
    starting `locked:` / `secure desktop:`; `ScreenBlock::of_error`), the step goes on **without a picture**
    and the user message carries one line, `ScreenBlock::note` ("The screen cannot be seen right now: the
    computer is locked."); the system prompt does not change (one general rule, `templates/unseen.md`).
-   A step that needs the screen (input, `point`, `highlight`, `annotate`) is then refused without asking
-   for approval and the refusal fed back once; the second ends the turn with the block
+   A step that needs the screen (input, `point`, `highlight`, `annotate`, `look`, and tools that put
+   something on it: `Tool::needs_screen`, `open_app` and `open` on the user's desktop, so nothing opens
+   behind the lock) is then refused without asking for approval (`StepPlan::Refused`, its `say` is not
+   spoken) and the refusal fed back once; a tool or input step the desktop refuses that way (the Windows
+   launcher while locked) counts the same, and without a capture (`screen_context` off, live voice) the
+   loop asks `Desktop::screen_block` before planning the step. The second ends the turn with the block,
+   as does running out of steps while blocked
    (`session/observe.rs`), which the session says as `ScreenBlock::spoken` ("Unlock it and ask me
    again.", `narrate/failure.rs`), not counted as trouble for problem reports and with no retry offer.
    Any other capture error still fails the turn. On Linux nothing maps to it yet: GNOME ending the screen

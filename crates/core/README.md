@@ -14,7 +14,8 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
   `note` (the user-message line), `spoken` (what the user is told), `of_error` / `in_message` (also the
   legacy Windows `Desktop` texts starting `locked:` / `secure desktop:`).
 - `session/`: `Agent::run_turn` (observe → plan → confirm → act; `observe`: the screenshot, and a step
-  without one while the screen cannot be seen), `perform`/`execute` for one action,
+  without one while the screen cannot be seen: needs-screen steps and tools refused, `Desktop::screen_block`
+  asked before planning one), `perform`/`execute` for one action,
   `guide` (point, highlight, annotate, look), `hide` (asking the user to show a hidden app, what the model is told),
   `History` (8 exchanges), `Confirmer` + `Decision`, `CancelFlag`, `ToolBox`, `live` (function-tool
   bridge for speech-to-speech APIs), `input` (refusing typed secrets, the approval decision, `execute`),

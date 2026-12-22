@@ -22,3 +22,13 @@
 - Linux (item 5): nothing mapped. The only lock-related signal is GNOME ending the screen cast
   (`capture/fresh.rs`, portal `Closed`), which is only "probably after a lock" and is handled by
   reconnecting; a lock is not certain from it, so it stays an ordinary error.
+- Review fixes (2026-12-21): a tool error with a block (`open_app` while the Windows launcher refuses) went
+  through `run_tool` as `failed: desktop: locked: ...` (internal words, never ended, StepLimit + retry
+  offer). Now `toolbox.rs` routes it through `observe::unseen`. Decided: `open_app`/`open` on the main
+  desktop are refused up front while blocked (`Tool::needs_screen`; back desk: no), so nothing opens behind
+  the lock. `look` needs the screen too, and `observe::out_of_steps` ends a blocked turn with the block,
+  not StepLimit. `Desktop::screen_block` (probe, default `None`; MockDesktop answers it unless
+  `with_unreported_block`) is asked before planning a needs-screen step (`Agent::unseen_now`), so live voice
+  and screen_context off ask no approval; a desktop that does not answer still refuses after it.
+  `StepPlan::Refused` now also covers any step refused for the block; `Narrator::planned` says nothing for
+  a refused step (its `say` announced a click that never ran).
