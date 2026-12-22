@@ -4,7 +4,7 @@
   "diagram": "draw a flow/architecture diagram and save PNG+SVG. args: {\"title\":\"…\",\"nodes\":[\"A\",\"B\",\"C\"],\"edges\":[[0,1],[1,2,\"label\"]],\"direction\":\"right\"|\"down\"}",
   "draft_email": "save an UNSENT email draft (.eml) and open it in the mail app. args: {\"to\":\"a@b.com\",\"subject\":\"…\",\"body\":\"…\",\"attachments\":[\"/path/chart.png\"]}",
   "find_files": "find files in the user's home folder (read-only, newest first). Use it before opening, editing or attaching a file whose location you don't know. args: {\"query\":\"budget 2026\", \"kind\":\"spreadsheet|document|pdf|presentation|image|video|audio|text|<extension>\" (optional), \"days\":30 (changed within, optional), \"folder\":\"~/Documents\" (optional), \"contents\":true (also match words inside files, optional)}",
-  "hand_off": "finish a background task and give the result to the user. args: {\"summary\":\"one or two sentences to say aloud\",\"url\":\"https://best-page-to-show\",\"title\":\"short title\",\"findings\":[{\"text\":\"…\",\"url\":\"https://…\"}]}",
+  "hand_off": "finish a background task and give the result to the user. args: {\"summary\":\"one short sentence to say aloud\",\"url\":\"https://best-page-to-show\",\"file\":\"~/Downloads/the-file-you-downloaded-or-saved\",\"title\":\"short title\",\"findings\":[{\"text\":\"…\",\"url\":\"https://…\"}]}",
   "open": "open a file, folder or web URL with the default app, only when the user asks to open or see it (not to look something up). args: {\"target\":\"https://example.com\" | \"~/Documents\"}",
   "open_app": "launch an installed app by name, or bring it to the front if it is already open (faster and more reliable than clicking). args: {\"name\":\"Calculator\"}"
 }
