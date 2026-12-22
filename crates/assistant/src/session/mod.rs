@@ -68,6 +68,24 @@ pub struct Channels {
     pub requests: mpsc::UnboundedReceiver<Request>,
 }
 
+/// How [`run_restartable`] ended.
+pub enum Ended {
+    /// [`UiCommand::Quit`] (or both command channels closed): the UI channel is closed.
+    Quit,
+    /// [`UiCommand::Restart`]: the turns were stopped and the session's parts
+    /// let go; the channels come back, the UI channel still open, for the
+    /// next session with the new settings.
+    Restart(Channels),
+}
+
+/// [`run`], except that [`UiCommand::Restart`] ends it with
+/// [`Ended::Restart`] and the channels, so the binary can load the new config,
+/// build new parts and start again without its panel, tray or overlay noticing.
+pub async fn run_restartable(cfg: Config, parts: Parts, shell: Shell, channels: Channels) -> Ended {
+    let _ = (cfg, parts, shell, channels);
+    todo!("settings: session::run_restartable")
+}
+
 /// Run the assistant on `parts` until [`UiCommand::Quit`], which stops the
 /// agents, the back desk and the voice and closes `channels.ui`.
 pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {

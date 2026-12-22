@@ -65,6 +65,9 @@ pub enum UiEvent {
     Peek(crate::peek::PeekLink),
     /// The sensitive apps and what is allowed now, as JSON for the pill's menu.
     Privacy(String),
+    /// Open the settings window (or raise it): only ever after the user's own
+    /// [`UiCommand::Settings`] (the tray, the panel's button, `<app> settings`).
+    Settings,
 }
 
 /// Sent from the UI.
@@ -95,5 +98,13 @@ pub enum UiCommand {
         action: String,
         seconds: u32,
     },
+    /// The user asked for the settings window (tray › Settings…, the panel's
+    /// button, `<app> settings`): the session sends [`UiEvent::Settings`].
+    Settings,
+    /// Restart for new settings: every turn stops (a waiting step is skipped,
+    /// never run), then the session ends as for `Quit` but keeps the UI
+    /// channel open and hands its channels back
+    /// (`session::run_restartable` returns `Ended::Restart`).
+    Restart,
     Quit,
 }

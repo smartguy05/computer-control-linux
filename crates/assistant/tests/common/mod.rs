@@ -146,6 +146,8 @@ pub struct Setup {
     pub patience: Option<cc_assistant::voice::Patience>,
     /// A last change to the config (after everything above).
     pub tweak: Option<fn(&mut Config)>,
+    /// Run `session::run_restartable` (its end in [`Running::ended`]).
+    pub restartable: bool,
 }
 
 /// The session's other ends, and the mocks it drives.
@@ -162,6 +164,8 @@ pub struct Running {
     pub memory: Option<Arc<Memory>>,
     pub notes: Arc<Notes>,
     pub session: JoinHandle<()>,
+    /// How `run_restartable` ended (with [`Setup::restartable`]).
+    pub ended: Option<tokio::sync::oneshot::Receiver<session::Ended>>,
     pub dir: tempfile::TempDir,
 }
 
@@ -255,7 +259,15 @@ pub fn start(setup: Setup) -> Running {
         command_rx,
         requests: request_rx,
     };
-    let session = tokio::spawn(session::run(cfg, parts, shell, channels));
+    let (ended_tx, ended) = tokio::sync::oneshot::channel();
+    let session = if setup.restartable {
+        tokio::spawn(async move {
+            let _ = ended_tx.send(session::run_restartable(cfg, parts, shell, channels).await);
+        })
+    } else {
+        tokio::spawn(session::run(cfg, parts, shell, channels))
+    };
+    let ended = setup.restartable.then_some(ended);
     Running {
         ui,
         commands,
@@ -269,6 +281,7 @@ pub fn start(setup: Setup) -> Running {
         memory,
         notes,
         session,
+        ended,
         dir,
     }
 }

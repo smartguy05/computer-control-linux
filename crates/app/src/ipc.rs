@@ -104,6 +104,14 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_command_asks_for_the_settings_window() {
+        assert_eq!(
+            parse("settings"),
+            Some(Request::Command(UiCommand::Settings))
+        );
+    }
+
+    #[test]
     fn a_second_start_shows_the_running_one() {
         let command = second_start(false).expect("a launcher click does something");
         assert_eq!(parse(command), Some(Request::Command(UiCommand::ShowPanel)));

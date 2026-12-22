@@ -25,6 +25,7 @@ pub mod report;
 pub mod schedule;
 pub mod secrets;
 pub mod session;
+pub mod settings;
 #[cfg(test)]
 mod testlog;
 pub mod timing;

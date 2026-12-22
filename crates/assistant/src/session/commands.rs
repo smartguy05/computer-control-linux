@@ -148,6 +148,9 @@ impl Loop {
                 UiCommand::ShowPanel => {
                     let _ = ui.send(UiEvent::Show).await;
                 }
+                UiCommand::Settings | UiCommand::Restart => {
+                    todo!("settings: the session's Settings and Restart commands")
+                }
                 UiCommand::Quit => {
                     coordinator.cancel_all();
                     coordinator.cancel_background();

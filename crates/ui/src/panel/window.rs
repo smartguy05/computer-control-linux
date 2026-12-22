@@ -68,6 +68,8 @@ impl Panel {
             // Answered another way (a spoken answer): take the card off the bar.
             UiEvent::DismissCard(id) => self.confirm.dismiss(id),
             UiEvent::Privacy(_) => {}
+            // Not written yet: the settings phase opens the settings window here.
+            UiEvent::Settings => {}
             UiEvent::Background(n) => {
                 if n > 0 {
                     self.status

@@ -155,6 +155,8 @@ impl Bridge {
             UiEvent::DismissCard(id) => vec![Call::Dismiss(*id)],
             UiEvent::Privacy(json) if self.privacy => vec![Call::Privacy(json.clone())],
             UiEvent::Privacy(_) => vec![],
+            // The settings window is the panel's (GTK), never the overlay's.
+            UiEvent::Settings => vec![],
             UiEvent::Background(n) => vec![Call::Background(*n as u32)],
             UiEvent::Peek(_) => vec![],
             UiEvent::Confirm { id, action, .. } => vec![Call::Ask(
