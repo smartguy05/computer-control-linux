@@ -21,7 +21,9 @@ pub const TIMEOUT: Duration = Duration::from_millis(2000);
 pub async fn finished(judge: &dyn Judge, heard: &str, timeout: Duration) -> bool {
     match tokio::time::timeout(timeout, judge.probability(heard, QUESTION)).await {
         Ok(Ok(p)) => {
-            tracing::info!("turn check: {:.2} finished for {:?}", p, heard.trim());
+            // His words only at DEBUG; the number is enough at INFO.
+            tracing::info!("turn check: {p:.2} finished");
+            tracing::debug!("turn check: {p:.2} finished for {:?}", heard.trim());
             p >= THRESHOLD
         }
         Ok(Err(e)) => {

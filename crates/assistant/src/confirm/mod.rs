@@ -27,6 +27,8 @@ pub struct UiConfirmer {
     on_background_review: OnceLock<ReviewHook>,
     /// With `voice.narrate_steps`: unasked steps wait for their announcement.
     step_cues: OnceLock<Arc<crate::narrate::cue::StepCues>>,
+    /// The foreground turn's clock, told each step's time (`turn timing:`).
+    turn_clock: OnceLock<crate::timing::TurnClock>,
 }
 
 /// A question waiting for its answer.
@@ -57,6 +59,7 @@ impl UiConfirmer {
             pending: Mutex::new(HashMap::new()),
             on_background_review: OnceLock::new(),
             step_cues: OnceLock::new(),
+            turn_clock: OnceLock::new(),
         }
     }
 
@@ -64,6 +67,11 @@ impl UiConfirmer {
     /// (`voice.narrate_steps`, [`crate::narrate::cue`]). Set once.
     pub fn with_step_cues(&self, cues: Arc<crate::narrate::cue::StepCues>) {
         let _ = self.step_cues.set(cues);
+    }
+
+    /// Tell `clock` each foreground step's time. Set once.
+    pub fn with_turn_clock(&self, clock: crate::timing::TurnClock) {
+        let _ = self.turn_clock.set(clock);
     }
 
     /// Like [`new`](Self::new), but a foreground review card never counts down:
@@ -218,6 +226,15 @@ impl Confirmer for UiConfirmer {
         match self.step_cues.get() {
             Some(cues) => cues.before_input(worker, pause).await,
             None => tokio::time::sleep(pause).await,
+        }
+    }
+
+    /// Only the foreground assistant's turns are timed.
+    fn step_timed(&self, worker: WorkerId, times: &cc_core::timing::StepTimes) {
+        if worker == 0
+            && let Some(clock) = self.turn_clock.get()
+        {
+            clock.step(times);
         }
     }
 

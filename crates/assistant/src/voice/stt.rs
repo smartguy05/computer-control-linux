@@ -32,7 +32,10 @@ pub enum Ear {
 impl Ear {
     /// The engine's name in timing lines and probes: `"openai"`, `"whisper"`.
     pub fn label(self) -> &'static str {
-        todo!("Ear::label")
+        match self {
+            Self::OpenAi => "openai",
+            Self::Whisper => "whisper",
+        }
     }
 }
 
@@ -130,16 +133,30 @@ impl Fallback {
 #[async_trait]
 impl SpeechToText for Fallback {
     async fn transcribe(&self, clip: &AudioClip) -> cc_core::Result<String> {
+        Ok(self.transcribe_by(clip).await?.0)
+    }
+
+    /// The text and [`Ear::label`] of the engine that heard it. Logs each
+    /// engine's time (`voice timing: speech to text openai 620 ms (clip 2.4 s)`).
+    async fn transcribe_by(&self, clip: &AudioClip) -> cc_core::Result<(String, &'static str)> {
         let mut first: Option<(usize, CoreError)> = None;
         for index in self.order() {
             let (ear, engine) = &self.engines[index];
-            match engine.transcribe(clip).await {
+            let started = Instant::now();
+            let heard = engine.transcribe(clip).await;
+            tracing::info!(
+                "voice timing: speech to text {} {} ms (clip {:.1} s)",
+                ear.label(),
+                started.elapsed().as_millis(),
+                clip.seconds()
+            );
+            match heard {
                 Ok(text) => {
                     self.note(index, false);
                     if first.is_some() {
                         tracing::info!("speech to text: {ear:?} heard it instead");
                     }
-                    return Ok(text);
+                    return Ok((text, ear.label()));
                 }
                 Err(e) => {
                     tracing::warn!("speech to text: {ear:?} failed ({e})");
@@ -154,19 +171,21 @@ impl SpeechToText for Fallback {
             .map(|(_, e)| e)
             .unwrap_or_else(|| CoreError::Audio("no speech-to-text engine".into())))
     }
-
-    /// The text and [`Ear::label`] of the engine that heard it. Logs each
-    /// engine's time (`voice timing: speech to text openai 620 ms (clip 2.4 s)`).
-    async fn transcribe_by(&self, clip: &AudioClip) -> cc_core::Result<(String, &'static str)> {
-        let _ = clip;
-        todo!("Fallback::transcribe_by")
-    }
 }
 
 /// The chain for `cfg` ([`plan`]), with the OpenAI key from `secrets` and
 /// `hint` (the wake word) for every engine. Warns once when `stt = "openai"`
 /// has no key.
 pub fn engines(cfg: &Config, secrets: &dyn Secrets, hint: Option<String>) -> Fallback {
+    Fallback::new(each_engine(cfg, secrets, hint))
+}
+
+/// The engines of [`engines`]' chain, one by one (the timing probes).
+pub fn each_engine(
+    cfg: &Config,
+    secrets: &dyn Secrets,
+    hint: Option<String>,
+) -> Vec<(Ear, Box<dyn SpeechToText>)> {
     let key = secrets.get(ProviderKind::OpenAi);
     if cfg.voice.stt == SttEngine::OpenAi && key.is_none() {
         tracing::warn!(
@@ -176,7 +195,7 @@ pub fn engines(cfg: &Config, secrets: &dyn Secrets, hint: Option<String>) -> Fal
     }
     // The cloud hears in the language local whisper is set up for.
     let language = whisper(cfg).language;
-    let chain = plan(cfg, key.is_some())
+    plan(cfg, key.is_some())
         .into_iter()
         .map(|ear| -> (Ear, Box<dyn SpeechToText>) {
             match ear {
@@ -193,8 +212,12 @@ pub fn engines(cfg: &Config, secrets: &dyn Secrets, hint: Option<String>) -> Fal
                 Ear::Whisper => (ear, Box::new(whisper(cfg).with_prompt(hint.clone()))),
             }
         })
-        .collect();
-    Fallback::new(chain)
+        .collect()
+}
+
+/// Local whisper, unprompted, as the wake word check runs it (the probes).
+pub fn local_whisper(cfg: &Config) -> Box<dyn SpeechToText> {
+    Box::new(whisper(cfg))
 }
 
 /// The wake word double check: unprompted local whisper, only with

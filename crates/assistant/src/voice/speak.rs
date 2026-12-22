@@ -53,6 +53,11 @@ impl Voice {
         self.is_speaking()
     }
 
+    /// Whether replies are spoken at all (the turn timing line waits for one).
+    pub(crate) fn replies_spoken(&self) -> bool {
+        self.speaks()
+    }
+
     /// Whether replies are spoken at all.
     pub(super) fn speaks(&self) -> bool {
         self.speaker.is_some()
@@ -77,7 +82,10 @@ impl Voice {
         drop(tx);
         // Read before queueing, so a stop also drops lines still waiting their turn.
         let generation = self.speech.load(Ordering::SeqCst);
-        self.speak_from(rx, follow_up, generation, started).await;
+        // "Still working on it." is no answer: never the turn's first audio.
+        let timed = text.trim() != super::STILL_WORKING;
+        self.speak_from(rx, follow_up, generation, started, timed)
+            .await;
     }
 
     /// Speak the text arriving on `text` (all at once, or as the model writes it).
@@ -88,22 +96,26 @@ impl Voice {
         follow_up: bool,
         generation: u64,
         started: Option<Started>,
+        timed: bool,
     ) {
         if self.speaks() {
-            self.play_from(text, follow_up, generation, started).await;
+            self.play_from(text, follow_up, generation, started, timed)
+                .await;
         }
     }
 
     /// [`speak_from`](Self::speak_from) whether or not replies are spoken; true
     /// when the whole line played to its end (not interrupted, something
     /// played, and the voice did not fail on any part of it). `first_audio`
-    /// is sent as its first sound plays.
+    /// is sent as its first sound plays; with `timed`, that is also the
+    /// turn's first audio on the turn clock.
     pub(super) async fn play_from(
         &self,
         text: tokio::sync::mpsc::UnboundedReceiver<String>,
         follow_up: bool,
         generation: u64,
         first_audio: Option<Started>,
+        timed: bool,
     ) -> bool {
         let mut first_audio = first_audio;
         let Some(speaker) = &self.speaker else {
@@ -136,6 +148,9 @@ impl Voice {
                         "voice timing: first audio {} ms after the line was ready to speak",
                         asked.elapsed().as_millis()
                     );
+                    if timed {
+                        self.clock.first_audio(std::time::Instant::now());
+                    }
                     self.state(VoiceState::Speaking);
                     started = true;
                 }
@@ -200,7 +215,8 @@ impl Voice {
         // Set only when hands-free is on, so the name is one it will hear.
         let phrase = self.wake_phrase.as_deref();
         let line = super::greet::line(model.as_ref(), phrase, Duration::from_secs(4)).await;
-        tracing::info!("greeting: {line}");
+        // The greeting can name him: its words only at DEBUG.
+        tracing::debug!("greeting: {line}");
         self.say(&line, false).await;
     }
 

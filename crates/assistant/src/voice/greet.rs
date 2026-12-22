@@ -128,7 +128,8 @@ pub async fn line(model: &dyn ChatModel, phrase: Option<&str>, timeout: Duration
     let req = request(phrase, hour, mood);
     match tokio::time::timeout(timeout, model.complete(&req)).await {
         Ok(Ok(reply)) => accept(&reply, phrase).unwrap_or_else(|| {
-            tracing::info!("greeting: model line not usable ({reply:?}); using a stock one");
+            tracing::info!("greeting: model line not usable; using a stock one");
+            tracing::debug!("greeting: the model's line was {reply:?}");
             fallback(seed, phrase, hour)
         }),
         Ok(Err(e)) => {

@@ -5,6 +5,7 @@
 
 pub mod adjust;
 mod approval;
+mod build;
 mod cue;
 mod ears;
 pub mod echo;
@@ -25,6 +26,7 @@ mod stream;
 pub mod stt;
 mod tune;
 mod turn;
+mod wake;
 mod working;
 
 pub use adjust::{Tuning, VoiceCommand, voice_command};
@@ -36,17 +38,18 @@ pub use working::Waiting;
 use crate::Parts;
 use crate::approve::Floor;
 use crate::secrets::Secrets;
+use crate::timing::TurnClock;
 use crate::{UiEvent, VoiceState};
+pub(crate) use build::tts_engines;
+use build::turn_judge;
 use cc_audio::MicHub;
 use cc_audio::Speaker;
-use cc_audio::tts::{Fallback, Piper};
+use cc_audio::tts::Fallback;
 use cc_core::AgentEvent;
-use cc_core::config::{Config, ProviderKind, TtsEngine, VoiceMode, expand_home};
+use cc_core::config::{Config, VoiceMode};
 use cc_core::session::Confirmer;
 use cc_core::traits::{Judge, SpeechRate, SpeechToText, TextToSpeech};
 use cc_core::workers::Coordinator;
-use cc_providers::openai::Decisions;
-use cc_providers::realtime::openai::RealtimeTts;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -121,67 +124,10 @@ pub struct Voice {
     note: OnceLock<crate::note::RequestNote>,
     /// When the stopped tone was last asked for (once per stop).
     last_stopped: Mutex<Option<Instant>>,
-}
-
-/// Reply voices in preference order ([`engines::plan`]): OpenAI (if chosen
-/// and a key exists), piper, then the system voice (espeak-ng; OneCore on
-/// Windows). Each follows the shared `rate`.
-fn tts_engines(
-    cfg: &Config,
-    secrets: &dyn Secrets,
-    rate: &SpeechRate,
-) -> Vec<Box<dyn TextToSpeech>> {
-    let key = secrets.get(ProviderKind::OpenAi);
-    if cfg.voice.tts == TtsEngine::OpenAi && key.is_none() {
-        tracing::warn!(
-            "voice.tts = openai needs `{}`; using piper",
-            cc_core::app::current().command("key set openai")
-        );
-    }
-    engines::plan(cfg, key.is_some())
-        .into_iter()
-        .map(|engine| -> Box<dyn TextToSpeech> {
-            match engine {
-                engines::Engine::OpenAi => {
-                    let voice =
-                        (!cfg.voice.tts_voice.is_empty()).then(|| cfg.voice.tts_voice.clone());
-                    Box::new(
-                        RealtimeTts::new(
-                            key.clone().unwrap_or_default(),
-                            None,
-                            voice,
-                            &cfg.voice.tts_style,
-                        )
-                        .with_rate(rate.clone()),
-                    )
-                }
-                engines::Engine::Piper => Box::new(Piper {
-                    bin: cfg.voice.piper_bin.clone(),
-                    voice: expand_home(&cfg.voice.piper_voice),
-                    rate: rate.clone(),
-                }),
-                engines::Engine::System => cc_audio::tts::system_voice_at(rate),
-            }
-        })
-        .collect()
-}
-
-/// The turn check, when it is on and an OpenAI key exists. `"if_key"` (the
-/// eyes-free profile) is quietly off without a key; `true` warns.
-fn turn_judge(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Judge>> {
-    use cc_core::config::TurnCheck;
-    let key = secrets.get(ProviderKind::OpenAi);
-    if !cfg.voice.turn_check.wanted(key.is_some()) {
-        if cfg.voice.turn_check == TurnCheck::On {
-            tracing::warn!(
-                "voice.turn_check needs `{}`; pauses end commands",
-                cc_core::app::current().command("key set openai")
-            );
-        }
-        return None;
-    }
-    let model = ProviderKind::OpenAi.default_decision_model()?.to_string();
-    Some(Arc::new(Decisions::new(key?, model, None)))
+    /// Where this voice's part of each turn's time is noted (`timing.rs`).
+    clock: TurnClock,
+    /// Opens the session's connections when he starts talking (`on_warm`).
+    on_warm: OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Voice {
@@ -238,6 +184,8 @@ impl Voice {
             echo_cancel: OnceLock::new(),
             last_stopped: Mutex::new(None),
             note: OnceLock::new(),
+            clock: TurnClock::new(),
+            on_warm: OnceLock::new(),
         })
     }
 
@@ -250,8 +198,8 @@ impl Voice {
 
     /// The turn clock this voice stamps (wake word, listening, end of speech,
     /// transcript, first audio); the session reads it at each turn's end.
-    pub fn clock(&self) -> &crate::timing::TurnClock {
-        todo!("Voice::clock")
+    pub fn clock(&self) -> &TurnClock {
+        &self.clock
     }
 
     /// The enrolled wake phrase, when hands-free is on (removed from answers).
@@ -268,8 +216,7 @@ impl Voice {
     /// Talk key), to open connections while he speaks: the session warms the
     /// model's and speech to text's (nothing of his is sent).
     pub fn on_warm(&self, f: Arc<dyn Fn() + Send + Sync>) {
-        let _ = f;
-        todo!("Voice::on_warm")
+        let _ = self.on_warm.set(f);
     }
 
     /// Run `f` each time speech was not understood (problem reports count them).

@@ -226,6 +226,10 @@ impl Confirmer for VoiceConfirmer {
         self.cards.before_input(worker, action, pause).await;
     }
 
+    fn step_timed(&self, worker: WorkerId, times: &cc_core::timing::StepTimes) {
+        self.cards.step_timed(worker, times);
+    }
+
     async fn reveal(&self, worker: WorkerId, app: &str) -> bool {
         if is_background(worker) {
             return self.cards.reveal(worker, app).await;

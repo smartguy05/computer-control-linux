@@ -14,6 +14,7 @@ mod commands;
 mod events;
 mod intercept;
 pub(crate) mod retry;
+mod timing;
 
 use crate::background::Hub;
 use crate::memory::Learner;
@@ -93,6 +94,9 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
     }
     // "Shorter answers" reaches every later request through it.
     voice.set_request_note(parts.note.clone());
+    // One `turn timing:` line per foreground turn; connections warmed early.
+    let openai_key = timing::has_openai_key(parts.secrets.as_ref());
+    timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
     let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &ui, &cmd_tx);
     let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();

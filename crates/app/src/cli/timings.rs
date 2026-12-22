@@ -6,16 +6,34 @@ use std::io::BufRead;
 use std::path::Path;
 
 /// What `timings` prints for the log on `input`.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn report(input: impl BufRead) -> Vec<String> {
-    let _ = input;
-    todo!("timings report")
+    // A line that is not text (a binary journal field) is skipped.
+    let lines: Vec<String> = input
+        .split(b'\n')
+        .map_while(Result::ok)
+        .filter_map(|l| String::from_utf8(l).ok())
+        .collect();
+    let summary = cc_core::timing::summary::summarize(lines.iter().map(String::as_str));
+    let mut out = vec![format!("Read {} timing lines.", summary.lines)];
+    out.extend(summary.report());
+    out
 }
 
 /// Read `file` (standard input when `None`) and print [`report`].
 pub fn run(file: Option<&Path>) -> anyhow::Result<()> {
-    let _ = file;
-    todo!("timings run")
+    use anyhow::Context;
+    let lines = match file {
+        Some(path) => {
+            let f = std::fs::File::open(path)
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            report(std::io::BufReader::new(f))
+        }
+        None => report(std::io::stdin().lock()),
+    };
+    for line in lines {
+        println!("{line}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

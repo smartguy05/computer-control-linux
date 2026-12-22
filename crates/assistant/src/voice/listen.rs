@@ -14,12 +14,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// Longest a command waits, from the detection, for the wake word double
-/// check's verdict before it is submitted anyway (fails open, as a failed check
-/// does).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) const WAKE_CHECK_TIMEOUT: Duration = Duration::from_millis(2500);
-
 impl Voice {
     pub(super) fn vad_config(&self) -> VadConfig {
         VadConfig {
@@ -39,6 +33,9 @@ impl Voice {
                 return;
             }
         };
+        // A new command: nothing measured before it is its own.
+        self.clock.dropped();
+        self.warm();
         // Talk button or key: a soft tock says it is listening, so the user need not
         // look at the pill. It is quiet and short; whisper ignores it.
         self.chime(Tone::Listening);
@@ -53,13 +50,13 @@ impl Voice {
         .await;
     }
 
-    /// Record until the user stops talking, transcribe locally, submit.
+    /// Record until the user stops talking, transcribe, submit.
     /// With `wake`, the wake phrase is removed from the start of the transcript, and
     /// if nothing is left (the user said only the name and paused) it listens again.
     /// With `cue`, a soft tock plays if the user pauses after the wake word (never
     /// when they say the command in one breath; see `cue.rs`).
     /// Returns whether a command was submitted.
-    async fn command(
+    pub(super) async fn command(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
         prefix: Vec<i16>,
@@ -68,12 +65,56 @@ impl Voice {
         cue: bool,
         coordinator: &Coordinator,
     ) -> bool {
+        let heard = self.record_command(rx, prefix, wait, wake, cue).await;
+        self.take_command(heard, coordinator).await
+    }
+
+    /// Submit what [`record_command`](Self::record_command) heard, or say it
+    /// was not caught. Returns whether a command was submitted.
+    pub(super) async fn take_command(&self, heard: Heard, coordinator: &Coordinator) -> bool {
+        match heard {
+            Heard::Text(text) => {
+                // The end of what they said was accepted.
+                self.chime(Tone::Heard);
+                self.last_exchange.lock().unwrap().0 = text.clone();
+                let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
+                self.clock.submitted(Instant::now());
+                coordinator.submit(&text);
+                true
+            }
+            Heard::Nothing => {
+                self.clock.dropped();
+                self.notice("I didn't catch that.");
+                if let Some(f) = self.on_not_caught.get() {
+                    f();
+                }
+                false
+            }
+            Heard::Failed(e) => {
+                self.clock.dropped();
+                self.notice(e);
+                false
+            }
+        }
+    }
+
+    /// Record and transcribe one command (see [`command`](Self::command)),
+    /// submitting nothing.
+    pub(super) async fn record_command(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        wait: Duration,
+        wake: Option<&str>,
+        cue: bool,
+    ) -> Heard {
         let mut prefix = Some(prefix);
         let attempts = if wake.is_some() { 2 } else { 1 };
         let vad = self.vad_config();
         let mut pause = cue.then(|| PauseCue::new(vad.sample_rate));
         for _ in 0..attempts {
             self.state(VoiceState::Listening);
+            self.clock.listening(Instant::now());
             let result = async {
                 let on_frame = |f: &[i16], e: VadEvent| {
                     if pause.as_mut().is_some_and(|p| p.push(f, e)) {
@@ -82,6 +123,7 @@ impl Voice {
                 };
                 let mut clip = record_utterance_with(rx, vad, wait, on_frame).await?;
                 let speech_end = Instant::now();
+                self.clock.speech_ended(speech_end);
                 if let Some(mut samples) = prefix.take().filter(|p| !p.is_empty()) {
                     samples.extend(clip.samples);
                     clip = AudioClip {
@@ -103,77 +145,13 @@ impl Voice {
                     Some(phrase) => gate::strip_wake(&t, phrase),
                     None => t,
                 },
-                Err(e) => {
-                    self.notice(e.to_string());
-                    return false;
-                }
+                Err(e) => return Heard::Failed(e.to_string()),
             };
             if !gate::is_noise(&text) {
-                // The end of what they said was accepted.
-                self.chime(Tone::Heard);
-                self.last_exchange.lock().unwrap().0 = text.clone();
-                let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-                coordinator.submit(&text);
-                return true;
+                return Heard::Text(text);
             }
         }
-        self.notice("I didn't catch that.");
-        if let Some(f) = self.on_not_caught.get() {
-            f();
-        }
-        false
-    }
-
-    /// Second check on a detection: does whisper hear the phrase in that moment? The
-    /// acoustic detector alone also fires on look-alikes ("paper", "June"). Fails
-    /// open if whisper itself fails, so hands-free never silently stops working.
-    async fn wake_confirmed(&self, heard: &AudioClip, phrase: &str, score: f32) -> bool {
-        let Some(verifier) = &self.verifier else {
-            return true;
-        };
-        if gate::confident(score, self.cfg.voice.wake_threshold) {
-            return true;
-        }
-        let started = Instant::now();
-        let checked = verifier.transcribe(heard).await;
-        tracing::info!(
-            "voice timing: wake word check {} ms",
-            started.elapsed().as_millis()
-        );
-        match checked {
-            Ok(t) if gate::heard_phrase(&t, phrase) => true,
-            Ok(t) => {
-                tracing::info!(
-                    "hands-free: ignored a look-alike (score {score:.2}, {:?})",
-                    t.trim()
-                );
-                false
-            }
-            Err(e) => {
-                tracing::warn!("wake word check failed ({e}); accepting the detection");
-                true
-            }
-        }
-    }
-
-    /// After a wake word detection scoring `score`: start listening at once
-    /// (warming the connections), record and transcribe the command while the
-    /// double check (`wake_confirmed`) runs beside it, and submit it unless the
-    /// check rejected it first; a check still running waits at most until
-    /// [`WAKE_CHECK_TIMEOUT`] after the detection. A rejected command is
-    /// dropped silently. Returns whether a command was submitted.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) async fn wake_command(
-        &self,
-        rx: &mut UnboundedReceiver<Vec<i16>>,
-        prefix: Vec<i16>,
-        heard: AudioClip,
-        phrase: &str,
-        score: f32,
-        coordinator: &Coordinator,
-    ) -> bool {
-        let _ = (rx, prefix, heard, phrase, score, coordinator);
-        todo!("Voice::wake_command")
+        Heard::Nothing
     }
 
     /// Start listening for the wake word, if it is turned on and set up. `model`
@@ -253,31 +231,12 @@ impl Voice {
                     let heard = ears.heard();
                     // Audio keeps queueing in `rx` meanwhile, so nothing said is lost.
                     let score = score.unwrap_or_default();
-                    if !self.wake_confirmed(&heard, &phrase, score).await {
-                        detector.reset();
-                        ears.forget();
-                        continue;
-                    }
-                    tracing::info!("hands-free: wake word (score {score:.2})");
-                    self.interrupt_speech();
-                    *self.follow_up_until.lock().unwrap() = None;
                     // Keep every sample from here on, so "Juniper, open my email" works in
-                    // one breath. The pill shows Listening at once; the tock plays only
-                    // if they pause (it plays over the recording, where whisper hears a
-                    // tone, not words).
-                    if !self
-                        .command(
-                            &mut rx,
-                            prefix,
-                            Duration::from_secs(6),
-                            Some(&phrase),
-                            true,
-                            &coordinator,
-                        )
-                        .await
-                    {
-                        self.chime(Tone::Done);
-                    }
+                    // one breath. The pill shows Listening at once, the double check
+                    // runs beside the recording; the tock plays only if they pause (it
+                    // plays over the recording, where whisper hears a tone, not words).
+                    self.wake_command(&mut rx, prefix, heard, &phrase, score, &coordinator)
+                        .await;
                 }
                 Decision::FollowUp => {
                     // The window stays open while this is judged; `follow_up` closes
@@ -293,6 +252,12 @@ impl Voice {
     }
 }
 
-#[cfg(test)]
-#[path = "wake_tests.rs"]
-mod wake_tests;
+/// What one recorded command came to.
+pub(super) enum Heard {
+    /// Words to submit (the wake phrase already removed).
+    Text(String),
+    /// Only noise or silence.
+    Nothing,
+    /// Recording or transcribing failed: what to tell him.
+    Failed(String),
+}

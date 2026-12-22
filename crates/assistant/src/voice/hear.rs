@@ -37,13 +37,19 @@ impl Voice {
         let mut extra = 0;
         for round in 1.. {
             self.state(VoiceState::Thinking);
-            let text = self.stt.transcribe(&clip).await?;
+            let started = Instant::now();
+            let (text, engine) = self.stt.transcribe_by(&clip).await?;
+            // Only the first round counts as speech to text (`TurnClock`).
+            self.clock.transcribed(engine, started.elapsed());
             if round == MAX_ROUNDS || clip.seconds() >= longest {
                 return Ok(text);
             }
             if extra < MAX_EXTRA {
                 let resumed = || self.state(VoiceState::Listening);
-                if let Some(more) = record_more(rx, vad, resumed).await {
+                let listening = Instant::now();
+                let more = record_more(rx, vad, resumed).await;
+                if let Some(more) = more {
+                    self.clock.listened_more(listening.elapsed());
                     tracing::info!("hands-free: the user went on talking");
                     extra += 1;
                     clip.samples.extend(more);
@@ -56,7 +62,10 @@ impl Voice {
             tracing::info!("hands-free: that sounds unfinished; still listening");
             self.state(VoiceState::Listening);
             let wait = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());
-            match record_utterance(rx, vad, wait).await {
+            let listening = Instant::now();
+            let more = record_utterance(rx, vad, wait).await;
+            self.clock.listened_more(listening.elapsed());
+            match more {
                 Ok(more) => clip.samples.extend(more.samples),
                 Err(_) => return Ok(text),
             }
@@ -74,10 +83,9 @@ impl Voice {
         }
         let started = Instant::now();
         let done = turn::finished(judge.as_ref(), text, turn::TIMEOUT).await;
-        tracing::info!(
-            "voice timing: turn check {} ms",
-            started.elapsed().as_millis()
-        );
+        let took = started.elapsed();
+        tracing::info!("voice timing: turn check {} ms", took.as_millis());
+        self.clock.turn_checked(took);
         !done
     }
 }
