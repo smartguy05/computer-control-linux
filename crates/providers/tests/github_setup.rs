@@ -77,7 +77,7 @@ async fn sent(server: &MockServer) -> Vec<String> {
 
 #[tokio::test]
 async fn nothing_goes_to_a_public_issues_repository() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     repo(&server, "reports", false).await;
     repo(&server, "report-files", true).await;
     anything_else_works(&server).await;
@@ -96,7 +96,7 @@ async fn nothing_goes_to_a_public_issues_repository() {
 
 #[tokio::test]
 async fn no_picture_goes_to_a_public_files_repository() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     repo(&server, "reports", true).await;
     repo(&server, "report-files", false).await;
     anything_else_works(&server).await;
@@ -111,7 +111,7 @@ async fn no_picture_goes_to_a_public_files_repository() {
 #[tokio::test]
 async fn a_repository_whose_privacy_is_not_known_is_not_used() {
     // No `private` field (an odd reply) is not private.
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     Mock::given(method("GET"))
         .and(path("/repos/helper/reports"))
         .respond_with(
@@ -127,7 +127,7 @@ async fn a_repository_whose_privacy_is_not_known_is_not_used() {
 
 #[tokio::test]
 async fn a_private_repository_is_checked_once() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     repo(&server, "reports", true).await;
     anything_else_works(&server).await;
     let g = github(&server);

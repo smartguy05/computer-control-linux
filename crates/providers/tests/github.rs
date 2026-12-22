@@ -15,7 +15,7 @@ const TOKEN: &str = "github_pat_11ABCDEFG0123456789_SuperSecretTokenValue42";
 /// A mock server where both repositories are private (checked before the
 /// first send).
 async fn server() -> MockServer {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     for repo in ["reports", "report-files"] {
         Mock::given(method("GET"))
             .and(path(format!("/repos/helper/{repo}")))
@@ -269,7 +269,7 @@ async fn a_screenshot_is_committed_to_the_files_repository() {
 
 #[tokio::test]
 async fn without_a_files_repository_nothing_is_uploaded() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let g = GitHub::new(TOKEN.into(), "helper/reports", "", Some(server.uri())).unwrap();
     let e = g.attach("reports/x.jpg", &[1]).await.unwrap_err();
     assert_eq!(failure(&e), SendFailure::NotSetUp);
@@ -322,7 +322,7 @@ async fn no_connection_is_unreachable_and_never_shows_the_token() {
 
 #[tokio::test]
 async fn debug_never_shows_the_token() {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let text = format!("{:?}", github(&server));
     assert!(!text.contains(TOKEN), "{text}");
 }
