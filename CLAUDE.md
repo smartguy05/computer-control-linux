@@ -20,7 +20,9 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
                     risk/ (review_reason, Risk Normal|High, Danger, risky_review), about/ (About: what an approval
                     is for, the content at stake bounded and redacted, a password never kept, Place: where a
-                    background step happens; one value for the card, the panel's bar and the spoken question)
+                    background step happens; one value for the card, the panel's bar and the spoken question),
+                    command/ (a typed command in plain words from a fixed table, never the model's; Warning from
+                    the whole command, always said, raising its risk via risk::Danger)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext,
                     AppLauncher (+ AppEntry), BackDesk (a Desktop plus browser, open/launch, task lifecycle), FileIndex
   app_match.rs      find_best: matching a user's words to an AppEntry (.desktop ids on Linux, .lnk names on Windows)
@@ -160,9 +162,14 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`app/src/back/adapters.rs`). The agent ends with the `hand_off` tool;
   `assistant/src/background/` turns that into a card, speech and a report (a `Notifier` without cards). Background events never drive the
   pill (`overlay/bridge/`), and their reviews always wait. Every review says what it is for
-  (`core/src/action/about/`: the text Enter sends, the command it runs, the button by its label, and
-  for a background step where; `confirm::review_text` for the cards and the panel, the spoken question
-  says the gist and offers "what is it"; confirm cards under "every" carry the same `About`); a background
+  (`core/src/action/about/`: the text Enter sends, what a command does in plain words with its
+  warnings (`action/command/`; the command itself only on the card and after "read the command"), the
+  button by its label, and for a background step where; `confirm::review_text` for the cards and the
+  panel, the spoken question says the gist, never the step's own `say`; confirm cards under "every" carry
+  the same `About`). Its question falls silent the moment it is answered (`voice::Hush`). A task speaks
+  a short start, its questions and one short end line (`background::handoff::end_line`); "Show me" shows
+  its result: a file selected in its folder (`HandOff::file`, `AppLauncher::show_in_folder`), else its
+  page. A background
   card with a Peek button (v3 card, panel bar) says Peek shows the hidden desk, and the place is given only
   while known to be current (`background/place.rs`). While the
   foreground rests and a task works the pill's dot has its own look (the extension's `look.js`, drawn
