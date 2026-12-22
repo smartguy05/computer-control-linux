@@ -186,7 +186,7 @@ async fn confirmations_go_to_the_overlay_not_the_panel() {
     assert_eq!(
         sink.calls(),
         [
-            "review 7 Click at 25%, 50% / Send the email 3s",
+            "review 7 Send / Send the email 3s",
             "ask 8 Click at 25%, 50% / Delete",
             "caption notice: hi",
         ]

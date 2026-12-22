@@ -82,5 +82,6 @@ impl UiConfirmer {
         // Dropping the sender: the card's own answer becomes `Stop`.
         self.pending.lock().unwrap().remove(&id);
         let _ = self.ui.send(UiEvent::DismissCard(id)).await;
+        self.background_settled().await;
     }
 }

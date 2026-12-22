@@ -69,9 +69,11 @@ async fn a_background_review_says_what_enter_runs_and_where() {
     c.with_place(Arc::new(At(Some(Place::App("Terminal".into())))));
     let heard = Arc::new(Mutex::new(Vec::new()));
     let log = heard.clone();
-    c.on_background_review(Arc::new(move |_: &Action, about: &About| {
-        log.lock().unwrap().push(about.clone());
-    }));
+    c.on_background_review(Arc::new(
+        move |_: &Action, _: Option<&Action>, about: &About| {
+            log.lock().unwrap().push(about.clone());
+        },
+    ));
     let task = review_enter(&c, BACKGROUND_BASE, "wget https://example.com/x.iso");
     let (id, about) = next_review(&rx).await;
     assert_eq!(

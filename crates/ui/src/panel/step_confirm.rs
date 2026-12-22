@@ -70,33 +70,37 @@ impl ConfirmBar {
     }
 
     /// Queue a review: it runs by itself after `seconds` unless answered first.
-    /// `seconds == 0` waits for an answer (background tasks). `about` says what
-    /// it is for (todo B1: the bar's words from `cc_assistant::confirm::review_text`).
+    /// `seconds == 0` waits for an answer (background tasks). Its words are
+    /// the overlay card's (`cc_assistant::confirm::review_text`): what
+    /// approving does, the content at stake and, for a background task, where
+    /// and that Peek shows the hidden screen.
     pub fn review(
         self: &Rc<Self>,
         id: ConfirmId,
         worker: usize,
-        action: &Action,
         about: &cc_core::action::about::About,
         reason: &str,
         seconds: u32,
     ) {
-        let _ = about;
-        let who = if cc_core::workers::is_background(worker) {
-            "[background task] ".to_string()
-        } else if worker == 0 {
+        let card = cc_assistant::confirm::review_text(worker, about, reason);
+        let who = if worker == 0 || cc_core::workers::is_background(worker) {
             String::new()
         } else {
             format!("[assistant {worker}] ")
         };
         let when = if seconds == 0 {
-            "needs your approval: Run, Skip or Stop.".to_string()
+            "Needs your approval: Run, Skip or Stop.".to_string()
         } else {
-            format!("runs in {seconds} s unless you Skip or Stop.")
+            format!("Runs in {seconds} s unless you Skip or Stop.")
+        };
+        let detail = if card.detail.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", card.detail)
         };
         self.queue
             .borrow_mut()
-            .push_back((id, format!("{who}{reason}\n{}: {when}", action.label())));
+            .push_back((id, format!("{who}{}{detail}\n{when}", card.title)));
         self.refresh();
         if seconds == 0 {
             return;

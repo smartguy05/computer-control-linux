@@ -8,23 +8,13 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {placeAt} from './geometry.js';
+import {DOT_STYLES, STATES, dotLook} from './look.js';
 import {Drag, OutsideClick} from './pointer.js';
 import {PrivacyMenu} from './privacy.js';
 import {Tooltip} from './tooltip.js';
 
-const STATES = ['idle', 'armed', 'followup', 'listening', 'thinking', 'speaking', 'acting', 'live'];
-const PULSING = new Set(['listening', 'thinking', 'acting', 'live']);
 /** At rest: waiting for the wake word, or for a follow-up after a reply. */
 const RESTING = new Set(['idle', 'armed', 'followup']);
-const LABELS = {
-    armed: 'Listening for your wake word',
-    followup: '',
-    listening: 'Listening…',
-    thinking: 'Working…',
-    speaking: '',
-    acting: 'Working on your screen…',
-    live: 'Live conversation',
-};
 /** Captions fade this long after the last update when nothing is happening. */
 const CAPTION_MS = 9000;
 /** Longer replies are cut; the full text is in the history window. */
@@ -220,35 +210,46 @@ export class Pill {
     setState(state) {
         if (!STATES.includes(state))
             state = 'idle';
-        for (const s of STATES)
-            this._dot.remove_style_class_name(`cclinux-${s}`);
-        this._dot.add_style_class_name(`cclinux-${state}`);
         this.state = state;
-        this._dot.remove_all_transitions();
-        this._dot.opacity = 255;
-        if (state === 'followup') {
-            // Still listening, softly: a slow breathe, not the busy pulse.
-            this._dot.ease({
-                opacity: 140,
-                duration: 1400,
-                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                repeatCount: -1,
-                autoReverse: true,
-            });
-        } else if (PULSING.has(state)) {
-            this._dot.ease({
-                opacity: 80,
-                duration: 650,
-                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                repeatCount: -1,
-                autoReverse: true,
-            });
-        }
-        if (!this._captionText || this._captionRole === 'state')
-            this._setCaption('state', LABELS[state] ?? '');
+        this._applyLook();
         this._stop.visible = !RESTING.has(state);
         this._mic.visible = RESTING.has(state);
         this._refresh();
+    }
+
+    /** The dot and the state caption for the state and the background count
+     * (look.js): a "working in the background" dot while the foreground rests. */
+    _applyLook() {
+        const look = dotLook(this.state, this._background);
+        const key = `${look.style}/${look.pulse}`;
+        if (key !== this._lookKey) {
+            this._lookKey = key;
+            for (const s of DOT_STYLES)
+                this._dot.remove_style_class_name(s);
+            this._dot.add_style_class_name(look.style);
+            this._dot.remove_all_transitions();
+            this._dot.opacity = 255;
+            if (look.pulse === 'breathe') {
+                // Still at work or listening, softly: a slow breathe, not the busy pulse.
+                this._dot.ease({
+                    opacity: 140,
+                    duration: 1400,
+                    mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                    repeatCount: -1,
+                    autoReverse: true,
+                });
+            } else if (look.pulse === 'busy') {
+                this._dot.ease({
+                    opacity: 80,
+                    duration: 650,
+                    mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                    repeatCount: -1,
+                    autoReverse: true,
+                });
+            }
+        }
+        if (!this._captionText || this._captionRole === 'state')
+            this._setCaption('state', look.label);
     }
 
     caption(role, text) {
@@ -339,7 +340,7 @@ export class Pill {
                 if (!RESTING.has(this.state) && this.state !== 'speaking')
                     return GLib.SOURCE_CONTINUE;
                 this._fadeId = 0;
-                this._setCaption('state', LABELS[this.state] ?? '');
+                this._setCaption('state', dotLook(this.state, this._background).label);
                 this._refresh();
                 return GLib.SOURCE_REMOVE;
             });
@@ -415,6 +416,7 @@ export class Pill {
         this._background = count;
         this._chip.label = text || (count === 1 ? '1 background task' : `${count} background tasks`);
         this._chip.visible = count > 0;
+        this._applyLook();
         this._refresh();
     }
 

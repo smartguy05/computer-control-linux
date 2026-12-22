@@ -12,7 +12,7 @@ use cc_core::Action;
 use cc_core::action::about::About;
 use cc_core::action::risk::{Risk, risk_level};
 use cc_core::session::approve::needs_explicit_yes_for;
-use cc_core::session::question::{NOT_CAUGHT, background_question, explicit_question};
+use cc_core::session::question::{NOT_CAUGHT, background_review_question, explicit_question};
 use cc_core::session::{
     Answer, Decision, interpret, interpret_for, is_silence_artefact, step_verbs,
 };
@@ -51,7 +51,7 @@ pub fn background_reply(
     about: &About,
     sure_asked: bool,
 ) -> Reply {
-    let _ = about;
+    let question = || background_review_question(action, previous, about);
     let words = text.split_whitespace().count();
     if words == 0 || words > MAX_ANSWER_WORDS || is_silence_artefact(text) {
         return Reply::NotAnAnswer;
@@ -62,11 +62,11 @@ pub fn background_reply(
         Answer::Run => Reply::Answer(Decision::Run),
         Answer::Skip => Reply::Answer(Decision::Skip),
         Answer::Stop => Reply::Answer(Decision::Stop),
-        Answer::Repeat => Reply::AskAgain(background_question(action)),
+        Answer::Repeat => Reply::AskAgain(question()),
         Answer::Explain => Reply::AskAgain(format!(
             "{} {}",
             explanation(action, previous, None),
-            background_question(action)
+            question()
         )),
         // A second bare yes: they never said what it does.
         Answer::Unclear if needs_explicit_yes_for(text, risk, &verbs) && sure_asked => {
@@ -76,7 +76,7 @@ pub fn background_reply(
             Reply::ToBeSure(explicit_question(action, previous))
         }
         Answer::Unclear if says_yes(text) => {
-            Reply::AskAgain(format!("{NOT_CAUGHT} {}", background_question(action)))
+            Reply::AskAgain(format!("{NOT_CAUGHT} {}", question()))
         }
         Answer::Unclear => Reply::NotAnAnswer,
     }

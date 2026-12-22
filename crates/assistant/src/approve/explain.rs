@@ -8,8 +8,8 @@
 
 use cc_core::Action;
 use cc_core::action::ActionKind;
+use cc_core::action::about::{Stake, about};
 use cc_core::memory::guard;
-use cc_core::session::question::read_back;
 
 /// "This step will click the Buy now button. It was held because it pays money.
 /// I haven't done it yet." Built from the step's `message` (or `say`), the
@@ -28,11 +28,22 @@ pub fn explanation(action: &Action, previous: Option<&Action>, reason: Option<&s
 }
 
 /// What the step does, in words: its own description, the typed text for a
-/// `type` or a submit after one, or its kind. Never coordinates or secrets.
+/// `type` or a submit after one (in full up to the card's bound,
+/// `About::full`: the answer to "what is it"; "a password" for a password),
+/// or its kind. Never coordinates or secrets.
 fn what(action: &Action, previous: Option<&Action>) -> String {
-    let typed = |a: &Action| read_back(a.text.as_deref().unwrap_or(""));
+    let about = about(action, previous, None);
+    let content = || match about.stake {
+        Some(Stake::Password) => "a password".to_string(),
+        _ => format!("\u{201c}{}\u{201d}", about.full().unwrap_or_default()),
+    };
+    let command = matches!(about.stake, Some(Stake::Command(_)));
     if action.action == ActionKind::Type {
-        return format!("type \u{201c}{}\u{201d}", typed(action));
+        return match about.stake {
+            Some(Stake::Password) => "type a password".into(),
+            _ if command => format!("type the command {}", content()),
+            _ => format!("type {}", content()),
+        };
     }
     let described = [&action.message, &action.say]
         .into_iter()
@@ -40,19 +51,21 @@ fn what(action: &Action, previous: Option<&Action>) -> String {
         .map(|t| t.trim())
         .find(|t| !t.is_empty())
         .map(|t| lower_first(guard::redact(t).trim_end_matches(['.', '!', '?'])));
-    let submitted = previous.filter(|p| {
+    let submitted = previous.is_some_and(|p| {
         action.action == ActionKind::Key
             && p.action == ActionKind::Type
             && is_enter(action.text.as_deref().unwrap_or(""))
     });
+    let sends = if command {
+        format!("running the command {}", content())
+    } else {
+        format!("sending what I typed: {}", content())
+    };
     match (described, submitted) {
-        (Some(d), Some(p)) => format!("{d}, sending what I typed: \u{201c}{}\u{201d}", typed(p)),
-        (None, Some(p)) => format!(
-            "press Enter to send what I typed: \u{201c}{}\u{201d}",
-            typed(p)
-        ),
-        (Some(d), None) => d,
-        (None, None) => match action.action {
+        (Some(d), true) => format!("{d}, {sends}"),
+        (None, true) => format!("press Enter, {sends}"),
+        (Some(d), false) => d,
+        (None, false) => match action.action {
             ActionKind::Click => "click on the screen".into(),
             ActionKind::Scroll => "scroll the page".into(),
             ActionKind::Key => "press a key".into(),

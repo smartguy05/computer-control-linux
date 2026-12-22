@@ -12,12 +12,13 @@ use crate::memory::guard;
 
 #[cfg(test)]
 mod about_tests;
+mod content;
 mod describe;
 #[cfg(test)]
 mod tests;
 
 use describe::describe;
-pub(crate) use describe::is_submit_after_typing;
+pub(crate) use describe::{chord_words, is_submit_after_typing};
 
 /// Said when an answer was not understood, before asking again.
 pub const NOT_CAUGHT: &str = "Sorry, I didn't catch that. Please say yes or no.";
@@ -75,8 +76,7 @@ pub fn background_review_question(
     previous: Option<&Action>,
     about: &crate::action::about::About,
 ) -> String {
-    let _ = (previous, about);
-    background_question(action)
+    content::background(action, previous, about)
 }
 
 /// The question for showing a hidden app: "Signal is hidden. Should I show it
@@ -136,16 +136,15 @@ pub fn read_back(text: &str) -> String {
 /// one) or a description, the reason it was held, the typed text read back for
 /// a submit, and for High risk a warning and "Should I buy it?".
 fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: Risk) -> String {
-    let typed = previous
-        .filter(|_| is_submit_after_typing(action, previous))
-        .and_then(|p| p.text.as_deref());
+    let about = crate::action::about::about(action, previous, None);
+    let typed = is_submit_after_typing(action, previous)
+        .then(|| content::typed_line(&about))
+        .flatten();
     let mut parts: Vec<String> = Vec::new();
-    if let Some(t) = typed {
-        parts.push(format!(
-            "I've typed: {}.",
-            read_back(t).trim_end_matches('.')
-        ));
+    if let Some(t) = &typed {
+        parts.push(t.clone());
     }
+    let more = content::offer(&about);
     let high = (risk == Risk::High)
         .then(|| danger(action, previous))
         .flatten();
@@ -159,13 +158,18 @@ fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: R
         if say.ends_with('?') && parts.is_empty() {
             return say;
         }
+        parts.extend(more);
         parts.push(say.clone());
         if !say.ends_with('?') {
             parts.push(closing(action, previous, high, risk));
         }
         return parts.join(" ");
     }
-    let what = describe(action);
+    let what = if action.action == ActionKind::Type {
+        content::typing_words(&about)
+    } else {
+        describe(action)
+    };
     if typed.is_none() || action.message.is_some() {
         parts.push(format!("Next I'll {what}."));
     }
@@ -180,6 +184,7 @@ fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: R
     {
         parts.push(d.warning().to_string());
     }
+    parts.extend(more);
     parts.push(closing(action, previous, high, risk));
     parts.join(" ")
 }

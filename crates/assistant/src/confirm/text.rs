@@ -3,7 +3,9 @@
 //! at stake, and for a background task where it happens and that Peek shows the
 //! hidden screen before answering.
 
-use cc_core::action::about::About;
+use cc_core::action::about::{About, Stake};
+use cc_core::action::risk::SUBMIT_REASON;
+use cc_core::memory::guard;
 use cc_core::workers::is_background;
 
 /// Said on a background task's card: its Peek button (`REVIEW_BUTTONS`'
@@ -25,15 +27,56 @@ pub struct ReviewText {
 /// The card for a review of `worker`'s step: `about` says what it is for,
 /// `reason` why it was held.
 pub fn review_text(worker: usize, about: &About, reason: &str) -> ReviewText {
-    let title = if is_background(worker) {
+    let background = is_background(worker);
+    let title = if background {
         format!("Background task wants to: {}", about.title())
     } else {
         about.title()
     };
+    let mut lines: Vec<String> = Vec::new();
+    match (&about.stake, about.shown()) {
+        (Some(Stake::Password), _) => lines.push("It is a password, so it is not shown.".into()),
+        // The label is in the title already ("Click the Download button").
+        (Some(Stake::Label(l)), _) if title.contains(l.as_str()) => {}
+        (_, Some(shown)) => lines.push(format!("\u{201c}{shown}\u{201d}")),
+        _ => {}
+    }
+    let reason = guard::redact(reason.trim());
+    if adds(&reason, about) {
+        lines.push(reason);
+    }
+    if background {
+        lines.push(PEEK_HINT.into());
+    }
     ReviewText {
         title,
-        detail: reason.to_string(),
+        detail: lines.join("\n"),
     }
+}
+
+/// Whether the reason a step was held says more than its card already does:
+/// not when it is the step's own wording, nor the generic "Enter submits what
+/// was typed" under a title that says so.
+fn adds(reason: &str, about: &About) -> bool {
+    if reason.is_empty() || same_words(reason, &about.what) {
+        return false;
+    }
+    !(reason == SUBMIT_REASON
+        && matches!(
+            about.stake,
+            Some(Stake::Text(_) | Stake::Command(_) | Stake::Password)
+        ))
+}
+
+/// Whether two lines say the same words, case and punctuation aside.
+fn same_words(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        s.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+    };
+    norm(a) == norm(b)
 }
 
 #[cfg(test)]

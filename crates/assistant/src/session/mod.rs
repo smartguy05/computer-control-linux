@@ -178,6 +178,8 @@ async fn session(
         )
     });
     if let Some(hub) = &hub {
+        // A background step's card and question say where it happens.
+        confirmer.with_place(hub.place.clone());
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
         hub.back.life.reap_leftovers().await;
@@ -243,8 +245,12 @@ async fn session(
     if hub.is_some() && cfg.background.announce {
         let voice = voice.clone();
         confirmer.on_background_review(Arc::new(
-            move |action: &cc_core::Action, _about: &cc_core::action::about::About| {
-                let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
+            move |action: &cc_core::Action,
+                  previous: Option<&cc_core::Action>,
+                  about: &cc_core::action::about::About| {
+                let question =
+                    cc_core::session::question::background_review_question(action, previous, about);
+                let voice = voice.clone();
                 tokio::spawn(async move { voice.speak(&question).await });
             },
         ));

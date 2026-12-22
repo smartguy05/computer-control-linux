@@ -244,3 +244,28 @@ fn a_refused_step_is_never_announced() {
     let next = step(ActionKind::Click, Some("I'll open it."));
     assert_eq!(n.line(&next).as_deref(), Some("I'll open it."));
 }
+
+#[test]
+fn a_background_start_is_said_by_default_and_under_the_eyes_free_profile() {
+    // The session speaks the narrator's line when `voice.narrate` and
+    // `background.announce` are on (`session::events`): both are, in the
+    // default config and under the profile.
+    for cfg in [
+        cc_core::config::Config::default(),
+        cc_core::config::parse("profile = \"eyes_free\"").unwrap(),
+    ] {
+        assert!(cfg.voice.narrate && cfg.background.announce);
+        let mut n = if cfg.voice.narrate_steps {
+            Narrator::with_steps()
+        } else {
+            Narrator::default()
+        };
+        let started = AgentEvent::Started {
+            worker: BACKGROUND_BASE,
+            prompt: "download the iso".into(),
+        };
+        let line = n.line(&started).unwrap();
+        assert_eq!(line, "Okay, I'm working on that in the background.");
+        assert!(!line.contains("iso"), "never his words");
+    }
+}

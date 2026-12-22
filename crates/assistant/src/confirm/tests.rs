@@ -14,6 +14,16 @@ async fn review(
     })
 }
 
+/// The next card, past the background-waiting flags (`UiEvent::BackgroundWaiting`).
+async fn card(rx: &async_channel::Receiver<UiEvent>) -> UiEvent {
+    loop {
+        match rx.recv().await.unwrap() {
+            UiEvent::BackgroundWaiting(_) => {}
+            e => return e,
+        }
+    }
+}
+
 #[tokio::test]
 async fn background_reviews_wait_and_survive_stop() {
     let (tx, rx) = async_channel::unbounded();
@@ -24,7 +34,7 @@ async fn background_reviews_wait_and_survive_stop() {
     for _ in 0..2 {
         if let UiEvent::Review {
             worker, seconds: s, ..
-        } = rx.recv().await.unwrap()
+        } = card(&rx).await
         {
             seconds.push((worker, s));
         }
@@ -90,9 +100,11 @@ async fn background_reviews_are_announced_and_answerable_by_id() {
     let c = Arc::new(UiConfirmer::new(tx, 3));
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
-    c.on_background_review(Arc::new(move |a: &Action, _: &About| {
-        log.lock().unwrap().push(review_question(a));
-    }));
+    c.on_background_review(Arc::new(
+        move |a: &Action, _: Option<&Action>, _: &About| {
+            log.lock().unwrap().push(review_question(a));
+        },
+    ));
     let fg = review(&c, 0).await;
     let _ = rx.recv().await;
     // A foreground review is neither announced nor answerable by voice.
@@ -115,12 +127,12 @@ async fn with_two_background_reviews_waiting_neither_is_the_only_one() {
     let (tx, rx) = async_channel::unbounded();
     let c = Arc::new(UiConfirmer::new(tx, 3));
     let first = review(&c, BACKGROUND_BASE).await;
-    let first_id = match rx.recv().await.unwrap() {
+    let first_id = match card(&rx).await {
         UiEvent::Review { id, .. } => id,
         _ => unreachable!(),
     };
     let second = review(&c, SCHEDULED_BASE).await;
-    let second_id = match rx.recv().await.unwrap() {
+    let second_id = match card(&rx).await {
         UiEvent::Review { id, .. } => id,
         _ => unreachable!(),
     };

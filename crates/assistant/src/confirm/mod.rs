@@ -9,7 +9,7 @@ use cc_core::event::WorkerId;
 use cc_core::session::{Ask, Confirmer, Decision};
 use cc_core::workers::is_background;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::oneshot;
 
@@ -34,6 +34,9 @@ pub struct UiConfirmer {
     turn_clock: OnceLock<crate::timing::TurnClock>,
     /// Where a background step happens (the back desk's page or app).
     place: OnceLock<Arc<dyn PlaceSource>>,
+    /// `UiEvent::BackgroundWaiting(true)` was sent and not yet its `false`.
+    /// Changed only with `pending` locked, so each is sent once.
+    waiting_told: AtomicBool,
 }
 
 /// Where a background task's step happens, as far as the task knows it (the
@@ -54,8 +57,9 @@ struct Pending {
     step: Option<(Action, Option<Action>, About)>,
 }
 
-/// See [`UiConfirmer::on_background_review`]: the step and what it is for.
-pub type ReviewHook = Arc<dyn Fn(&Action, &About) + Send + Sync>;
+/// See [`UiConfirmer::on_background_review`]: the step, the step before it
+/// and what it is for (`question::background_review_question` of the three).
+pub type ReviewHook = Arc<dyn Fn(&Action, Option<&Action>, &About) + Send + Sync>;
 
 /// What to ask aloud when a background step waits for approval: the model's own
 /// question (`say`), or one built from the step's description. The wording lives
@@ -75,6 +79,7 @@ impl UiConfirmer {
             step_cues: OnceLock::new(),
             turn_clock: OnceLock::new(),
             place: OnceLock::new(),
+            waiting_told: AtomicBool::new(false),
         }
     }
 
@@ -189,14 +194,31 @@ impl UiConfirmer {
     ) -> Card {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .unwrap()
-            .insert(id, Pending { worker, tx, step });
+        let first_wait = {
+            let mut pending = self.pending.lock().unwrap();
+            pending.insert(id, Pending { worker, tx, step });
+            is_background(worker) && !self.waiting_told.swap(true, Ordering::SeqCst)
+        };
+        if first_wait {
+            let _ = self.ui.send(UiEvent::BackgroundWaiting(true)).await;
+        }
         if self.ui.send(event(id)).await.is_err() {
             self.pending.lock().unwrap().remove(&id);
         }
         Card::new(id, rx)
+    }
+
+    /// After a background question went away: when none is left, say once
+    /// that no background task waits any more.
+    pub(super) async fn background_settled(&self) {
+        let ended = {
+            let pending = self.pending.lock().unwrap();
+            !pending.values().any(|p| is_background(p.worker))
+                && self.waiting_told.swap(false, Ordering::SeqCst)
+        };
+        if ended {
+            let _ = self.ui.send(UiEvent::BackgroundWaiting(false)).await;
+        }
     }
 
     /// A review card: a background task's waits for the user (and is
@@ -209,36 +231,49 @@ impl UiConfirmer {
         previous: Option<&Action>,
         reason: &str,
     ) -> Decision {
-        let about = about(action, previous, None);
+        let background = is_background(worker);
+        // Where it happens: only a background task's (the back desk's page is
+        // not the user's).
+        let place = match self.place.get() {
+            Some(source) if background => source.place().await,
+            _ => None,
+        };
+        let about = about(action, previous, place);
         // A background task's risky step waits for the user, however long it takes.
-        let seconds = if is_background(worker) {
+        let seconds = if background {
             if let Some(hook) = self.on_background_review.get() {
-                hook(action, &about);
+                hook(action, previous, &about);
             }
             0
         } else {
             self.review_seconds
         };
-        let step =
-            is_background(worker).then(|| (action.clone(), previous.cloned(), about.clone()));
-        self.show(worker, step, |id| UiEvent::Review {
-            id,
-            worker,
-            action: action.clone(),
-            reason: reason.to_string(),
-            seconds,
-            about,
-        })
-        .await
-        .answer()
-        .await
+        let step = background.then(|| (action.clone(), previous.cloned(), about.clone()));
+        let decision = self
+            .show(worker, step, |id| UiEvent::Review {
+                id,
+                worker,
+                action: action.clone(),
+                reason: reason.to_string(),
+                seconds,
+                about,
+            })
+            .await
+            .answer()
+            .await;
+        if background {
+            self.background_settled().await;
+        }
+        decision
     }
 }
 
 #[async_trait]
 impl Confirmer for UiConfirmer {
     async fn confirm(&self, worker: WorkerId, action: &Action) -> Decision {
-        self.show_confirm(worker, action).await.answer().await
+        let decision = self.show_confirm(worker, action).await.answer().await;
+        self.background_settled().await;
+        decision
     }
 
     async fn review(&self, worker: WorkerId, action: &Action, reason: &str) -> Decision {
@@ -279,6 +314,7 @@ impl Confirmer for UiConfirmer {
         let decision = card.answer().await;
         // Answered some other way (Stop): take the card down.
         let _ = self.ui.send(UiEvent::DismissCard(id)).await;
+        self.background_settled().await;
         decision == Decision::Run
     }
 }

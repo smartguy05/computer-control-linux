@@ -7,6 +7,11 @@
 
 export const STATES = ['idle', 'armed', 'followup', 'listening', 'thinking', 'speaking', 'acting', 'live'];
 const PULSING = new Set(['listening', 'thinking', 'acting', 'live']);
+/** Resting states that give the dot over to background work. Follow-up keeps
+ * its own look: it is listening for his answer, which matters more. */
+const BACKGROUND_SHOWS = new Set(['idle', 'armed']);
+/** Every style class the dot may carry. */
+export const DOT_STYLES = [...STATES.map(s => `cclinux-${s}`), 'cclinux-background'];
 export const LABELS = {
     armed: 'Listening for your wake word',
     followup: '',
@@ -23,9 +28,14 @@ export const LABELS = {
  * the state caption. An unknown state is idle.
  */
 export function dotLook(state, background) {
-    void background;
     if (!STATES.includes(state))
         state = 'idle';
+    if (background > 0 && BACKGROUND_SHOWS.has(state)) {
+        const label = state === 'armed'
+            ? 'Listening for your wake word. Still working in the background.'
+            : 'Working in the background';
+        return {style: 'cclinux-background', pulse: 'breathe', label};
+    }
     let pulse = 'none';
     if (state === 'followup')
         pulse = 'breathe';

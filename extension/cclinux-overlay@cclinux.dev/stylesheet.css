@@ -21,6 +21,10 @@
 .cclinux-dot.cclinux-speaking  { background-color: #2fbf71; }
 .cclinux-dot.cclinux-acting    { background-color: #ff9f1a; }
 .cclinux-dot.cclinux-live      { background-color: #ff4d5e; }
+/* Resting while a background task works (look.js): its own colour, and a light
+   ring that tells it apart without colour (low vision, high contrast). The ring
+   is inside the dot's 12px. */
+.cclinux-dot.cclinux-background { background-color: #f2c14e; border: 2px solid #ffffff; width: 8px; height: 8px; }
 
 .cclinux-caption { font-size: 10.5pt; max-width: 520px; }
 .cclinux-caption-user      { color: #cfe2ff; font-style: italic; }

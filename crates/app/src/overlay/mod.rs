@@ -101,6 +101,11 @@ impl OverlaySink for DbusOverlay {
     async fn set_background(&self, count: u32) -> Result<()> {
         dbus(self.0.proxy.set_background(count, "").await)
     }
+    /// The chip's words ("1 background task needs you"): `SetBackground` has
+    /// taken them since protocol v3.
+    async fn set_background_text(&self, count: u32, text: &str) -> Result<()> {
+        dbus(self.0.proxy.set_background(count, text).await)
+    }
     async fn annotate(&self, shapes_json: &str) -> Result<()> {
         dbus(self.0.proxy.annotate(shapes_json).await)
     }

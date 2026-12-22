@@ -17,15 +17,25 @@
 //! is read in full up to [`CARD_CHARS`], since approving an unseen command is
 //! exactly the risk) and offers "say: what is it" when [`About::has_more`].
 
-use crate::action::Action;
+use crate::action::{Action, ActionKind, Button};
+use crate::memory::guard::redact;
+use crate::session::question::{chord_words, is_submit_after_typing};
 
+mod bounds;
 #[cfg(test)]
 mod tests;
+mod words;
+
+use bounds::{joined, multi_line};
+pub use bounds::{shorten, summarise};
 
 /// The most of the content a card or panel shows.
 pub const CARD_CHARS: usize = 240;
 /// The most of prose content a spoken question says.
 pub const SPOKEN_CHARS: usize = 80;
+
+/// Said and shown for text typed into a password field.
+const A_PASSWORD: &str = "a password";
 
 /// Where a background step happens, as far as the task knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,13 +52,32 @@ impl Place {
     /// `Site("example.com")`); `None` for anything without a web host
     /// (`about:blank`, `file://`, `chrome://`).
     pub fn site_of(url: &str) -> Option<Place> {
-        let _ = url;
-        None
+        let (scheme, rest) = url.trim().split_once("://")?;
+        if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+            return None;
+        }
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = authority.rsplit('@').next().unwrap_or("");
+        // A port, but not inside an IPv6 literal's brackets.
+        let host = match host.rfind(':') {
+            Some(i) if !host[i..].contains(']') => &host[..i],
+            _ => host,
+        };
+        let host = host.to_lowercase();
+        let host = host.strip_prefix("www.").unwrap_or(&host);
+        let ok = !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'));
+        ok.then(|| Place::Site(host.to_string()))
     }
 
     /// "on example.com", "in Terminal".
     pub fn words(&self) -> String {
-        String::new()
+        match self {
+            Place::Site(host) => format!("on {host}"),
+            Place::App(name) => format!("in {name}"),
+        }
     }
 }
 
@@ -83,11 +112,92 @@ pub struct About {
 
 /// What approving `action` (after `previous`) does, at `place`.
 pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -> About {
-    let _ = previous;
-    About {
-        what: action.label(),
-        stake: None,
-        place,
+    let terminal = words::is_terminal(place.as_ref());
+    let (what, stake) = match action.action {
+        ActionKind::Key if is_submit_after_typing(action, previous) => {
+            let stake = previous.map(|p| typed_stake(p, terminal));
+            let what = match &stake {
+                Some(Stake::Command(_)) => "Press Enter to run this command",
+                Some(Stake::Password) => "Press Enter to send a password",
+                _ => "Press Enter to send what was typed",
+            };
+            (what.to_string(), stake)
+        }
+        ActionKind::Key => (
+            format!(
+                "Press {}",
+                chord_words(action.text.as_deref().unwrap_or(""))
+            ),
+            None,
+        ),
+        ActionKind::Type => {
+            let stake = typed_stake(action, terminal);
+            let what = match &stake {
+                Stake::Command(_) => "Type this command",
+                Stake::Password => "Type a password",
+                _ => "Type this text",
+            };
+            (what.to_string(), Some(stake))
+        }
+        ActionKind::Click => match own_words(action) {
+            Some(m) => {
+                let stake = words::label_of(&m).map(Stake::Label);
+                (m, stake)
+            }
+            None => (click_words(action), None),
+        },
+        ActionKind::Scroll => {
+            let way = if action.pixels.unwrap_or(0) > 0 {
+                "up"
+            } else {
+                "down"
+            };
+            (format!("Scroll {way}"), None)
+        }
+        ActionKind::Tool => (
+            format!("Use the {} tool", action.name.as_deref().unwrap_or("next")),
+            None,
+        ),
+        _ => (
+            own_words(action).unwrap_or_else(|| "Do the next step".into()),
+            None,
+        ),
+    };
+    About { what, stake, place }
+}
+
+/// The step's own message, redacted, without its final full stop.
+fn own_words(action: &Action) -> Option<String> {
+    let m = action.message.as_deref()?.trim();
+    let m = redact(m.trim_end_matches(['.', '!']).trim_end());
+    (!m.is_empty()).then_some(m)
+}
+
+/// A click without wording: "Click on the screen", "Double-click on the screen".
+fn click_words(action: &Action) -> String {
+    let how = match (
+        action.double == Some(true),
+        action.button.unwrap_or_default(),
+    ) {
+        (true, _) => "Double-click",
+        (false, Button::Right) => "Right-click",
+        (false, Button::Middle) => "Middle-click",
+        (false, Button::Left) => "Click",
+    };
+    format!("{how} on the screen")
+}
+
+/// What the `type` step `typed` puts at stake: a password (never kept), a
+/// command, or text; redacted.
+fn typed_stake(typed: &Action, terminal: bool) -> Stake {
+    if words::names_password(typed) {
+        return Stake::Password;
+    }
+    let text = redact(typed.text.as_deref().unwrap_or(""));
+    if terminal || words::names_command(typed) {
+        Stake::Command(text)
+    } else {
+        Stake::Text(text)
     }
 }
 
@@ -95,43 +205,57 @@ impl About {
     /// The card's title: [`what`](Self::what) and the place ("Press Enter to
     /// run this command in Terminal").
     pub fn title(&self) -> String {
-        self.what.clone()
+        match &self.place {
+            Some(p) if !self.what.is_empty() => format!("{} {}", self.what, p.words()),
+            _ => self.what.clone(),
+        }
     }
 
     /// The content as a card shows it, bounded by [`CARD_CHARS`] ("a password"
     /// for [`Stake::Password`]); `None` without content.
     pub fn shown(&self) -> Option<String> {
-        None
+        Some(match self.stake.as_ref()? {
+            Stake::Text(t) if multi_line(t) => summarise(t, CARD_CHARS),
+            Stake::Text(t) => shorten(t.trim(), CARD_CHARS),
+            // Every line kept: the whole command is what is approved.
+            Stake::Command(c) => shorten(c.trim(), CARD_CHARS),
+            Stake::Password => A_PASSWORD.into(),
+            Stake::Label(l) => l.clone(),
+        })
     }
 
     /// The content as a spoken question says it: prose up to [`SPOKEN_CHARS`],
     /// a command up to [`CARD_CHARS`].
     pub fn gist(&self) -> Option<String> {
-        None
+        Some(match self.stake.as_ref()? {
+            Stake::Text(t) if multi_line(t) => summarise(t, SPOKEN_CHARS),
+            Stake::Text(t) => shorten(t.trim(), SPOKEN_CHARS),
+            Stake::Command(c) => shorten(&joined(c, "; "), CARD_CHARS),
+            Stake::Password => A_PASSWORD.into(),
+            Stake::Label(l) => l.clone(),
+        })
     }
 
     /// The content in full up to [`CARD_CHARS`], for "what is it" (lines
     /// joined for speech); `None` without content.
     pub fn full(&self) -> Option<String> {
-        None
+        Some(match self.stake.as_ref()? {
+            Stake::Text(t) => shorten(&joined(t, " "), CARD_CHARS),
+            Stake::Command(c) => shorten(&joined(c, "; "), CARD_CHARS),
+            Stake::Password => A_PASSWORD.into(),
+            Stake::Label(l) => l.clone(),
+        })
     }
 
     /// Whether [`full`](Self::full) says more than [`gist`](Self::gist): the
     /// spoken question then offers "say: what is it".
     pub fn has_more(&self) -> bool {
-        false
+        self.full() != self.gist()
     }
-}
 
-/// `text` within `max` characters: when longer, its start and its end with
-/// "…" between them and its length said ("(1000 characters)").
-pub fn shorten(text: &str, max: usize) -> String {
-    let _ = max;
-    text.to_string()
-}
-
-/// Multi-line `text` as its first line and its line count ("Dear Sam, … (3
-/// lines)"), within `max` characters; one line is [`shorten`]ed.
-pub fn summarise(text: &str, max: usize) -> String {
-    shorten(text, max)
+    /// Whether the content is typed text or a command (not a password or a
+    /// label): what a question reads back.
+    pub fn is_typed(&self) -> bool {
+        matches!(self.stake, Some(Stake::Text(_) | Stake::Command(_)))
+    }
 }

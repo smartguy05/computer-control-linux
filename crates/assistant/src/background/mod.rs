@@ -3,6 +3,7 @@
 //! buttons, "show me" / "stop the background task", and the peek window.
 
 pub mod handoff;
+mod place;
 mod terminal;
 
 use crate::{BackHost, Notifier, UiEvent};
@@ -16,6 +17,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 pub use handoff::{is_show_me, is_stop_background};
+pub use place::TaskPlace;
 pub use terminal::ask;
 
 /// Shared by the background agent's hand-off tool, the event fan-out and the
@@ -33,6 +35,8 @@ pub struct Hub {
     /// The overlay shows cards (v3); otherwise hand-offs become notifications.
     cards: bool,
     coordinator: OnceLock<Weak<Coordinator>>,
+    /// Where the task's steps happen, for its approval cards and questions.
+    pub place: Arc<TaskPlace>,
 }
 
 impl Hub {
@@ -47,6 +51,7 @@ impl Hub {
         cards: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
+            place: Arc::new(TaskPlace::new(back.desk.clone())),
             back,
             launcher,
             notifier,
@@ -103,6 +108,7 @@ impl Hub {
         if !is_background(e.worker()) {
             return;
         }
+        self.place.note(e);
         match e {
             AgentEvent::Started { prompt, .. } => {
                 self.handoffs.begin(prompt);

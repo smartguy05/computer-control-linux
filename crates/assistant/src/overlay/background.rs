@@ -7,16 +7,25 @@
 /// "1 background task needs you", "2 background tasks: one needs you"; empty
 /// for none.
 pub fn background_words(count: usize, waiting: bool) -> String {
-    let _ = (count, waiting);
-    String::new()
+    match (count, waiting) {
+        (0, _) => String::new(),
+        (1, false) => "1 background task".into(),
+        (1, true) => "1 background task needs you".into(),
+        (n, false) => format!("{n} background tasks"),
+        (n, true) => format!("{n} background tasks: one needs you"),
+    }
 }
 
 /// The panel's status line for the same: "Working on 1 task in the
 /// background." or "A background task needs your answer."; `None` for none
 /// (the line is cleared, never left saying a task runs).
 pub fn background_status(count: usize, waiting: bool) -> Option<String> {
-    let _ = (count, waiting);
-    None
+    Some(match (count, waiting) {
+        (0, _) => return None,
+        (_, true) => "A background task needs your answer.".into(),
+        (1, false) => "Working on 1 task in the background.".into(),
+        (n, false) => format!("Working on {n} tasks in the background."),
+    })
 }
 
 #[cfg(test)]

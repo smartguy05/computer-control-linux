@@ -75,6 +75,9 @@ fn chord_parts(action: &Action) -> Vec<String> {
         .collect()
 }
 
+/// Why an Enter right after typing is held for review.
+pub const SUBMIT_REASON: &str = "Pressing Enter will submit what was just typed.";
+
 /// Why this step deserves a pause, or `None`. `previous` is the step before it.
 pub fn review_reason(action: &Action, previous: Option<&Action>) -> Option<String> {
     if !action.action.needs_input() {
@@ -100,7 +103,7 @@ pub fn review_reason(action: &Action, previous: Option<&Action>) -> Option<Strin
             return Some("Ctrl+Enter usually sends.".into());
         }
         if enter && after_typing {
-            return Some("Pressing Enter will submit what was just typed.".into());
+            return Some(SUBMIT_REASON.into());
         }
     }
     if matches!(action.action, ActionKind::Click | ActionKind::Key)
