@@ -164,12 +164,12 @@ impl Voice {
             let listening = Instant::now();
             self.clock.listening(listening);
             let result = async {
-                let on_frame = |f: &[i16], e: VadEvent| {
+                let on_frame = |f: &[i16], e: VadEvent, _| {
                     if pause.as_mut().is_some_and(|p| p.push(f, e)) {
                         self.chime(Tone::Listening);
                     }
                 };
-                let learn = |ms| self.learn_pause(ms);
+                let learn = |ms, at| self.learn_pause(ms, at);
                 let mut clip = record_utterance_noting(rx, vad, wait, on_frame, learn).await?;
                 let speech_end = Instant::now();
                 if attempt > 0 {

@@ -8,6 +8,7 @@ use super::pace::Pace;
 use cc_audio::{Vad, VadConfig, VadEvent};
 use cc_core::store_file::StoreFile;
 use std::sync::Arc;
+use std::time::Instant;
 
 impl Voice {
     /// Keep his pace in `store`: read now, and each pause learnt is added to
@@ -21,14 +22,15 @@ impl Voice {
     }
 
     /// He went on talking after a pause of `ms` (a number only: no audio, no
-    /// words). With `voice.adapt_pauses` it is learnt, unless our own sound
-    /// plays or still echoes now (`own.rs`): then what ended the pause was
+    /// words), at `at` (when that frame was captured: a backlog's is seconds
+    /// old). With `voice.adapt_pauses` it is learnt, unless our own sound
+    /// played or still echoed then (`own.rs`): then what ended the pause was
     /// the listening tock or a line of ours, not him.
-    pub(super) fn learn_pause(&self, ms: u32) {
+    pub(super) fn learn_pause(&self, ms: u32, at: Instant) {
         if !self.cfg.voice.adapt_pauses {
             return;
         }
-        if self.hears_itself() {
+        if self.heard_itself_at(at) {
             tracing::debug!("pace: not learnt, our own sound ended the pause");
             return;
         }
@@ -112,7 +114,7 @@ mod tests {
         let path = dir.path().join("pace.json");
         let v = voice(true);
         v.keep_pace(StoreFile::new(&path, Format::Json));
-        v.learn_pause(1200);
+        v.learn_pause(1200, Instant::now());
         let mut text = String::new();
         for _ in 0..100 {
             text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -138,14 +140,34 @@ mod tests {
             .lock()
             .unwrap()
             .cue(std::time::Instant::now() + std::time::Duration::from_millis(200));
-        v.learn_pause(600);
+        v.learn_pause(600, Instant::now());
         assert!(v.pace.lock().unwrap().is_empty(), "a cue's echo");
         v.talking.store(true, std::sync::atomic::Ordering::SeqCst);
         *v.own.lock().unwrap() = Default::default();
-        v.learn_pause(700);
+        v.learn_pause(700, Instant::now());
         assert!(v.pace.lock().unwrap().is_empty(), "our own line");
         v.talking.store(false, std::sync::atomic::Ordering::SeqCst);
-        v.learn_pause(800);
+        v.learn_pause(800, Instant::now());
+        assert_eq!(v.pace.lock().unwrap().len(), 1, "his own pause counts");
+    }
+
+    fn ago(ms: u64) -> Instant {
+        Instant::now() - std::time::Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_pause_is_judged_for_when_he_went_on_not_when_it_is_read() {
+        // A backlog read after a transcription: a cue played into his pause
+        // 2 s ago and is long over, but it ended that pause.
+        let v = voice(true);
+        v.own.lock().unwrap().cue_from(ago(2000), ago(1900));
+        v.learn_pause(600, ago(1950));
+        assert!(v.pace.lock().unwrap().is_empty(), "our cue ended it");
+        // He went on 1 s ago; a line of ours began only after that.
+        let v = voice(true);
+        v.own.lock().unwrap().began_at(ago(300));
+        v.talking.store(true, std::sync::atomic::Ordering::SeqCst);
+        v.learn_pause(700, ago(1000));
         assert_eq!(v.pace.lock().unwrap().len(), 1, "his own pause counts");
     }
 
@@ -156,7 +178,7 @@ mod tests {
         let path = dir.path().join("pace.json");
         let v = voice(false);
         v.keep_pace(StoreFile::new(&path, Format::Json));
-        v.learn_pause(1200);
+        v.learn_pause(1200, Instant::now());
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(!path.exists());
         assert!(v.pace.lock().unwrap().is_empty());

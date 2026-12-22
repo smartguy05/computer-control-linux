@@ -21,6 +21,7 @@
 use super::gate;
 use cc_core::action::risk::Risk;
 use cc_core::session::{Answer, interpret};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// After our own sound has really left the speaker, how long the microphone
@@ -72,12 +73,22 @@ pub struct OwnVoice {
     named: Option<(String, Instant)>,
     /// When our last sound (a line or a cue) leaves the speaker.
     sound_until: Option<Instant>,
+    /// Our latest sounds, from their start (`None`: not known, so from
+    /// ever) to their end, for [`heard_at`](Self::heard_at); at most
+    /// [`KEPT_SOUNDS`].
+    sounds: VecDeque<(Option<Instant>, Instant)>,
 }
+
+/// How many of our latest sounds are kept for [`OwnVoice::heard_at`]: a
+/// backlog is seconds old, never minutes.
+const KEPT_SOUNDS: usize = 16;
 
 #[derive(Debug, Default)]
 struct Line {
     text: String,
     names: bool,
+    /// When it began (`None`: not known).
+    start: Option<Instant>,
 }
 
 impl OwnVoice {
@@ -92,9 +103,17 @@ impl OwnVoice {
         }
     }
 
-    /// A line starts (it holds the speech queue).
+    /// A line starts (it holds the speech queue), when it is not known.
     pub fn began(&mut self) {
         self.line = Some(Line::default());
+    }
+
+    /// A line starts at `at`.
+    pub fn began_at(&mut self, at: Instant) {
+        self.line = Some(Line {
+            start: Some(at),
+            ..Line::default()
+        });
     }
 
     /// More of the playing line's text, before its audio is made.
@@ -110,21 +129,62 @@ impl OwnVoice {
 
     /// The line is over; its last sound leaves the speaker at `sound_until`.
     pub fn ended(&mut self, sound_until: Instant) {
-        if let Some(line) = self.line.take()
-            && line.names
-        {
+        let Some(line) = self.line.take() else {
+            return self.cue(sound_until);
+        };
+        if line.names {
             let until = sound_until + ECHO_TAIL;
             let later = self.named.as_ref().is_none_or(|(_, u)| until > *u);
             if later {
                 self.named = Some((line.text, until));
             }
         }
-        self.cue(sound_until);
+        self.sounded(line.start, sound_until);
     }
 
-    /// A cue's sound leaves the speaker at `until`.
+    /// A cue's sound leaves the speaker at `until` (when it began is not
+    /// known).
     pub fn cue(&mut self, until: Instant) {
+        self.sounded(None, until);
+    }
+
+    /// A cue sounds from `from` until `until`.
+    pub fn cue_from(&mut self, from: Instant, until: Instant) {
+        self.sounded(Some(from), until);
+    }
+
+    fn sounded(&mut self, from: Option<Instant>, until: Instant) {
         self.sound_until = Some(self.sound_until.map_or(until, |u| u.max(until)));
+        self.sounds.push_back((from, until));
+        while self.sounds.len() > KEPT_SOUNDS {
+            self.sounds.pop_front();
+        }
+    }
+
+    /// Whether the microphone may have heard our own sound at `at` (a
+    /// moment in the past: a backlog's frame): a line playing had begun by
+    /// then, or one of our sounds played then or rang on less than
+    /// [`ECHO_TAIL`] after it (the last one's end is also `speaker_until`,
+    /// the speaker's own signal, when that is later).
+    pub fn heard_at(&self, at: Instant, speaker_until: Option<Instant>) -> bool {
+        if let Some(line) = &self.line {
+            if line.start.is_none_or(|s| s <= at) {
+                return true;
+            }
+        } else if let (Some(until), Some((from, _))) = (speaker_until, self.sounds.back())
+            && from.is_none_or(|s| s <= at)
+            && at < until + ECHO_TAIL
+        {
+            return true;
+        }
+        self.sounds
+            .iter()
+            .any(|(from, until)| from.is_none_or(|s| s <= at) && at < *until + ECHO_TAIL)
+    }
+
+    /// Whether a line is playing (marked as begun and not ended).
+    pub fn playing(&self) -> bool {
+        self.line.is_some()
     }
 
     /// Whether the microphone may hear our own sound at `now`: a line is

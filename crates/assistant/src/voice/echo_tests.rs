@@ -200,3 +200,27 @@ fn a_stop_after_the_name_is_his_even_when_the_line_says_a_stop_word() {
         "juniper"
     ));
 }
+
+#[test]
+fn a_past_moment_is_judged_by_what_played_then() {
+    let t = Instant::now();
+    let mut o = own();
+    o.began_at(t + ms(1000));
+    assert!(!o.heard_at(t + ms(500), None), "before the line began");
+    assert!(o.heard_at(t + ms(1000), None), "while it plays");
+    o.ended(t + ms(2000));
+    assert!(o.heard_at(t + ms(1500), None));
+    assert!(
+        o.heard_at(t + ms(2000) + ECHO_TAIL - ms(1), None),
+        "its echo"
+    );
+    assert!(!o.heard_at(t + ms(2000) + ECHO_TAIL, None));
+    assert!(!o.heard_at(t + ms(500), None), "still not before it");
+    // The speaker says the last sound lasted longer.
+    assert!(o.heard_at(t + ms(2500), Some(t + ms(2400))));
+    // A cue whose start is not known covers what came before it.
+    o.cue(t + ms(100));
+    assert!(o.heard_at(t, None));
+    o.cue_from(t + ms(3000), t + ms(3100));
+    assert!(!o.heard_at(t + ms(2900), None) && o.heard_at(t + ms(3050), None));
+}

@@ -60,9 +60,9 @@ impl Voice {
         self.clock.listening(began);
         self.state(VoiceState::Listening);
         let hearing = async {
-            let learn = |ms| self.learn_pause(ms);
+            let learn = |ms, at| self.learn_pause(ms, at);
             let mut clip =
-                record_utterance_noting(rx, self.vad_config(), START, |_, _| {}, learn).await?;
+                record_utterance_noting(rx, self.vad_config(), START, |_, _, _| {}, learn).await?;
             self.clock.speech_ended(Instant::now());
             if !prefix.is_empty() {
                 let mut samples = prefix;

@@ -18,6 +18,7 @@
 use super::{Voice, echo};
 use cc_core::traits::AudioClip;
 use cc_core::workers::Coordinator;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// How much is heard after the detection for a spoken stop: "stop" or
@@ -50,6 +51,16 @@ impl Voice {
         self.own.lock().unwrap().sound_end(now, speaker)
     }
 
+    /// Whether the microphone may have heard our own sound at `at`, a
+    /// moment in the past (`echo::OwnVoice::heard_at`): a frame of a backlog
+    /// is judged for when it was captured, not for now.
+    pub(super) fn heard_itself_at(&self, at: Instant) -> bool {
+        let speaker = self.speaker.as_ref().and_then(|s| s.sounding_until());
+        let own = self.own.lock().unwrap();
+        // Talking with no line marked yet: our sound, from when unknown.
+        own.heard_at(at, speaker) || (self.talking.load(Ordering::SeqCst) && !own.playing())
+    }
+
     /// Whether a wake detection now is our own word (`echo::OwnVoice::guarded`).
     pub(super) fn own_guarded(&self) -> bool {
         self.own.lock().unwrap().guarded(Instant::now())
@@ -57,7 +68,7 @@ impl Voice {
 
     /// A line starts playing (it holds the speech queue).
     pub(super) fn line_began(&self) {
-        self.own.lock().unwrap().began();
+        self.own.lock().unwrap().began_at(Instant::now());
     }
 
     /// More of the playing line's text, before it is synthesized.
@@ -79,7 +90,7 @@ impl Voice {
 
     /// A cue's sound ends at `until`.
     pub(super) fn cue_sounds_until(&self, until: Instant) {
-        self.own.lock().unwrap().cue(until);
+        self.own.lock().unwrap().cue_from(Instant::now(), until);
     }
 
     /// Whether a stop can be checked for over our own line (a local

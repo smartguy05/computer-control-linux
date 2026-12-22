@@ -4,7 +4,7 @@
 use super::paced::lead_in_ms;
 use super::{Voice, gate, turn};
 use crate::VoiceState;
-use cc_audio::{Vad, record_more_noting, record_utterance_noting};
+use cc_audio::{Vad, VadEvent, record_more_noting, record_utterance_noting};
 use cc_core::config::TurnCheck;
 use cc_core::traits::AudioClip;
 use std::time::{Duration, Instant};
@@ -39,7 +39,13 @@ impl Voice {
         let mut extra = 0;
         // About when he last stopped talking: the recording just ended.
         let mut ended = Instant::now();
-        let learn = |ms: u32| self.learn_pause(ms);
+        let learn = |ms: u32, at: Instant| self.learn_pause(ms, at);
+        // Speech reported started at a frame captured at `at` began
+        // `min_speech_ms` before it.
+        let began = |at: Instant| {
+            at.checked_sub(Duration::from_millis(vad.min_speech_ms.into()))
+                .unwrap_or(at)
+        };
         for round in 1.. {
             self.state(VoiceState::Thinking);
             let started = Instant::now();
@@ -50,7 +56,11 @@ impl Voice {
                 return Ok(text);
             }
             if extra < MAX_EXTRA {
-                let resumed = || self.state(VoiceState::Listening);
+                let mut resumed_at = None;
+                let resumed = |at| {
+                    resumed_at = Some(began(at));
+                    self.state(VoiceState::Listening);
+                };
                 let listening = Instant::now();
                 let more = record_more_noting(rx, vad, resumed, learn).await;
                 if let Some(more) = more {
@@ -60,7 +70,8 @@ impl Voice {
                     // The queue starts where the recording ended: the
                     // silence that ended it, then the quiet before he went on.
                     if let Some(lead) = lead_in_ms(&more, vad) {
-                        self.learn_pause(vad.silence_ms.saturating_add(lead));
+                        let at = resumed_at.unwrap_or_else(Instant::now);
+                        self.learn_pause(vad.silence_ms.saturating_add(lead), at);
                     }
                     extra += 1;
                     clip.samples.extend(more);
@@ -78,7 +89,13 @@ impl Voice {
             );
             self.state(VoiceState::Listening);
             let listening = Instant::now();
-            let more = record_utterance_noting(rx, vad, wait, |_, _| {}, learn).await;
+            let mut started_at = None;
+            let on_frame = |_: &[i16], e, at| {
+                if e == VadEvent::SpeechStart {
+                    started_at = Some(began(at));
+                }
+            };
+            let more = record_utterance_noting(rx, vad, wait, on_frame, learn).await;
             let took = listening.elapsed();
             self.clock.listened_more(took);
             self.clock.waited(took.min(wait));
@@ -92,7 +109,8 @@ impl Voice {
                             .saturating_sub(Duration::from_millis(lead.into()));
                         let quiet = now.saturating_duration_since(ended + spoken);
                         let quiet = u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX);
-                        self.learn_pause(vad.silence_ms.saturating_add(quiet));
+                        let at = started_at.unwrap_or(now);
+                        self.learn_pause(vad.silence_ms.saturating_add(quiet), at);
                     }
                     clip.samples.extend(more.samples);
                     ended = now;
