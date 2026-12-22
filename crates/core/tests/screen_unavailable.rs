@@ -310,3 +310,47 @@ async fn an_ordinary_capture_error_still_fails_the_turn() {
         "as before: no step without its screenshot"
     );
 }
+
+#[tokio::test]
+async fn pointing_at_the_screen_is_refused_the_same_way() {
+    // Pointing would end the turn with a guess at what is on the screen.
+    const POINT: &str = r#"{"action":"point","x":0.5,"y":0.5,"message":"Here"}"#;
+    let model = Arc::new(MockModel::new([POINT, DONE]));
+    let desktop = Arc::new(MockDesktop::with_blocked(ScreenBlock::Locked));
+    let mut a = agent(model.clone(), desktop, vec![]);
+    let (out, events) = run(&mut a, "where is the mail").await;
+    assert_eq!(out.unwrap(), "It's five past two.");
+    assert!(user(&model, 1).contains("refused: the screen cannot be seen"));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Reply { text, .. } if text == "Here")),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn input_refused_by_a_locked_desktop_ends_the_same_way_without_screenshots() {
+    // screen_context off: no screenshot tells the loop, the desktop's refusal does.
+    let model = Arc::new(MockModel::new([CLICK; 6]));
+    let desktop = Arc::new(MockDesktop::with_blocked(ScreenBlock::Locked));
+    let mut a = agent(model.clone(), desktop.clone(), vec![]);
+    a.settings.screen_context = false;
+    let err = run(&mut a, "open my email").await.0.unwrap_err();
+    assert_eq!(err.screen_block(), Some(ScreenBlock::Locked), "{err}");
+    assert_eq!(model.calls(), 2);
+    assert!(user(&model, 1).contains("the computer is locked"));
+    assert!(desktop.calls().is_empty(), "{:?}", desktop.calls());
+}
+
+#[tokio::test]
+async fn a_live_voice_step_while_locked_is_told_why() {
+    let model = Arc::new(MockModel::new(Vec::<&str>::new()));
+    let desktop = Arc::new(MockDesktop::with_blocked(ScreenBlock::Locked));
+    let a = agent(model, desktop.clone(), vec![]);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let click: Action = serde_json::from_str(CLICK).unwrap();
+    let out = a.perform(0, click, &tx, &CancelFlag::new()).await.unwrap();
+    assert!(out.contains("the computer is locked"), "{out}");
+    assert!(desktop.calls().is_empty());
+}

@@ -214,6 +214,10 @@ impl Agent {
                 turn.record(action, "ok");
             }
             Err(CoreError::Hidden(app)) => turn.record(action, super::hide::blocked(&app)),
+            // The computer was locked meanwhile (or the screen is not used).
+            Err(e) if let Some(reason) = e.screen_block() => {
+                super::observe::unseen(turn, action, reason, &format!("{e:?}"))?;
+            }
             Err(e) => turn.record(action, format!("failed: {e}")),
         }
         Ok(())

@@ -17,7 +17,8 @@ use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
 use crate::event::{AgentEvent, WorkerId};
 use crate::prompt::{StepContext, StepRecord, SystemPrompt};
-use crate::traits::{ChatModel, ContextParts, Desktop, ImagePart, StepRequest, TurnContext};
+use crate::screen_block::ScreenBlock;
+use crate::traits::{ChatModel, ContextParts, Desktop, StepRequest, TurnContext};
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -94,6 +95,11 @@ pub(super) struct Turn<'a> {
     /// A whole request (`run_turn`), so an allow ends with it; a lone step
     /// (`perform`, live voice) has no such end.
     pub(super) whole_request: bool,
+    /// Why this step has no screenshot, when the screen cannot be seen
+    /// (`observe.rs`).
+    pub(super) blocked: Option<ScreenBlock>,
+    /// Steps refused this turn because the screen could not be seen.
+    pub(super) unseen: usize,
 }
 
 impl Turn<'_> {
@@ -152,6 +158,8 @@ impl Agent {
             view: None,
             asked: Vec::new(),
             whole_request: true,
+            blocked: None,
+            unseen: 0,
         };
         turn.emit(AgentEvent::Started {
             worker,
@@ -205,6 +213,8 @@ impl Agent {
             view: None,
             asked: Vec::new(),
             whole_request: false,
+            blocked: None,
+            unseen: 0,
         };
         let plan = self.plan(&action, None, refused.is_some());
         turn.emit(AgentEvent::Planned {
@@ -274,12 +284,12 @@ impl Agent {
                 user: StepContext {
                     request: turn.request,
                     steps: &turn.steps,
-                    focused: self.focused().await,
+                    focused: self.focused(turn).await,
                     now: Some(crate::schedule::now_line(&jiff::ZonedDateTime::now())),
                     memory: &matches,
                     monitors,
                     hidden: super::hide::hidden_line(&self.hidden().await),
-                    screen: None,
+                    screen: turn.blocked.map(ScreenBlock::note),
                 }
                 .render(),
                 image,
@@ -335,7 +345,8 @@ impl Agent {
             let (action, refused) = input::screen(action, &turn.steps);
             tracing::info!("step: {}", action.summary());
             let previous = turn.steps.last().map(|s| &s.action);
-            let plan = self.plan(&action, previous, refused.is_some());
+            let unseen = turn.blocked.is_some();
+            let plan = self.plan(&action, previous, refused.is_some() || unseen);
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),
@@ -358,46 +369,15 @@ impl Agent {
         Err(CoreError::StepLimit(self.settings.max_steps))
     }
 
-    async fn capture(&self, turn: &Turn<'_>) -> Result<Option<ImagePart>> {
-        if !self.uses_screen() {
-            return Ok(None);
-        }
-        let Some(desktop) = &self.desktop else {
-            return Ok(None);
-        };
-        turn.status("Looking at the screen…");
-        let shot = desktop.screenshot_of(turn.view).await?;
-        turn.emit(AgentEvent::Screen {
-            worker: turn.worker,
-            jpeg: shot.jpeg.clone().into(),
-            width: shot.width,
-            height: shot.height,
-            shown: desktop.shown().await,
-        });
-        Ok(Some(ImagePart {
-            jpeg: shot.jpeg,
-            width: shot.width,
-            height: shot.height,
-        }))
-    }
-
-    async fn focused(&self) -> Option<String> {
-        if !self.uses_screen() {
-            return None;
-        }
-        let app = self.desktop.as_ref()?.focused_app().await?;
-        Some(match app.window_title {
-            Some(title) => format!("{} — {title}", app.name),
-            None => app.name,
-        })
-    }
-
     /// Apply one action. Returns `Some(answer)` when the turn is over.
     pub(super) async fn apply(
         &self,
         turn: &mut Turn<'_>,
         action: Action,
     ) -> Result<Option<String>> {
+        if self.refuse_unseen(turn, &action)? {
+            return Ok(None);
+        }
         match action.action {
             ActionKind::Done => Ok(Some(action.message.unwrap_or_default())),
             ActionKind::Point | ActionKind::Highlight | ActionKind::Annotate => {

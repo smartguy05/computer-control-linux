@@ -1,0 +1,163 @@
+//! The observation at the start of every step (the screenshot and the focused
+//! window), and what a step does when the screen cannot be seen right now (the
+//! computer is locked, a permission prompt is up; [`ScreenBlock`]).
+//!
+//! Before C8 a blocked screenshot failed the whole turn, even "what time is
+//! it". Now the step goes on without a picture and the user message carries
+//! [`ScreenBlock::note`]. A step that needs the screen (input, or pointing at
+//! something) is refused and the refusal fed back once; the second such step
+//! ends the turn with [`CoreError::ScreenUnavailable`], so a model that keeps
+//! trying never spins to `max_steps`, and the user hears what to do
+//! ("Unlock it and ask me again."). No approval is asked for such a step.
+//! Ordinary capture errors and hidden apps are unchanged.
+
+use super::Agent;
+use super::turn::Turn;
+use crate::action::{Action, ActionKind};
+use crate::error::{CoreError, Result};
+use crate::event::AgentEvent;
+use crate::screen_block::ScreenBlock;
+use crate::traits::ImagePart;
+
+/// Steps that need the screen and were refused while it could not be seen,
+/// after which the turn ends.
+const UNSEEN_TRIES: usize = 2;
+
+/// The outcome the model gets for a step refused because the screen cannot
+/// be seen.
+pub(super) fn unseen_outcome(reason: ScreenBlock) -> String {
+    format!(
+        "refused: the screen cannot be seen right now because {}. Do not try to point, click, \
+         scroll or type. Answer without the screen, or tell the user what they need to do.",
+        reason.plain()
+    )
+}
+
+/// Whether `kind` needs to see or use the screen: input, and showing the user
+/// a place on it.
+fn needs_screen(kind: ActionKind) -> bool {
+    kind.needs_input()
+        || matches!(
+            kind,
+            ActionKind::Point | ActionKind::Highlight | ActionKind::Annotate
+        )
+}
+
+impl Agent {
+    /// This step's screenshot, or `None` without the screen. A capture the
+    /// desktop says cannot be taken right now ([`ScreenBlock::of_error`]) is
+    /// `None` too, and sets `turn.blocked`; any other capture error fails.
+    pub(super) async fn capture(&self, turn: &mut Turn<'_>) -> Result<Option<ImagePart>> {
+        turn.blocked = None;
+        if !self.uses_screen() {
+            return Ok(None);
+        }
+        let Some(desktop) = &self.desktop else {
+            return Ok(None);
+        };
+        turn.status("Looking at the screen…");
+        let shot = match desktop.screenshot_of(turn.view).await {
+            Ok(shot) => shot,
+            Err(e) => match e.screen_block() {
+                Some(reason) => {
+                    // The desktop's own words go to the log only.
+                    tracing::info!("no screenshot this step: {reason} ({e:?})");
+                    turn.blocked = Some(reason);
+                    return Ok(None);
+                }
+                None => return Err(e),
+            },
+        };
+        turn.emit(AgentEvent::Screen {
+            worker: turn.worker,
+            jpeg: shot.jpeg.clone().into(),
+            width: shot.width,
+            height: shot.height,
+            shown: desktop.shown().await,
+        });
+        Ok(Some(ImagePart {
+            jpeg: shot.jpeg,
+            width: shot.width,
+            height: shot.height,
+        }))
+    }
+
+    /// The focused app and window title, when the screen is used and seen.
+    pub(super) async fn focused(&self, turn: &Turn<'_>) -> Option<String> {
+        if !self.uses_screen() || turn.blocked.is_some() {
+            return None;
+        }
+        let app = self.desktop.as_ref()?.focused_app().await?;
+        Some(match app.window_title {
+            Some(title) => format!("{} — {title}", app.name),
+            None => app.name,
+        })
+    }
+
+    /// Refuse `action` when the screen cannot be seen this step and it needs
+    /// the screen: `Ok(true)` when it was refused and recorded, an error when
+    /// that was the last try.
+    pub(super) fn refuse_unseen(&self, turn: &mut Turn<'_>, action: &Action) -> Result<bool> {
+        match turn.blocked {
+            Some(reason) if needs_screen(action.action) => {
+                unseen(
+                    turn,
+                    action.clone(),
+                    reason,
+                    "the screen could not be captured",
+                )?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+}
+
+/// Record `action` as refused because the screen cannot be seen for `reason`
+/// (`detail`: the desktop's words, for the log), or end the turn when it has
+/// been tried [`UNSEEN_TRIES`] times.
+pub(super) fn unseen(
+    turn: &mut Turn<'_>,
+    action: Action,
+    reason: ScreenBlock,
+    detail: &str,
+) -> Result<()> {
+    turn.unseen += 1;
+    tracing::info!("refused {} while {reason}", action.label());
+    if turn.unseen >= UNSEEN_TRIES {
+        return Err(CoreError::screen_unavailable(reason, detail));
+    }
+    turn.record(action, unseen_outcome(reason));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_refusal_names_the_reason_and_what_not_to_do() {
+        let text = unseen_outcome(ScreenBlock::Locked);
+        assert!(text.starts_with("refused: "), "{text}");
+        assert!(text.contains("the computer is locked"), "{text}");
+        assert!(text.contains("what they need to do"), "{text}");
+    }
+
+    #[test]
+    fn only_steps_on_the_screen_need_it() {
+        for kind in [
+            ActionKind::Click,
+            ActionKind::Scroll,
+            ActionKind::Type,
+            ActionKind::Key,
+            ActionKind::Point,
+            ActionKind::Highlight,
+            ActionKind::Annotate,
+        ] {
+            assert!(needs_screen(kind), "{kind:?}");
+        }
+        for kind in [ActionKind::Done, ActionKind::Tool, ActionKind::Look] {
+            assert!(!needs_screen(kind), "{kind:?}");
+        }
+    }
+}

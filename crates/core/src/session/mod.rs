@@ -9,6 +9,7 @@ mod hide;
 mod history;
 mod input;
 pub mod live;
+mod observe;
 pub mod question;
 mod recovery;
 mod timing;
