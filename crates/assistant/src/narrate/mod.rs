@@ -122,6 +122,11 @@ impl Narrator {
         // screen keeps its steps to itself (background ones never get here).
         let steps = self.steps && worker == PRIMARY;
         let t = self.turns.entry(worker).or_default();
+        // It will not run (the screen cannot be seen, a secret): its `say`
+        // ("Opening your email.") would announce what never happens.
+        if plan == StepPlan::Refused {
+            return None;
+        }
         if action.action == ActionKind::Tool {
             let name = action.name.clone().unwrap_or_default();
             let line = match &action.say {
