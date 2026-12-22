@@ -82,3 +82,11 @@ fn warnings_are_not_settings() {
     let back: Config = config::parse(&text).unwrap();
     assert!(back.warnings.is_empty());
 }
+
+#[test]
+fn a_type_error_in_a_file_without_the_profile_keeps_its_line() {
+    // As before the profile: the error names the line and shows the text.
+    let why = error("[voice]\nwake = true\ncue_volume = \"loud\"\n");
+    assert!(why.contains("line 3"), "{why}");
+    assert!(why.contains("cue_volume = \"loud\""), "{why}");
+}

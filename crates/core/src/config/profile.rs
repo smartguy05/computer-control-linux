@@ -99,20 +99,21 @@ high_contrast = true
 "#;
 
 /// Parse a config file's text: its `profile`'s defaults under the keys the
-/// text sets. Text without `profile` parses exactly as before. An unknown
+/// text sets. Text without `profile` parses exactly as before (`toml::from_str`,
+/// so an error still names its line). An unknown
 /// profile name is an error; a `profile` key inside a table is ignored, as it
 /// always was, but becomes one of [`Config::warnings`].
 pub fn parse(text: &str) -> Result<Config> {
     let file: toml::Table = text.parse().map_err(config_error)?;
     let mut warnings = Vec::new();
     misplaced(&file, "", &mut warnings);
-    let merged = match file.get("profile") {
-        None => file,
-        Some(name) => under(defaults(Profile::named(name)?), file),
+    let mut config: Config = match file.get("profile") {
+        // As before the profile: errors keep their line and the text.
+        None => toml::from_str(text).map_err(config_error)?,
+        Some(name) => toml::Value::Table(under(defaults(Profile::named(name)?), file))
+            .try_into()
+            .map_err(config_error)?,
     };
-    let mut config: Config = toml::Value::Table(merged)
-        .try_into()
-        .map_err(config_error)?;
     config.warnings = warnings;
     Ok(config)
 }
