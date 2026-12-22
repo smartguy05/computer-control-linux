@@ -11,7 +11,7 @@
 //!   reminder, help or a reply that says it) is [guarded](OwnVoice::guarded)
 //!   while it plays and for the tail: a wake detection then is our own word,
 //!   never a barge-in. Only a stop said over it counts ([`spoken_stop`]); the
-//!   Stop key always works. Lines that do not name it keep today's barge-in.
+//!   Stop key always works. Lines that do not say it keep today's barge-in.
 //! - [`startup_line`]: whether the operating system cancels the echo
 //!   (`MicHub::os_echo_cancel_for(output_device)`; always false on Linux),
 //!   logged once. Nothing else depends on it yet.
@@ -31,19 +31,34 @@ use std::time::{Duration, Instant};
 /// starting this soon after a line; kept as short as that allows.
 pub const ECHO_TAIL: Duration = Duration::from_millis(400);
 
-/// Whether `text` names the wake phrase: a word the wake word check
-/// ([`gate::heard_phrase`]) would accept as it ("Juniper", "Jennifer", two
-/// words run together). Spoken, the detector may hear it as the wake word.
+/// Whether `text` names the wake phrase: says it, or a spelling one letter
+/// off ([`gate::says_phrase`]). Strict on purpose: a guarded line can no
+/// longer be cut off by his wake word, so an ordinary reply that says
+/// "completed" or reads mail from "Janice" must not be guarded. (The wake
+/// check's own tolerance, [`gate::heard_phrase`], only confirms a detection
+/// the detector already made.)
 pub fn names_wake(text: &str, phrase: &str) -> bool {
-    gate::heard_phrase(text, phrase)
+    gate::says_phrase(text, phrase)
 }
 
+/// How many words after the name a stop must come in ("Juniper, stop",
+/// "Juniper, never mind", "Juniper, please stop").
+const STOP_AFTER_NAME: usize = 2;
+
 /// Whether `heard` (what whisper heard after a wake detection during a
-/// guarded line) is him saying stop over `line`: a stop phrase as the
-/// approvals take it ("stop", "cancel", "never mind", …), and none in the
-/// line itself, since its echo would say the same.
-pub fn spoken_stop(heard: &str, line: &str) -> bool {
-    interpret(heard, Risk::Normal) == Answer::Stop && interpret(line, Risk::Normal) != Answer::Stop
+/// guarded line) is him saying stop over `line`, as the approvals take a
+/// stop ("stop", "cancel", "never mind", …): just after the name
+/// (`phrase`), unless the line itself says a stop just after it; or
+/// anywhere, when the line says no stop word at all. An echo of the line
+/// says what the line says, so neither can be its echo.
+pub fn spoken_stop(heard: &str, line: &str, phrase: &str) -> bool {
+    let is_stop = |t: &str| interpret(t, Risk::Normal) == Answer::Stop;
+    let named_stop = |t: &str| {
+        gate::after_names(t, phrase, STOP_AFTER_NAME)
+            .iter()
+            .any(|w| is_stop(w))
+    };
+    (named_stop(heard) && !named_stop(line)) || (is_stop(heard) && !is_stop(line))
 }
 
 /// When our own voice and cues play (see the module docs).
@@ -131,6 +146,11 @@ impl OwnVoice {
     pub fn guarded(&self, now: Instant) -> bool {
         self.line.as_ref().is_some_and(|l| l.names)
             || self.named.as_ref().is_some_and(|(_, until)| now < *until)
+    }
+
+    /// The enrolled wake phrase, if any.
+    pub fn phrase(&self) -> Option<&str> {
+        self.phrase.as_deref()
     }
 
     /// The words of the line that named the wake word (the one playing, else

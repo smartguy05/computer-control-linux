@@ -15,6 +15,9 @@ impl Wake for Always {
     fn reset(&mut self) {
         self.resets += 1;
     }
+    fn phrase(&self) -> &str {
+        "juniper"
+    }
 }
 
 /// Never fires.
@@ -25,6 +28,9 @@ impl Wake for Never {
         None
     }
     fn reset(&mut self) {}
+    fn phrase(&self) -> &str {
+        "juniper"
+    }
 }
 
 fn voice() -> Arc<Voice> {
@@ -134,6 +140,9 @@ impl Wake for Counting {
     }
     fn reset(&mut self) {
         self.resets += 1;
+    }
+    fn phrase(&self) -> &str {
+        "juniper"
     }
 }
 

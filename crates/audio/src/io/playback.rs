@@ -25,6 +25,20 @@ struct Queue {
     started: Option<Duration>,
     /// When the last real sample handed to the device leaves the speaker.
     sounding_until: Option<Instant>,
+    /// Held still: the device plays silence and the queue waits
+    /// ([`Speaker::pause`]).
+    paused: bool,
+}
+
+impl Queue {
+    /// The next sample for the device: none while paused or empty (the
+    /// device then plays silence), and a paused queue keeps its samples.
+    fn next(&mut self) -> Option<f32> {
+        if self.paused {
+            return None;
+        }
+        self.samples.pop_front()
+    }
 }
 
 type Shared = Arc<Mutex<Queue>>;
@@ -91,6 +105,13 @@ impl Speaker {
         let mut q = self.queue.lock().unwrap();
         q.samples.clear();
         q.start.cleared();
+    }
+
+    /// Hold the queue still (`true`): silence comes out and what is queued
+    /// waits, until `pause(false)` lets it go on from where it held. An
+    /// [`interrupt`](Self::interrupt) meanwhile still clears it.
+    pub fn pause(&self, on: bool) {
+        self.queue.lock().unwrap().paused = on;
     }
 
     /// Samples are still queued (the device has not taken them all yet).
@@ -174,13 +195,14 @@ where
                 let now = Instant::now();
                 let mut q = queue.lock().unwrap();
                 if !q.samples.is_empty()
+                    && !q.paused
                     && let Some(took) = q.start.played(now)
                 {
                     q.started = Some(took);
                 }
                 let mut real = 0;
                 for frame in out.chunks_mut(channels) {
-                    let v = match q.samples.pop_front() {
+                    let v = match q.next() {
                         Some(v) => {
                             real += 1;
                             v
@@ -201,4 +223,22 @@ where
             None,
         )
         .map_err(|e| CoreError::Audio(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_queue_plays_silence_and_goes_on_where_it_held() {
+        let mut q = Queue::default();
+        q.samples.extend([0.1, 0.2, 0.3]);
+        assert_eq!(q.next(), Some(0.1));
+        q.paused = true;
+        assert_eq!(q.next(), None, "silence while paused");
+        assert_eq!(q.next(), None);
+        assert_eq!(q.samples.len(), 2, "nothing is lost");
+        q.paused = false;
+        assert_eq!(q.next(), Some(0.2), "it goes on where it held");
+    }
 }

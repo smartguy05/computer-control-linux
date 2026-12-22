@@ -81,11 +81,15 @@ fn a_barge_in_drops_our_own_words_before_the_wake_word() {
             "it is. Juniper, open the Juniper folder",
             "open the Juniper folder",
         ),
-        // No name heard at all: as `strip_wake`.
+        // Only a clipped tail of the name: as `strip_wake`.
         ("per open my email", "open my email"),
-        ("open my email", "open my email"),
     ] {
         assert_eq!(after_wake(heard, "juniper"), command, "{heard}");
+    }
+    // No sign of the name at all: the clip may be only our own line (a
+    // confident fire on one of our words), so nothing is his command.
+    for heard in ["open my email", "about the rent, see you tomorrow", ""] {
+        assert_eq!(after_wake(heard, "juniper"), "", "{heard}");
     }
     assert_eq!(
         after_wake("so it said hey computer what time", "hey computer"),

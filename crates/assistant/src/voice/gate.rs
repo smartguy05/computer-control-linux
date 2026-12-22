@@ -130,29 +130,100 @@ pub fn strip_wake(transcript: &str, phrase: &str) -> String {
 /// The command in what was heard after a wake word said over our own line
 /// (a barge-in): the clip's pre-roll holds our words before his name, so
 /// everything up to the first word (or two words run together) the wake
-/// check would take as the name goes. With no such word, as [`strip_wake`].
+/// check would take as the name goes. With no such word only a clipped tail
+/// of the name at the start is a sign of him ([`strip_wake`]); with none at
+/// all the clip may be only our own line (a confident fire on one of our
+/// words): nothing is his command, so it is heard as nothing (fails closed).
 pub fn after_wake(transcript: &str, phrase: &str) -> String {
-    let name: Vec<String> = phrase.split_whitespace().map(bare).collect();
-    let Some(last) = name.last().filter(|w| !w.is_empty()) else {
+    let Some(last) = last_word(phrase) else {
         return transcript.trim().to_string();
     };
     let words: Vec<&str> = transcript.split_whitespace().collect();
-    let bares: Vec<String> = words.iter().map(|w| bare(w)).collect();
-    let end = (0..bares.len()).find_map(|i| {
-        if !bares[i].is_empty() && sounds_like(&bares[i], last) {
-            return Some(i + 1);
+    match name_ends(&words, &last).first() {
+        Some(&end) => tidy(&words[end..]),
+        None => {
+            let stripped = strip_wake(transcript, phrase);
+            if stripped == transcript.trim() {
+                String::new()
+            } else {
+                stripped
+            }
         }
-        let pair = bares.get(i + 1).map(|next| format!("{}{next}", bares[i]))?;
-        sounds_like(&pair, last).then_some(i + 2)
-    });
-    match end {
-        Some(end) => words[end..]
-            .join(" ")
-            .trim_start_matches(|c: char| !c.is_alphanumeric())
-            .trim()
-            .to_string(),
-        None => strip_wake(transcript, phrase),
     }
+}
+
+/// The `n` words after each word (or two run together) the wake check
+/// would take as the name in `transcript`, in order ("Juniper, stop now"
+/// with `n` 2: "stop now").
+pub fn after_names(transcript: &str, phrase: &str, n: usize) -> Vec<String> {
+    let Some(last) = last_word(phrase) else {
+        return Vec::new();
+    };
+    let words: Vec<&str> = transcript.split_whitespace().collect();
+    name_ends(&words, &last)
+        .into_iter()
+        .map(|end| tidy(&words[end..(end + n).min(words.len())]))
+        .collect()
+}
+
+/// Whether `text` says the wake phrase itself: its last word, or two words
+/// run together, spelled as it is or (for a name of five letters or more)
+/// one letter off ("Juniper's", "June per"). Strict, unlike
+/// [`heard_phrase`]: ordinary words that start like the name ("junior",
+/// "completed") are not it.
+pub fn says_phrase(text: &str, phrase: &str) -> bool {
+    let Some(last) = last_word(phrase) else {
+        return false;
+    };
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(bare)
+        .filter(|w| !w.is_empty())
+        .collect();
+    let pairs = words.windows(2).map(|p| format!("{}{}", p[0], p[1]));
+    let close = |w: &str| w == last || (last.chars().count() >= 5 && distance(w, &last) <= 1);
+    words.iter().cloned().chain(pairs).any(|w| close(&w))
+}
+
+/// The phrase's last word, bare (none for an empty phrase).
+fn last_word(phrase: &str) -> Option<String> {
+    phrase
+        .split_whitespace()
+        .next_back()
+        .map(bare)
+        .filter(|w| !w.is_empty())
+}
+
+/// Index after each word (or pair of words) of `words` that sounds like
+/// `last` (as the wake check hears it).
+fn name_ends(words: &[&str], last: &str) -> Vec<usize> {
+    let bares: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    let mut ends = Vec::new();
+    let mut i = 0;
+    while i < bares.len() {
+        if !bares[i].is_empty() && sounds_like(&bares[i], last) {
+            ends.push(i + 1);
+            i += 1;
+            continue;
+        }
+        let pair = bares.get(i + 1).map(|next| format!("{}{next}", bares[i]));
+        if pair.is_some_and(|p| !bares[i].is_empty() && sounds_like(&p, last)) {
+            ends.push(i + 2);
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    ends
+}
+
+/// `words` joined, without leading punctuation.
+fn tidy(words: &[&str]) -> String {
+    words
+        .join(" ")
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .trim()
+        .to_string()
 }
 
 /// A follow-up that starts with the wake word ("Juniper, and the cheaper one?") is

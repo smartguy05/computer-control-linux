@@ -3,6 +3,7 @@
 use super::cue::PauseCue;
 use super::ears::Ears;
 use super::gate::{self, Decision};
+use super::own::StopCheck;
 use super::wake::Woke;
 use super::{Task, Tone, Voice};
 use crate::{UiEvent, VoiceState};
@@ -11,6 +12,8 @@ use cc_audio::{MicHub, VadConfig, VadEvent, record_utterance_noting};
 use cc_core::config::VoiceMode;
 use cc_core::traits::{AudioClip, ChatModel};
 use cc_core::workers::Coordinator;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -170,7 +173,8 @@ impl Voice {
             let text = match result {
                 Ok(t) => match wake {
                     // Our words before his name are not his command.
-                    Some(w) if w.over_us => gate::after_wake(&t, w.phrase),
+                    // Only the first recording holds the pre-roll.
+                    Some(w) if w.over_us && attempt == 0 => gate::after_wake(&t, w.phrase),
                     Some(w) => gate::strip_wake(&t, w.phrase),
                     None => t,
                 },
@@ -246,15 +250,47 @@ impl Voice {
         model: Arc<dyn ChatModel>,
     ) {
         let mut rx = hub.subscribe();
-        let mut ears = Ears::new(self.vad_config());
         tracing::info!("hands-free: listening for the wake word");
-        while let Some(chunk) = rx.recv().await {
+        self.hands_free_on(&mut detector, &mut rx, &coordinator, model.as_ref())
+            .await;
+    }
+
+    /// The hands-free loop over `rx` until the microphone closes.
+    pub(super) async fn hands_free_on(
+        &self,
+        detector: &mut impl super::ears::Wake,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        coordinator: &Coordinator,
+        model: &dyn ChatModel,
+    ) {
+        let mut ears = Ears::new(self.vad_config());
+        // A wake detection in our own guarded line (`own.rs`): what the stop
+        // check still collects, then its transcription, which runs while
+        // every chunk still goes through the gate.
+        let mut collecting: Option<StopCheck> = None;
+        let mut checking: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
+        loop {
+            let chunk = tokio::select! {
+                () = async { checking.as_mut().expect("a check runs").await }, if checking.is_some() => {
+                    checking = None;
+                    continue;
+                }
+                chunk = rx.recv() => chunk,
+            };
+            let Some(chunk) = chunk else { break };
+            if let Some(clip) = collecting.as_mut().and_then(|c| c.push(&chunk)) {
+                collecting = None;
+                checking = Some(Box::pin(self.stop_check(clip, coordinator)));
+            }
             // Yields while the Talk button records or a spoken approval listens
             // (its answer is never also a wake word, a follow-up or a command).
-            let (decision, score) = self.gate(&mut ears, &mut detector, &chunk);
+            let (decision, score) = self.gate(&mut ears, detector, &chunk);
             match decision {
                 Decision::Nothing => continue,
                 Decision::Wake => {
+                    // His own wake word: a stop check over our line is moot.
+                    collecting = None;
+                    checking = None;
                     let phrase = detector.phrase().to_string();
                     let prefix = ears.prefix();
                     let heard = ears.heard();
@@ -266,7 +302,7 @@ impl Voice {
                     // only if they pause (it plays over the recording, where whisper
                     // hears a tone, not words).
                     let woke = self
-                        .wake_command(&mut rx, prefix, heard, &phrase, score, &coordinator)
+                        .wake_command(rx, prefix, heard, &phrase, score, coordinator)
                         .await;
                     if woke == Woke::LookAlike {
                         // Everything said since is still queued for the detector.
@@ -277,22 +313,24 @@ impl Voice {
                 }
                 Decision::OwnWake => {
                     // Our own line names the wake word (`echo.rs`): never a
-                    // barge-in; only a stop said over it is taken.
-                    let heard = ears.heard();
-                    self.own_wake(&mut rx, heard, &coordinator).await;
+                    // barge-in; only a stop said over it is taken, checked
+                    // while the loop goes on.
+                    tracing::info!("hands-free: the wake word in our own line; not a barge-in");
+                    if self.checks_stops() && collecting.is_none() && checking.is_none() {
+                        collecting = Some(StopCheck::new(ears.heard()));
+                    }
                 }
                 Decision::FollowUp => {
                     // The window stays open while this is judged; `follow_up` closes
                     // it only if the speech was meant for us.
                     let prefix = ears.prefix_clean();
-                    self.follow_up(&mut rx, prefix, &coordinator, model.as_ref())
-                        .await;
+                    self.follow_up(rx, prefix, coordinator, model).await;
                 }
                 Decision::CarryOn => {
                     // He went on just after his command was sent: no wake
                     // word and no "was that for me?" check (`carry.rs`).
                     let prefix = ears.prefix_clean();
-                    self.carry_on(&mut rx, prefix, &coordinator).await;
+                    self.carry_on(rx, prefix, coordinator).await;
                 }
             }
             detector.reset();

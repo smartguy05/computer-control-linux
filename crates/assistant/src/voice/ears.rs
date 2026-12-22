@@ -39,6 +39,8 @@ pub(super) trait Wake {
     /// Feed one chunk; the score when the wake word was heard.
     fn push(&mut self, chunk: &[i16]) -> Option<f32>;
     fn reset(&mut self);
+    /// The enrolled phrase ("juniper").
+    fn phrase(&self) -> &str;
 }
 
 impl Wake for WakeDetector {
@@ -47,6 +49,9 @@ impl Wake for WakeDetector {
     }
     fn reset(&mut self) {
         WakeDetector::reset(self)
+    }
+    fn phrase(&self) -> &str {
+        WakeDetector::phrase(self)
     }
 }
 

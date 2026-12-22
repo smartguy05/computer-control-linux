@@ -17,24 +17,30 @@ fn one_clear_line_either_way() {
 }
 
 #[test]
-fn a_line_names_the_wake_word_when_the_wake_check_would_hear_it() {
+fn a_line_names_the_wake_word_only_when_it_says_it() {
     // The greeting, the idle reminder, help and replies that name it, and
-    // the spellings whisper's check accepts as the name.
+    // spellings one letter off.
     for line in [
         "Hello! I'm ready. Just say Juniper when you need me.",
         "I'm still here. Say Juniper if you need anything.",
         "To stop me, say Juniper, stop.",
         "Juniper's here.",
         "Say 'juniper' and then what you want.",
-        "Say Jennifer.",
         "The JUNIPER berries are ripe.",
+        "Say June per.",
     ] {
         assert!(names_wake(line, "juniper"), "{line}");
     }
+    // Not the lenient wake word check: ordinary words that start like the
+    // name never guard a line, so his wake word still cuts it off.
     for line in [
         "It is 3 PM.",
         "The paper is on your desk.",
         "I opened your email from June.",
+        "Your junior account is open.",
+        "You have an email from Janice.",
+        "The fox jumped over it.",
+        "Jupiter, Jasper, Javier and Juliet are in the jungle.",
         "Searching the web.",
         "Still working on it.",
         "Should I send it? Say yes or no.",
@@ -43,6 +49,13 @@ fn a_line_names_the_wake_word_when_the_wake_check_would_hear_it() {
         assert!(!names_wake(line, "juniper"), "{line}");
     }
     assert!(names_wake("Say hey computer to wake me.", "hey computer"));
+    for line in [
+        "I've completed that for you.",
+        "Let me compare the two prices.",
+        "The counter, the chapter, the consumer: it is complex.",
+    ] {
+        assert!(!names_wake(line, "hey computer"), "{line}");
+    }
     assert!(!names_wake("Say hello.", ""), "no phrase: nothing to guard");
 }
 
@@ -134,7 +147,7 @@ fn a_stop_said_over_a_guarded_line_is_his_when_the_line_has_no_stop_word() {
         "Juniper, never mind.",
         "June per, stop!",
     ] {
-        assert!(spoken_stop(heard, greeting), "{heard}");
+        assert!(spoken_stop(heard, greeting, "juniper"), "{heard}");
     }
     for heard in [
         // Our own words, echoed.
@@ -145,7 +158,7 @@ fn a_stop_said_over_a_guarded_line_is_his_when_the_line_has_no_stop_word() {
         "Juniper, no.",
         "",
     ] {
-        assert!(!spoken_stop(heard, greeting), "{heard}");
+        assert!(!spoken_stop(heard, greeting, "juniper"), "{heard}");
     }
     // The line itself says a stop word: an echo cannot be told from him.
     for line in [
@@ -153,6 +166,37 @@ fn a_stop_said_over_a_guarded_line_is_his_when_the_line_has_no_stop_word() {
         "Say Juniper, cancel, to cancel.",
         "If you change your mind, say Juniper, never mind.",
     ] {
-        assert!(!spoken_stop("Juniper, stop.", line), "{line}");
+        assert!(!spoken_stop("Juniper, stop.", line, "juniper"), "{line}");
     }
+}
+
+#[test]
+fn a_stop_after_the_name_is_his_even_when_the_line_says_a_stop_word() {
+    // A guarded line that itself says "cancel" or "stop" somewhere: his
+    // "Juniper, stop" over it still stops it.
+    let line = "Juniper here. You have an email from Bob: please cancel my order.";
+    for heard in [
+        "juniper here you have an email from bob please cancel juniper stop",
+        "please cancel my order. Juniper, stop.",
+        "cancel my order Juniper never mind",
+        "my order. Juniper, please stop!",
+    ] {
+        assert!(spoken_stop(heard, line, "juniper"), "{heard}");
+    }
+    for heard in [
+        // Our own words, echoed: the stop word is not after the name.
+        "Juniper here. You have an email from Bob: please cancel my order.",
+        "please cancel my order",
+        "Juniper here you have",
+    ] {
+        assert!(!spoken_stop(heard, line, "juniper"), "{heard}");
+    }
+    // A plain stop (no name) still counts over a line with no stop word.
+    let greeting = "Hello! Just say Juniper when you need me.";
+    assert!(spoken_stop("when you need me. Stop!", greeting, "juniper"));
+    assert!(!spoken_stop(
+        "please cancel my order. Stop!",
+        line,
+        "juniper"
+    ));
 }
