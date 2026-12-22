@@ -25,3 +25,20 @@
 - 2026-12-18: Spoken commands are no longer capped at 30 s: `voice.max_command_secs` (120) is the safety stop; trailing silence ends a command.
 - 2026-12-18: Turn check (`voice.turn_check`, Decisions API): a pause that sounds unfinished keeps listening `thinking_pause_ms` longer.
 - 2026-12-22: Cloud speech to text (`voice.stt = "openai"`, `voice.stt_model`; eyes-free profile sets it): OpenAI transcription first, local whisper per clip on any failure; wake word check stays local; doctor notes instead of failing when one of the two is missing.
+- 2026-12-22 (P2): graded turn-check wait (`turn::wait`, `voice.turn_send_at`/`turn_wait_below`), the local
+  trailing-word rule (`turn::trails_on`), carry-on after a cut-off (`voice.carry_on_ms`, `Coordinator::restart_foreground`),
+  learnt pace (`voice.adapt_pauses`, `pace.json`), `extra wait` / `carried on` in the turn timing line.
+- 2026-12-22 (P3, echo on speakers): the speaker's real end of sound (`cc_audio::Speaker::sounding`,
+  `audio/io/sounding.rs`; `Speaker::wait` waits for it); `voice/echo.rs` (`OwnVoice`, `names_wake`,
+  `spoken_stop`, `ECHO_TAIL`) + `voice/own.rs`: lines that name the wake word are guarded while they play
+  and for 400 ms (`Decision::OwnWake`: never a barge-in, detector reset at the guard's end, a stop said
+  over it is checked by local whisper and stops it); follow-ups, carry-ons and their pre-roll
+  (`Ears::prefix_clean`) and the learnt pace ignore our sound and its tail; a barge-in's command loses
+  our words before his name (`gate::after_wake`); lines wait up to 3 s for his carry-on
+  (`voice/hold.rs`, `held for him` in the turn timing line).
+- 2026-12-22 (P3 review fixes): strict `names_wake` (`gate::says_phrase`); `spoken_stop` takes a stop
+  after the name; the stop check (`own::StopCheck`) runs while the hands-free loop keeps gating;
+  `over_us` noted at detection and our line paused (`Speaker::pause`) during a doubtful barge-in's
+  check; `after_wake` fails closed; every recording of his holds our lines (`Voice::hearing_him`) and
+  is dropped if one begins (`until_new_line`); learnt pauses judged at their capture instant
+  (`OwnVoice::heard_at`); the carry-on's echo tail paid once.

@@ -9,6 +9,13 @@
 //! after the detection, lets the command through (fails open, as before); the
 //! check given up on is ended (whisper is killed with it).
 //!
+//! A doubtful detection said over our own line pauses the line while it is
+//! checked (the speaker's queue holds still, `Paused`): what queues
+//! meanwhile is his words, not our reply over them, and a look-alike's
+//! line goes on where it held. Whether we were heard is noted at the
+//! detection, so the command's pre-roll is cleaned of our words
+//! (`gate::after_wake`) even when the line ended during the check.
+//!
 //! Taking the queued audio after the verdict costs nothing: the recorder reads
 //! what queued at once, so the command still ends when he stops talking or
 //! when the check ends, whichever is later.
@@ -106,21 +113,32 @@ impl Voice {
         // The listening cue: the pill, at once.
         self.state(VoiceState::Listening);
         self.clock.listening(Instant::now());
+        // Said over our own voice (a barge-in): its pre-roll holds our
+        // words. Noted now: the line may end while the name is checked.
+        let over_us = self.hears_itself();
         let checked =
             self.verifier.is_some() && !gate::confident(score, self.cfg.voice.wake_threshold);
         if checked {
+            // Our line holds still while the name is checked (`Paused`), so
+            // what queues meanwhile is his words, not ours over them.
+            let _paused = over_us.then(|| Paused::new(self));
             let left = WAKE_CHECK_TIMEOUT.saturating_sub(detected.elapsed());
             let verdict = tokio::time::timeout(left, self.wake_confirmed(&heard, phrase, score));
             if !self.verdict(verdict.await) {
+                // A look-alike: the line goes on from where it held.
                 return self.rejected();
             }
+            // It stands: the line is cut off before it would go on.
+            self.wake_accepted(score);
+        } else {
+            // A reply being spoken stops only once the wake word stands, as
+            // before: a look-alike never cuts it off.
+            self.wake_accepted(score);
         }
-        // A reply being spoken stops only once the wake word stands, as
-        // before: a look-alike never cuts it off.
-        self.wake_accepted(score);
         let wait = Duration::from_secs(6);
+        let wake = super::listen::Wake { phrase, over_us };
         let command = self
-            .record_command(rx, prefix, wait, Some(phrase), true)
+            .record_command(rx, prefix, wait, Some(wake), true)
             .await;
         let submitted = self.take_command(command, coordinator).await;
         if !submitted {
@@ -142,6 +160,28 @@ impl Voice {
         self.clock.dropped();
         self.state(self.rest_state());
         Woke::LookAlike
+    }
+}
+
+/// Holds the speaker's queue while it lives (`cc_audio::Speaker::pause`):
+/// our line stops coming out where it is, and goes on when this is dropped
+/// unless it was cut off meanwhile.
+struct Paused<'a>(&'a Voice);
+
+impl<'a> Paused<'a> {
+    fn new(voice: &'a Voice) -> Self {
+        if let Some(s) = &voice.speaker {
+            s.pause(true);
+        }
+        Self(voice)
+    }
+}
+
+impl Drop for Paused<'_> {
+    fn drop(&mut self) {
+        if let Some(s) = &self.0.speaker {
+            s.pause(false);
+        }
     }
 }
 

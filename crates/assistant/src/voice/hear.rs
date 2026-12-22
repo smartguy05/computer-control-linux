@@ -1,9 +1,11 @@
 //! Turning a recording into text, and deciding when the user has finished: they may
 //! go on talking while it is transcribed, or pause to think (see `turn.rs`).
 
+use super::paced::lead_in_ms;
 use super::{Voice, gate, turn};
 use crate::VoiceState;
-use cc_audio::{Vad, record_more, record_utterance};
+use cc_audio::{Vad, VadEvent, record_more_noting, record_utterance_noting};
+use cc_core::config::TurnCheck;
 use cc_core::traits::AudioClip;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -23,8 +25,8 @@ impl Voice {
     /// Turn a recording into text. Transcribing takes a moment, and the audio keeps
     /// queueing meanwhile: if the user went on talking ("…to Japan. Oh, and in
     /// April"), that is recorded too and the whole thing is transcribed again. If
-    /// they stopped mid-thought ("open my email and…"), it waits
-    /// `voice.thinking_pause_ms` longer for the rest.
+    /// they may have stopped mid-thought ("open my email and…"), it listens a
+    /// while longer for the rest: graded by the turn check (`turn::wait`).
     pub(super) async fn hear(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
@@ -35,6 +37,15 @@ impl Voice {
         vad.min_rms = vad.min_rms.max(level * SAME_SPEAKER);
         let longest = self.cfg.voice.max_command_secs as f32;
         let mut extra = 0;
+        // About when he last stopped talking: the recording just ended.
+        let mut ended = Instant::now();
+        let learn = |ms: u32, at: Instant| self.learn_pause(ms, at);
+        // Speech reported started at a frame captured at `at` began
+        // `min_speech_ms` before it.
+        let began = |at: Instant| {
+            at.checked_sub(Duration::from_millis(vad.min_speech_ms.into()))
+                .unwrap_or(at)
+        };
         for round in 1.. {
             self.state(VoiceState::Thinking);
             let started = Instant::now();
@@ -45,31 +56,64 @@ impl Voice {
                 return Ok(text);
             }
             if extra < MAX_EXTRA {
-                let resumed = || self.state(VoiceState::Listening);
+                let mut resumed_at = None;
+                let resumed = |at| {
+                    resumed_at = Some(began(at));
+                    self.state(VoiceState::Listening);
+                };
                 let listening = Instant::now();
-                let more = record_more(rx, vad, resumed).await;
+                let more = record_more_noting(rx, vad, resumed, learn).await;
                 if let Some(more) = more {
                     self.clock.listened_more(listening.elapsed());
                     self.clock.speech_ended(Instant::now());
                     tracing::info!("hands-free: the user went on talking");
+                    // The queue starts where the recording ended: the
+                    // silence that ended it, then the quiet before he went on.
+                    if let Some(lead) = lead_in_ms(&more, vad) {
+                        let at = resumed_at.unwrap_or_else(Instant::now);
+                        self.learn_pause(vad.silence_ms.saturating_add(lead), at);
+                    }
                     extra += 1;
                     clip.samples.extend(more);
+                    ended = Instant::now();
                     continue;
                 }
             }
-            if !self.mid_thought(&text).await {
+            let wait = self.more_wait(&text).await;
+            if wait.is_zero() {
                 return Ok(text);
             }
-            tracing::info!("hands-free: that sounds unfinished; still listening");
+            tracing::info!(
+                "hands-free: that may be unfinished; listening {} ms more",
+                wait.as_millis()
+            );
             self.state(VoiceState::Listening);
-            let wait = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());
             let listening = Instant::now();
-            let more = record_utterance(rx, vad, wait).await;
-            self.clock.listened_more(listening.elapsed());
+            let mut started_at = None;
+            let on_frame = |_: &[i16], e, at| {
+                if e == VadEvent::SpeechStart {
+                    started_at = Some(began(at));
+                }
+            };
+            let more = record_utterance_noting(rx, vad, wait, on_frame, learn).await;
+            let took = listening.elapsed();
+            self.clock.listened_more(took);
+            self.clock.waited(took.min(wait));
             match more {
                 Ok(more) => {
-                    self.clock.speech_ended(Instant::now());
+                    let now = Instant::now();
+                    self.clock.speech_ended(now);
+                    if let Some(lead) = lead_in_ms(&more.samples, vad) {
+                        // When his speech began: its clip ends now.
+                        let spoken = Duration::from_secs_f32(more.seconds())
+                            .saturating_sub(Duration::from_millis(lead.into()));
+                        let quiet = now.saturating_duration_since(ended + spoken);
+                        let quiet = u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX);
+                        let at = started_at.unwrap_or(now);
+                        self.learn_pause(vad.silence_ms.saturating_add(quiet), at);
+                    }
                     clip.samples.extend(more.samples);
+                    ended = now;
                 }
                 Err(_) => return Ok(text),
             }
@@ -77,20 +121,31 @@ impl Voice {
         unreachable!("the loop returns")
     }
 
-    /// Whether `text` stops mid-thought, by the turn check (false without one).
-    async fn mid_thought(&self, text: &str) -> bool {
-        let Some(judge) = &self.judge else {
-            return false;
-        };
-        if gate::is_noise(text) {
-            return false;
+    /// How much longer to listen after `text` (zero: it is finished). With
+    /// `voice.turn_check` on (or `if_key`, even with no key to ask with):
+    /// words that plainly trail on wait the full thinking pause, told here
+    /// with no network call (`turn::trails_on`); with a check to ask, others
+    /// wait as doubtful as its answer (`turn::wait`); a failed check, or none,
+    /// waits nothing.
+    async fn more_wait(&self, text: &str) -> Duration {
+        let checked = self.judge.is_some() || self.cfg.voice.turn_check != TurnCheck::Off;
+        if !checked || gate::is_noise(text) {
+            return Duration::ZERO;
         }
+        let thinking = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());
+        if turn::trails_on(text) {
+            tracing::info!("turn check: trails on; not asked");
+            return thinking;
+        }
+        let Some(judge) = &self.judge else {
+            return Duration::ZERO;
+        };
         let started = Instant::now();
-        let done = turn::finished(judge.as_ref(), text, turn::TIMEOUT).await;
+        let score = turn::score(judge.as_ref(), text, turn::TIMEOUT).await;
         let took = started.elapsed();
         tracing::info!("voice timing: turn check {} ms", took.as_millis());
         self.clock.turn_checked(took);
-        !done
+        turn::wait(score, turn::Bars::of(&self.cfg.voice), thinking)
     }
 }
 
@@ -298,3 +353,7 @@ mod tests {
         assert!(text.starts_with("pass 1"), "{text}");
     }
 }
+
+#[cfg(test)]
+#[path = "hear_wait_tests.rs"]
+mod wait_tests;

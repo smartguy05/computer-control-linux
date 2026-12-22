@@ -65,13 +65,20 @@ pub fn defaults(profile: Profile) -> toml::Table {
         .expect("the eyes-free profile's table is valid TOML")
 }
 
-/// SPEC §3, adjusted. `silence_ms` and `long_pause_ms` are left out on purpose.
+/// SPEC §3, adjusted. `silence_ms` and `long_pause_ms` are left out on purpose:
+/// a longer fixed pause is paid on every command. Older speakers who pause
+/// longer get the graded turn-check wait, `carry_on_ms` (starting again within
+/// 5 s of a command that has done nothing yet joins the words) and
+/// `adapt_pauses` (his own pace lengthens the pause, up to about 2 s), which
+/// cost nothing on a clear command.
 const EYES_FREE: &str = r#"
 [voice]
 wake = true
 greet = true
 follow_up_ms = 30000
 turn_check = "if_key"
+carry_on_ms = 5000
+adapt_pauses = true
 cue_volume = 1.5
 cues = true
 state_cues = true

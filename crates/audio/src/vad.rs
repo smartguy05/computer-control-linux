@@ -50,6 +50,9 @@ const PEAK: f32 = 2.0;
 /// How fast audible speech under the bar pulls the level down, per frame.
 const SETTLE: f32 = 0.008;
 
+/// Shorter silences inside speech are gaps between words, not pauses.
+pub const MIN_PAUSE_MS: u32 = 250;
+
 /// What a frame changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VadEvent {
@@ -71,6 +74,9 @@ pub struct Vad {
     speech_ms: u32,
     silence_ms: u32,
     total_ms: u32,
+    /// The last pause inside this utterance that speech came back after,
+    /// until [`take_pause`](Self::take_pause).
+    pause_ms: Option<u32>,
 }
 
 impl Vad {
@@ -86,6 +92,7 @@ impl Vad {
             speech_ms: 0,
             silence_ms: 0,
             total_ms: 0,
+            pause_ms: None,
         }
     }
 
@@ -96,6 +103,17 @@ impl Vad {
 
     pub fn is_speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// The pause he just went on talking after, once: how long the silence
+    /// inside this utterance lasted (ms) when speech came back after at least
+    /// [`MIN_PAUSE_MS`], and only one the short `silence_ms` governs (begun
+    /// before `long_after_ms` of talking, unless `long_silence_ms` is no
+    /// longer). A pause that ended the utterance is never one (he did not go
+    /// on in it), nor a gap between words. For learning his pace
+    /// (`voice.adapt_pauses`): numbers only.
+    pub fn take_pause(&mut self) -> Option<u32> {
+        self.pause_ms.take()
     }
 
     /// How loud the speech in `samples` is: the average of its loudest quarter of
@@ -180,7 +198,18 @@ impl Vad {
                 self.speech_ms = 0;
                 self.level = 0.0;
             }
-            (true, true) => self.silence_ms = 0,
+            (true, true) => {
+                // Only a pause the short silence governs: after
+                // `long_after_ms` of talking a longer one ends the utterance,
+                // so such pauses never cut him off.
+                let talked = self.total_ms.saturating_sub(ms + self.silence_ms);
+                let short_rule = talked < self.cfg.long_after_ms
+                    || self.cfg.long_silence_ms <= self.cfg.silence_ms;
+                if self.silence_ms >= MIN_PAUSE_MS && short_rule {
+                    self.pause_ms = Some(self.silence_ms);
+                }
+                self.silence_ms = 0;
+            }
             (true, false) => self.silence_ms += ms,
         }
         // How long they had talked when this pause began.
@@ -410,3 +439,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "vad_pause_tests.rs"]
+mod pause_tests;

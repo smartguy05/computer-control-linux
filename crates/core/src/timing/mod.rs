@@ -47,8 +47,16 @@ pub struct TurnTiming {
     pub more_listening: Option<Duration>,
     /// The "done, or just thinking?" check, all rounds together.
     pub turn_check: Option<Duration>,
+    /// Listening the turn check asked for (its graded wait, short or full),
+    /// whether or not he went on: the cost of not cutting him off. Part of
+    /// `more_listening`.
+    pub extra_wait: Option<Duration>,
     /// The "was that meant for me?" check on a follow-up.
     pub follow_up_check: Option<Duration>,
+    /// A carried-on turn: he went on talking after his command was sent, so
+    /// the turn started for it was stopped and the joined words sent. How
+    /// long that first turn had run (the work thrown away).
+    pub carried_on: Option<Duration>,
     /// End of speech to the transcript being submitted, everything included.
     pub speech_end_to_transcript: Option<Duration>,
     /// Submitted to the turn starting.
@@ -57,6 +65,9 @@ pub struct TurnTiming {
     pub first_token: Option<Duration>,
     /// Submitted (or started) to the first audio he hears for this turn.
     pub first_audio: Option<Duration>,
+    /// Our lines waited this long to start while he carried on (summed):
+    /// part of `first_audio` when the first one waited.
+    pub held: Option<Duration>,
     /// The headline: end of speech to the first audio.
     pub speech_end_to_first_audio: Option<Duration>,
     /// Steps the turn took.
@@ -69,9 +80,10 @@ pub struct TurnTiming {
 
 impl TurnTiming {
     /// `turn timing: id 3, wake check 400 ms, wake to listening 20 ms, stt openai
-    /// 640 ms, more listening 0 ms, turn check 210 ms, follow-up check 300 ms, speech end to transcript
-    /// 900 ms, queued 2 ms, first token 1400 ms, first audio 1900 ms, speech end to
-    /// first audio 2800 ms, steps 2, model 2300 ms, act 140 ms, paced 1550 ms,
+    /// 640 ms, more listening 0 ms, turn check 210 ms, extra wait 850 ms,
+    /// follow-up check 300 ms, carried on 1200 ms, speech end to transcript
+    /// 900 ms, queued 2 ms, first token 1400 ms, first audio 1900 ms, held for him
+    /// 300 ms, speech end to first audio 2800 ms, steps 2, model 2300 ms, act 140 ms, paced 1550 ms,
     /// review 0 ms, total 4100 ms`: in this order, `None` fields left out,
     /// `steps` a count, everything else whole milliseconds.
     pub fn line(&self) -> String {
@@ -89,11 +101,14 @@ impl TurnTiming {
         }
         opt("more listening", self.more_listening);
         opt("turn check", self.turn_check);
+        opt("extra wait", self.extra_wait);
         opt("follow-up check", self.follow_up_check);
+        opt("carried on", self.carried_on);
         opt("speech end to transcript", self.speech_end_to_transcript);
         opt("queued", self.queued);
         opt("first token", self.first_token);
         opt("first audio", self.first_audio);
+        opt("held for him", self.held);
         opt("speech end to first audio", self.speech_end_to_first_audio);
         parts.push(format!("steps {}", self.steps));
         let p = &self.parts;

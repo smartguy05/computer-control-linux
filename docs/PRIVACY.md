@@ -47,6 +47,16 @@ The list is empty by default, and then nothing changes.
   starts a recording that is uploaded, so after a false detection what the room says next is sent. The
   detection itself and its double check never leave the computer. `voice.stt = "whisper"` keeps all
   speech local.
+- With `voice.carry_on_ms` (the eyes-free profile sets 5000), speech that starts within that time of a
+  command being sent, before its turn did anything, is taken without the wake word as the rest of that
+  command. Under `voice.stt = "openai"` it goes to OpenAI like any command: it is speech addressed to
+  the assistant (he was mid-sentence). The joined words go to the model in place of the first part.
+  If the assistant starts speaking while he goes on, that recording is dropped unheard by the model
+  (it may hold the assistant's own voice); after the turn answered, words without the wake word are
+  dropped too, though under `voice.stt = "openai"` they were already transcribed there.
+- With `voice.adapt_pauses` (the eyes-free profile sets it) the length of the pauses he went on talking
+  after is kept in `pace.json` in the data folder: up to 40 numbers of milliseconds, no audio and no
+  words. Deleting the file starts over.
 
 ### How it works
 | step | where |

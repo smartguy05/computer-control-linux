@@ -122,6 +122,13 @@ async fn session(
     }
     // "Shorter answers" reaches every later request through it.
     voice.set_request_note(parts.note.clone());
+    // `voice.adapt_pauses`: his pace (numbers only) is kept with the app's state.
+    if cfg.voice.adapt_pauses
+        && let Ok(dir) = cc_core::config::data_dir()
+    {
+        use cc_core::store_file::{Format, StoreFile};
+        voice.keep_pace(StoreFile::new(dir.join("pace.json"), Format::Json));
+    }
     // One `turn timing:` line per foreground turn; connections warmed early.
     let openai_key = timing::has_openai_key(parts.secrets.as_ref());
     timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);

@@ -59,9 +59,12 @@ impl Voice {
     }
 
     /// Whether the user is speaking to the voice now: a command after the wake
-    /// word, the Talk button, or a follow-up being recorded.
-    fn user_speaking(&self) -> bool {
-        *self.shown.lock().unwrap() == VoiceState::Listening || self.button_listening()
+    /// word, the Talk button, or a follow-up being recorded, also while it
+    /// is transcribed (the pill shows Thinking then) and he may go on.
+    pub(super) fn user_speaking(&self) -> bool {
+        *self.shown.lock().unwrap() == VoiceState::Listening
+            || self.button_listening()
+            || self.is_hearing_him()
     }
 
     /// Whether a foreground turn is running.

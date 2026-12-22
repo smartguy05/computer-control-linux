@@ -418,3 +418,9 @@ async fn a_foreground_request_keeps_its_stamps() {
     assert!(wake(&r, 0.95).await.unwrap());
     assert!(next_turn(&r).stt.is_some());
 }
+
+#[path = "own_tests.rs"]
+mod own_tests;
+
+#[path = "hold_tests.rs"]
+mod hold_tests;
