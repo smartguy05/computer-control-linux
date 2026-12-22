@@ -36,3 +36,9 @@
   (`Ears::prefix_clean`) and the learnt pace ignore our sound and its tail; a barge-in's command loses
   our words before his name (`gate::after_wake`); lines wait up to 3 s for his carry-on
   (`voice/hold.rs`, `held for him` in the turn timing line).
+- 2026-12-22 (P3 review fixes): strict `names_wake` (`gate::says_phrase`); `spoken_stop` takes a stop
+  after the name; the stop check (`own::StopCheck`) runs while the hands-free loop keeps gating;
+  `over_us` noted at detection and our line paused (`Speaker::pause`) during a doubtful barge-in's
+  check; `after_wake` fails closed; every recording of his holds our lines (`Voice::hearing_him`) and
+  is dropped if one begins (`until_new_line`); learnt pauses judged at their capture instant
+  (`OwnVoice::heard_at`); the carry-on's echo tail paid once.

@@ -42,6 +42,14 @@
     out on purpose (it changes the SPEC's wording and would reject natural answers like "go ahead").
   - The spoken stop over a guarded line: whisper must hear "stop" over our own voice in a 3 s clip.
     Without a local whisper (`wake_verifier` none) only the Stop key stops such a line.
-  - What he says just after the guard check (1.5 s + whisper) is dropped with the queue: rare.
-  - The graded wait and the follow-up recording itself are not guarded mid-recording; nothing of ours
-    normally plays then (the PauseCue tock is in the command recording, where whisper hears a tone).
+  - Review fixes (2026-12-22): the stop check runs while the loop keeps gating (nothing dropped);
+    lines are guarded only when they say the name (one letter off at most), so a reply naming
+    "Jennifer" is not guarded: a detection on it is a barge-in, checked, and with our line paused
+    during the check and `after_wake` failing closed only a few of our words after the name could
+    become a command. **unverified by ear.**
+  - The detector reset at the guard's end loses a wake word he began inside the 400 ms tail (as any
+    speech in the tail): he says it again.
+  - `Speaker::pause` (a doubtful barge-in's check) holds our line up to `WAKE_CHECK_TIMEOUT` (6 s) of
+    silence on a hung whisper. **unverified by ear.**
+  - A learnt pause's capture instant is estimated from the queue behind it (chunks × the last
+    chunk's length): exact for a steady backend, off by a chunk or two otherwise.

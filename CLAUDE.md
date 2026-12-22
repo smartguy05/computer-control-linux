@@ -165,7 +165,10 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   finishes (`Closed::Over`; `carry_on::closes`); our voice, cues and `echo::ECHO_TAIL` after them are
   deaf; speech in it (`gate::Window::CarryOn`) is recorded and heard (`voice/carry.rs`); our lines wait
   meanwhile (`voice/hold.rs`, up to `carry_on::HOLD` 3 s, `held for him` in the timing line), and it is
-  dropped whole if one starts anyway (`Voice::talking`: on speakers it would be in the clip). A stop word
+  dropped whole if one starts anyway (`Voice::talking`: on speakers it would be in the clip). Every
+  recording of his holds them (`Voice::hearing_him`: wake/Talk commands with their transcription and
+  graded wait, follow-ups, up to `max_command_secs` + 20 s) and is dropped if a line begins in it
+  (`Voice::until_new_line`). A stop word
   (`session::interpret`) stops the turn (`Coordinator::stop_foreground` + `Voice::stop`). Else, if still
   open, joined (`carry_on::join`) and sent with `Coordinator::restart_foreground`: `CancelFlag::supersede`
   refuses under one lock with `begin_step` once the turn planned a step that acts or answers (the
@@ -181,12 +184,15 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`voice/echo.rs` decides, `voice/own.rs` acts; speakers and no echo cancellation assumed everywhere):
   `Voice::hears_itself` = a line or cue plays, or ended (the speaker's own end signal,
   `Speaker::sounding`/`sounding_until`, not the queue draining) less than `echo::ECHO_TAIL` (400 ms)
-  ago: no follow-up, carry-on or learnt pause, and `Ears::prefix_clean` for their pre-roll. A line that
-  names the wake word (`echo::names_wake`, seen piece by piece in `stream::synthesize` before audio) is
-  guarded while it plays and for the tail: a detection is `Decision::OwnWake` (never a barge-in; the
-  detector is reset as the guard ends); only a stop said over it (`own::STOP_LISTEN` more, local
-  whisper, `echo::spoken_stop`) stops it. Other lines keep the barge-in; `gate::after_wake` drops our
-  words before his name. The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
+  ago: no follow-up or carry-on, and `Ears::prefix_clean` for their pre-roll; a pause is judged for
+  its frame's capture instant against `OwnVoice::heard_at`, never learnt over our sound. A line that
+  says the wake word (`echo::names_wake` = strict `gate::says_phrase`, seen piece by piece in
+  `stream::synthesize` before audio) is guarded while it plays and for the tail: a detection is
+  `Decision::OwnWake` (never a barge-in; the detector is reset as the guard ends); only a stop said
+  over it (`own::StopCheck`, `STOP_LISTEN` more, local whisper while the loop keeps gating every chunk,
+  `echo::spoken_stop`: a stop after the name) stops it. Other lines keep the barge-in (`over_us` noted
+  at detection, the line paused by `Speaker::pause` while a doubtful one is checked);
+  `gate::after_wake` drops our words before his name and fails closed with no sign of it. The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → system voice)` (`voice/engines.rs`;
   espeak-ng on Linux, OneCore on Windows), all at the shared `SpeechRate` (`voice.speech_rate`). `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's

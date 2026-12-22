@@ -154,7 +154,7 @@ the voice and `session/timing.rs`; the line is `cc_core::timing::TurnTiming::lin
 speech to text (by engine: the first transcription of the last recording, so a command said after
 the name and a pause is timed on its own clip), more listening (also that pause), turn check, extra wait (the graded wait it asked for, part of more
 listening), carried on (how long a turn stopped by the carry-on had run), speech end to transcript, queued,
-first token, first audio, held for him (our lines waiting while he carried on, `voice/hold.rs`) and
+first token, first audio, held for him (our lines waiting while he was heard, `voice/hold.rs`) and
 speech end to first audio (the headline, from the last end of speech),
 steps and their split, total. Only fixed labels and numbers. A command that starts no foreground turn
 (a background request, a steering note, one the interceptor handled: `Coordinator::submit_foreground`)
@@ -224,7 +224,12 @@ and our own voice (plus `echo::ECHO_TAIL`) are never him. Speech starting in it 
 no follow-up check: it is recorded and heard. While it is heard, a line of ours about to start (a
 streamed reply, "Still working on it.", a narration, a spoken question) waits for him, up to
 `carry_on::HOLD` (3 s, `voice/hold.rs`; the turn timing line says `held for him N ms`); one that
-waited that long plays and the recording is dropped whole: on speakers our voice would be in it. A stop word stops the turn. If the window still holds, `Coordinator::restart_foreground` replaces
+waited that long plays and the recording is dropped whole: on speakers our voice would be in it.
+Every other recording of his holds our lines the same way (`Voice::hearing_him`): a command after
+the wake word or the Talk key with its transcription, backlog and graded wait, and a follow-up, up to
+`voice.max_command_secs` + 20 s; a line that begins anyway drops that recording (a command is then
+"didn't catch that"), and "Still working on it." counts him as speaking while his words are
+transcribed. A stop word stops the turn. If the window still holds, `Coordinator::restart_foreground` replaces
 the turn: `CancelFlag::supersede` refuses, under the same lock the agent takes in `begin_step` before
 every step that acts or answers, once such a step was planned, so a step never runs twice; a replaced
 turn's model call ends at once (`session/ask.rs`) and it ends with `Finished` alone (no error, nothing
@@ -303,17 +308,25 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   latency capped at 1 s), not when the queue drained, and `Speaker::wait` waits for it.
   `Voice::hears_itself` is true while a line or cue plays and for `echo::ECHO_TAIL` (400 ms: room
   reverberation, capture buffering, the detector's decision) after its real end: no speech then
-  starts a follow-up or a carry-on, their pre-roll (`Ears::prefix_clean`) holds nothing from then, and
-  no pause is learnt (`paced.rs`). A line whose text names the wake word (`echo::names_wake`: a word
-  `gate::heard_phrase` would accept; the greeting, the idle reminder, a reply, a streamed sentence
-  seen before it is synthesized) is **guarded** while it plays and for the tail: a detection then is
-  `gate::Decision::OwnWake`, never a barge-in (no tock, no recording, nothing sent; logged at INFO
-  without words), and the detector is reset as the guard ends. A stop said over a guarded line still
-  works: the moment plus 1.5 s more (`own::STOP_LISTEN`) is checked by local whisper only, and
-  `echo::spoken_stop` (a stop phrase heard, none in the line itself) stops it the Stop key's way; the
-  Stop key always works. Lines that do not name the wake word keep the barge-in, and a command said
-  over our voice loses our words before his name (`gate::after_wake`). Spoken approvals listen only
-  after the speaker's real end plus `approve::window::GUARD`.
+  starts a follow-up or a carry-on (the carry-on's deafness runs one tail from the real end,
+  `Voice::own_sound_end`), and their pre-roll (`Ears::prefix_clean`) holds nothing from then. A pause
+  is never learnt when our sound played or rang when he went on: judged for that frame's capture
+  (`cc_audio::record_*_noting` estimate it from the backlog behind it) against `OwnVoice::heard_at`
+  (our recent sounds, start to end), not for when a backlog is read (`paced.rs`). A line whose text
+  says the wake word (`echo::names_wake` = `gate::says_phrase`: the word, or one letter off, never the
+  wake check's tolerance, so "completed" or "Janice" do not guard a reply; the greeting, the idle
+  reminder, a reply, a streamed sentence seen before it is synthesized) is **guarded** while it plays
+  and for the tail: a detection then is `gate::Decision::OwnWake`, never a barge-in (no tock, no
+  recording, nothing sent; logged at INFO without words), and the detector is reset as the guard
+  ends. A stop said over a guarded line still works: the moment plus 1.5 s more (`own::StopCheck`)
+  is checked by local whisper only, **while the loop goes on** gating every chunk (nothing is
+  dropped, so his own wake word during the check is still taken), and `echo::spoken_stop` (a stop just
+  after the name, unless the line says one just after it; or any stop when the line has no stop word)
+  stops it the Stop key's way; the Stop key always works. Lines that do not say the wake word keep the
+  barge-in: whether we were heard is noted at the detection, a doubtful one pauses our line while it
+  is checked (`cc_audio::Speaker::pause`; it goes on if it was a look-alike), and the command loses our
+  words before his name (`gate::after_wake`; with no sign of the name it is heard as nothing). Spoken
+  approvals listen only after the speaker's real end plus `approve::window::GUARD`.
 
 With `voice.narrate_steps` the narrator (`narrate/`, the one narration path) also announces each
 on-screen step before it runs (`narrate/steps.rs::step_line`: "Clicking Reply.", "Typing.", "Scrolling
