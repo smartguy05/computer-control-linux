@@ -131,6 +131,30 @@ impl Voice {
         wake: Option<Wake<'_>>,
         cue: bool,
     ) -> Heard {
+        // Our lines wait while he is heard (`hold.rs`); one that begins
+        // anyway would be in the clip, so then nothing is taken.
+        let _hearing = self.hearing_him(self.command_hold());
+        let seen = self.lines_begun();
+        tokio::select! {
+            heard = self.record_command_now(rx, prefix, wait, wake, cue) => heard,
+            () = self.until_new_line(seen) => {
+                tracing::info!("hands-free: the assistant began speaking as he spoke; not taken");
+                self.clock.dropped();
+                self.state(self.rest_state());
+                Heard::Nothing
+            }
+        }
+    }
+
+    /// [`record_command`](Self::record_command) with no line beginning.
+    async fn record_command_now(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        wait: Duration,
+        wake: Option<Wake<'_>>,
+        cue: bool,
+    ) -> Heard {
         let mut prefix = Some(prefix);
         let attempts = if wake.is_some() { 2 } else { 1 };
         let vad = self.vad_config();

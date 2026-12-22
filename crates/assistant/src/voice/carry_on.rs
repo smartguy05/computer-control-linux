@@ -26,10 +26,10 @@ pub const MAX_CARRIES: u8 = 3;
 /// continuation, and the line plays as before (which drops his recording).
 pub const HOLD: Duration = Duration::from_secs(3);
 
-/// Whether a line about to start still waits: his carry-on is being heard
-/// (`hearing`) and it has waited less than [`HOLD`].
-pub fn holds(hearing: bool, waited: Duration) -> bool {
-    hearing && waited < HOLD
+/// Whether a line about to start still waits: he is being heard, for as
+/// long as `limit` allows (none: he is not), and it has waited less.
+pub fn holds(limit: Option<Duration>, waited: Duration) -> bool {
+    limit.is_some_and(|l| waited < l)
 }
 
 /// Why the window closed before he went on.
@@ -66,9 +66,6 @@ pub struct CarryOn {
     /// After a carry-on, the joined request's turn has not started yet: the
     /// replaced turn's last events must not close the new window.
     awaiting: Option<String>,
-    /// His carry-on is being recorded and heard, whatever became of the
-    /// window meanwhile: our lines wait ([`holds`]).
-    hearing: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -173,16 +170,6 @@ impl CarryOn {
             }
             _ => false,
         }
-    }
-
-    /// His carry-on is (or is no longer) being recorded and heard.
-    pub fn hearing(&mut self, on: bool) {
-        self.hearing = on;
-    }
-
-    /// Whether his carry-on is being recorded and heard now.
-    pub fn is_hearing(&self) -> bool {
-        self.hearing
     }
 
     /// What [`began`](Self::begin) was only noise (a cough, a chair): the

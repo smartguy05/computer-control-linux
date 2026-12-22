@@ -23,22 +23,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// Marks his carry-on as being heard while it lives (our lines wait).
-struct Hearing<'a>(&'a Voice);
-
-impl<'a> Hearing<'a> {
-    fn new(voice: &'a Voice) -> Self {
-        voice.carry.lock().unwrap().hearing(true);
-        Self(voice)
-    }
-}
-
-impl Drop for Hearing<'_> {
-    fn drop(&mut self) {
-        self.0.carry.lock().unwrap().hearing(false);
-    }
-}
-
 /// Longest the recording waits for the speech the gate saw starting.
 const START: Duration = Duration::from_secs(2);
 
@@ -70,7 +54,7 @@ impl Voice {
         // Held while he talks, unless the turn acts or answers meanwhile.
         self.carry.lock().unwrap().begin(began);
         // Our lines wait while he is heard (`hold.rs`), until this returns.
-        let _hearing = Hearing::new(self);
+        let _hearing = self.hearing_him(carry_on::HOLD);
         // The first part's stamps went with its turn: these are the new part's.
         self.clock.dropped();
         self.clock.listening(began);
@@ -180,7 +164,7 @@ impl Voice {
     }
 
     /// Returns once a line of ours is being said (or made ready to say).
-    async fn until_saying(&self) {
+    pub(super) async fn until_saying(&self) {
         while !self.talking.load(Ordering::SeqCst) {
             tokio::time::sleep(SPEECH_POLL).await;
         }

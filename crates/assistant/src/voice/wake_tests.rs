@@ -421,3 +421,6 @@ async fn a_foreground_request_keeps_its_stamps() {
 
 #[path = "own_tests.rs"]
 mod own_tests;
+
+#[path = "hold_tests.rs"]
+mod hold_tests;

@@ -144,6 +144,11 @@ pub struct Voice {
     /// When our own voice and cues play, and whether the line playing names
     /// the wake word (`echo.rs`, `own.rs`).
     own: Mutex<echo::OwnVoice>,
+    /// While he is heard, how long each recording lets our lines wait
+    /// (`hold.rs`).
+    hearing: Mutex<Vec<std::time::Duration>>,
+    /// Lines begun so far: a recording a line begins in is not taken.
+    lines: AtomicU64,
 }
 
 impl Voice {
@@ -209,6 +214,8 @@ impl Voice {
             pace: Mutex::new(pace::Pace::default()),
             pace_store: OnceLock::new(),
             own,
+            hearing: Mutex::new(Vec::new()),
+            lines: AtomicU64::new(0),
         })
     }
 
