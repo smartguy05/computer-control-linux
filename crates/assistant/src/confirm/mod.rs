@@ -41,10 +41,11 @@ pub struct UiConfirmer {
 
 /// Where a background task's step happens, as far as the task knows it (the
 /// back desk's current page's site, or the app it opened). Asked as a
-/// background review card goes up; `None` when nothing is known.
+/// background card goes up, before `step` (after `previous`) runs; `None`
+/// when it is not known to be current.
 #[async_trait]
 pub trait PlaceSource: Send + Sync {
-    async fn place(&self) -> Option<Place>;
+    async fn place(&self, step: &Action, previous: Option<&Action>) -> Option<Place>;
 }
 
 /// A question waiting for its answer.
@@ -235,7 +236,7 @@ impl UiConfirmer {
         // Where it happens: only a background task's (the back desk's page is
         // not the user's).
         let place = match self.place.get() {
-            Some(source) if background => source.place().await,
+            Some(source) if background => source.place(action, previous).await,
             _ => None,
         };
         let about = about(action, previous, place);

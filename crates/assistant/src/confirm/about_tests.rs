@@ -9,7 +9,7 @@ struct At(Option<Place>);
 
 #[async_trait]
 impl PlaceSource for At {
-    async fn place(&self) -> Option<Place> {
+    async fn place(&self, _: &Action, _: Option<&Action>) -> Option<Place> {
         self.0.clone()
     }
 }
