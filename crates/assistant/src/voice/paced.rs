@@ -21,9 +21,15 @@ impl Voice {
     }
 
     /// He went on talking after a pause of `ms` (a number only: no audio, no
-    /// words). With `voice.adapt_pauses` it is learnt.
+    /// words). With `voice.adapt_pauses` it is learnt, unless our own sound
+    /// plays or still echoes now (`own.rs`): then what ended the pause was
+    /// the listening tock or a line of ours, not him.
     pub(super) fn learn_pause(&self, ms: u32) {
         if !self.cfg.voice.adapt_pauses {
+            return;
+        }
+        if self.hears_itself() {
+            tracing::debug!("pace: not learnt, our own sound ended the pause");
             return;
         }
         self.pace.lock().unwrap().heard(ms);
@@ -121,6 +127,26 @@ mod tests {
         let again = voice(true);
         again.keep_pace(StoreFile::new(&path, Format::Json));
         assert_eq!(again.pace.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_pause_ended_by_our_own_sound_is_never_learnt() {
+        // The listening tock (or a line) played into his pause: the voice
+        // detector heard our sound, not him going on.
+        let v = voice(true);
+        v.own
+            .lock()
+            .unwrap()
+            .cue(std::time::Instant::now() + std::time::Duration::from_millis(200));
+        v.learn_pause(600);
+        assert!(v.pace.lock().unwrap().is_empty(), "a cue's echo");
+        v.talking.store(true, std::sync::atomic::Ordering::SeqCst);
+        *v.own.lock().unwrap() = Default::default();
+        v.learn_pause(700);
+        assert!(v.pace.lock().unwrap().is_empty(), "our own line");
+        v.talking.store(false, std::sync::atomic::Ordering::SeqCst);
+        v.learn_pause(800);
+        assert_eq!(v.pace.lock().unwrap().len(), 1, "his own pause counts");
     }
 
     #[tokio::test]
