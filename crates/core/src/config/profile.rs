@@ -75,6 +75,7 @@ turn_check = "if_key"
 cue_volume = 1.5
 cues = true
 state_cues = true
+stt = "openai"
 tts = "openai"
 tts_style = "calm, clear, unhurried"
 speech_rate = 0.9
