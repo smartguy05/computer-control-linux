@@ -72,13 +72,13 @@ impl Reminders {
     }
 
     /// Start looking for things that are due.
-    pub fn start_runner(self: &Arc<Self>) {
+    pub fn start_runner(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let runner = Runner::new(self.schedule.clone(), self.cfg.missed_after_minutes);
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(START_DELAY).await;
             runner.run(me).await;
-        });
+        })
     }
 
     pub fn owns(id: u64) -> bool {

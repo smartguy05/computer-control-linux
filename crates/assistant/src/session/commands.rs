@@ -1,7 +1,7 @@
 //! The session's command loop: [`UiCommand`]s from the panel, tray and overlay,
 //! and [`Request`]s from the binary's IPC and global shortcuts.
 
-use super::{Request, Shell};
+use super::{Channels, Ended, Request, Shell};
 use crate::background::Hub;
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
@@ -30,15 +30,25 @@ pub(super) struct Loop {
     pub hub: Option<Arc<Hub>>,
     pub reminders: Option<Arc<Reminders>>,
     pub reporter: Option<Arc<crate::report::Reporter>>,
+    /// [`UiCommand::Restart`] ends the loop (`run_restartable`).
+    pub restartable: bool,
+    /// The session's long-lived tasks, ended on a restart.
+    pub tasks: Vec<tokio::task::AbortHandle>,
 }
 
+/// Said when the assistant restarts for new settings.
+pub const RESTARTING: &str = "Restarting with the new settings.";
+/// Said when a session that cannot restart gets new settings.
+pub const NEXT_START: &str = "The new settings apply the next time the assistant starts.";
+
 impl Loop {
-    /// Carry out commands until [`UiCommand::Quit`] (or both channels close).
+    /// Carry out commands until [`UiCommand::Quit`] (or both channels close),
+    /// or a [`UiCommand::Restart`] when restartable.
     pub async fn run(
         self,
         mut cmd_rx: mpsc::UnboundedReceiver<UiCommand>,
         mut req_rx: mpsc::UnboundedReceiver<Request>,
-    ) {
+    ) -> Ended {
         let Loop {
             cfg,
             parts,
@@ -53,6 +63,8 @@ impl Loop {
             hub,
             reminders,
             reporter,
+            restartable,
+            tasks,
         } = self;
         loop {
             let command = tokio::select! {
@@ -148,8 +160,33 @@ impl Loop {
                 UiCommand::ShowPanel => {
                     let _ = ui.send(UiEvent::Show).await;
                 }
-                UiCommand::Settings | UiCommand::Restart => {
-                    todo!("settings: the session's Settings and Restart commands")
+                // Only the user's own click, tray item or command sends it.
+                UiCommand::Settings => {
+                    let _ = ui.send(UiEvent::Settings).await;
+                }
+                UiCommand::Restart if !restartable => {
+                    let _ = ui.send(UiEvent::Notice(NEXT_START.into())).await;
+                }
+                UiCommand::Restart => {
+                    // Every turn stops; a waiting step is answered Stop: never run.
+                    coordinator.cancel_all();
+                    coordinator.cancel_background();
+                    confirmer.stop_all();
+                    confirmer.stop_background();
+                    if let Some(hub) = &hub {
+                        hub.back.life.stop().await;
+                    }
+                    voice.shutdown();
+                    let _ = ui.send(UiEvent::Notice(RESTARTING.into())).await;
+                    // Let go of what would keep this session alive beside the next.
+                    coordinator.set_interceptor(Arc::new(|_: &str| false));
+                    end(tasks);
+                    return Ended::Restart(Channels {
+                        ui,
+                        commands: cmd_tx,
+                        command_rx: cmd_rx,
+                        requests: req_rx,
+                    });
                 }
                 UiCommand::Quit => {
                     coordinator.cancel_all();
@@ -163,7 +200,19 @@ impl Loop {
                 }
             }
         }
+        Ended::Quit
     }
+}
+
+/// End the session's long-lived tasks; the event fan-out a moment later, so
+/// the stopped turns' last events still reach the panel.
+fn end(tasks: Vec<tokio::task::AbortHandle>) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        for t in tasks {
+            t.abort();
+        }
+    });
 }
 
 /// The talk shortcut: listen when voice is on (showing the panel first when

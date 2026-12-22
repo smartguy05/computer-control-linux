@@ -82,13 +82,23 @@ pub enum Ended {
 /// [`Ended::Restart`] and the channels, so the binary can load the new config,
 /// build new parts and start again without its panel, tray or overlay noticing.
 pub async fn run_restartable(cfg: Config, parts: Parts, shell: Shell, channels: Channels) -> Ended {
-    let _ = (cfg, parts, shell, channels);
-    todo!("settings: session::run_restartable")
+    session(cfg, parts, shell, channels, true).await
 }
 
 /// Run the assistant on `parts` until [`UiCommand::Quit`], which stops the
-/// agents, the back desk and the voice and closes `channels.ui`.
+/// agents, the back desk and the voice and closes `channels.ui`. A
+/// [`UiCommand::Restart`] only says the new settings wait for the next start.
 pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
+    session(cfg, parts, shell, channels, false).await;
+}
+
+async fn session(
+    cfg: Config,
+    parts: Parts,
+    shell: Shell,
+    channels: Channels,
+    restartable: bool,
+) -> Ended {
     let Channels {
         ui,
         commands: cmd_tx,
@@ -214,7 +224,9 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         reporter.clone(),
     ));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
-    voice.start_idle_reminder();
+    // What runs for the whole session: ended on a restart (a quit ends the process).
+    let mut tasks: Vec<tokio::task::AbortHandle> = Vec::new();
+    tasks.extend(voice.start_idle_reminder().map(|t| t.abort_handle()));
     {
         let (voice, model) = (voice.clone(), parts.model.clone());
         tokio::spawn(async move { voice.greet(model).await });
@@ -241,10 +253,10 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
     }
 
     if let Some(r) = &reminders {
-        r.start_runner();
+        tasks.push(r.start_runner().abort_handle());
     }
     // The pill's hidden-apps menu follows the policy.
-    crate::privacy::watch(parts.privacy.clone(), ui.clone());
+    tasks.push(crate::privacy::watch(parts.privacy.clone(), ui.clone()).abort_handle());
     let learner = parts.memory.clone().map(|memory| {
         // Load the search model now, so the first request does not wait for it.
         let m = memory.clone();
@@ -270,7 +282,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
     }
 
     // Fan agent events out to the panel and the speaker.
-    tokio::spawn(events::fan_out(
+    let fan_out = tokio::spawn(events::fan_out(
         events_rx,
         ui.clone(),
         voice.clone(),
@@ -292,6 +304,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
             },
         },
     ));
+    tasks.push(fan_out.abort_handle());
 
     commands::Loop {
         cfg,
@@ -307,9 +320,11 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
         hub,
         reminders,
         reporter,
+        restartable,
+        tasks,
     }
     .run(cmd_rx, req_rx)
-    .await;
+    .await
 }
 
 /// The narrator: with `voice.narrate_steps`, each on-screen step is announced

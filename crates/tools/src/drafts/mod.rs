@@ -39,6 +39,12 @@ impl Tool for DraftEmail {
             .unwrap_or_default();
         let mut files = Vec::new();
         for path in &attachments {
+            if cc_core::settings::guard::is_private_path(path) {
+                return Err(CoreError::tool(
+                    "draft_email",
+                    "the assistant's settings cannot be attached",
+                ));
+            }
             let data = std::fs::read(path)
                 .map_err(|e| CoreError::tool("draft_email", format!("{}: {e}", path.display())))?;
             files.push((

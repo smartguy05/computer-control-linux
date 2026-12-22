@@ -54,3 +54,22 @@ async fn the_draft_is_kept_when_it_cannot_be_opened() {
     assert!(out.files[0].exists());
     assert_eq!(l.calls().len(), 1);
 }
+
+#[tokio::test]
+async fn the_settings_are_never_attached() {
+    // The config file holds the hidden apps and the safety switches: the
+    // model may not read it out through an attachment.
+    let dir = tempfile::tempdir().unwrap();
+    let l = Arc::new(MockLauncher::default());
+    let tool = DraftEmail {
+        dir: dir.path().into(),
+        launcher: l.clone(),
+    };
+    let config = cc_core::config::config_dir().unwrap().join("config.toml");
+    let mut a = args();
+    a["attachments"] = json!([config.display().to_string()]);
+    let err = tool.run(a).await.unwrap_err();
+    assert!(err.to_string().contains("settings"), "{err}");
+    assert!(l.calls().is_empty());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

@@ -14,7 +14,9 @@ fn click() -> cc_core::Action {
 
 /// A background worker's id.
 fn background() -> usize {
-    (0..10_000).find(|w| is_background(*w)).unwrap()
+    let worker = cc_core::workers::BACKGROUND_BASE + 1;
+    assert!(is_background(worker));
+    worker
 }
 
 #[test]

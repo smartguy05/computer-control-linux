@@ -54,7 +54,10 @@ pub fn snapshot(policy: &Policy) -> String {
 /// Keep the pill's menu in step with the policy: countdowns, an allow that ran
 /// out or ended with its request, and edits to the file. Sends only on change
 /// (seconds aside, once a second while a timed allow runs).
-pub fn watch(policy: Arc<Policy>, ui: async_channel::Sender<UiEvent>) {
+pub fn watch(
+    policy: Arc<Policy>,
+    ui: async_channel::Sender<UiEvent>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut last = String::new();
         loop {
@@ -67,7 +70,7 @@ pub fn watch(policy: Arc<Policy>, ui: async_channel::Sender<UiEvent>) {
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
-    });
+    })
 }
 
 #[cfg(test)]

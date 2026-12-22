@@ -75,13 +75,11 @@ impl Voice {
 
     /// `voice.idle_reminder_minutes` (0 = off): "Say 'Juniper' when you need
     /// me." after that long with nothing said or done. Only with a wake word.
-    pub(crate) fn start_idle_reminder(self: &Arc<Self>) {
+    pub(crate) fn start_idle_reminder(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
         let minutes = self.cfg.voice.idle_reminder_minutes;
-        let Some(line) = reminder(self.wake_phrase()).filter(|_| minutes > 0) else {
-            return;
-        };
+        let line = reminder(self.wake_phrase()).filter(|_| minutes > 0)?;
         let me = self.clone();
-        tokio::spawn(async move {
+        Some(tokio::spawn(async move {
             let mut idle = IdleReminder::new(minutes, tokio::time::Instant::now());
             let mut seen = *me.activity.lock().unwrap();
             loop {
@@ -104,7 +102,7 @@ impl Voice {
                     seen = *me.activity.lock().unwrap();
                 }
             }
-        });
+        }))
     }
 }
 
