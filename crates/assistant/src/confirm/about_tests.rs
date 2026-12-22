@@ -210,7 +210,8 @@ async fn a_foreground_confirm_card_has_its_about() {
     let UiEvent::Confirm { about, .. } = next(&rx).await else {
         panic!("expected the confirm card");
     };
-    assert_eq!(about.what, "Press Enter to run this command");
+    // What the command does, in plain words (B2), never the command.
+    assert_eq!(about.what, "List the files here");
     assert_eq!(about.place, None);
     c.answer(card.id, Decision::Skip);
 }

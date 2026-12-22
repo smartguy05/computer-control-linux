@@ -14,6 +14,7 @@ use cc_core::action::risk::{Risk, risk_level};
 use cc_core::session::approve::needs_explicit_yes_for;
 use cc_core::session::question::{
     NOT_CAUGHT, background_review_question, background_review_reask, explicit_question,
+    is_read_command,
 };
 use cc_core::session::{
     Answer, Decision, interpret, interpret_for, is_silence_artefact, step_verbs,
@@ -57,6 +58,15 @@ pub fn background_reply(
     let words = text.split_whitespace().count();
     if words == 0 || words > MAX_ANSWER_WORDS || is_silence_artefact(text) {
         return Reply::NotAnAnswer;
+    }
+    // The command itself, only when he asks for it.
+    if is_read_command(text)
+        && let Some(command) = about.command()
+    {
+        return Reply::AskAgain(format!(
+            "The command is: {command}. {}",
+            background_review_reask(action, previous, about)
+        ));
     }
     let risk = risk_level(action, previous);
     let verbs = step_verbs(action, previous);
@@ -245,8 +255,25 @@ mod tests {
         else {
             panic!("what is it must explain");
         };
-        assert!(line.contains("running the command"), "{line}");
+        assert!(line.contains("It will delete old."), "{line}");
+        assert!(!line.contains("rm -rf"), "never read unasked: {line}");
         assert!(!line.contains("sending what I typed"), "{line}");
+        // Only "read the command" reads it, then asks again.
+        for words in [
+            "read the command",
+            "Read me the command.",
+            "what's the command",
+        ] {
+            let Reply::AskAgain(line) = background_reply(words, &enter, Some(&t), &ab, false)
+            else {
+                panic!("{words}: must read it");
+            };
+            assert!(line.contains("rm -rf ~/old"), "{words}: {line}");
+            assert!(
+                line.ends_with(&question::background_review_reask(&enter, Some(&t), &ab)),
+                "{line}"
+            );
+        }
         // Long text: read in full, then asked without the offer to hear it.
         let long = format!(
             "Dear Sam, {} love, Ann",

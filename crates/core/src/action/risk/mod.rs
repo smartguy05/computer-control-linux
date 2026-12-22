@@ -19,6 +19,11 @@ mod words;
 
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
 
+/// A word of `text` names a program or installer file ("AnyDeskSetup.exe").
+pub(crate) fn names_a_program(text: &str) -> bool {
+    words::names_program(&text.to_lowercase())
+}
+
 /// Words in a step's explanation that suggest a hard-to-undo effect.
 const RISKY_WORDS: &[&str] = &[
     "send",

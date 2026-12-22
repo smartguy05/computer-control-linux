@@ -70,7 +70,10 @@ fn a_foreground_countdown_card_says_what_it_sends() {
     let e = review(0, None);
     match Bridge::new(caps(5)).map(&e).as_slice() {
         [Call::Review(9, title, detail, 3)] => {
-            assert!(title.contains("run this command"), "{title}");
+            assert!(
+                title.contains("Download a file from example.com"),
+                "{title}"
+            );
             assert!(detail.contains("wget -c"), "{detail}");
             assert!(!detail.contains(PEEK_HINT), "{detail}");
         }
@@ -137,7 +140,10 @@ fn confirm_cards_say_what_they_are_for() {
     let e = confirm(BACKGROUND_BASE, Some(Place::App("Terminal".into())));
     match Bridge::new(caps(3)).map(&e).as_slice() {
         [Call::Card(4, title, detail, buttons)] => {
-            assert!(title.contains("run this command in Terminal"), "{title}");
+            assert!(
+                title.contains("Download a file from example.com in Terminal"),
+                "{title}"
+            );
             assert!(detail.contains("wget -c"), "{detail}");
             assert!(detail.contains(PEEK_HINT), "{detail}");
             assert!(buttons.iter().any(|b| b == "peek=Peek"));
@@ -146,14 +152,17 @@ fn confirm_cards_say_what_they_are_for() {
     }
     match Bridge::default().map(&e).as_slice() {
         [Call::Ask(4, title, detail)] => {
-            assert!(title.contains("run this command"), "{title}");
+            assert!(
+                title.contains("Download a file from example.com"),
+                "{title}"
+            );
             assert!(!detail.contains(PEEK_HINT), "{detail}");
         }
         other => panic!("{other:?}"),
     }
     match Bridge::new(caps(5)).map(&confirm(0, None)).as_slice() {
         [Call::Ask(4, title, detail)] => {
-            assert_eq!(title, "Press Enter to run this command");
+            assert_eq!(title, "Download a file from example.com");
             assert!(detail.contains("wget -c"), "{detail}");
             assert!(!title.contains('%'), "{title}");
         }

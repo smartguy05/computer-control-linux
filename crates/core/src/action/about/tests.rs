@@ -50,7 +50,10 @@ fn enter_after_typing_names_the_text_it_submits() {
 }
 
 #[test]
-fn a_command_says_it_runs_and_is_shown_whole() {
+fn a_command_is_said_in_plain_words_and_shown_whole() {
+    // B2 (owner, 2026-12-22): the listener cannot judge a raw command. Before,
+    // the gist read the command out in full; now it says what it does, the
+    // warnings come from the whole command, and the card shows it exactly.
     let cmd = "sudo apt install vlc && rm -rf ~/Downloads/old";
     for t in [
         typed_with(cmd, "Type the command"),
@@ -58,9 +61,20 @@ fn a_command_says_it_runs_and_is_shown_whole() {
     ] {
         let ab = about(&enter(), Some(&t), None);
         assert_eq!(ab.stake, Some(Stake::Command(cmd.into())), "{t:?}");
-        assert_eq!(ab.what, "Press Enter to run this command");
-        assert_eq!(ab.shown().as_deref(), Some(cmd));
-        assert_eq!(ab.gist().as_deref(), Some(cmd), "read out in full");
+        assert_eq!(ab.what, "Install vlc, then delete old");
+        assert_eq!(ab.shown().as_deref(), Some(cmd), "the card shows it whole");
+        assert_eq!(ab.gist().as_deref(), Some("install vlc, then delete old"));
+        assert!(!ab.gist().unwrap().contains("sudo"), "never read out");
+        assert_eq!(
+            ab.warnings(),
+            [
+                "It deletes files.",
+                "It needs administrator rights.",
+                "It installs or removes software."
+            ]
+        );
+        assert_eq!(ab.command().as_deref(), Some(cmd), "only on request");
+        assert!(!ab.has_more());
     }
     // The place alone is enough: a terminal app.
     let ab = about(
@@ -69,15 +83,30 @@ fn a_command_says_it_runs_and_is_shown_whole() {
         Some(Place::App("Terminal".into())),
     );
     assert_eq!(ab.stake, Some(Stake::Command("ls -la".into())));
-    assert_eq!(ab.title(), "Press Enter to run this command in Terminal");
+    assert_eq!(ab.title(), "List the files here in Terminal");
+    assert!(ab.warnings().is_empty());
 }
 
 #[test]
-fn a_long_command_is_read_in_full_up_to_the_card_bound() {
+fn a_command_it_cannot_describe_never_takes_the_models_words() {
+    let t = typed_with(
+        "frobnicate --all",
+        "Type a harmless command that only lists your photos",
+    );
+    let ab = about(&enter(), Some(&t), Some(Place::App("Terminal".into())));
+    assert_eq!(ab.what, "Run a command I cannot describe simply");
+    for s in [ab.gist(), ab.full()].into_iter().flatten() {
+        assert!(!s.contains("harmless") && !s.contains("photos"), "{s}");
+    }
+}
+
+#[test]
+fn a_long_command_is_said_in_plain_words_and_read_only_on_request() {
     let cmd = format!("echo {}", "x".repeat(150));
     let ab = about(&enter(), Some(&typed_with(&cmd, "Type the command")), None);
     assert!(cmd.chars().count() > SPOKEN_CHARS && cmd.chars().count() < CARD_CHARS);
-    assert_eq!(ab.gist().as_deref(), Some(cmd.as_str()));
+    assert_eq!(ab.gist().as_deref(), Some("show some text"));
+    assert_eq!(ab.command().as_deref(), Some(cmd.as_str()));
     assert!(!ab.has_more());
 }
 
@@ -239,12 +268,10 @@ fn a_chord_that_submits_names_its_own_keys() {
         let ab = about(&key, Some(&t), None);
         assert_eq!(ab.what, title, "{chord}");
     }
+    // A command says what it does instead (B2), whatever submits it.
     let cmd = typed_with("ls", "Type the command");
     let key = a(r#"{"action":"key","text":"ctrl+Return"}"#);
-    assert_eq!(
-        about(&key, Some(&cmd), None).what,
-        "Press Ctrl+Enter to run this command"
-    );
+    assert_eq!(about(&key, Some(&cmd), None).what, "List the files here");
 }
 
 #[test]

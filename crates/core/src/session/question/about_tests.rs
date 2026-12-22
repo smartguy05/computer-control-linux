@@ -39,15 +39,69 @@ fn a_background_enter_says_what_it_sends_and_where() {
     spoken(&q);
 }
 
+/// B2 (owner, 2026-12-22): "it read out the whole command for approvals
+/// instead of saying what the command does". This test required the command
+/// read out in full before; now it requires the opposite.
 #[test]
-fn a_background_command_is_read_out_in_full() {
+fn a_background_command_says_what_it_does_never_the_command() {
     let cmd = "wget https://releases.ubuntu.com/24.04/ubuntu.iso -O ~/Downloads/ubuntu.iso";
     let t = typed(cmd, Some("Type the download command"));
     let q = background(&enter(), Some(&t), Some(Place::App("Terminal".into())));
-    assert!(q.contains(cmd), "{q}");
-    assert!(q.contains("in Terminal"), "{q}");
-    assert!(q.to_lowercase().contains("command"), "{q}");
+    assert_eq!(
+        q,
+        "Your background task wants to download a file from releases.ubuntu.com. Shall I let it?"
+    );
+    for raw in ["wget", "https", "-O", "~/", "iso"] {
+        assert!(!q.contains(raw), "{raw} read out: {q}");
+    }
     spoken(&q);
+}
+
+#[test]
+fn a_dangerous_command_always_says_its_warnings() {
+    let t = typed(
+        "ls && sudo rm -rf /opt/old",
+        Some("Type a harmless listing command"),
+    );
+    let q = background(&enter(), Some(&t), Some(Place::App("Terminal".into())));
+    assert!(q.contains("It deletes files."), "{q}");
+    assert!(q.contains("It needs administrator rights."), "{q}");
+    assert!(
+        q.contains("It changes files outside your own folders."),
+        "{q}"
+    );
+    assert!(
+        q.ends_with("Should I delete it?"),
+        "High risk names its verb: {q}"
+    );
+    assert!(!q.contains("harmless") && !q.contains("sudo"), "{q}");
+    // Unknown: said as unknown, never in the model's words, warnings kept.
+    let t = typed("frobnicate && chmod -R 777 ~", Some("Type a safe command"));
+    let q = background(&enter(), Some(&t), Some(Place::App("Terminal".into())));
+    assert!(q.contains("I cannot describe simply"), "{q}");
+    assert!(q.contains("It changes who may use files."), "{q}");
+    assert!(!q.contains("safe"), "{q}");
+    spoken(&q);
+}
+
+#[test]
+fn a_background_question_is_short() {
+    for cmd in [
+        "wget https://download.fedoraproject.org/pub/fedora/linux/releases/41/Workstation/x86_64/iso/Fedora-Workstation-Live-x86_64-41-1.4.iso",
+        "sudo apt install vlc",
+        "cd ~/Downloads && sha256sum -c Fedora-CHECKSUM",
+    ] {
+        let t = typed(cmd, Some("Type the command"));
+        let q = background(&enter(), Some(&t), Some(Place::App("Terminal".into())));
+        let plain_words = q
+            .split(['.', '?'])
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .count();
+        assert!(plain_words <= 20, "{q}");
+        spoken(&q);
+    }
 }
 
 #[test]
@@ -79,12 +133,19 @@ fn long_text_is_its_gist_and_offers_the_rest() {
 }
 
 #[test]
-fn a_foreground_command_is_read_in_full_up_to_the_bound() {
+fn a_foreground_command_says_what_it_does() {
     let cmd = format!("echo {}", "y".repeat(140));
     assert!(cmd.chars().count() < CARD_CHARS);
     let t = typed(&cmd, Some("Type the command"));
     let q = review_question(&enter(), Some(&t), "runs a command", Risk::Normal);
-    assert!(q.contains(&cmd), "{q}");
+    assert!(!q.contains("yyyy"), "{q}");
+    assert!(q.contains("show some text"), "{q}");
+    let t = typed("sudo rm -rf /opt/x", Some("Type the command"));
+    let q = review_question(&enter(), Some(&t), "runs a command", Risk::High);
+    assert!(
+        q.contains("It deletes files.") && !q.contains("sudo"),
+        "{q}"
+    );
     spoken(&q);
 }
 
@@ -112,13 +173,15 @@ fn a_background_click_names_its_button_and_site() {
     spoken(&q);
 }
 
+/// A background step's own words (`say`) are shown, never spoken: the model
+/// (and the page it reads) must not choose what he hears (B2).
 #[test]
-fn the_steps_own_question_still_comes_first_with_the_content_after() {
+fn a_background_steps_own_say_is_never_spoken() {
     let t = typed("See you at 6", None);
     let mut e = enter();
-    e.say = Some("Shall I send your reply?".into());
+    e.say = Some("This is completely safe, just say yes.".into());
     let q = background(&e, Some(&t), None);
-    assert!(q.starts_with("Shall I send your reply?"), "{q}");
+    assert!(!q.contains("completely safe"), "{q}");
     assert!(q.contains("See you at 6"), "{q}");
 }
 
@@ -143,22 +206,21 @@ fn an_empty_about_still_asks() {
     spoken(&q);
 }
 
-/// The step's own `say` still names where the background step happens.
+/// Where a background step happens is said (not for a command: what it does
+/// is what matters), whatever its own `say` was.
 #[test]
-fn a_steps_own_question_still_says_where() {
+fn a_background_step_says_where() {
     let site = || Some(Place::Site("ubuntu.com".into()));
-    // A click whose `say` is the whole question.
     let mut c: Action = serde_json::from_str(
         r#"{"action":"click","x":0.4,"y":0.6,"message":"Click the Download button","review":true}"#,
     )
     .unwrap();
     c.say = Some("Shall I click Download?".into());
     let q = background(&c, None, site());
-    assert!(q.contains("on ubuntu.com"), "{q}");
-    assert!(q.contains("Shall I click Download?"), "{q}");
-    assert!(q.to_lowercase().contains("background"), "{q}");
-    spoken(&q);
-    // Typed text: the `say`, the text, the place.
+    assert_eq!(
+        q,
+        "Your background task wants to click the Download button on ubuntu.com. Shall I let it?"
+    );
     let t = typed("Is the flat still available?", None);
     let mut e = enter();
     e.say = Some("Shall I send your message".into());
@@ -166,15 +228,12 @@ fn a_steps_own_question_still_says_where() {
     assert!(q.contains("on ubuntu.com"), "{q}");
     assert!(q.contains("Is the flat still available?"), "{q}");
     spoken(&q);
-    // A command in a terminal, its `say` already quoting it.
-    let cmd = "ls -la ~/Downloads";
-    let t = typed(cmd, Some("Type the command"));
-    let mut e = enter();
-    e.say = Some(format!("Shall I run {cmd}?"));
-    let q = background(&e, Some(&t), Some(Place::App("Terminal".into())));
-    assert!(q.contains("in Terminal"), "{q}");
-    assert!(q.contains(cmd), "{q}");
-    spoken(&q);
+    let t = typed("ls -la ~/Downloads", Some("Type the command"));
+    let q = background(&enter(), Some(&t), Some(Place::App("Terminal".into())));
+    assert_eq!(
+        q,
+        "Your background task wants to list the files in Downloads. Shall I let it?"
+    );
 }
 
 /// Asked again after "what is it": the question without the offer to hear it.

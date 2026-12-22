@@ -13,10 +13,17 @@
 //! Bounds: a card shows up to [`CARD_CHARS`] of the content (long text is
 //! shortened in the middle with its length said; multi-line prose is its first
 //! line and its line count; a command is shown in full up to the bound). A
-//! spoken question says the [`About::gist`] (up to [`SPOKEN_CHARS`]; a command
-//! is read in full up to [`CARD_CHARS`], since approving an unseen command is
-//! exactly the risk) and offers "say: what is it" when [`About::has_more`].
+//! spoken question says the [`About::gist`] (up to [`SPOKEN_CHARS`]) and
+//! offers "say: what is it" when [`About::has_more`].
+//!
+//! A command is never read out (B2, the owner on 2026-12-22: the listener does
+//! not know the command line): what it does is said in plain words
+//! ([`crate::action::command::describe`], a fixed table, never the model's
+//! wording), with the warnings its whole command earns ([`About::warnings`]);
+//! the card shows the plain words first and the exact command under them;
+//! only "read the command" reads it ([`About::command`]).
 
+use crate::action::command::{Plain, describe};
 use crate::action::{Action, ActionKind, Button};
 use crate::memory::guard::redact;
 use crate::session::question::{chord_words, is_submit_after_typing};
@@ -102,7 +109,8 @@ pub enum Stake {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct About {
     /// What will happen, in plain words, sentence case, no final full stop:
-    /// "Press Enter to send what was typed", "Press Enter to run this command",
+    /// "Press Enter to send what was typed", "Download a file from
+    /// example.com" (a command in plain words),
     /// "Click the Download button". Never coordinates.
     pub what: String,
     /// The content at stake, if any.
@@ -119,11 +127,12 @@ pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -
             let stake = previous.map(|p| typed_stake(p, terminal));
             let keys = chord_words(action.text.as_deref().unwrap_or("Return"));
             let what = match &stake {
-                Some(Stake::Command(_)) => "run this command",
-                Some(Stake::Password) => "send a password",
-                _ => "send what was typed",
+                // What it does, never the chord or the command.
+                Some(Stake::Command(c)) => upper_first(&describe(c).sentence),
+                Some(Stake::Password) => format!("Press {keys} to send a password"),
+                _ => format!("Press {keys} to send what was typed"),
             };
-            (format!("Press {keys} to {what}"), stake)
+            (what, stake)
         }
         ActionKind::Key => (
             format!(
@@ -167,6 +176,14 @@ pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -
         ),
     };
     About { what, stake, place }
+}
+
+/// "download a file" → "Download a file".
+fn upper_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 /// The step's own message, redacted, without its final full stop.
@@ -213,8 +230,8 @@ fn typed_stake(typed: &Action, terminal: bool) -> Stake {
 }
 
 impl About {
-    /// The card's title: [`what`](Self::what) and the place ("Press Enter to
-    /// run this command in Terminal").
+    /// The card's title: [`what`](Self::what) and the place ("List the files
+    /// here in Terminal").
     pub fn title(&self) -> String {
         match &self.place {
             Some(p) if !self.what.is_empty() => format!("{} {}", self.what, p.words()),
@@ -236,32 +253,59 @@ impl About {
     }
 
     /// The content as a spoken question says it: prose up to [`SPOKEN_CHARS`],
-    /// a command up to [`CARD_CHARS`].
+    /// a command in plain words ([`Plain::sentence`]).
     pub fn gist(&self) -> Option<String> {
         Some(match self.stake.as_ref()? {
             Stake::Text(t) if multi_line(t) => summarise(t, SPOKEN_CHARS),
             Stake::Text(t) => shorten(t.trim(), SPOKEN_CHARS),
-            Stake::Command(c) => shorten(&joined(c, "; "), CARD_CHARS),
+            Stake::Command(c) => describe(c).sentence,
             Stake::Password => A_PASSWORD.into(),
             Stake::Label(l) => l.clone(),
         })
     }
 
     /// The content in full up to [`CARD_CHARS`], for "what is it" (lines
-    /// joined for speech); `None` without content.
+    /// joined for speech; a command's plain [`Plain::detail`], never the
+    /// command); `None` without content.
     pub fn full(&self) -> Option<String> {
         Some(match self.stake.as_ref()? {
             Stake::Text(t) => shorten(&joined(t, " "), CARD_CHARS),
-            Stake::Command(c) => shorten(&joined(c, "; "), CARD_CHARS),
+            Stake::Command(c) => describe(c).detail,
             Stake::Password => A_PASSWORD.into(),
             Stake::Label(l) => l.clone(),
         })
     }
 
     /// Whether [`full`](Self::full) says more than [`gist`](Self::gist): the
-    /// spoken question then offers "say: what is it".
+    /// spoken question then offers "say: what is it". Never for a command:
+    /// its question stays short ("what is it" still answers).
     pub fn has_more(&self) -> bool {
-        self.full() != self.gist()
+        !matches!(self.stake, Some(Stake::Command(_))) && self.full() != self.gist()
+    }
+
+    /// A command in plain words, with its warnings; `None` for other content.
+    pub fn plain(&self) -> Option<Plain> {
+        match self.stake.as_ref()? {
+            Stake::Command(c) => Some(describe(c)),
+            _ => None,
+        }
+    }
+
+    /// The warnings the whole command earns, each a fixed sentence ("It
+    /// deletes files."), always said and shown; none for other content.
+    pub fn warnings(&self) -> Vec<&'static str> {
+        self.plain()
+            .map(|p| p.warnings.iter().map(|w| w.sentence()).collect())
+            .unwrap_or_default()
+    }
+
+    /// The command itself, lines joined, up to [`CARD_CHARS`]: read out only
+    /// when he asks ("read the command"); `None` for other content.
+    pub fn command(&self) -> Option<String> {
+        match self.stake.as_ref()? {
+            Stake::Command(c) => Some(shorten(&joined(c, "; "), CARD_CHARS)),
+            _ => None,
+        }
     }
 
     /// Whether the content is typed text or a command (not a password or a

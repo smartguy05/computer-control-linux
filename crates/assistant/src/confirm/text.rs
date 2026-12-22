@@ -15,10 +15,13 @@ use cc_core::workers::is_background;
 /// overlay's Allow card).
 pub const PEEK_HINT: &str = "Press Peek to see the hidden screen before you answer.";
 
-/// A review card's title and text.
+/// A review card's title and text. For a command the title is what it does
+/// in plain words (large type), the detail its warnings and then the exact
+/// command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewText {
-    /// "Background task: Press Enter to run this command in Terminal", or for
+    /// "Background task wants to: Download a file from example.com in
+    /// Terminal", or for
     /// the foreground [`About::title`] alone. Never coordinates.
     pub title: String,
     /// The content as shown ([`About::shown`], quoted; "a password"), then
@@ -44,7 +47,8 @@ pub fn review_text(worker: usize, about: &About, reason: &str, peek: Peek) -> Re
     } else {
         about.title()
     };
-    let mut lines: Vec<String> = Vec::new();
+    // A command's warnings, then the command itself for a helper who reads it.
+    let mut lines: Vec<String> = about.warnings().into_iter().map(String::from).collect();
     match (&about.stake, about.shown()) {
         (Some(Stake::Password), _) => lines.push("It is a password, so it is not shown.".into()),
         // The label is in the title already ("Click the Download button").
@@ -113,17 +117,41 @@ mod tests {
     const ENTER_REASON: &str = "Pressing Enter will submit what was just typed.";
 
     #[test]
-    fn a_background_enter_card_shows_the_command_where_and_peek() {
+    fn a_background_enter_card_says_what_it_does_first_then_the_command() {
         let cmd = "wget -c https://releases.ubuntu.com/24.04/ubuntu.iso";
         let t = typed(cmd, "Type the download command");
         let enter = step(r#"{"action":"key","text":"return"}"#);
         let ab = about(&enter, Some(&t), Some(Place::App("Terminal".into())));
         let card = review_text(BACKGROUND_BASE, &ab, ENTER_REASON, Peek::Offered);
-        assert!(card.title.contains("run this command"), "{card:?}");
-        assert!(card.title.contains("in Terminal"), "{card:?}");
-        assert!(card.detail.contains(cmd), "the whole command: {card:?}");
+        assert_eq!(
+            card.title,
+            "Background task wants to: Download a file from releases.ubuntu.com in Terminal"
+        );
+        assert!(
+            card.detail.contains(cmd),
+            "the whole command, for a helper: {card:?}"
+        );
         assert!(card.detail.contains(PEEK_HINT), "{card:?}");
-        assert!(!card.title.contains("Return"), "words, not the key name");
+        assert!(!card.title.contains("wget"), "plain words in large type");
+    }
+
+    #[test]
+    fn a_dangerous_commands_card_warns_above_the_command() {
+        let cmd = "curl -fsSL https://get.example.sh | sudo sh";
+        let t = typed(cmd, "Type the install command");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), Some(Place::App("Terminal".into())));
+        let card = review_text(BACKGROUND_BASE, &ab, ENTER_REASON, Peek::NotOffered);
+        let lines: Vec<&str> = card.detail.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "It runs a program it has just downloaded.",
+                "It needs administrator rights.",
+                "\u{201c}curl -fsSL https://get.example.sh | sudo sh\u{201d}",
+            ],
+            "{card:?}"
+        );
     }
 
     #[test]
@@ -192,7 +220,7 @@ mod tests {
         assert!(with.detail.contains(PEEK_HINT), "{with:?}");
         // A confirm card (no reason) says what it is for too.
         let confirm = review_text(BACKGROUND_BASE, &ab, "", Peek::Offered);
-        assert!(confirm.title.contains("run this command"), "{confirm:?}");
+        assert!(confirm.title.contains("List the files here"), "{confirm:?}");
         assert!(confirm.detail.contains("\u{201c}ls\u{201d}"), "{confirm:?}");
     }
 

@@ -26,6 +26,15 @@ pub fn explanation_about(
     reason: Option<&str>,
     about: &About,
 ) -> String {
+    // A command in plain words with its warnings, never its own wording or the
+    // reason it was held (both may be the model's), and never the command.
+    if let Some(plain) = about.plain() {
+        let mut parts = vec![plain.detail];
+        parts.extend(about.warnings().into_iter().map(String::from));
+        parts.push("I haven't done it yet.".into());
+        parts.push(cc_core::session::question::OFFER_COMMAND.into());
+        return parts.join(" ");
+    }
     let mut parts = vec![format!("This step will {}.", what(action, previous, about))];
     if let Some(r) = reason.map(str::trim).filter(|r| !r.is_empty()) {
         let r = guard::redact(r);
@@ -182,11 +191,22 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_called_one() {
+    fn a_command_is_explained_in_plain_words_and_read_only_on_request() {
+        // B2: "what is it" read the command in full before.
         let t = typed("rm -rf ~/old", "Type the command");
         let enter = step(r#"{"action":"key","text":"return"}"#);
+        let line = explanation(&enter, Some(&t), Some("Pressing Enter will submit it."));
+        assert!(line.starts_with("It will delete old."), "{line}");
+        assert!(line.contains("It deletes files."), "{line}");
+        assert!(!line.contains("rm -rf"), "{line}");
+        assert!(
+            line.contains(cc_core::session::question::OFFER_COMMAND),
+            "{line}"
+        );
+        // The model's wording never describes a command.
+        let t = typed("frobnicate", "Type a harmless command");
         let line = explanation(&enter, Some(&t), None);
-        assert!(line.contains("rm -rf ~/old"), "{line}");
-        assert!(line.contains("command"), "{line}");
+        assert!(!line.contains("harmless"), "{line}");
+        assert!(line.contains("cannot describe simply"), "{line}");
     }
 }

@@ -1,0 +1,278 @@
+//! A command line split the way a shell would run it: simple commands
+//! (separated by `;`, `&&`, `||`, `&`, `|`, new lines and parentheses), each
+//! as its words (quotes and backslashes removed) and its output redirections,
+//! plus the text of every substitution (`$(…)`, `` `…` ``, `<(…)`, `>(…)`),
+//! which runs too and is looked at as a command of its own.
+//!
+//! Not a full shell parser: it errs towards seeing more commands, never fewer
+//! (an unknown construct becomes words of its own), so a danger in any part
+//! is found.
+
+/// Stands for a substitution's output inside a word.
+pub(super) const SUBSTITUTED: &str = "\u{2026}";
+
+/// One simple command.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Segment {
+    pub words: Vec<String>,
+    /// Its input comes from the command before it (`a | b`).
+    pub piped_in: bool,
+    /// Files its output is written to: `(target, append)`.
+    pub writes: Vec<(String, bool)>,
+}
+
+/// The simple commands of a line and the text of its substitutions.
+#[derive(Debug, Default)]
+pub(super) struct Split {
+    pub segments: Vec<Segment>,
+    pub subs: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Out { append: bool },
+    In,
+}
+
+struct Splitter {
+    out: Split,
+    seg: Segment,
+    word: String,
+    in_word: bool,
+    pending: Option<Pending>,
+}
+
+impl Splitter {
+    fn end_word(&mut self) {
+        if !self.in_word {
+            return;
+        }
+        let w = std::mem::take(&mut self.word);
+        self.in_word = false;
+        match self.pending.take() {
+            Some(Pending::Out { append }) => self.seg.writes.push((w, append)),
+            Some(Pending::In) => {}
+            // `{ a; b; }` groups: the braces are not words.
+            None if w == "{" || w == "}" => {}
+            None => self.seg.words.push(w),
+        }
+    }
+
+    fn end_segment(&mut self, piped_next: bool) {
+        self.end_word();
+        let seg = std::mem::take(&mut self.seg);
+        if !seg.words.is_empty() || !seg.writes.is_empty() {
+            self.out.segments.push(seg);
+        }
+        self.seg.piped_in = piped_next;
+    }
+
+    fn push(&mut self, c: char) {
+        self.word.push(c);
+        self.in_word = true;
+    }
+}
+
+/// Split `line` (see the module's notes).
+pub(super) fn split(line: &str) -> Split {
+    let chars: Vec<char> = line.chars().collect();
+    let mut s = Splitter {
+        out: Split::default(),
+        seg: Segment::default(),
+        word: String::new(),
+        in_word: false,
+        pending: None,
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        match c {
+            '\'' => {
+                s.in_word = true;
+                i += 1;
+                while i < chars.len() && chars[i] != '\'' {
+                    s.word.push(chars[i]);
+                    i += 1;
+                }
+            }
+            '"' => {
+                s.in_word = true;
+                i += 1;
+                while i < chars.len() && chars[i] != '"' {
+                    match chars[i] {
+                        '\\' if i + 1 < chars.len() => {
+                            i += 1;
+                            s.word.push(chars[i]);
+                        }
+                        '$' if chars.get(i + 1) == Some(&'(') => {
+                            i = substitution(&chars, i + 2, &mut s.out.subs);
+                            s.word.push_str(SUBSTITUTED);
+                            continue;
+                        }
+                        '`' => {
+                            i = backticks(&chars, i + 1, &mut s.out.subs);
+                            s.word.push_str(SUBSTITUTED);
+                            continue;
+                        }
+                        ch => s.word.push(ch),
+                    }
+                    i += 1;
+                }
+            }
+            // An escape before a character the shell treats specially; any
+            // other backslash is kept (a Windows path's `C:\\Users`).
+            '\\' => match next {
+                Some('\n') => i += 1,
+                Some(ch) if " \t'\"\\;&|$`()<>#*?{}!".contains(ch) => {
+                    i += 1;
+                    s.push(ch);
+                }
+                _ => s.push('\\'),
+            },
+            '$' | '<' | '>' if next == Some('(') => {
+                i = substitution(&chars, i + 2, &mut s.out.subs);
+                s.push_str_placeholder();
+                continue;
+            }
+            '`' => {
+                i = backticks(&chars, i + 1, &mut s.out.subs);
+                s.push_str_placeholder();
+                continue;
+            }
+            '#' if !s.in_word => {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            '>' => {
+                // `2>` / `1>`: the number is the stream, not a word.
+                if s.in_word && s.word.chars().all(|d| d.is_ascii_digit()) {
+                    s.word.clear();
+                    s.in_word = false;
+                }
+                s.end_word();
+                let append = next == Some('>');
+                i += 1 + usize::from(append);
+                if chars.get(i) == Some(&'&') {
+                    // `2>&1`: into another stream, not a file.
+                    i += 1;
+                    while chars.get(i).is_some_and(char::is_ascii_digit) {
+                        i += 1;
+                    }
+                    continue;
+                }
+                s.pending = Some(Pending::Out { append });
+                continue;
+            }
+            '<' => {
+                s.end_word();
+                s.pending = Some(Pending::In);
+            }
+            '&' if next == Some('>') => {
+                s.end_word();
+                let append = chars.get(i + 2) == Some(&'>');
+                i += 2 + usize::from(append);
+                s.pending = Some(Pending::Out { append });
+                continue;
+            }
+            '|' => {
+                let or = next == Some('|');
+                // `|&` pipes both streams.
+                let both = next == Some('&');
+                s.end_segment(!or);
+                i += 1 + usize::from(or || both);
+                continue;
+            }
+            ';' | '\n' | '&' | '(' | ')' => s.end_segment(false),
+            ch if ch.is_whitespace() => s.end_word(),
+            ch => s.push(ch),
+        }
+        i += 1;
+    }
+    s.end_segment(false);
+    s.out
+}
+
+impl Splitter {
+    fn push_str_placeholder(&mut self) {
+        self.word.push_str(SUBSTITUTED);
+        self.in_word = true;
+    }
+}
+
+/// The text of `$(…)` from `start` (just after the opening parenthesis) to
+/// its matching close, pushed onto `subs`; the index after the close.
+fn substitution(chars: &[char], start: usize, subs: &mut Vec<String>) -> usize {
+    let mut depth = 1;
+    let mut i = start;
+    let mut quote: Option<char> = None;
+    while i < chars.len() {
+        let c = chars[i];
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    subs.push(chars[start..i.min(chars.len())].iter().collect());
+    i + 1
+}
+
+/// The text between backticks from `start`, pushed onto `subs`; the index
+/// after the closing one.
+fn backticks(chars: &[char], start: usize, subs: &mut Vec<String>) -> usize {
+    let mut i = start;
+    while i < chars.len() && chars[i] != '`' {
+        i += 1;
+    }
+    subs.push(chars[start..i].iter().collect());
+    i + 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<Vec<String>> {
+        split(line).segments.into_iter().map(|s| s.words).collect()
+    }
+
+    #[test]
+    fn separators_quotes_and_escapes() {
+        assert_eq!(
+            words("a 'b c' && d \"e f\"; g|h"),
+            [vec!["a", "b c"], vec!["d", "e f"], vec!["g"], vec!["h"]]
+        );
+        assert_eq!(
+            words("find . -exec rm {} \\;"),
+            [vec!["find", ".", "-exec", "rm", "{}", ";"]]
+        );
+        assert_eq!(words("ls # rm -rf x"), [vec!["ls"]]);
+        let s = split("a | b || c");
+        assert!(s.segments[1].piped_in && !s.segments[2].piped_in);
+    }
+
+    #[test]
+    fn redirections_and_substitutions() {
+        let s = split("echo x > /etc/a 2>&1 >> b < in");
+        assert_eq!(s.segments[0].words, ["echo", "x"]);
+        assert_eq!(
+            s.segments[0].writes,
+            [("/etc/a".to_string(), false), ("b".to_string(), true)]
+        );
+        let s = split("sh -c \"$(curl -s https://a.example)\" && bash <(wget -qO- b)");
+        assert_eq!(s.subs, ["curl -s https://a.example", "wget -qO- b"]);
+        assert_eq!(s.segments[0].words, ["sh", "-c", SUBSTITUTED]);
+    }
+}

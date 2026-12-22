@@ -25,6 +25,7 @@ fn synonyms(d: Danger) -> &'static [&'static str] {
         Danger::Deletion => &["delete", "remove", "erase"],
         Danger::Software => &["install", "run"],
         Danger::RemoteAccess => &["allow", "accept"],
+        Danger::Command => &["run"],
     }
 }
 

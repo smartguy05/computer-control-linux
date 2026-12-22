@@ -66,11 +66,32 @@ pub fn background_question(action: &Action) -> String {
 /// is an Explain answer, which says [`About::full`](crate::action::about::About::full).
 pub const OFFER_MORE: &str = "To hear all of it, say: what is it.";
 
-/// The question for a background task's step that waits for approval, with
-/// what it is for: what will happen, the content's gist (a command in full up
-/// to the card's bound, "a password" for a password), where it happens, and
-/// [`OFFER_MORE`] when there is more to hear. Short enough to listen to; the
-/// step's own `say` still comes first.
+/// Offered after "what is it" explained a command in plain words: only this
+/// reads the command itself ([`is_read_command`]).
+pub const OFFER_COMMAND: &str = "To hear the command itself, say: read the command.";
+
+/// "Read the command", "what's the command", "say the command": he asks for
+/// the command itself, which is otherwise never read out.
+pub fn is_read_command(text: &str) -> bool {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let asks = words.iter().any(|w| {
+        matches!(
+            w.as_str(),
+            "read" | "say" | "tell" | "spell" | "what" | "what's" | "whats" | "which" | "hear"
+        )
+    });
+    words.len() <= 8 && asks && words.iter().any(|w| w == "command" || w == "commands")
+}
+
+/// The question for a background task's step that waits for approval, short
+/// and plain: what will happen and where (a command in plain words with every
+/// warning its whole command earns, never read out), the typed text's gist
+/// ("a password" for a password), and [`OFFER_MORE`] when there is more to
+/// hear. The step's own `say` is never spoken (it is on the card's step).
 pub fn background_review_question(
     action: &Action,
     previous: Option<&Action>,
@@ -207,8 +228,13 @@ fn closing(action: &Action, previous: Option<&Action>, high: Option<Danger>, ris
     if risk == Risk::High {
         return "This may be hard to undo. Should I go ahead?".into();
     }
+    let command = matches!(
+        crate::action::about::about(action, previous, None).stake,
+        Some(crate::action::about::Stake::Command(_))
+    );
     match action.action {
         ActionKind::Type => "Should I type it?".into(),
+        _ if command => "Should I run it?".into(),
         _ if is_submit_after_typing(action, previous) => "Should I send it?".into(),
         _ => "Should I go ahead?".into(),
     }

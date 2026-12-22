@@ -5,6 +5,7 @@
 //! never needs to know about monitors or scaling. See `docs/ACTIONS.md`.
 
 pub mod about;
+pub mod command;
 pub mod keys;
 mod kind;
 mod pace;

@@ -39,6 +39,10 @@ pub enum Danger {
     Software,
     /// Letting someone else control the computer.
     RemoteAccess,
+    /// A typed command that changes the computer beyond his own files:
+    /// administrator rights, files outside his folders, who may use files, a
+    /// restart, closing programs ([`crate::action::command::Warning::danger`]).
+    Command,
 }
 
 impl Danger {
@@ -51,6 +55,7 @@ impl Danger {
             Self::Deletion => "delete",
             Self::Software => "install",
             Self::RemoteAccess => "allow",
+            Self::Command => "run",
         }
     }
 
@@ -61,6 +66,7 @@ impl Danger {
             Self::Deletion => "This can't be undone.",
             Self::Software => "This installs or runs a program.",
             Self::RemoteAccess => "This lets someone else use the computer.",
+            Self::Command => "This command changes the computer.",
         }
     }
 }
@@ -137,8 +143,19 @@ fn danger_in_words(w: &str) -> Option<Danger> {
 }
 
 /// What a typed command does when Enter runs it. Ordinary typed prose ("how do
-/// I install Python") is not a command and stays Normal.
+/// I install Python") is not a command and stays Normal. After every other
+/// check, [`crate::action::command::danger_of`] adds the whole command's
+/// warnings, so no wording lowers it.
 fn danger_in_command(typed: &str) -> Option<Danger> {
+    let listed = listed_command_danger(typed);
+    // A deletion the whole command shows (`dd` onto a disk) is said as one.
+    match crate::action::command::danger_of(typed) {
+        Some(Danger::Deletion) if listed.is_some() => Some(Danger::Deletion),
+        _ => listed,
+    }
+}
+
+fn listed_command_danger(typed: &str) -> Option<Danger> {
     let t = typed.to_lowercase();
     if any(&t, words::REMOTE) {
         return Some(Danger::RemoteAccess);
@@ -211,7 +228,11 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     if typed.is_some_and(|t| commit::sends_amount(t, &typing_wording, &w, enter)) {
         return Some(Danger::Money);
     }
-    danger_in_words(&w)
+    danger_in_words(&w).or_else(|| {
+        typed
+            .filter(|_| enter)
+            .and_then(crate::action::command::danger_of)
+    })
 }
 
 /// How risky `action` is. `previous` is the step before it (Enter after typing a

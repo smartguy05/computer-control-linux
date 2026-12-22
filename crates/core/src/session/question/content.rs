@@ -2,33 +2,38 @@
 //! in full up to the card's bound, "a password" for a password, and
 //! [`super::OFFER_MORE`] when there is more to hear.
 
-use super::{OFFER_MORE, background_question, closing, end_sentence};
+use super::{OFFER_MORE, closing};
 use crate::action::Action;
 use crate::action::about::{About, Stake};
 use crate::action::risk::{Risk, danger, risk_level};
 use crate::memory::guard;
 
-/// The typed content as read back before a submit: "I've typed: “…”.",
-/// "I've typed the command: “…”.", "I've typed a password."; `None` for
-/// anything else.
+/// The typed content as read back before a submit: "I've typed: “…”.", "I've
+/// typed a command. It will list the files here." with its warnings, "I've
+/// typed a password."; `None` for anything else.
 pub(super) fn typed_line(about: &About) -> Option<String> {
     let gist = about.gist()?;
     Some(match about.stake.as_ref()? {
         Stake::Text(_) => format!("I've typed: {}", quoted(&gist)),
-        Stake::Command(_) => format!("I've typed the command: {}", quoted(&gist)),
+        Stake::Command(_) => {
+            let mut line = format!("I've typed a command. It will {gist}.");
+            for w in about.warnings() {
+                line.push(' ');
+                line.push_str(w);
+            }
+            line
+        }
         Stake::Password => "I've typed a password.".into(),
         Stake::Label(_) => return None,
     })
 }
 
-/// A `type` step's text as said after "Next I'll …": "type “…”", "type the
-/// command “…”", "type a password".
+/// A `type` step's text as said after "Next I'll …": "type “…”", "type a
+/// command that will …", "type a password".
 pub(super) fn typing_words(about: &About) -> String {
     match (about.stake.as_ref(), about.gist()) {
         (Some(Stake::Password), _) => "type a password".into(),
-        (Some(Stake::Command(_)), Some(g)) => {
-            format!("type the command \u{201c}{}\u{201d}", trim_stop(&g))
-        }
+        (Some(Stake::Command(_)), Some(g)) => format!("type a command that will {g}"),
         (_, Some(g)) => format!("type \u{201c}{}\u{201d}", trim_stop(&g)),
         _ => "type some text".into(),
     }
@@ -39,8 +44,17 @@ pub(super) fn offer(about: &About) -> Option<String> {
     about.has_more().then(|| OFFER_MORE.to_string())
 }
 
+/// How a background question ends at normal risk.
+const LET_IT: &str = "Shall I let it?";
+
 /// See [`super::background_review_question`]; `offer`: [`OFFER_MORE`] when
 /// there is more to hear (not after "what is it" said it all).
+///
+/// Short and plain (B2): what the step does ([`About::title`] with its
+/// place; for a command its plain words and every warning its whole command
+/// earns), the typed text's gist, and the question. The step's own `say` is
+/// never spoken: the model, and the page it reads, must not choose the words
+/// he hears before he approves.
 pub(super) fn background(
     action: &Action,
     previous: Option<&Action>,
@@ -51,57 +65,34 @@ pub(super) fn background(
     let high = (risk == Risk::High)
         .then(|| danger(action, previous))
         .flatten();
-    let close = if risk == Risk::High {
-        closing(action, previous, high, risk)
-    } else if matches!(about.stake, Some(Stake::Command(_))) {
-        "Should I run it?".into()
-    } else {
-        "Should I go ahead?".into()
-    };
-    let content = about
-        .gist()
-        .filter(|_| about.is_typed())
-        .map(|g| quoted(&g));
     let mut parts: Vec<String> = Vec::new();
-    // The step's own `say` rarely says where: "From your background task on
-    // ubuntu.com:" before it.
-    let lead = about
-        .place
-        .as_ref()
-        .map(|p| format!("From your background task {}:", p.words()));
-    if let Some(say) = action
-        .say
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let say = guard::redact(say);
-        let said_already = about
-            .gist()
-            .filter(|_| content.is_some())
-            .is_none_or(|g| say.contains(trim_stop(&g)));
-        parts.extend(lead);
-        if said_already && say.ends_with('?') {
-            parts.push(say);
-            return parts.join(" ");
-        }
-        parts.push(end_sentence(&say));
-        if let Some(c) = content.filter(|_| !said_already) {
-            parts.push(format!("It says: {c}"));
-        }
+    if let Some(plain) = about.plain() {
+        parts.push(format!("Your background task wants to {}.", plain.sentence));
+        parts.extend(about.warnings().into_iter().map(String::from));
     } else if about.what.trim().is_empty() {
-        return background_question(action);
+        parts.push("Your background task needs your OK for its next step.".into());
     } else {
         let what = lower_first(&about.title());
+        let content = about
+            .gist()
+            .filter(|_| about.is_typed())
+            .map(|g| quoted(&guard::redact(&g)));
         parts.push(match content {
             Some(c) => format!("Your background task wants to {what}: {c}"),
             None => format!("Your background task wants to {what}."),
         });
+        if let Some(d) = high {
+            parts.push(d.warning().to_string());
+        }
+        if offer_more {
+            parts.extend(offer(about));
+        }
     }
-    if offer_more {
-        parts.extend(offer(about));
-    }
-    parts.push(close);
+    parts.push(if risk == Risk::High {
+        closing(action, previous, high, risk)
+    } else {
+        LET_IT.into()
+    });
     parts.join(" ")
 }
 
