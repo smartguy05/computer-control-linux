@@ -9,6 +9,7 @@ mod hub;
 mod playback;
 pub mod resample;
 mod source;
+pub mod sounding;
 pub mod start;
 mod wasapi;
 

@@ -1,6 +1,8 @@
 //! Speaker output on a dedicated thread with a shared queue, so speech can be
 //! interrupted (barge-in) by clearing the queue. How long an idle speaker takes
 //! to start a line is logged (`voice timing: speaker start N ms`, [`StartClock`]).
+//! When its last sound really leaves the device is kept too ([`Speaker::sounding`],
+//! `sounding.rs`): a listener must not take the end of a line for the user.
 
 use super::resample::{i16_to_f32, resample};
 use super::start::StartClock;
@@ -21,6 +23,8 @@ struct Queue {
     /// A start measured by the device callback, logged by the next caller (never
     /// from the callback itself).
     started: Option<Duration>,
+    /// When the last real sample handed to the device leaves the speaker.
+    sounding_until: Option<Instant>,
 }
 
 type Shared = Arc<Mutex<Queue>>;
@@ -89,15 +93,32 @@ impl Speaker {
         q.start.cleared();
     }
 
+    /// Samples are still queued (the device has not taken them all yet).
     pub fn is_playing(&self) -> bool {
         let mut q = self.queue.lock().unwrap();
         log_start(&mut q);
         !q.samples.is_empty()
     }
 
-    /// Wait until the queue drains (or `interrupt` is called).
+    /// Sound is still coming out: samples are queued, or the device still
+    /// plays the ones it took (its latency, `sounding.rs`). Stays true for
+    /// that moment after [`interrupt`](Self::interrupt) too.
+    pub fn sounding(&self) -> bool {
+        let mut q = self.queue.lock().unwrap();
+        log_start(&mut q);
+        !q.samples.is_empty() || super::sounding::still(q.sounding_until, Instant::now())
+    }
+
+    /// When the last sound handed to the device leaves the speaker (`None`
+    /// before anything played).
+    pub fn sounding_until(&self) -> Option<Instant> {
+        self.queue.lock().unwrap().sounding_until
+    }
+
+    /// Wait until the queue drains (or `interrupt` is called) and the last
+    /// sound has left the speaker.
     pub async fn wait(&self) {
-        while self.is_playing() {
+        while self.sounding() {
             tokio::time::sleep(std::time::Duration::from_millis(40)).await;
         }
     }
@@ -124,10 +145,10 @@ fn open(wanted: &str, queue: Shared) -> Result<(cpal::Stream, u32)> {
     let format = config.sample_format();
     let sc: cpal::StreamConfig = config.into();
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, sc, channels, queue),
-        SampleFormat::I16 => build::<i16>(&device, sc, channels, queue),
-        SampleFormat::I32 => build::<i32>(&device, sc, channels, queue),
-        SampleFormat::U16 => build::<u16>(&device, sc, channels, queue),
+        SampleFormat::F32 => build::<f32>(&device, sc, channels, rate, queue),
+        SampleFormat::I16 => build::<i16>(&device, sc, channels, rate, queue),
+        SampleFormat::I32 => build::<i32>(&device, sc, channels, rate, queue),
+        SampleFormat::U16 => build::<u16>(&device, sc, channels, rate, queue),
         other => Err(CoreError::Audio(format!(
             "unsupported speaker format {other:?}"
         ))),
@@ -140,6 +161,7 @@ fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     channels: usize,
+    rate: u32,
     queue: Shared,
 ) -> Result<cpal::Stream>
 where
@@ -148,18 +170,31 @@ where
     device
         .build_output_stream::<T, _, _>(
             config,
-            move |out: &mut [T], _| {
+            move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
+                let now = Instant::now();
                 let mut q = queue.lock().unwrap();
                 if !q.samples.is_empty()
-                    && let Some(took) = q.start.played(Instant::now())
+                    && let Some(took) = q.start.played(now)
                 {
                     q.started = Some(took);
                 }
+                let mut real = 0;
                 for frame in out.chunks_mut(channels) {
-                    let v = q.samples.pop_front().unwrap_or(0.0);
+                    let v = match q.samples.pop_front() {
+                        Some(v) => {
+                            real += 1;
+                            v
+                        }
+                        None => 0.0,
+                    };
                     for s in frame {
                         *s = T::from_sample(v);
                     }
+                }
+                if real > 0 {
+                    let stamp = info.timestamp();
+                    let latency = stamp.playback.duration_since(stamp.callback);
+                    q.sounding_until = Some(super::sounding::ends(now, latency, real, rate));
                 }
             },
             |e| tracing::warn!("speaker: {e}"),
