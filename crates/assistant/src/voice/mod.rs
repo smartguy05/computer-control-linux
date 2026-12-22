@@ -248,6 +248,12 @@ impl Voice {
         self.floor.clone()
     }
 
+    /// The turn clock this voice stamps (wake word, listening, end of speech,
+    /// transcript, first audio); the session reads it at each turn's end.
+    pub fn clock(&self) -> &crate::timing::TurnClock {
+        todo!("Voice::clock")
+    }
+
     /// The enrolled wake phrase, when hands-free is on (removed from answers).
     pub fn wake_phrase(&self) -> Option<&str> {
         self.wake_phrase.as_deref()
@@ -256,6 +262,14 @@ impl Voice {
     /// Run `f` on everything the user says in a live session.
     pub fn on_live_speech(&self, f: Arc<dyn Fn(String) + Send + Sync>) {
         let _ = self.on_live_speech.set(f);
+    }
+
+    /// Run `f` when the user starts talking to the assistant (the wake word, the
+    /// Talk key), to open connections while he speaks: the session warms the
+    /// model's and speech to text's (nothing of his is sent).
+    pub fn on_warm(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        let _ = f;
+        todo!("Voice::on_warm")
     }
 
     /// Run `f` each time speech was not understood (problem reports count them).

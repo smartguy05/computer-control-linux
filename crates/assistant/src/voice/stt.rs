@@ -29,6 +29,13 @@ pub enum Ear {
     Whisper,
 }
 
+impl Ear {
+    /// The engine's name in timing lines and probes: `"openai"`, `"whisper"`.
+    pub fn label(self) -> &'static str {
+        todo!("Ear::label")
+    }
+}
+
 /// The engines for `cfg`, in the order they are tried.
 pub fn plan(cfg: &Config, has_openai_key: bool) -> Vec<Ear> {
     let mut plan = Vec::with_capacity(2);
@@ -146,6 +153,13 @@ impl SpeechToText for Fallback {
         Err(first
             .map(|(_, e)| e)
             .unwrap_or_else(|| CoreError::Audio("no speech-to-text engine".into())))
+    }
+
+    /// The text and [`Ear::label`] of the engine that heard it. Logs each
+    /// engine's time (`voice timing: speech to text openai 620 ms (clip 2.4 s)`).
+    async fn transcribe_by(&self, clip: &AudioClip) -> cc_core::Result<(String, &'static str)> {
+        let _ = clip;
+        todo!("Fallback::transcribe_by")
     }
 }
 

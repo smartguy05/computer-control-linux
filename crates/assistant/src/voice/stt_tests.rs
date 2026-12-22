@@ -276,3 +276,42 @@ fn doctor_meanings() {
     assert_eq!(health(OpenAi, true, false), Warn, "no key: whisper instead");
     assert_eq!(health(OpenAi, false, false), Fail, "neither is usable");
 }
+
+#[test]
+fn each_engine_has_a_fixed_label() {
+    assert_eq!(Ear::OpenAi.label(), "openai");
+    assert_eq!(Ear::Whisper.label(), "whisper");
+}
+
+#[tokio::test]
+async fn the_chain_says_which_engine_heard_it() {
+    let (cloud, _) = fixed(Ear::OpenAi, Ok("open my email"));
+    let (local, _) = fixed(Ear::Whisper, Ok("local"));
+    let chain = Fallback::new(vec![cloud, local]);
+    assert_eq!(
+        chain.transcribe_by(&speech()).await.unwrap(),
+        ("open my email".to_string(), "openai")
+    );
+}
+
+#[tokio::test]
+async fn a_failed_cloud_is_heard_by_whisper_and_says_so() {
+    let (cloud, _) = fixed(Ear::OpenAi, Err("offline"));
+    let (local, _) = fixed(Ear::Whisper, Ok("open my email"));
+    let chain = Fallback::new(vec![cloud, local]);
+    assert_eq!(
+        chain.transcribe_by(&speech()).await.unwrap(),
+        ("open my email".to_string(), "whisper")
+    );
+    // Plain transcription gives the same text.
+    assert_eq!(chain.transcribe(&speech()).await.unwrap(), "open my email");
+}
+
+#[tokio::test]
+async fn when_every_engine_fails_the_first_error_is_kept() {
+    let (cloud, _) = fixed(Ear::OpenAi, Err("could not reach OpenAI"));
+    let (local, _) = fixed(Ear::Whisper, Err("whisper model not found"));
+    let chain = Fallback::new(vec![cloud, local]);
+    let e = chain.transcribe_by(&speech()).await.unwrap_err();
+    assert!(e.to_string().contains("could not reach OpenAI"), "{e}");
+}

@@ -14,6 +14,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+/// Longest a command waits, from the detection, for the wake word double
+/// check's verdict before it is submitted anyway (fails open, as a failed check
+/// does).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) const WAKE_CHECK_TIMEOUT: Duration = Duration::from_millis(2500);
+
 impl Voice {
     pub(super) fn vad_config(&self) -> VadConfig {
         VadConfig {
@@ -150,6 +156,26 @@ impl Voice {
         }
     }
 
+    /// After a wake word detection scoring `score`: start listening at once
+    /// (warming the connections), record and transcribe the command while the
+    /// double check (`wake_confirmed`) runs beside it, and submit it unless the
+    /// check rejected it first; a check still running waits at most until
+    /// [`WAKE_CHECK_TIMEOUT`] after the detection. A rejected command is
+    /// dropped silently. Returns whether a command was submitted.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) async fn wake_command(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        heard: AudioClip,
+        phrase: &str,
+        score: f32,
+        coordinator: &Coordinator,
+    ) -> bool {
+        let _ = (rx, prefix, heard, phrase, score, coordinator);
+        todo!("Voice::wake_command")
+    }
+
     /// Start listening for the wake word, if it is turned on and set up. `model`
     /// judges whether speech in the follow-up window was meant for the assistant.
     pub fn start_hands_free(
@@ -266,3 +292,7 @@ impl Voice {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "wake_tests.rs"]
+mod wake_tests;

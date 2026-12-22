@@ -239,6 +239,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_clock_hears_the_first_round_apart_from_the_listening_after_it() {
+        let mut v = voice(|c| c.voice.thinking_pause_ms = 1000);
+        let me = Arc::get_mut(&mut v).unwrap();
+        me.stt = Arc::new(Counting(Default::default()));
+        me.judge = Some(Arc::new(turn::tests::Fixed(Some(Some(0.1)))));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            for _ in 0..50 {
+                let _ = tx.send(loud());
+            }
+            for chunk in vec![vec![0; 320]; 100] {
+                let _ = tx.send(chunk);
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let first = AudioClip {
+            samples: loud().repeat(50),
+            sample_rate: 16_000,
+        };
+        let clock = v.clock().clone();
+        let t0 = Instant::now();
+        clock.speech_ended(t0);
+        let text = v.hear(&mut rx, first).await.unwrap();
+        assert!(text.starts_with("pass 2"), "{text}");
+        clock.submitted(Instant::now());
+        clock.started(Instant::now());
+        let t = clock.finished(Instant::now()).unwrap();
+        // The fake engine names none; the chain would say "openai" or "whisper".
+        let (engine, first_round) = t.stt.expect("the first round is timed");
+        assert_eq!(engine, "stt");
+        assert!(first_round < Duration::from_millis(200), "{first_round:?}");
+        assert!(t.turn_check.is_some(), "{t:?}");
+        // The rest came 300 ms after the pause.
+        assert!(
+            t.more_listening.unwrap() >= Duration::from_millis(250),
+            "{t:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_thinking_pause_still_ends() {
         // Nothing more within `thinking_pause_ms` (1 s): what was said is taken.
         let text = after_a_pause(Some(Some(0.1)), 3000).await;
