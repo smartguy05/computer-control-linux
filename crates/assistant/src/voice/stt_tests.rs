@@ -8,6 +8,7 @@ use cc_core::CoreError;
 use cc_core::config::{ProviderKind, SttEngine};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// A key for OpenAI only (made up; never used on the wire here).
 struct OpenAiKey;
@@ -128,10 +129,88 @@ async fn a_cloud_failure_falls_back_to_whisper_for_that_clip() {
     let (b, b_calls) = fixed(Ear::Whisper, Ok("open my email"));
     let chain = Fallback::new(vec![a, b]);
     assert_eq!(chain.transcribe(&speech()).await.unwrap(), "open my email");
-    // The next clip tries the cloud again: one failure is not a switch.
+    assert_eq!(a_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(b_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn after_a_cloud_failure_whisper_answers_at_once_for_a_while() {
+    // A network that drops packets silently costs the timeout once, not on
+    // every clip and every round of one request.
+    let (a, a_calls) = fixed(Ear::OpenAi, Err("could not reach OpenAI: timed out"));
+    let (b, b_calls) = fixed(Ear::Whisper, Ok("open my email"));
+    let chain = Fallback::new(vec![a, b]);
+    for _ in 0..3 {
+        assert_eq!(chain.transcribe(&speech()).await.unwrap(), "open my email");
+    }
+    assert_eq!(a_calls.load(Ordering::SeqCst), 1, "the cloud rests");
+    assert_eq!(b_calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn after_the_rest_the_cloud_is_tried_again() {
+    let (a, a_calls) = fixed(Ear::OpenAi, Err("could not reach OpenAI: timed out"));
+    let (b, b_calls) = fixed(Ear::Whisper, Ok("open my email"));
+    let chain = Fallback::new(vec![a, b]).with_rest(Duration::ZERO);
     assert_eq!(chain.transcribe(&speech()).await.unwrap(), "open my email");
-    assert_eq!(a_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(chain.transcribe(&speech()).await.unwrap(), "open my email");
+    assert_eq!(
+        a_calls.load(Ordering::SeqCst),
+        2,
+        "one failure is not a switch"
+    );
     assert_eq!(b_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_resting_cloud_is_still_tried_when_whisper_cannot_hear() {
+    // No whisper installed: resting the cloud would leave nothing at all.
+    let (a, a_calls) = fixed(Ear::OpenAi, Err("could not reach OpenAI: offline"));
+    let (b, b_calls) = fixed(Ear::Whisper, Err("whisper model not found at /x"));
+    let chain = Fallback::new(vec![a, b]);
+    for _ in 0..2 {
+        let err = chain.transcribe(&speech()).await.unwrap_err().to_string();
+        assert!(err.contains("could not reach OpenAI"), "{err}");
+    }
+    assert_eq!(a_calls.load(Ordering::SeqCst), 2, "tried last, not dropped");
+    assert_eq!(b_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_resting_cloud_that_answers_is_used() {
+    // Both failed once, so both rest: the chain's own order holds among them.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let flaky = Flaky {
+        calls: calls.clone(),
+    };
+    let (b, b_calls) = fixed(Ear::Whisper, Err("whisper failed"));
+    let chain = Fallback::new(vec![(Ear::OpenAi, Box::new(flaky)), b]);
+    assert!(
+        chain.transcribe(&speech()).await.is_err(),
+        "first try fails"
+    );
+    assert_eq!(chain.transcribe(&speech()).await.unwrap(), "back");
+    assert_eq!(chain.transcribe(&speech()).await.unwrap(), "back");
+    assert_eq!(
+        b_calls.load(Ordering::SeqCst),
+        1,
+        "the cloud is first again"
+    );
+}
+
+/// Fails its first call, then hears "back".
+struct Flaky {
+    calls: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl SpeechToText for Flaky {
+    async fn transcribe(&self, _clip: &AudioClip) -> cc_core::Result<String> {
+        match self.calls.fetch_add(1, Ordering::SeqCst) {
+            0 => Err(CoreError::Audio("could not reach OpenAI: offline".into())),
+            _ => Ok("back".into()),
+        }
+    }
 }
 
 #[tokio::test]

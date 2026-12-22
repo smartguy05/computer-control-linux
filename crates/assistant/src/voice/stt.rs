@@ -17,6 +17,8 @@ use cc_core::CoreError;
 use cc_core::config::{Config, ProviderKind, SttEngine, expand_home};
 use cc_core::traits::{AudioClip, SpeechToText};
 use cc_providers::openai::Transcriptions;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// One speech-to-text engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,31 +62,73 @@ pub fn health(stt: SttEngine, whisper_ready: bool, has_openai_key: bool) -> Heal
     }
 }
 
+/// How long an engine that failed is tried last instead of first: a network
+/// that drops packets silently costs its timeout once, not on every clip and
+/// every round of one request, and the cloud is probed again after it.
+pub const REST: Duration = Duration::from_secs(45);
+
 /// Try engines in order until one hears the clip. A failure falls through to
-/// the next engine silently (logged, never said to the user). When every one
-/// fails, the error is the first one's: the engine the user chose, whose
-/// reason is the honest one ("could not reach OpenAI", not "whisper model not
-/// found" on a PC set up for the cloud).
-pub struct Fallback(Vec<(Ear, Box<dyn SpeechToText>)>);
+/// the next engine silently (logged, never said to the user), and the engine
+/// that failed rests for [`REST`]: tried after the others, never dropped (with
+/// no whisper installed the cloud is still the one chance). An answer ends its
+/// rest. When every one fails, the error is the first one's in the chain's
+/// order: the engine the user chose, whose reason is the honest one ("could
+/// not reach OpenAI", not "whisper model not found" on a PC set up for the
+/// cloud).
+pub struct Fallback {
+    engines: Vec<(Ear, Box<dyn SpeechToText>)>,
+    rest: Duration,
+    /// Per engine: resting until then.
+    resting: Mutex<Vec<Option<Instant>>>,
+}
 
 impl Fallback {
     pub fn new(engines: Vec<(Ear, Box<dyn SpeechToText>)>) -> Self {
-        Self(engines)
+        let resting = Mutex::new(vec![None; engines.len()]);
+        Self {
+            engines,
+            rest: REST,
+            resting,
+        }
+    }
+
+    /// Replace [`REST`] (tests).
+    pub fn with_rest(mut self, rest: Duration) -> Self {
+        self.rest = rest;
+        self
     }
 
     /// The engines, in order.
     pub fn ears(&self) -> Vec<Ear> {
-        self.0.iter().map(|(ear, _)| *ear).collect()
+        self.engines.iter().map(|(ear, _)| *ear).collect()
+    }
+
+    /// The engines' indices for this clip: those not resting, then those resting.
+    fn order(&self) -> Vec<usize> {
+        let now = Instant::now();
+        let resting = self.resting.lock().unwrap_or_else(|e| e.into_inner());
+        let rests = |i: &usize| resting[*i].is_some_and(|until| until > now);
+        let (mut order, behind): (Vec<usize>, Vec<usize>) =
+            (0..self.engines.len()).partition(|i| !rests(i));
+        order.extend(behind);
+        order
+    }
+
+    fn note(&self, index: usize, failed: bool) {
+        let until = failed.then(|| Instant::now() + self.rest);
+        self.resting.lock().unwrap_or_else(|e| e.into_inner())[index] = until;
     }
 }
 
 #[async_trait]
 impl SpeechToText for Fallback {
     async fn transcribe(&self, clip: &AudioClip) -> cc_core::Result<String> {
-        let mut first: Option<CoreError> = None;
-        for (ear, engine) in &self.0 {
+        let mut first: Option<(usize, CoreError)> = None;
+        for index in self.order() {
+            let (ear, engine) = &self.engines[index];
             match engine.transcribe(clip).await {
                 Ok(text) => {
+                    self.note(index, false);
                     if first.is_some() {
                         tracing::info!("speech to text: {ear:?} heard it instead");
                     }
@@ -92,11 +136,16 @@ impl SpeechToText for Fallback {
                 }
                 Err(e) => {
                     tracing::warn!("speech to text: {ear:?} failed ({e})");
-                    first.get_or_insert(e);
+                    self.note(index, true);
+                    if first.as_ref().is_none_or(|(i, _)| index < *i) {
+                        first = Some((index, e));
+                    }
                 }
             }
         }
-        Err(first.unwrap_or_else(|| CoreError::Audio("no speech-to-text engine".into())))
+        Err(first
+            .map(|(_, e)| e)
+            .unwrap_or_else(|| CoreError::Audio("no speech-to-text engine".into())))
     }
 }
 
