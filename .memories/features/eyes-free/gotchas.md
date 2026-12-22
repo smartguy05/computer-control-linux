@@ -27,8 +27,12 @@
 - Principle: an install WITHOUT `profile` must make the same sounds and spoken lines as before the
   phase. Anything new that is heard goes behind a key the profile sets (`voice.state_cues`), never
   on by default; `session_default_sounds.rs` fails when a new default sound sneaks in.
-- Spoken adjustments ("talk slower", "say that again") are still intercepted with or without the
-  profile (they answer only those whole utterances; documented in EYES_FREE.md). Raised with the plan
-  owner as an open question: gate them behind the profile if a default install must not change at all.
+- Spoken adjustments ("talk slower", "say that again", the retry offer's `Taken::Again`) are behind
+  `voice.spoken_adjustments` (off by default, on in the profile) and taken only where replies are
+  spoken (`Voice::takes_adjustments`): with voice off a typed "louder" once vanished with no answer.
+  `session_adjust_opt_in.rs` checks they reach the model otherwise.
+- The example config comments out every key the profile supplies (a set key overrides the profile);
+  `config_profile_place.rs` parses it with `profile` uncommented. A file without `profile` parses with
+  `toml::from_str` so type errors keep their line; only the profile path merges `toml::Table`s.
 - Never `deny_unknown_fields` on the config: old files with stray keys must keep parsing. Warn instead
   (`Config::warnings`).

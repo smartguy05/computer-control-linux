@@ -61,8 +61,9 @@ impl Offer {
 
     /// Answer the open offer with `text`. `None` when no offer is open or `text`
     /// is not a yes or no; either way the offer is gone afterwards, except
-    /// after [`Taken::Again`].
-    pub fn take(&self, text: &str) -> Option<Taken> {
+    /// after [`Taken::Again`], which only `again` allows (the spoken
+    /// adjustments are on: `voice.spoken_adjustments`).
+    pub fn take(&self, text: &str, again: bool) -> Option<Taken> {
         let mut slot = self.pending.lock().unwrap();
         let pending = slot.take()?;
         if Instant::now() >= pending.until {
@@ -79,7 +80,7 @@ impl Offer {
                 pending.request, pending.why
             ))),
             Answer::Skip | Answer::Stop => Some(Taken::Declined),
-            Answer::Repeat => {
+            Answer::Repeat if again => {
                 *slot = Some(pending);
                 Some(Taken::Again)
             }
@@ -132,13 +133,16 @@ mod tests {
     fn yes_retries_with_what_went_wrong() {
         let o = Offer::default();
         assert!(o.make("find rover.au", "it used all 20 steps", OPEN));
-        let Some(Taken::Retry(request)) = o.take("yes") else {
+        let Some(Taken::Retry(request)) = o.take("yes", true) else {
             panic!("a yes retries");
         };
         o.make("find rover.au", "why", OPEN);
-        assert!(matches!(o.take("Yes, try again."), Some(Taken::Retry(_))));
+        assert!(matches!(
+            o.take("Yes, try again.", true),
+            Some(Taken::Retry(_))
+        ));
         o.make("find rover.au", "why", OPEN);
-        assert_eq!(o.take("try again in Firefox"), None);
+        assert_eq!(o.take("try again in Firefox", true), None);
         assert!(request.starts_with("find rover.au"));
         assert!(request.contains("it used all 20 steps"));
         assert!(!o.is_open(), "answered once");
@@ -148,10 +152,14 @@ mod tests {
     fn no_declines_and_anything_else_drops_the_offer() {
         let o = Offer::default();
         o.make("find rover.au", "why", OPEN);
-        assert_eq!(o.take("no thanks"), Some(Taken::Declined));
+        assert_eq!(o.take("no thanks", true), Some(Taken::Declined));
         o.make("find rover.au", "why", OPEN);
-        assert_eq!(o.take("open my email"), None);
-        assert_eq!(o.take("yes"), None, "the offer went with the other request");
+        assert_eq!(o.take("open my email", true), None);
+        assert_eq!(
+            o.take("yes", true),
+            None,
+            "the offer went with the other request"
+        );
     }
 
     #[test]
@@ -164,12 +172,22 @@ mod tests {
         ] {
             let o = Offer::default();
             o.make("find rover.au", "why", OPEN);
-            assert_eq!(o.take(again), Some(Taken::Again), "{again:?}");
+            assert_eq!(o.take(again, true), Some(Taken::Again), "{again:?}");
             assert!(o.is_open(), "{again:?} keeps the offer");
             assert!(
-                matches!(o.take("yes"), Some(Taken::Retry(_))),
+                matches!(o.take("yes", true), Some(Taken::Retry(_))),
                 "the yes after {again:?} retries"
             );
+        }
+    }
+
+    #[test]
+    fn without_spoken_adjustments_say_that_again_drops_the_offer_as_before() {
+        for again in ["say that again", "pardon?"] {
+            let o = Offer::default();
+            o.make("find rover.au", "why", OPEN);
+            assert_eq!(o.take(again, false), None, "{again:?} is a request");
+            assert!(!o.is_open(), "{again:?} drops the offer");
         }
     }
 
@@ -177,7 +195,7 @@ mod tests {
     fn a_retry_that_fails_is_not_offered_again() {
         let o = Offer::default();
         o.make("find rover.au", "why", OPEN);
-        let Some(Taken::Retry(request)) = o.take("yes") else {
+        let Some(Taken::Retry(request)) = o.take("yes", true) else {
             panic!()
         };
         assert!(!o.make(&request, "again", OPEN));
@@ -188,6 +206,6 @@ mod tests {
     fn an_old_offer_is_not_answered() {
         let o = Offer::default();
         o.make("find rover.au", "why", Duration::ZERO);
-        assert_eq!(o.take("yes"), None);
+        assert_eq!(o.take("yes", true), None);
     }
 }

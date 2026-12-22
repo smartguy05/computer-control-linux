@@ -81,6 +81,7 @@ speech_rate = 0.9
 narrate = true
 narrate_steps = true
 describe_for_listening = true
+spoken_adjustments = true
 
 [control]
 screen_context = true

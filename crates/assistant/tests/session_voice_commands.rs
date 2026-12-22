@@ -1,4 +1,5 @@
-//! Spoken adjustments in the running session (SPEC §5.1): "talk slower",
+//! Spoken adjustments in the running session (SPEC §5.1), with
+//! `voice.spoken_adjustments` on: "talk slower",
 //! "say that again", "shorter answers" are answered without a model call;
 //! ordinary requests that share a word still reach the model; and none of
 //! them is taken while a spoken question is open (the floor rules).
@@ -9,7 +10,7 @@ use cc_assistant::approve::{Heard, ScriptedHearing};
 use cc_assistant::voice::RecordingSounds;
 use cc_assistant::{UiCommand, UiEvent};
 use cc_core::AgentEvent;
-use cc_core::config::{ApproveBy, VoiceMode};
+use cc_core::config::{ApproveBy, Config, VoiceMode};
 use common::approve::eventually;
 use common::{CLICK, Running, Setup, start};
 use std::sync::Arc;
@@ -18,11 +19,18 @@ fn reply(text: &str) -> &'static str {
     Box::leak(format!(r#"{{"action":"done","message":"{text}"}}"#).into_boxed_str())
 }
 
+/// `voice.spoken_adjustments` on, as the eyes-free profile has it (off, they
+/// are ordinary requests: `session_adjust_opt_in.rs`).
+fn adjustments_on(c: &mut Config) {
+    c.voice.spoken_adjustments = true;
+}
+
 fn heard(setup: Setup) -> (Running, Arc<RecordingSounds>) {
     let sounds = Arc::new(RecordingSounds::default());
     let s = start(Setup {
         voice: Some(VoiceMode::Pipeline),
         sounds: Some(sounds.clone()),
+        tweak: Some(adjustments_on),
         ..setup
     });
     (s, sounds)

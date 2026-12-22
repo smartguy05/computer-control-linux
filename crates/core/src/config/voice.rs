@@ -180,6 +180,11 @@ pub struct VoiceConfig {
     pub narrate_steps: bool,
     /// Describe the screen as to someone who cannot see it (a prompt rule).
     pub describe_for_listening: bool,
+    /// Answer "talk slower", "louder", "say that again", "keep it short" and
+    /// the like without a model call (SPEC §5.1), when replies are spoken.
+    /// Off unless set or the eyes-free profile is on: they are ordinary
+    /// requests otherwise.
+    pub spoken_adjustments: bool,
     /// Remind the user of the wake word after this many quiet minutes (0 = never).
     pub idle_reminder_minutes: u32,
 }
@@ -221,6 +226,7 @@ impl Default for VoiceConfig {
             speech_rate: 1.0,
             narrate_steps: false,
             describe_for_listening: false,
+            spoken_adjustments: false,
             idle_reminder_minutes: 0,
         }
     }

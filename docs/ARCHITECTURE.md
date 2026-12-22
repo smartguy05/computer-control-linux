@@ -226,7 +226,8 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
 - `adjust.rs` (pure phrase table) + `tune.rs`: "talk slower", "faster", "louder", "quieter", "say that
   again", "shorter answers", answered by `session/intercept.rs` after the spoken questions and reports,
   never while a background step waits for its spoken answer (its "say that again" repeats that
-  question), with no model call. Right after the stronger-model retry offer they are answered and the
+  question), with no model call, and only with `voice.spoken_adjustments` (the profile) where replies are
+  spoken (`Voice::takes_adjustments`; otherwise they reach the model as before). Right after the stronger-model retry offer they are answered and the
   offer stays open ("say that again", then "yes", still retries). Session only: the rate goes to the shared `SpeechRate`, the
   gain scales playback (0.25 to 2.0), "shorter answers" goes into the user message of later requests
   (`note.rs`, `Parts::note`), never the system prompt.

@@ -32,8 +32,9 @@ wake = false
 ```
 
 Without the line, nothing changes: the same sounds and spoken lines as before, and every safety
-setting off. The new sounds and "Still working on it." come from `voice.state_cues`, which the
-profile turns on; without the profile you can set it alone.
+setting off. The new sounds and "Still working on it." come from `voice.state_cues`, and the voice
+commands below from `voice.spoken_adjustments`; the profile turns both on, and without the profile
+you can set either alone.
 
 ## What it turns on
 
@@ -47,6 +48,7 @@ profile turns on; without the profile you can set it alone.
 | `voice.speech_rate` | 0.9 | A little slower than normal. |
 | `voice.cue_volume` | 1.5 | The state sounds are easier to hear. |
 | `voice.state_cues` | on | The heard, working, failed and stopped sounds and "Still working on it." below. |
+| `voice.spoken_adjustments` | on | "Talk slower", "say that again" and the other voice commands below are answered at once. |
 | `voice.narrate`, `narrate_steps` | on | He hears what is happening, including each step on screen ("Clicking Reply."). |
 | `voice.describe_for_listening` | on | The screen is described for someone who cannot see it: the most important thing first, no positions or colours, short sentences. |
 | `control.screen_context`, `allow_actions` | on | The assistant can see the screen and act on it. |
@@ -78,8 +80,8 @@ waiting sound and the stopped sound after "stop" to it), set `voice.state_cues =
 
 ## Voice commands that need no model
 
-These are answered at once, with or without the profile. They last until the assistant is
-restarted (the config file is not changed):
+With the profile (or `voice.spoken_adjustments = true`) these are answered at once, without the
+model. They last until the assistant is restarted (the config file is not changed):
 
 - "Talk slower", "slower", "speak more slowly", "slow down"; "faster", "talk faster".
 - "Louder", "speak up"; "quieter", "not so loud" (within safe limits, never silent).
@@ -91,6 +93,10 @@ They must be the whole thing said (the name and "please" are fine). "Play it lou
 being asked, or a background task waits for his yes or no, they do nothing: answer the question
 first ("say that again" then repeats the question). After "Want me to try again with a stronger
 model?", "say that again" repeats the offer and a "yes" after it still retries.
+
+Without the key they are requests like any other and go to the model, as before. They are also
+left to the model whenever nothing is spoken (`voice.mode = "off"`, `speak_replies = false` or the
+live voice), so a typed "louder" is never swallowed without an answer.
 
 To make a speed or volume permanent, set `voice.speech_rate` (0.5 to 2.0) or `voice.cue_volume` in the
 file.

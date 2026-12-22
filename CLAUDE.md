@@ -164,7 +164,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   background worker) runs unasked (`AgentEvent::Planned`'s `StepPlan`), and
   the step waits for it to start (`Confirmer::before_input`, `narrate/cue.rs`, at most 2 s).
   Spoken adjustments (`voice/adjust.rs`, session only) are taken by the interceptor after the spoken questions,
-  never while one is open. `voice.describe_for_listening` adds `prompt/templates/listener.md` (request-independent);
+  never while one is open, and only with `voice.spoken_adjustments` (off by default, on in the profile) where
+  replies are spoken (`Voice::takes_adjustments`); otherwise "louder" or "pardon" reach the model as before
+  (`tests/session_adjust_opt_in.rs`). `voice.describe_for_listening` adds `prompt/templates/listener.md` (request-independent);
   the scam and password rules (`templates/protect.md`) are in every desktop prompt and the live voice's instructions. See `.memories/features/eyes-free/`.
 
 - **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the

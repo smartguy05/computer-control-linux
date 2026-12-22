@@ -315,6 +315,7 @@ mod example_tests {
             "describe_for_listening",
             "cues",
             "state_cues",
+            "spoken_adjustments",
             "idle_reminder_minutes",
             "big_key",
             "stop_hotkey",

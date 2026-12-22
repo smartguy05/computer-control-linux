@@ -118,3 +118,11 @@ fn uncommenting_the_profile_in_the_example_turns_on_what_it_says() {
         }
     }
 }
+#[test]
+fn spoken_adjustments_are_opt_in_and_on_in_the_profile() {
+    assert!(!Config::default().voice.spoken_adjustments);
+    let c = config::parse("profile = \"eyes_free\"\n").unwrap();
+    assert!(c.voice.spoken_adjustments);
+    let c = config::parse("profile = \"eyes_free\"\n[voice]\nspoken_adjustments = false\n");
+    assert!(!c.unwrap().voice.spoken_adjustments);
+}

@@ -28,6 +28,15 @@ impl Voice {
         let _ = self.note.set(note);
     }
 
+    /// Whether "talk slower", "say that again" and the other spoken
+    /// adjustments are answered here: only with `voice.spoken_adjustments`
+    /// (the eyes-free profile) and only where replies are spoken, so a typed
+    /// or unspoken "louder" is never swallowed without an answer; it reaches
+    /// the model, as it always did.
+    pub(crate) fn takes_adjustments(&self) -> bool {
+        self.cfg.voice.spoken_adjustments && self.says_lines() && !self.live_active()
+    }
+
     /// Carry out a spoken adjustment now, and say so (or repeat the last reply)
     /// in a task of its own. Returns the session's tuning after it.
     pub(crate) fn adjust(self: &Arc<Self>, command: VoiceCommand) -> Tuning {

@@ -7,7 +7,10 @@
 //! high-risk step needs "yes, pay it", asked once), "show me" and "stop the
 //! background task", and the spoken adjustments ("talk slower", "say that
 //! again", `voice::adjust`), which never fire while a question is open: not
-//! the floor's, a report's, the retry offer's or a background step's.
+//! the floor's, a report's, the retry offer's or a background step's. Those
+//! are opt-in (`voice.spoken_adjustments`, the eyes-free profile) and taken
+//! only where replies are spoken (`Voice::takes_adjustments`); otherwise they
+//! are requests like any other.
 
 use super::retry::Taken;
 use crate::UiCommand;
@@ -69,9 +72,12 @@ pub(super) fn interceptor(
         }
         // The background step that asked aloud, if one waits for its answer.
         let background = confirm.only_background_step();
+        // The spoken adjustments are answered here at all (opt-in, spoken).
+        let adjusting = voice.upgrade().is_some_and(|v| v.takes_adjustments());
         // "Slower", "say that again" right after "try again with a stronger
         // model?": answered, and the offer stays open for the yes after it.
-        if retries.offer.is_open()
+        if adjusting
+            && retries.offer.is_open()
             && background.is_none()
             && let Some(command) = crate::voice::voice_command(text)
             && let Some(voice) = voice.upgrade()
@@ -81,7 +87,7 @@ pub(super) fn interceptor(
         }
         // A yes or no to "try again with a stronger model?". After the spoken
         // question above, which must never lose its answer to this.
-        match retries.offer.take(text) {
+        match retries.offer.take(text, adjusting) {
             Some(Taken::Retry(request)) => {
                 if let Some(c) = retries.coordinator.upgrade() {
                     tracing::info!("retrying the last request on the stronger model");
@@ -119,7 +125,8 @@ pub(super) fn interceptor(
         // spoken question above, answered here without a model call, and
         // never while a background step waits for its answer (its "say that
         // again" asks that question again, below).
-        if background.is_none()
+        if adjusting
+            && background.is_none()
             && let Some(command) = crate::voice::voice_command(text)
             && let Some(voice) = voice.upgrade()
         {
