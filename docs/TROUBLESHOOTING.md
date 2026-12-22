@@ -29,6 +29,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | a reply sounds choppy, or speaking starts late | replies are spoken as the model writes them: `CCLINUX_LOG=info` shows `answer began N ms into the model call` and `voice timing: first audio N ms …`. `stream_replies = false` under `[voice]` waits for the whole reply again |
 | no hello at startup | `voice.greet`, `speak_replies` and `mode = "pipeline"` must all be on; the log shows `greeting: …` |
 | echo or self-interruption in live mode | use a headset; the live APIs hear the speaker |
+| on speakers, it answers its own greeting or reply | pipeline mode never wakes on the wake word in its own line (`hands-free: the wake word in our own line; not a barge-in` in the log) and ignores speech for 0.4 s after its last sound. While such a line plays only "Juniper, stop" (or the Stop key) interrupts it; say anything else once it has finished. If it still hears itself, turn the speakers down or move the microphone away from them |
 | it never says "I'll remember that …" | set `learn = true` under `[memory]`; look at `cclinux memory list`. Temporary things, to-dos and secrets are not kept on purpose |
 | it remembers something wrong | say "forget that", or `cclinux memory forget <id>`, or edit the file from `cclinux memory path` |
 | memories are found only by exact words | `doctor` says "no search model": run `scripts/download-models.sh` and restart |

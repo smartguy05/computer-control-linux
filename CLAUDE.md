@@ -75,7 +75,7 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 wiring (Parts, agents, ask_once), timing (TurnClock: one turn's stamps → TurnTiming),
                                 probe (`doctor --timings`: stt per engine, whisper cold/warm, model, voice, screenshot),
                                 voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
-                                engines,stt,state,sound,still,working,idle,adjust,tune,echo}, note (later requests' user-message line),
+                                engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold}, note (later requests' user-message line),
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
@@ -124,7 +124,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   `session::question` (the words asked aloud). The agent loop asks `Confirmer::{confirm_step, review_step}`
   with an `Ask` (previous step, reason, risk; they default to `confirm`/`review`). The voice half is
   `assistant/src/approve/`: with `voice`/`both` the session wraps the `UiConfirmer` in a `VoiceConfirmer`
-  (`card` builds none). It asks aloud, listens without the wake word only after playback ended + 300 ms
+  (`card` builds none). It asks aloud, listens without the wake word only after playback really ended (the speaker's own signal) + 300 ms
   (`approve/window.rs`), interprets the raw transcript with `interpret_for`, and fails safe: silence,
   noise, a timeout, no mic/speaker/STT = Skip, never Run; under `voice` there is no card or countdown,
   under `both` the card (no countdown) races the voice. Spoken questions take turns (one microphone, one
@@ -162,9 +162,10 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   way; it needs no judge (`turn_check = "if_key"` with no key still uses it; `false` and no judge: off). **Carry-on** (`voice.carry_on_ms`, 0 = off; eyes-free 5000): `take_command` opens
   `carry_on::CarryOn` when a command starts a foreground turn; the session's fan-out closes it on any
   worker-0 event that plans a non-Look step (`Closed::Acted`), plans its answer, shows, replies, fails or
-  finishes (`Closed::Over`; `carry_on::closes`); our voice, cues and `ears::ECHO_TAIL` after them are
-  deaf; speech in it (`gate::Window::CarryOn`) is recorded and heard (`voice/carry.rs`), dropped whole if
-  a line of ours begins meanwhile (`Voice::talking`: on speakers it would be in the clip). A stop word
+  finishes (`Closed::Over`; `carry_on::closes`); our voice, cues and `echo::ECHO_TAIL` after them are
+  deaf; speech in it (`gate::Window::CarryOn`) is recorded and heard (`voice/carry.rs`); our lines wait
+  meanwhile (`voice/hold.rs`, up to `carry_on::HOLD` 3 s, `held for him` in the timing line), and it is
+  dropped whole if one starts anyway (`Voice::talking`: on speakers it would be in the clip). A stop word
   (`session::interpret`) stops the turn (`Coordinator::stop_foreground` + `Voice::stop`). Else, if still
   open, joined (`carry_on::join`) and sent with `Coordinator::restart_foreground`: `CancelFlag::supersede`
   refuses under one lock with `begin_step` once the turn planned a step that acts or answers (the
@@ -176,7 +177,16 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`session/ask.rs`). **Pace** (`voice.adapt_pauses`): `Vad::take_pause` (only pauses the short
   silence governs: begun before `long_after_ms`) and the quiet before a resumption feed `pace::Pace`
   (numbers only, `pace.json` via `Voice::keep_pace`; pauses over 2 s are never learnt), which lengthens
-  `silence_ms` up to 2 s (`voice/paced.rs`). The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
+  `silence_ms` up to 2 s (`voice/paced.rs`); never a pause our own sound ended. **Our own voice**
+  (`voice/echo.rs` decides, `voice/own.rs` acts; speakers and no echo cancellation assumed everywhere):
+  `Voice::hears_itself` = a line or cue plays, or ended (the speaker's own end signal,
+  `Speaker::sounding`/`sounding_until`, not the queue draining) less than `echo::ECHO_TAIL` (400 ms)
+  ago: no follow-up, carry-on or learnt pause, and `Ears::prefix_clean` for their pre-roll. A line that
+  names the wake word (`echo::names_wake`, seen piece by piece in `stream::synthesize` before audio) is
+  guarded while it plays and for the tail: a detection is `Decision::OwnWake` (never a barge-in; the
+  detector is reset as the guard ends); only a stop said over it (`own::STOP_LISTEN` more, local
+  whisper, `echo::spoken_stop`) stops it. Other lines keep the barge-in; `gate::after_wake` drops our
+  words before his name. The startup hello is `voice/greet.rs`. The pill hides `user`/`assistant` captions behind a transcript button.
   Replies stream through `Fallback(OpenAI RealtimeTts → piper → system voice)` (`voice/engines.rs`;
   espeak-ng on Linux, OneCore on Windows), all at the shared `SpeechRate` (`voice.speech_rate`). `RealtimeTts`
   (`providers/src/realtime/openai/tts.rs`) uses out-of-band responses because OpenAI's

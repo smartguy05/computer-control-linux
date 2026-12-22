@@ -28,3 +28,11 @@
 - 2026-12-22 (P2): graded turn-check wait (`turn::wait`, `voice.turn_send_at`/`turn_wait_below`), the local
   trailing-word rule (`turn::trails_on`), carry-on after a cut-off (`voice.carry_on_ms`, `Coordinator::restart_foreground`),
   learnt pace (`voice.adapt_pauses`, `pace.json`), `extra wait` / `carried on` in the turn timing line.
+- 2026-12-22 (P3, echo on speakers): the speaker's real end of sound (`cc_audio::Speaker::sounding`,
+  `audio/io/sounding.rs`; `Speaker::wait` waits for it); `voice/echo.rs` (`OwnVoice`, `names_wake`,
+  `spoken_stop`, `ECHO_TAIL`) + `voice/own.rs`: lines that name the wake word are guarded while they play
+  and for 400 ms (`Decision::OwnWake`: never a barge-in, detector reset at the guard's end, a stop said
+  over it is checked by local whisper and stops it); follow-ups, carry-ons and their pre-roll
+  (`Ears::prefix_clean`) and the learnt pace ignore our sound and its tail; a barge-in's command loses
+  our words before his name (`gate::after_wake`); lines wait up to 3 s for his carry-on
+  (`voice/hold.rs`, `held for him` in the turn timing line).
