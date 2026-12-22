@@ -9,18 +9,11 @@
   `Reply` is handed off a second time (two cards). Not seen with real models (seconds before the first step).
 
 ## B1 (owner's feedback 2026-12-22): say what an approval is for, show that a task runs
-Tests written first (red), implementation to follow:
-- [ ] `cc_core::action::about` (About, Stake, Place, shorten, summarise): the content at stake, bounded
-  (CARD_CHARS 240, SPOKEN_CHARS 80), redacted, a password never kept, commands in full up to the bound.
-- [ ] `question::background_review_question` and the foreground `ask()`: gist + `OFFER_MORE`; "what is it"
-  is an Explain phrase; `approve::explanation` / `background_reply(.., about, ..)` say `About::full`.
-- [ ] `UiEvent::Review { about }`, `UiConfirmer::with_place(PlaceSource)` (background only; the hub's
-  adapter: `BackDesk::current_url` → `Place::site_of`), `ReviewHook(&Action, &About)`,
-  `UiEvent::BackgroundWaiting(bool)` (true with the first background card, false after the last answer/stop).
-- [ ] `confirm::review_text` (title, detail, `PEEK_HINT`) for the overlay card, the Ask card and the panel's bar.
-- [ ] `overlay::background_words` (chip, `Call::Background(n, text)`, `OverlaySink::set_background_text`,
-  DbusOverlay passes the text: SetBackground's text exists since v3) and `background_status` (panel).
-- [ ] extension `look.js` `dotLook(state, background)` used by pill.js; `.cclinux-dot.cclinux-background`
-  in stylesheet.css (own colour + ring). No protocol bump: the extension draws it from the chip count.
-- [ ] session: the spoken background question from `background_review_question` (update
-  `tests/session_voice_commands.rs`' expected line).
+Done in code and tests (see completed.md); left:
+- [ ] On the desktop (nothing was run there): the gold ringed dot and its breathe beside the chip, the
+  card's quoted command and Peek hint, the panel's bar and status line, the spoken question and "what is it".
+- [ ] The place is the app the task last opened with `open_app` (else its page's site). An app the model
+  opened another way (a click on the dock, a key) is not known: the card then says no place.
+- [ ] Windows (ccwin) must mirror: `review_text` cards, the background dot while idle/armed with tasks
+  counted, `OverlaySink::set_background_text` on its chip, `background_status` in its viewer.
+- [ ] A "needs you" look on the dot itself (the chip says it in words now).

@@ -58,6 +58,17 @@ As a backstop, `core/src/action/risk/` also reviews Enter right after typing, Ct
 Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buying and so on.
 `confirm = "every"` (the default) asks before every input step, and `"never"` never asks.
 
+A review says what it is for (`core/src/action/about/`, `About`): what will happen in plain words
+("Press Enter to run this command"), the content at stake (the text Enter will send, the text about to
+be typed, the button a click presses by the label in its `message`) and, for a background task, where
+(the app it opened, else the site of its page: host only). Content is redacted
+(`memory::guard::redact`), shortened in the middle with its length said past 240 characters on a card
+(80 for spoken prose; a command is read in full up to 240), multi-line prose is its first line and its
+line count, and text typed into a field the step's wording calls a password, passcode or PIN is never
+kept ("a password"). A typed step whose wording names a command or a terminal, or a terminal app as
+the place, is a command. Spoken questions say the gist and, when there is more, "To hear all of it,
+say: what is it" (an Explain answer, which reads `About::full`).
+
 Each click or key is also given a risk level (`risk::risk_level`, `Risk::Normal | High`). High means
 a purchase or payment, sending or transferring money, deleting for good or in bulk (Shift+Delete,
 emptying the trash, "delete all"), installing or running a program (`.exe`, `.msi`, an install command

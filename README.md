@@ -87,6 +87,11 @@ screen, pointer, keyboard and windows, started on demand (about 2 s) and stopped
 
 - Its Chrome starts with a fresh, logged-out profile each task, deleted afterwards.
 - A step that sends, submits, buys or deletes waits for your approval on a card, with no countdown.
+  The card says what it is for: the text that Enter will send, or the whole command it will run, the
+  button it will press, and where (the app or the website). A password is never shown, only "a password".
+  Press **Peek** on the card to look at the hidden desk before you answer.
+- While a task works and Juniper is otherwise resting, the pill's dot turns gold with a white ring and
+  breathes slowly, and the chip says "1 background task" ("… needs you" while it waits for your answer).
 - When it is done, Juniper says the result, and a card offers **Show me** (opens the page in your own
   browser; saying "show me" works too), **Report** (a self-contained page in
   `~/Pictures/cclinux/reports/` with the findings, links and a final screenshot), **Peek** and **Dismiss**.
@@ -161,7 +166,9 @@ with Open, Show in Files and Close. They are also saved in `~/Pictures/cclinux`.
   did something, what you say steers it; once it answered, say the wake word again.
   `voice.adapt_pauses` learns how long you pause mid-sentence and waits longer for you, up to 2 s. `cclinux timings` shows what this costs (`extra wait`, `carried on`).
 - A background task says when it starts, asks aloud when a step needs your OK (answer "yes" / "no" or
-  use the card), says if it fails, and reads its summary when it is done.
+  use the card), says if it fails, and reads its summary when it is done. The question says what the
+  step is for ("…wants to press Enter to run this command in Terminal: wget …"); long text is shortened,
+  and "what is it" reads all of it.
 
 ### Hidden apps
 Mark apps the model must never see, in `[privacy] sensitive_apps` or from the shield button on the pill.

@@ -18,7 +18,9 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
-                    risk/ (review_reason, Risk Normal|High, Danger, risky_review)
+                    risk/ (review_reason, Risk Normal|High, Danger, risky_review), about/ (About: what an approval
+                    is for, the content at stake bounded and redacted, a password never kept, Place: where a
+                    background step happens; one value for the card, the panel's bar and the spoken question)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext,
                     AppLauncher (+ AppEntry), BackDesk (a Desktop plus browser, open/launch, task lifecycle), FileIndex
   app_match.rs      find_best: matching a user's words to an AppEntry (.desktop ids on Linux, .lnk names on Windows)
@@ -83,7 +85,7 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
                                 engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold}, note (later requests' user-message line),
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
+                                background/ (hub, hand-offs, place: where a task's step happens, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card, PlaceSource, text: review_text, the card's words), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview),
                                 settings (SecretKeys: Keys over Secrets; Activity: Busy from UiEvents);
@@ -157,7 +159,14 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   RemoteDesktop and ScreenCast APIs (no portal dialog). cclinux hands it to the assistant as a `BackHost`
   (`app/src/back/adapters.rs`). The agent ends with the `hand_off` tool;
   `assistant/src/background/` turns that into a card, speech and a report (a `Notifier` without cards). Background events never drive the
-  pill (`overlay/bridge/`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
+  pill (`overlay/bridge/`), and their reviews always wait. Every review says what it is for
+  (`core/src/action/about/`: the text Enter sends, the command it runs, the button by its label, and
+  for a background step where; `confirm::review_text` for the cards and the panel, the spoken question
+  says the gist and offers "what is it"); a background card says Peek shows the hidden desk. While the
+  foreground rests and a task works the pill's dot has its own look (the extension's `look.js`, drawn
+  from the chip count: no protocol bump), and the chip and panel say when one needs an answer
+  (`UiEvent::BackgroundWaiting`, `overlay::background_words` / `background_status`).
+  `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
   `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit_foreground`); the pill shows Listening at

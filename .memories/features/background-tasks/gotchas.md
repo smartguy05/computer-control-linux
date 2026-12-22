@@ -23,3 +23,12 @@
 - The headless shell starts in the activities overview; the prompt says to press escape when no window is open.
 - **Unverified on the desktop yet** (needs a daemon restart plus a log-out/in for overlay v3): the card and chip
   in the real shell, "show me" by voice, the peek window and take-over, the notify-send fallback, and the idle stop.
+- B1 (2026-12-22) is **unverified** on a desktop: the background dot's St box (`width: 8px` plus a 2px
+  border meant to make 12px) and its colour against the pill, the card's multi-line detail, the panel
+  bar's three lines. Tests cover the words and the dot's look only as pure functions (`look.test.js`).
+- `UiEvent::BackgroundWaiting(false)` is sent from the confirmer task after the answer arrives
+  (`UiConfirmer::background_settled`), never from `answer()`, which is synchronous. Each is sent once:
+  the flag flips only with `pending` locked.
+- `session_report_guard::a_request_that_mentions_trouble_still_runs` raced (failed most runs, also before
+  B1): the request's own failure is offered as soon as its turn ends. It now checks the real property
+  (no complaint question over the request) after the turn.
