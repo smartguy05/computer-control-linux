@@ -10,8 +10,10 @@
 //! - A turn that announced itself and then acted ends with "All done." when the
 //!   model's own wrap-up is missing; an empty answer to a turn that did nothing
 //!   asks the user to say it another way.
-//! - Background tasks announce their start and any failure; the hand-off speaks
-//!   the end. Their steps stay quiet.
+//! - Background tasks announce their start and any failure in a few words
+//!   ([`BACKGROUND_FAILED`]); the hand-off speaks the end in one short line
+//!   (`background::handoff::end_line`). Their steps and their own `say` stay
+//!   quiet; only an approval is asked aloud, in plain words (B2).
 //! - With `voice.narrate_steps`, each step of the primary (foreground)
 //!   assistant is announced; an extra assistant's steps are not.
 //!
@@ -29,6 +31,10 @@ use std::collections::{HashMap, HashSet};
 
 /// The foreground assistant, the only one whose steps are announced.
 const PRIMARY: WorkerId = 0;
+
+/// Said when a background task fails: one plain sentence (its error, often
+/// technical, is in the panel).
+pub const BACKGROUND_FAILED: &str = "Sorry, your background task couldn't finish.";
 
 /// Longest search query read out, in words.
 const QUERY_WORDS: usize = 10;
@@ -86,12 +92,7 @@ impl Narrator {
                 None
             }
             AgentEvent::Error { message, .. } if is_background(worker) => {
-                (*message != CoreError::Cancelled.to_string()).then(|| {
-                    format!(
-                        "Your background task couldn't finish: {}",
-                        sentence(message)
-                    )
-                })
+                (*message != CoreError::Cancelled.to_string()).then(|| BACKGROUND_FAILED.into())
             }
             // The back desk is never on screen, but a running commentary while the
             // user works would be noise. Approvals are asked aloud elsewhere.

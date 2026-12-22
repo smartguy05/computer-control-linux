@@ -204,10 +204,9 @@ fn background_tasks_announce_the_start_and_failures_only() {
         worker,
         message: "model: request timed out after 60 s. Retry later".into(),
     };
-    assert_eq!(
-        n.line(&failed).as_deref(),
-        Some("Your background task couldn't finish: model: request timed out after 60 s.")
-    );
+    // One short plain sentence (B2): the error's own words are technical
+    // ("model: request timed out"); they are in the panel.
+    assert_eq!(n.line(&failed).as_deref(), Some(BACKGROUND_FAILED));
     let stopped = AgentEvent::Error {
         worker,
         message: CoreError::Cancelled.to_string(),

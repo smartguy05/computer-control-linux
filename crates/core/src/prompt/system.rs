@@ -99,6 +99,12 @@ mod tests {
         assert!(text.contains("BACKGROUND TASK"));
         assert!(text.contains("hand_off"));
         assert!(text.contains("logged out"));
+        // B2: everyday work goes through the browser, a terminal is a last
+        // resort, the result's file is handed over, and nothing is said.
+        assert!(text.contains("download"), "how to download");
+        assert!(text.contains("last resort"), "the terminal");
+        assert!(text.contains("\"file\""), "the file in the hand-off");
+        assert!(text.contains("never read aloud"), "no say");
         let fg = SystemPrompt {
             screen: true,
             control: true,
@@ -144,7 +150,10 @@ mod tests {
             ..SystemPrompt::default()
         }
         .render();
-        assert!(bg.contains("Want me to send it?"));
+        // B2: a background step's `say` is no longer read as its question
+        // (this asserted the old example question before).
+        assert!(!bg.contains("Want me to send it?"));
+        assert!(bg.contains("never read aloud"));
     }
 
     #[test]

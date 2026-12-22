@@ -87,8 +87,15 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - `cclinux back shot /tmp/d.jpg --url https://example.com`: the page is in the shot and "browser shows" prints its URL.
     - `cclinux back shot /tmp/d.jpg --app files`: your file manager is in the shot (D-Bus activated apps too).
     - "In the background, find today's top Linux story": your pointer and windows stay untouched; the pill
-      shows "1 background task"; then you hear the summary and get a card. Show me opens the page in your
-      browser; Report opens the report page.
+      shows "1 background task"; then you hear one short sentence and get a card. Open the page opens it in
+      your browser; Report opens the report page.
+    - "In the background, download the latest Fedora ISO": you hear "Okay, I'm working on that in the
+      background." and nothing more until it is done (or needs you); it uses the browser, not a terminal.
+      At the end you hear one sentence and "It is in your Downloads folder."; Show the file opens Files
+      with the file selected (it never opens or runs the file).
+    - A step that waits for you is asked in plain words ("Your background task wants to download a file
+      from fedoraproject.org. Shall I let it?"), never the command; its card shows the plain words first
+      and the exact command under them. Pressing Run or Skip stops the question at once.
     - A task that would submit a form: the card waits with no countdown until you approve.
     - Peek shows the desk live. Clicking it takes over and the task waits; Hand back resumes it.
     - After `idle_minutes`, `pgrep -f cclinux-back-` is empty, and `~/.local/share/cclinux/backdesk/profiles` is gone.
