@@ -198,7 +198,12 @@ impl Reporter {
             return true;
         }
         self.observe(Signal::Said(text.to_string()));
-        is_whole_complaint(text) && self.maybe_offer()
+        if is_whole_complaint(text) && self.maybe_offer() {
+            return true;
+        }
+        // It goes on to run: no offer until its turn has started and ended.
+        self.state.lock().unwrap().expect_turn();
+        false
     }
 
     /// The retry offer was declined.

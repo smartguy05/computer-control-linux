@@ -20,7 +20,14 @@ pub(super) struct State {
     pub recent: VecDeque<TurnFacts>,
     /// Foreground turns started and not finished.
     running: HashSet<WorkerId>,
+    /// A request was just passed on to run: its turn has not said `Started`
+    /// yet, so an offer in this gap would be asked over it.
+    expected: Option<std::time::Instant>,
 }
+
+/// How long a passed-on request counts as a turn about to start. Something
+/// else may take it (a reminder answer, a retry offer), so it is not for ever.
+const EXPECT: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl State {
     pub fn new(detector: Detector) -> Self {
@@ -30,12 +37,18 @@ impl State {
             errors: HashMap::new(),
             recent: VecDeque::new(),
             running: HashSet::new(),
+            expected: None,
         }
     }
 
     /// Whether a foreground turn is running.
     pub fn turn_running(&self) -> bool {
-        !self.running.is_empty()
+        !self.running.is_empty() || self.expected.is_some_and(|t| t.elapsed() < EXPECT)
+    }
+
+    /// A request was passed on to run as a turn.
+    pub fn expect_turn(&mut self) {
+        self.expected = Some(std::time::Instant::now());
     }
 
     /// Follow `e`; the detector's signal when it finished a turn. A
@@ -45,6 +58,7 @@ impl State {
     pub fn follow(&mut self, e: &AgentEvent) -> Option<Signal> {
         match e {
             AgentEvent::Started { worker, .. } if !is_background(*worker) => {
+                self.expected = None;
                 self.running.insert(*worker);
             }
             AgentEvent::Finished { worker } => {
