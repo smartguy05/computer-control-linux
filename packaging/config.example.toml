@@ -4,6 +4,8 @@
 
 # One switch for someone who listens instead of looks (docs/EYES_FREE.md). It supplies
 # defaults for every key below that this file does NOT set; anything set here still wins.
+# So the keys it supplies are commented out below, showing their values without it:
+# uncomment one only to choose that value yourself, with or without the profile.
 # It turns on: the wake word and greeting, spoken approvals (control.approve_by = "voice",
 # confirm = "risky", pace = "guided"), screen_context and allow_actions, memory.learn,
 # the OpenAI voice with a calm style at speech_rate 0.9, narrate_steps, describe_for_listening,
@@ -41,31 +43,31 @@ live_voice = ""
 silence_ms = 900                # this much quiet ends a short command
 long_pause_ms = 1600            # once you have talked for 2 s, pauses up to this long are fine (thinking)
 max_command_secs = 120          # longest one spoken command may run; normally it ends when you stop talking
-turn_check = false              # true | false | "if_key" (only when an OpenAI key exists). On a pause, ask OpenAI's Decisions API if you sound finished (sends the words; needs an OpenAI key)
+# turn_check = false            # true | false | "if_key" (only when an OpenAI key exists). On a pause, ask OpenAI's Decisions API if you sound finished (sends the words; needs an OpenAI key)
 thinking_pause_ms = 4000        #   if you sound unfinished ("open my email and…"), wait this much longer
 input_device = ""               # part of the mic's name; empty = system default. Use a webcam/USB mic
 output_device = ""              #   so Bluetooth headphones stay in high-quality mode (no "call" switching)
-tts = "piper"                  # piper (local, free) | openai (natural voice, tiny cost per reply)
+# tts = "piper"                # piper (local, free) | openai (natural voice, tiny cost per reply)
 tts_voice = ""                  # openai voices: marin, cedar, coral, sage, … (empty = marin)
-tts_style = ""
-wake = false                     # hands-free: say your wake word instead of clicking Talk
+# tts_style = ""
+# wake = false                  # hands-free: say your wake word instead of clicking Talk
 wake_threshold = 0.45           # raise if it triggers by itself, lower if it misses you
 wake_verify = true              # double-check detections with whisper (fewer false wakes from look-alikes)
 follow_up_ms = 30000            # after a reply or a silent action, listen this long for a follow-up without the wake word
 follow_up_check_ms = 3000       # each follow-up is checked ("was that for me?"); accept it if the check takes longer
 greet = true                    # say a short hello naming the wake word at startup
-cue_volume = 1.0                # soft "listening" tock (only when you pause after the name); 0 = none, up to 2
+# cue_volume = 1.0              # soft "listening" tock (only when you pause after the name); 0 = none, up to 2
 cues = true                     # play sounds at all (listening, "didn't catch that", the spoken approvals' waiting/stopped); false = none
-state_cues = false              # also the heard, working, failed and Stop-key sounds, and "Still working on it." in a long silence
-speech_rate = 1.0               # 0.5 to 2.0; "talk slower" / "faster" change it for this session only
-narrate_steps = false           # announce each on-screen step before it runs ("Clicking Reply.")
-describe_for_listening = false  # describe the screen for someone who cannot see it (no coordinates or colours)
+# state_cues = false            # also the heard, working, failed and Stop-key sounds, and "Still working on it." in a long silence
+# speech_rate = 1.0             # 0.5 to 2.0; "talk slower" / "faster" change it for this session only
+# narrate_steps = false         # announce each on-screen step before it runs ("Clicking Reply.")
+# describe_for_listening = false  # describe the screen for someone who cannot see it (no coordinates or colours)
 idle_reminder_minutes = 0       # say "Say 'Juniper' when you need me." after this many quiet minutes; 0 = never
 
 [control]
 screen_context = true           # send a screenshot with each request
-allow_actions = false           # let the model click/type/scroll/press keys
-confirm = "every"               # every | risky (pause only before send/delete/buy…) | never
+# allow_actions = false         # let the model click/type/scroll/press keys
+# confirm = "every"             # every | risky (pause only before send/delete/buy…) | never
 review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
 # Spoken approvals: answer "Should I send it?" by voice (needs voice.mode = "pipeline").
 # voice: asked aloud, shown as a caption, no card, no countdown (risky steps never run on their own).
@@ -78,7 +80,7 @@ review_seconds = 3              # with confirm = "risky": seconds to cancel befo
 # approve_by = "card"           # card (default) | voice | both
 # approve_window_ms = 15000     # how long to listen for the answer; no answer means no
 # approve_retries = 2           # "Sorry, I didn't catch that" this many times, then no
-pace = "standard"               # responsive | standard | guided
+# pace = "standard"             # responsive | standard | guided
 max_steps = 20
 screenshot_max_side = 1568
 jpeg_quality = 80
@@ -88,11 +90,11 @@ tray = true
 hotkey = "<Super><Alt>space"    # suggested to GNOME; you can change it in the dialog
 output_dir = ""                 # charts, diagrams, drafts; empty = ~/Pictures/cclinux
 stop_hotkey = "<Super><Alt>Escape"  # the stop shortcut suggested to GNOME; empty = the platform default
-big_key = ""                    # one big key (e.g. "Scroll_Lock", "F13"): press to talk, press while
+# big_key = ""                  # one big key (e.g. "Scroll_Lock", "F13"): press to talk, press while
                                 #   asked to mean no, hold to stop; never means yes. Empty = off
                                 #   (used by ccwin; cclinux does not read it yet)
-scale = 1.0                     # overlay size, where the platform can scale it (cclinux ignores it)
-high_contrast = false           # high-contrast overlay colours, where available (cclinux ignores it)
+# scale = 1.0                   # overlay size, where the platform can scale it (cclinux ignores it)
+# high_contrast = false         # high-contrast overlay colours, where available (cclinux ignores it)
 
 [image]
 # "Make me a picture of …" (needs an OpenAI or Gemini key; each picture is a paid request)
@@ -111,7 +113,7 @@ announce = true                 # say the result aloud when a background task fi
 [memory]
 # Kept in ~/.local/share/cclinux/memory. What goes into a prompt reaches your model provider.
 enabled = true                  # use what is remembered; count the files and apps opened for you
-learn = false                   # learn facts, preferences and routines from what you say
+# learn = false                 # learn facts, preferences and routines from what you say
 gnome_recents = false           # also use GNOME's list of recent files
 core_chars = 1500               # most memory in every prompt (it is sent again on every step)
 match_chars = 1000              # most added to a request it fits

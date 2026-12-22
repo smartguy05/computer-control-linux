@@ -90,3 +90,31 @@ fn a_type_error_in_a_file_without_the_profile_keeps_its_line() {
     assert!(why.contains("line 3"), "{why}");
     assert!(why.contains("cue_volume = \"loud\""), "{why}");
 }
+
+/// The example config with its `profile` line uncommented, as it says to do.
+fn example_with_the_profile() -> Config {
+    let text = include_str!("../../../packaging/config.example.toml");
+    let line = "# profile = \"eyes_free\"\n";
+    assert!(text.contains(line), "the example has the commented line");
+    config::parse(&text.replacen(line, "profile = \"eyes_free\"\n", 1)).unwrap()
+}
+
+#[test]
+fn uncommenting_the_profile_in_the_example_turns_on_what_it_says() {
+    let c = example_with_the_profile();
+    let p = config::parse("profile = \"eyes_free\"\n").unwrap();
+    assert_eq!(c.profile, Some(Profile::EyesFree));
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+    // Every key the profile supplies takes the profile's value: the example
+    // sets none of them.
+    let ours = toml::Value::try_from(&c).unwrap();
+    let theirs = toml::Value::try_from(&p).unwrap();
+    for (table, keys) in config::profile_defaults(Profile::EyesFree) {
+        for key in keys.as_table().unwrap().keys() {
+            assert_eq!(
+                ours[&table][key], theirs[&table][key],
+                "[{table}] {key} in the example overrides the profile"
+            );
+        }
+    }
+}
