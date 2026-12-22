@@ -15,3 +15,9 @@
   (platform.claude.com/docs/en/build-with-claude/prompt-caching, read 2026-12-22). Automatic
   (top-level) caching would put the breakpoint on the per-step user message, which never repeats.
   Minimum cacheable length is 512 tokens on the Claude 5.x models, 1024-4096 on older ones.
+- The turn clock keeps the voice's stamps as `pending` until submit; a turn takes them only when its
+  command was submitted, so a typed request never inherits a half-spoken command's stamps.
+- `first audio` counts every line spoken for the turn except "Still working on it." (`speak.rs`
+  `timed`), including narration and spoken approval questions: the first thing he hears.
+- Probes: `cc_assistant::probe::{kit, run}`; `PROBE_TIMEOUT` 90 s each; the model probe sends
+  "Reply with the word OK." with 16 max tokens and no JSON mode; the voice probe says one fixed sentence.

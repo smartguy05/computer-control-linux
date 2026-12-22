@@ -36,6 +36,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     priority), profile (`profile = "eyes_free"`: defaults under the file's own keys; describe)
   app.rs            AppId (cclinux by default): folder, temp file, thread and command names; set once in main
   home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
+  timing/           TurnTiming (`turn timing:` line), StepTimes (a step's model/act/paced/review);
+                    summary (the `timings` reader: median, worst, count; reads only timing lines)
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
   schedule/         reminders and scheduled tasks: jobs, next times, times in words
   report/           problem reports, pure: trouble (detector), phrases, build (redacted report; paths: file paths
@@ -48,7 +50,8 @@ crates/providers  cc-providers  anthropic/ openai/ (+ transcribe: speech to text
                                 github/ (IssueTracker: issues, labels, comments, screenshots in a files repo)
 crates/capture    cc-capture    platform-neutral screen/input helpers shared by the desktop crates: geometry (fit, crop, JPEG),
                                 layout (monitors, fractions), frame (compose monitors), redact (hidden-app blur),
-                                entry (type or paste). Pure: cc-core + image + resvg only
+                                entry (type or paste). cc-core + image + resvg, and tokio's rt for
+                                prepare_image_async (resize + JPEG on the blocking pool)
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
                                 shell/overlay (D-Bus client for the extension), shell/clipboard (paste), display (Mutter),
                                 input/ (keysym, chords), apps/ (Launcher: AppLauncher via .desktop, gio, shell/focus),
@@ -60,7 +63,8 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 raw WASAPI there (io/wasapi/: Communications category, OS echo canceller probe,
                                 MicStatus/MicHub::os_echo_cancel); vad, record, wake/ (rustpotter),
                                 tones (listening, done + state sounds), exe (.exe names on Windows), stt/whisper,
-                                tts/{piper,espeak,onecore,rate} + Fallback (streaming), tts::system_voice{,_at}()
+                                tts/{piper,espeak,onecore,rate} + Fallback (streaming; warm: first engine), tts::system_voice{,_at}(),
+                                io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
                                 schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
@@ -68,7 +72,9 @@ crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch,
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
                                 session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, commands),
-                                wiring (Parts, agents, ask_once), voice/{listen,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
+                                wiring (Parts, agents, ask_once), timing (TurnClock: one turn's stamps → TurnTiming),
+                                probe (`doctor --timings`: stt per engine, whisper cold/warm, model, voice, screenshot),
+                                voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
                                 engines,stt,state,sound,still,working,idle,adjust,tune,echo}, note (later requests' user-message line),
                                 overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
@@ -79,7 +85,8 @@ crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_con
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
 crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
                                 back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
-                                wakeword, ipc, secrets (KeyStore, named `github`), doctor, cli/ (report: `report [--dry-run]`)
+                                wakeword, ipc, secrets (KeyStore, named `github`), doctor (+ doctor/timings: `--timings`),
+                                cli/ (report: `report [--dry-run]`; timings: `timings [FILE]`)
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
                                         arrows and labels (annotations.js), floating pictures (image_card.js),
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
@@ -143,7 +150,8 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   pill (`overlay/bridge/`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
-  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`). After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
+  `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit`); the local wake word double check runs
+  beside the recording (`voice/wake.rs`), never before the listening cue. After every finished request, spoken reply or not (`Voice::finish`), a follow-up window
   (`follow_up_ms`, `VoiceState::FollowUp`) takes speech without the wake word, but `voice/follow_up.rs`
   first asks the model whether it was meant for the assistant (`voice/intent.rs`, fails open). With
   `voice.turn_check`, a pause that sounds unfinished keeps recording (`voice/hear.rs`, `voice/turn.rs`:

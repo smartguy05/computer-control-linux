@@ -48,7 +48,8 @@ cclinux run
 ```
 
 `doctor` checks portals, audio, models and keys. `--screenshot` and `--input` show GNOME's one-time
-consent dialogs.
+consent dialogs. `doctor --timings` also times speech to text, the model, the reply voice (never played)
+and a screenshot, and `journalctl --user -u cclinux | cclinux timings` sums up the log's timing lines.
 
 ## Use
 
