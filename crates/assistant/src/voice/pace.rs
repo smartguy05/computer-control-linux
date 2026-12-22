@@ -1,7 +1,8 @@
 //! Learning his pace (`voice.adapt_pauses`): a small running measure of the
-//! pauses he went on talking after (inside a command, or after one was taken
-//! as finished and he went on), and from it the trailing silence that ends a
-//! recording for him: long enough for nine in ten of those pauses, never
+//! pauses he went on talking after (inside a command, where the short
+//! silence governs, or after one was taken as finished and he went on, up to
+//! [`LONGEST`]), and from it the trailing silence that ends a recording for
+//! him: long enough for nine in ten of those pauses, never
 //! below the configured `voice.silence_ms` and never above [`LONGEST`].
 //!
 //! Numbers only (milliseconds): no audio, no words. Kept with the app's
@@ -31,8 +32,14 @@ pub struct Pace {
 }
 
 impl Pace {
-    /// He went on talking after a pause of `ms`.
+    /// He went on talking after a pause of `ms`. One longer than [`LONGEST`]
+    /// is not learnt: no trailing silence it may ask for would have bridged
+    /// it (a thinking pause, for the graded wait and the carry-on), and a few
+    /// of them would make every command wait the longest.
     pub fn heard(&mut self, ms: u32) {
+        if ms > LONGEST {
+            return;
+        }
         self.pauses.push(ms);
         if self.pauses.len() > KEPT {
             let extra = self.pauses.len() - KEPT;
@@ -56,10 +63,16 @@ impl Pace {
     /// `configured..=max(configured, LONGEST)`.
     pub fn silence_ms(&self, configured: u32) -> u32 {
         let highest = configured.max(LONGEST);
-        if self.pauses.len() < ENOUGH {
+        // As `heard` keeps them (a file may be older).
+        let mut sorted: Vec<u32> = self
+            .pauses
+            .iter()
+            .copied()
+            .filter(|&p| p <= LONGEST)
+            .collect();
+        if sorted.len() < ENOUGH {
             return configured;
         }
-        let mut sorted = self.pauses.clone();
         sorted.sort_unstable();
         // The pause nine in ten fit into (nearest rank).
         let rank = (sorted.len() * 9).div_ceil(10).max(1) - 1;

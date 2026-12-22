@@ -66,3 +66,31 @@ fn only_the_latest_pause_is_kept() {
     let pause = vad.take_pause().expect("a pause");
     assert!((680..=720).contains(&pause), "{pause}");
 }
+
+/// [`talk_pause_talk`] with a long-pause rule after 2 s of talking.
+fn with_long_rule(speech_ms: u32, pause_ms: u32) -> Vad {
+    let mut vad = Vad::new(VadConfig {
+        long_silence_ms: 1600,
+        ..VadConfig::default()
+    });
+    for _ in 0..speech_ms / 20 {
+        vad.push(&tone(20, 0.3));
+    }
+    for _ in 0..pause_ms / 20 {
+        vad.push(&tone(20, 0.001));
+    }
+    for _ in 0..10 {
+        vad.push(&tone(20, 0.3));
+    }
+    vad
+}
+
+#[test]
+fn a_pause_the_long_rule_governs_is_not_one_for_the_short_silence() {
+    // After 2 s of talking a pause ends it only at 1.6 s: such pauses never
+    // cut him off, so they must not lengthen the short silence.
+    assert_eq!(with_long_rule(2500, 1000).take_pause(), None);
+    // Before 2 s the short silence ends it: that pause counts.
+    let pause = with_long_rule(1000, 600).take_pause().expect("a pause");
+    assert!((580..=620).contains(&pause), "{pause}");
+}

@@ -32,7 +32,27 @@ fn longer_pauses_lengthen_it() {
 
 #[test]
 fn never_above_about_two_seconds() {
-    assert_eq!(with(&[3000; 20]).silence_ms(900), LONGEST);
+    assert_eq!(with(&[1990; 20]).silence_ms(900), LONGEST);
+}
+
+#[test]
+fn thinking_pauses_no_silence_could_bridge_are_not_learnt() {
+    // He went on 2.5-3 s after a pause, in the graded wait: that is what the
+    // wait and the carry-on are for. Learnt, they would make every command
+    // wait 2 s.
+    let mut pauses = vec![600; 8];
+    pauses.extend([2500, 3000]);
+    let p = with(&pauses);
+    assert_eq!(p.len(), 8);
+    assert_eq!(p.silence_ms(900), 900);
+    // Nor from a file kept before they were left out.
+    let kept: Pace =
+        serde_json::from_str(r#"{"pauses":[600,600,600,600,600,600,600,600,2500,3000]}"#).unwrap();
+    assert_eq!(kept.silence_ms(900), 900);
+    // One a 2 s silence would have bridged still counts.
+    let mut p = with(&[600; 8]);
+    p.heard(LONGEST);
+    assert_eq!(p.len(), 9);
 }
 
 #[test]

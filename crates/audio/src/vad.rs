@@ -107,8 +107,10 @@ impl Vad {
 
     /// The pause he just went on talking after, once: how long the silence
     /// inside this utterance lasted (ms) when speech came back after at least
-    /// [`MIN_PAUSE_MS`]. A pause that ended the utterance is never one (he did
-    /// not go on in it), nor a gap between words. For learning his pace
+    /// [`MIN_PAUSE_MS`], and only one the short `silence_ms` governs (begun
+    /// before `long_after_ms` of talking, unless `long_silence_ms` is no
+    /// longer). A pause that ended the utterance is never one (he did not go
+    /// on in it), nor a gap between words. For learning his pace
     /// (`voice.adapt_pauses`): numbers only.
     pub fn take_pause(&mut self) -> Option<u32> {
         self.pause_ms.take()
@@ -197,7 +199,13 @@ impl Vad {
                 self.level = 0.0;
             }
             (true, true) => {
-                if self.silence_ms >= MIN_PAUSE_MS {
+                // Only a pause the short silence governs: after
+                // `long_after_ms` of talking a longer one ends the utterance,
+                // so such pauses never cut him off.
+                let talked = self.total_ms.saturating_sub(ms + self.silence_ms);
+                let short_rule = talked < self.cfg.long_after_ms
+                    || self.cfg.long_silence_ms <= self.cfg.silence_ms;
+                if self.silence_ms >= MIN_PAUSE_MS && short_rule {
                     self.pause_ms = Some(self.silence_ms);
                 }
                 self.silence_ms = 0;
