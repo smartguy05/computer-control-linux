@@ -5,6 +5,7 @@ use super::paced::lead_in_ms;
 use super::{Voice, gate, turn};
 use crate::VoiceState;
 use cc_audio::{Vad, record_more_noting, record_utterance_noting};
+use cc_core::config::TurnCheck;
 use cc_core::traits::AudioClip;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -102,15 +103,15 @@ impl Voice {
         unreachable!("the loop returns")
     }
 
-    /// How much longer to listen after `text` (zero: it is finished). Only
-    /// with the turn check: words that plainly trail on wait the full
-    /// thinking pause without asking it (`turn::trails_on`), others as
-    /// doubtful as its answer (`turn::wait`); a failed check waits nothing.
+    /// How much longer to listen after `text` (zero: it is finished). With
+    /// `voice.turn_check` on (or `if_key`, even with no key to ask with):
+    /// words that plainly trail on wait the full thinking pause, told here
+    /// with no network call (`turn::trails_on`); with a check to ask, others
+    /// wait as doubtful as its answer (`turn::wait`); a failed check, or none,
+    /// waits nothing.
     async fn more_wait(&self, text: &str) -> Duration {
-        let Some(judge) = &self.judge else {
-            return Duration::ZERO;
-        };
-        if gate::is_noise(text) {
+        let checked = self.judge.is_some() || self.cfg.voice.turn_check != TurnCheck::Off;
+        if !checked || gate::is_noise(text) {
             return Duration::ZERO;
         }
         let thinking = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());
@@ -118,6 +119,9 @@ impl Voice {
             tracing::info!("turn check: trails on; not asked");
             return thinking;
         }
+        let Some(judge) = &self.judge else {
+            return Duration::ZERO;
+        };
         let started = Instant::now();
         let score = turn::score(judge.as_ref(), text, turn::TIMEOUT).await;
         let took = started.elapsed();

@@ -175,6 +175,34 @@ async fn without_the_turn_check_a_trailing_word_is_sent_as_today() {
 }
 
 #[tokio::test]
+async fn a_trailing_word_waits_even_without_a_judge() {
+    // The eyes-free profile with no OpenAI key: `if_key`, no check to ask.
+    // "…flights to" trails on, which needs no network to tell.
+    let mut v = voice(|c| c.voice.turn_check = cc_core::config::TurnCheck::IfKey);
+    assert!(v.judge.is_none());
+    Arc::get_mut(&mut v).unwrap().stt =
+        script(&["search for flights to", "search for flights to Denver"]);
+    let mut rx = rest_after(Some(1500));
+    let text = v.hear(&mut rx, command()).await.unwrap();
+    assert_eq!(text, "search for flights to Denver");
+}
+
+#[tokio::test]
+async fn without_a_judge_a_finished_command_is_sent_at_once() {
+    let mut v = voice(|c| c.voice.turn_check = cc_core::config::TurnCheck::IfKey);
+    Arc::get_mut(&mut v).unwrap().stt = script(&["what time is it", "never heard"]);
+    let mut rx = rest_after(Some(300));
+    let t0 = Instant::now();
+    let text = v.hear(&mut rx, command()).await.unwrap();
+    assert_eq!(text, "what time is it");
+    assert!(
+        t0.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        t0.elapsed()
+    );
+}
+
+#[tokio::test]
 async fn the_graded_wait_is_timed_as_extra_wait() {
     let (_, _, _, v) = heard(0.69, &["open my email"], None).await;
     let clock = v.clock().clone();
