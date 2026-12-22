@@ -335,7 +335,10 @@ impl Agent {
                 Err(e) if parse_failures < MAX_PARSE_RETRIES => {
                     self.step_done(turn, &mut timing, step);
                     parse_failures += 1;
-                    tracing::warn!("model reply rejected: {e}");
+                    // The error quotes the reply, whose text to type is often
+                    // his words: only its kind at WARN, the rest at DEBUG.
+                    tracing::warn!("model reply rejected ({})", rejected_kind(&e));
+                    tracing::debug!("model reply rejected: {e}");
                     turn.record(
                         Action::done("(invalid reply)"),
                         format!("rejected: {e}. Reply with one valid JSON action."),
@@ -395,5 +398,14 @@ impl Agent {
                 Ok(None)
             }
         }
+    }
+}
+
+/// What kind of reply was rejected, in fixed words (never the reply's text).
+fn rejected_kind(e: &CoreError) -> &'static str {
+    match e {
+        CoreError::Parse(_) => "it does not parse",
+        CoreError::InvalidAction(_) => "an invalid action",
+        _ => "an unusable reply",
     }
 }
