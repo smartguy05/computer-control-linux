@@ -21,15 +21,63 @@ fn wording(action: &Action) -> Vec<String> {
         .collect()
 }
 
-/// The type step's wording names a password field: "password", "passcode",
-/// "passphrase" or "PIN".
+/// The type step's wording names a password field or a sign-in: "password",
+/// "passcode", "passphrase", "PIN", "passkey", "credentials", "login", "log
+/// in", "sign in", "secret", "code" (a verification code). Wide on purpose: a
+/// wrong guess only hides text, a missed one reads a secret aloud.
 pub(super) fn names_password(action: &Action) -> bool {
-    wording(action).iter().any(|w| {
+    let words = wording(action);
+    let one = words.iter().any(|w| {
         matches!(
             w.as_str(),
-            "password" | "passwords" | "passcode" | "passphrase" | "pin"
+            "password"
+                | "passwords"
+                | "passcode"
+                | "passphrase"
+                | "passkey"
+                | "pin"
+                | "credential"
+                | "credentials"
+                | "login"
+                | "logon"
+                | "signin"
+                | "secret"
+                | "code"
+                | "otp"
+                | "2fa"
         )
-    })
+    });
+    let pair = words
+        .windows(2)
+        .any(|p| matches!(p[1].as_str(), "in" | "on") && matches!(p[0].as_str(), "log" | "sign"));
+    one || pair
+}
+
+/// `text` looks like a credential, whatever the step's wording says: one
+/// token of 6 to 64 characters, not a link, path or e-mail address, mixing at
+/// least three of lower case, upper case, digits and symbols ("Hunter2!",
+/// "s3cr3t-Pa55"). A heuristic: the back desk does not report the focused
+/// field's role (a password field), so text that looks like one is never read
+/// back.
+pub(super) fn looks_like_secret(text: &str) -> bool {
+    let t = text.trim();
+    let n = t.chars().count();
+    if !(6..=64).contains(&n)
+        || t.chars().any(char::is_whitespace)
+        || t.contains("://")
+        || t.contains(['/', '@'])
+        || t.starts_with(['~', '.'])
+    {
+        return false;
+    }
+    let classes = [
+        t.chars().any(|c| c.is_lowercase()),
+        t.chars().any(|c| c.is_uppercase()),
+        t.chars().any(|c| c.is_ascii_digit()),
+        t.chars()
+            .any(|c| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '.')),
+    ];
+    classes.iter().filter(|&&c| c).count() >= 3
 }
 
 /// The type step's wording names a command or a terminal.

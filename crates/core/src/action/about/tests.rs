@@ -226,3 +226,99 @@ fn the_place_is_its_site_or_app() {
     );
     assert_eq!(ab.title(), "Click the Download button on ubuntu.com");
 }
+
+#[test]
+fn a_chord_that_submits_names_its_own_keys() {
+    let t = typed("hi");
+    for (chord, title) in [
+        ("ctrl+Return", "Press Ctrl+Enter to send what was typed"),
+        ("shift+Return", "Press Shift+Enter to send what was typed"),
+        ("Return", "Press Enter to send what was typed"),
+    ] {
+        let key = a(&format!(r#"{{"action":"key","text":"{chord}"}}"#));
+        let ab = about(&key, Some(&t), None);
+        assert_eq!(ab.what, title, "{chord}");
+    }
+    let cmd = typed_with("ls", "Type the command");
+    let key = a(r#"{"action":"key","text":"ctrl+Return"}"#);
+    assert_eq!(
+        about(&key, Some(&cmd), None).what,
+        "Press Ctrl+Enter to run this command"
+    );
+}
+
+#[test]
+fn long_wording_is_bounded() {
+    let message = format!("Click {}", "the very long button text ".repeat(16));
+    assert!(message.chars().count() > 400);
+    let ab = about(&click(&message), None, None);
+    assert!(ab.what.chars().count() <= SPOKEN_CHARS, "{}", ab.what);
+    assert!(ab.what.starts_with("Click the very long"), "{}", ab.what);
+    let other = Action {
+        message: Some(message.clone()),
+        ..a(r#"{"action":"scroll","x":0.5,"y":0.5,"pixels":-100}"#)
+    };
+    assert!(about(&other, None, None).what.chars().count() <= SPOKEN_CHARS);
+}
+
+#[test]
+fn shorten_counts_its_length_inside_the_bound() {
+    for max in [40, 80, 240] {
+        let s = shorten(&"word ".repeat(200), max);
+        assert!(s.chars().count() <= max, "{max}: {s}");
+        assert!(s.contains("1000 characters"), "{s}");
+    }
+}
+
+#[test]
+fn login_wording_hides_the_text_like_a_password() {
+    for message in [
+        "Enter your login details",
+        "Type the secret code",
+        "Type your credentials",
+        "Sign in with the account",
+        "Log in",
+        "Type the passkey",
+        "Enter the verification code",
+    ] {
+        let t = typed_with("Hunter2!", message);
+        let ab = about(&enter(), Some(&t), Some(Place::Site("bank.example".into())));
+        assert_eq!(ab.stake, Some(Stake::Password), "{message}");
+    }
+}
+
+#[test]
+fn text_that_looks_like_a_credential_is_never_read_back() {
+    for secret in ["Hunter2!", "s3cr3t-Pa55", "xK9#mQ2v", "MyPass99"] {
+        for message in [None, Some("Type it in"), Some("Type the download link")] {
+            let t = Action {
+                message: message.map(Into::into),
+                ..typed(secret)
+            };
+            let ab = about(&enter(), Some(&t), None);
+            assert_eq!(ab.stake, Some(Stake::Password), "{secret} {message:?}");
+            // A terminal's sudo prompt too.
+            let ab = about(&enter(), Some(&t), Some(Place::App("Terminal".into())));
+            assert_eq!(ab.stake, Some(Stake::Password), "{secret} in a terminal");
+        }
+    }
+    // Ordinary text, links, paths, e-mail addresses and commands are read back.
+    for plain in [
+        "hello",
+        "See you Sunday",
+        "https://releases.ubuntu.com/24.04/ubuntu.iso",
+        "ubuntu.com/download",
+        "~/Downloads/x.iso",
+        "ann@example.com",
+        "apt-get",
+        "ls -la",
+        "2024",
+    ] {
+        let ab = about(&enter(), Some(&typed(plain)), None);
+        assert!(
+            matches!(ab.stake, Some(Stake::Text(_) | Stake::Command(_))),
+            "{plain}: {:?}",
+            ab.stake
+        );
+    }
+}

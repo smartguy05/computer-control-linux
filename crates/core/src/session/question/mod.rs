@@ -76,7 +76,17 @@ pub fn background_review_question(
     previous: Option<&Action>,
     about: &crate::action::about::About,
 ) -> String {
-    content::background(action, previous, about)
+    content::background(action, previous, about, true)
+}
+
+/// [`background_review_question`] asked again after "what is it" said the
+/// whole content: without [`OFFER_MORE`].
+pub fn background_review_reask(
+    action: &Action,
+    previous: Option<&Action>,
+    about: &crate::action::about::About,
+) -> String {
+    content::background(action, previous, about, false)
 }
 
 /// The question for showing a hidden app: "Signal is hidden. Should I show it

@@ -5,19 +5,21 @@
 const WORD_SLACK: usize = 15;
 
 /// `text` within `max` characters: when longer, its start and its end with
-/// "…" between them and its length said ("(1000 characters)").
+/// "…" between them and its length said ("(1000 characters)"), all within
+/// `max` (a `max` too small for the length's words goes over it).
 pub fn shorten(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let n = chars.len();
     if n <= max {
         return text.to_string();
     }
-    let max = max.max(3);
+    let said = format!(" ({n} characters)");
+    let max = max.saturating_sub(said.chars().count()).max(3);
     let head_len = max * 2 / 3;
     let tail_len = max - head_len - 1;
     let head = cut_back(&chars[..head_len]);
     let tail = cut_forward(&chars[n - tail_len..]);
-    format!("{}…{} ({n} characters)", head.trim_end(), tail.trim_start())
+    format!("{}…{}{said}", head.trim_end(), tail.trim_start())
 }
 
 /// Multi-line `text` as its first line and its line count ("Dear Sam, … (3
@@ -27,7 +29,11 @@ pub fn summarise(text: &str, max: usize) -> String {
     match lines.as_slice() {
         [] => String::new(),
         [one] => shorten(one.trim(), max),
-        [first, ..] => format!("{} … ({} lines)", shorten(first.trim(), max), lines.len()),
+        [first, ..] => {
+            let said = format!(" … ({} lines)", lines.len());
+            let room = max.saturating_sub(said.chars().count()).max(3);
+            format!("{}{said}", shorten(first.trim(), room))
+        }
     }
 }
 

@@ -90,7 +90,8 @@ pub enum Stake {
     /// command or a terminal, or the place is a terminal app.
     Command(String),
     /// Typed into a password field (the type step's wording names a password,
-    /// passcode or PIN): never read back, said as "a password".
+    /// passcode, PIN or a sign-in) or text that looks like a credential: never
+    /// read back, said as "a password".
     Password,
     /// The button or link a click presses, by its label ("Download" of "Click
     /// the Download button").
@@ -116,12 +117,13 @@ pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -
     let (what, stake) = match action.action {
         ActionKind::Key if is_submit_after_typing(action, previous) => {
             let stake = previous.map(|p| typed_stake(p, terminal));
+            let keys = chord_words(action.text.as_deref().unwrap_or("Return"));
             let what = match &stake {
-                Some(Stake::Command(_)) => "Press Enter to run this command",
-                Some(Stake::Password) => "Press Enter to send a password",
-                _ => "Press Enter to send what was typed",
+                Some(Stake::Command(_)) => "run this command",
+                Some(Stake::Password) => "send a password",
+                _ => "send what was typed",
             };
-            (what.to_string(), stake)
+            (format!("Press {keys} to {what}"), stake)
         }
         ActionKind::Key => (
             format!(
@@ -141,8 +143,9 @@ pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -
         }
         ActionKind::Click => match own_words(action) {
             Some(m) => {
+                // The label from the whole wording: never cut by the bound.
                 let stake = words::label_of(&m).map(Stake::Label);
-                (m, stake)
+                (bounded(m), stake)
             }
             None => (click_words(action), None),
         },
@@ -159,7 +162,7 @@ pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -
             None,
         ),
         _ => (
-            own_words(action).unwrap_or_else(|| "Do the next step".into()),
+            own_words(action).map_or_else(|| "Do the next step".into(), bounded),
             None,
         ),
     };
@@ -171,6 +174,12 @@ fn own_words(action: &Action) -> Option<String> {
     let m = action.message.as_deref()?.trim();
     let m = redact(m.trim_end_matches(['.', '!']).trim_end());
     (!m.is_empty()).then_some(m)
+}
+
+/// Wording as [`About::what`] says it: bounded by [`SPOKEN_CHARS`] (it is the
+/// card's title and the spoken question's start).
+fn bounded(words: String) -> String {
+    shorten(&words, SPOKEN_CHARS)
 }
 
 /// A click without wording: "Click on the screen", "Double-click on the screen".
@@ -187,13 +196,15 @@ fn click_words(action: &Action) -> String {
     format!("{how} on the screen")
 }
 
-/// What the `type` step `typed` puts at stake: a password (never kept), a
-/// command, or text; redacted.
+/// What the `type` step `typed` puts at stake: a password (never kept: its
+/// wording names a password or a sign-in, or the text looks like a credential,
+/// [`words::looks_like_secret`]), a command, or text; redacted.
 fn typed_stake(typed: &Action, terminal: bool) -> Stake {
-    if words::names_password(typed) {
+    let raw = typed.text.as_deref().unwrap_or("");
+    if words::names_password(typed) || words::looks_like_secret(raw) {
         return Stake::Password;
     }
-    let text = redact(typed.text.as_deref().unwrap_or(""));
+    let text = redact(raw);
     if terminal || words::names_command(typed) {
         Stake::Command(text)
     } else {

@@ -142,3 +142,51 @@ fn an_empty_about_still_asks() {
     let q = background_review_question(&Action::default(), None, &About::default());
     spoken(&q);
 }
+
+/// The step's own `say` still names where the background step happens.
+#[test]
+fn a_steps_own_question_still_says_where() {
+    let site = || Some(Place::Site("ubuntu.com".into()));
+    // A click whose `say` is the whole question.
+    let mut c: Action = serde_json::from_str(
+        r#"{"action":"click","x":0.4,"y":0.6,"message":"Click the Download button","review":true}"#,
+    )
+    .unwrap();
+    c.say = Some("Shall I click Download?".into());
+    let q = background(&c, None, site());
+    assert!(q.contains("on ubuntu.com"), "{q}");
+    assert!(q.contains("Shall I click Download?"), "{q}");
+    assert!(q.to_lowercase().contains("background"), "{q}");
+    spoken(&q);
+    // Typed text: the `say`, the text, the place.
+    let t = typed("Is the flat still available?", None);
+    let mut e = enter();
+    e.say = Some("Shall I send your message".into());
+    let q = background(&e, Some(&t), site());
+    assert!(q.contains("on ubuntu.com"), "{q}");
+    assert!(q.contains("Is the flat still available?"), "{q}");
+    spoken(&q);
+    // A command in a terminal, its `say` already quoting it.
+    let cmd = "ls -la ~/Downloads";
+    let t = typed(cmd, Some("Type the command"));
+    let mut e = enter();
+    e.say = Some(format!("Shall I run {cmd}?"));
+    let q = background(&e, Some(&t), Some(Place::App("Terminal".into())));
+    assert!(q.contains("in Terminal"), "{q}");
+    assert!(q.contains(cmd), "{q}");
+    spoken(&q);
+}
+
+/// Asked again after "what is it": the question without the offer to hear it.
+#[test]
+fn asked_again_after_hearing_it_all_without_the_offer() {
+    let text = format!("Hello, {} kind regards, Ann", "thank you ".repeat(30));
+    let t = typed(&text, None);
+    let ab = about(&enter(), Some(&t), None);
+    let first = background_review_question(&enter(), Some(&t), &ab);
+    assert!(first.contains(OFFER_MORE), "{first}");
+    let again = background_review_reask(&enter(), Some(&t), &ab);
+    assert!(!again.contains(OFFER_MORE), "{again}");
+    assert!(again.contains("Hello,"), "{again}");
+    spoken(&again);
+}

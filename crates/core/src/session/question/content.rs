@@ -39,8 +39,14 @@ pub(super) fn offer(about: &About) -> Option<String> {
     about.has_more().then(|| OFFER_MORE.to_string())
 }
 
-/// See [`super::background_review_question`].
-pub(super) fn background(action: &Action, previous: Option<&Action>, about: &About) -> String {
+/// See [`super::background_review_question`]; `offer`: [`OFFER_MORE`] when
+/// there is more to hear (not after "what is it" said it all).
+pub(super) fn background(
+    action: &Action,
+    previous: Option<&Action>,
+    about: &About,
+    offer_more: bool,
+) -> String {
     let risk = risk_level(action, previous);
     let high = (risk == Risk::High)
         .then(|| danger(action, previous))
@@ -57,6 +63,12 @@ pub(super) fn background(action: &Action, previous: Option<&Action>, about: &Abo
         .filter(|_| about.is_typed())
         .map(|g| quoted(&g));
     let mut parts: Vec<String> = Vec::new();
+    // The step's own `say` rarely says where: "From your background task on
+    // ubuntu.com:" before it.
+    let lead = about
+        .place
+        .as_ref()
+        .map(|p| format!("From your background task {}:", p.words()));
     if let Some(say) = action
         .say
         .as_deref()
@@ -68,8 +80,10 @@ pub(super) fn background(action: &Action, previous: Option<&Action>, about: &Abo
             .gist()
             .filter(|_| content.is_some())
             .is_none_or(|g| say.contains(trim_stop(&g)));
+        parts.extend(lead);
         if said_already && say.ends_with('?') {
-            return say;
+            parts.push(say);
+            return parts.join(" ");
         }
         parts.push(end_sentence(&say));
         if let Some(c) = content.filter(|_| !said_already) {
@@ -84,7 +98,9 @@ pub(super) fn background(action: &Action, previous: Option<&Action>, about: &Abo
             None => format!("Your background task wants to {what}."),
         });
     }
-    parts.extend(offer(about));
+    if offer_more {
+        parts.extend(offer(about));
+    }
     parts.push(close);
     parts.join(" ")
 }
