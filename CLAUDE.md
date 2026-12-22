@@ -23,7 +23,10 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     AppLauncher (+ AppEntry), BackDesk (a Desktop plus browser, open/launch, task lifecycle), FileIndex
   app_match.rs      find_best: matching a user's words to an AppEntry (.desktop ids on Linux, .lnk names on Windows)
   uri.rs            percent_decode, file:// URI lines
-  session/          Agent::run_turn (observe→plan→confirm→act), input (typed-secret block, approval, execute), history, confirm,
+  screen_block.rs   ScreenBlock (Locked, PermissionPrompt, Other) for CoreError::ScreenUnavailable: note, spoken,
+                    of_error/in_message (also the legacy Windows `Desktop` texts `locked:` / `secure desktop:`)
+  session/          Agent::run_turn (observe→plan→confirm→act), observe (screenshot; a blocked screen: no picture,
+                    one refusal then the end), input (typed-secret block, approval, execute), history, confirm,
                     cancel, live bridge, hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed; strict: all hidden while a report's picture is taken),
                     regions (windows → areas to blur)
@@ -169,6 +172,13 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`tests/session_adjust_opt_in.rs`). `voice.describe_for_listening` adds `prompt/templates/listener.md` (request-independent);
   the scam and password rules (`templates/protect.md`) are in every desktop prompt and the live voice's instructions. See `.memories/features/eyes-free/`.
 
+- **Screen cannot be seen** (locked PC, permission prompt; C8): a desktop says so with
+  `CoreError::ScreenUnavailable { reason: ScreenBlock, detail }` (`detail` is for logs only, never shown).
+  The turn goes on without a picture, the user message says why (`ScreenBlock::note`), the system prompt
+  only has the one rule (`templates/unseen.md`); a step that needs the screen is refused once, then the
+  turn ends and the session says `ScreenBlock::spoken`. It is not trouble (`Trouble::of` is `None`) and
+  offers no retry. Hidden apps (`CoreError::Hidden`) and other capture errors are not this. Linux maps
+  nothing to it yet. See `.memories/bugs/locked-screen-fails-turn/`.
 - **Memory**: `core/src/memory` (`Memory` implements `TurnContext`, rendered once per turn). The core goes at the
   end of the system prompt and must not depend on the request (prompt caching); matches go in the user
   message. **Never give the main model a way to save memories**: it reads untrusted pages. Saving happens in

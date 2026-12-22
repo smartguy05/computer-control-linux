@@ -116,6 +116,17 @@ hand_off tool ─► background::Hub ─► card + voice + report page; Show me 
 1. **Observe**: if `screen_context`, `Desktop::screenshot_of(view)` (the screen stream, or the portal), covering the shared
    monitors, or the one monitor a `look` step chose for this turn, resized to `screenshot_max_side` as JPEG.
    This emits `AgentEvent::Screen`. With several monitors the user message lists them.
+   When the desktop says the screen cannot be seen right now (`CoreError::ScreenUnavailable { reason:
+   ScreenBlock::{Locked, PermissionPrompt, Other} }`, or the Windows desktop's legacy `Desktop` texts
+   starting `locked:` / `secure desktop:`; `ScreenBlock::of_error`), the step goes on **without a picture**
+   and the user message carries one line, `ScreenBlock::note` ("The screen cannot be seen right now: the
+   computer is locked."); the system prompt does not change (one general rule, `templates/unseen.md`).
+   A step that needs the screen (input, `point`, `highlight`, `annotate`) is then refused without asking
+   for approval and the refusal fed back once; the second ends the turn with the block
+   (`session/observe.rs`), which the session says as `ScreenBlock::spoken` ("Unlock it and ask me
+   again.", `narrate/failure.rs`), not counted as trouble for problem reports and with no retry offer.
+   Any other capture error still fails the turn. On Linux nothing maps to it yet: GNOME ending the screen
+   cast (seen after a lock) is not a certain sign of one, so it stays a reconnect (`capture/fresh.rs`).
 2. **Plan**: `ChatModel::complete(StepRequest{system, history, user, image})`. The system prompt comes
    from `prompt/templates`, and the user part includes the time, matching memories and the steps already done this turn.
 3. **Parse**: `action::parse_action` pulls the first JSON object out of the reply and validates it.
@@ -158,7 +169,8 @@ The main model cannot save memories, because it reads the screen and web pages
 `RealtimeModel::connect` → `RealtimeSession` (WebSocket). Microphone PCM streams up, and the model's
 audio streams down to the speaker. The model gets three function tools (`core/src/session/live.rs`):
 - `look_at_screen`: we capture a screenshot and send it back as an image or text item. With `monitor`
-  it shows that monitor alone; the reply lists the monitors.
+  it shows that monitor alone; the reply lists the monitors. While the screen cannot be seen the result
+  is the same note as in text turns (`live::look_failed`) and the session goes on.
 - `desktop_action`: one Action, which goes through the same confirm and execute path as text turns.
 - `use_tool`: calls a `Tool` by name with args.
 

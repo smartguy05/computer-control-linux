@@ -10,7 +10,11 @@ Pure logic and traits. No platform, audio, network or GUI dependencies. Everythi
   `AppLauncher` + `AppEntry` (`launcher.rs`), `BackDesk` (`backdesk.rs`, a `Desktop` too) and `FileIndex` (`files.rs`).
 - `app_match.rs`: `find_best`, the shared rules for matching a user's words to an `AppEntry` (name, generic name,
   id without `.desktop`/`.lnk`, prefix, part, keyword). `uri.rs`: `percent_decode`, `file_uri_lines`.
-- `session/`: `Agent::run_turn` (observe → plan → confirm → act), `perform`/`execute` for one action,
+- `screen_block.rs`: `ScreenBlock` (Locked, PermissionPrompt, Other) for `CoreError::ScreenUnavailable`:
+  `note` (the user-message line), `spoken` (what the user is told), `of_error` / `in_message` (also the
+  legacy Windows `Desktop` texts starting `locked:` / `secure desktop:`).
+- `session/`: `Agent::run_turn` (observe → plan → confirm → act; `observe`: the screenshot, and a step
+  without one while the screen cannot be seen), `perform`/`execute` for one action,
   `guide` (point, highlight, annotate, look), `hide` (asking the user to show a hidden app, what the model is told),
   `History` (8 exchanges), `Confirmer` + `Decision`, `CancelFlag`, `ToolBox`, `live` (function-tool
   bridge for speech-to-speech APIs), `input` (refusing typed secrets, the approval decision, `execute`),
