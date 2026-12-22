@@ -154,8 +154,10 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   `/v1/audio/speech` models shut down on 2027-01-06.
   Speech to text is `voice/stt.rs`: `voice.stt = "whisper"` (default, local) or `"openai"` (the eyes-free
   profile): `Fallback(OpenAI Transcriptions → whisper)` with a key (`providers/src/openai/transcribe.rs`,
-  `voice.stt_model`, empty = `DEFAULT_TRANSCRIPTION_MODEL`; one try within 15 s, then whisper for that clip; the error
-  said is the cloud's). Commands, follow-ups and spoken approvals use it: **their audio goes to OpenAI**.
+  `voice.stt_model`, empty = `DEFAULT_TRANSCRIPTION_MODEL`; one try within `transcribe::timeout_for` the clip (5 s + half its length, at most 15 s), then whisper for
+  that clip; a failed engine rests `stt::REST` (45 s): tried after whisper, never dropped; the error
+  said is the cloud's). Commands, follow-ups (before the "for me?" judge) and spoken approvals use it:
+  **their audio goes to OpenAI**, also after a false wake detection the local check accepts or skips.
   The wake word check (`stt::wake_verifier`) is local whisper only. `stt::health` is doctor's verdict on
   every platform (openai without whisper or without a key: a note, not a failure; neither: a failure).
 

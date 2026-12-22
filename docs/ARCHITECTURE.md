@@ -188,8 +188,8 @@ OpenAI Realtime runs at 24 kHz PCM16. Gemini Live takes 16 kHz in and sends 24 k
 ## Pipeline voice (`voice.mode = "pipeline"`)
 Mic → energy VAD (`audio/vad.rs`: the speaker's level starts as the mean of the first frames and settles
 with their speech, so a loud word does not make normal speech count as quiet; `silence_ms` of quiet ends the utterance, `long_pause_ms` after 2 s of talking, `max_command_secs` as a safety stop; with `turn_check`, a pause that sounds unfinished waits `thinking_pause_ms` more: `voice/hear.rs`, `voice/turn.rs`, OpenAI Decisions API) → speech to text (`voice/stt.rs`: `Fallback(OpenAI Transcriptions → whisper-cli)` under
-`voice.stt = "openai"` with a key, whisper alone otherwise; one try at the cloud per clip, then whisper for
-that clip; `providers/src/openai/transcribe.rs` sends a WAV built in memory) →
+`voice.stt = "openai"` with a key, whisper alone otherwise; one try at the cloud per clip (5 s + half the clip, at most 15 s), then whisper for
+that clip, and a cloud that failed is tried after whisper for 45 s (`stt::REST`); `providers/src/openai/transcribe.rs` sends a WAV built in memory) →
 text → normal turn → the reply streams through `Fallback(OpenAI RealtimeTts → piper → system voice)`
 (`voice/engines.rs::plan`; the system voice is `tts::system_voice_at`: espeak-ng on Linux, OneCore on
 Windows) → speaker. Stop, `Esc Esc` or the wake word interrupt it at once. Every engine reads one shared
