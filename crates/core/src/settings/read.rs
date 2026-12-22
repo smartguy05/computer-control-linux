@@ -80,7 +80,9 @@ pub fn read(text: Option<&str>) -> Result<Reading> {
         .map(|e| {
             let value = in_effect(&cfg, &resolved, e);
             let from_profile = lookup(&supplied, e).and_then(Value::from_toml);
-            let source = if sets(&clean, e) {
+            // A line the config does not take still counts as the file's:
+            // "back to default" removes it.
+            let source = if sets(&file, e) {
                 Source::File
             } else if from_profile.is_some() {
                 Source::Profile

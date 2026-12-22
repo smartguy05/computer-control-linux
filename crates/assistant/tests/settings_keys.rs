@@ -14,6 +14,8 @@ const KEY: &str = "sk-test-not-a-real-key-1234567890";
 #[derive(Default)]
 struct Store {
     keys: Mutex<Vec<(String, String)>>,
+    /// Names the environment sets.
+    environment: Vec<&'static str>,
 }
 
 impl Store {
@@ -39,6 +41,9 @@ impl Secrets for Store {
     fn remove(&self, name: &str) -> Result<()> {
         self.keys.lock().unwrap().retain(|(n, _)| n != name);
         Ok(())
+    }
+    fn in_environment(&self, name: &str) -> bool {
+        self.environment.contains(&name)
     }
 }
 
@@ -84,4 +89,31 @@ fn the_demo_and_unknown_names_are_never_stored() {
     assert!(keys.replace("no-such-key", &Secret::new(KEY)).is_err());
     assert!(keys.replace("openai", &Secret::new("  ")).is_err(), "blank");
     assert!(store.keys.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_key_the_environment_sets_is_said_to_come_from_it() {
+    let store = Arc::new(Store {
+        environment: vec!["anthropic"],
+        ..Store::default()
+    });
+    let keys = SecretKeys(store);
+    assert!(keys.in_environment("anthropic"));
+    assert!(!keys.in_environment("openai"));
+    assert!(!keys.in_environment("no-such-key"));
+}
+
+#[test]
+fn settings_whose_model_has_no_key_cannot_start_the_assistant() {
+    use cc_assistant::settings::can_start;
+    let mut cfg = cc_core::config::Config::default();
+    cfg.model.provider = ProviderKind::Gemini;
+    let store = Arc::new(Store::default());
+    let why = can_start(&cfg, store.as_ref()).unwrap_err();
+    assert!(why.contains("Gemini") && why.contains("Keys"), "{why}");
+    store.store("gemini", &Secret::new(KEY)).unwrap();
+    assert_eq!(can_start(&cfg, store.as_ref()), Ok(()));
+    assert!(!why.contains(KEY));
+    cfg.model.provider = ProviderKind::Demo;
+    assert_eq!(can_start(&cfg, &cc_assistant::NoSecrets), Ok(()));
 }

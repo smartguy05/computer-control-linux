@@ -21,6 +21,8 @@ pub struct MockKeys {
     pub stored: Mutex<Vec<String>>,
     pub calls: Mutex<Vec<KeyCall>>,
     pub failing: Vec<&'static str>,
+    /// Set by the environment: stored whatever the keyring holds.
+    pub environment: Vec<&'static str>,
 }
 
 impl MockKeys {
@@ -38,7 +40,11 @@ impl MockKeys {
 
 impl Keys for MockKeys {
     fn stored(&self, name: &str) -> bool {
-        self.stored.lock().unwrap().iter().any(|n| n == name)
+        self.environment.contains(&name) || self.stored.lock().unwrap().iter().any(|n| n == name)
+    }
+
+    fn in_environment(&self, name: &str) -> bool {
+        self.environment.contains(&name)
     }
 
     fn replace(&self, name: &str, value: &Secret) -> Result<()> {

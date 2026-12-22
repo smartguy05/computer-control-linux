@@ -9,13 +9,18 @@ use std::time::{Duration, Instant};
 
 /// The policy from `[privacy]` and `privacy.toml` in the data folder.
 pub fn open(cfg: &Config) -> Arc<Policy> {
-    open_for(cfg, None)
+    open_for(cfg, None, None)
 }
 
 /// [`open`], naming the app's own windows (`own_app`: the panel's and the
 /// settings window's app id as the shell reports it), which the model's input
-/// is then kept off and which are hidden while the settings window is open.
-pub fn open_for(cfg: &Config, own_app: Option<&str>) -> Arc<Policy> {
+/// is then kept off and which are hidden while the settings window is open,
+/// in this process or another (`elsewhere` says whether one is).
+pub fn open_for(
+    cfg: &Config,
+    own_app: Option<&str>,
+    elsewhere: Option<cc_core::privacy::OpenElsewhere>,
+) -> Arc<Policy> {
     let file = cc_core::config::data_dir()
         .ok()
         .map(|d| d.join("privacy.toml"));
@@ -23,6 +28,9 @@ pub fn open_for(cfg: &Config, own_app: Option<&str>) -> Arc<Policy> {
     let mut policy = Policy::new(&cfg.privacy.sensitive_apps, file).with_default_allow(allow);
     if let Some(app) = own_app {
         policy = policy.with_own_app(app);
+    }
+    if let Some(open) = elsewhere {
+        policy = policy.with_open_elsewhere(open);
     }
     Arc::new(policy)
 }

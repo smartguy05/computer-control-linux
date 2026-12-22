@@ -140,3 +140,42 @@ fn a_key_says_what_save_will_do_with_it() {
         "{gemini}"
     );
 }
+
+#[test]
+fn a_key_from_the_environment_says_that_changes_here_are_not_used() {
+    let keys = MockKeys {
+        environment: vec!["anthropic"],
+        ..MockKeys::with(&["anthropic"])
+    };
+    let f = Form::new(None, &keys).unwrap();
+    let k = f
+        .keys()
+        .into_iter()
+        .find(|k| k.name == "anthropic")
+        .unwrap();
+    assert!(k.environment && k.stored);
+    let status = k.status();
+    assert!(status.contains("environment"), "{status}");
+    assert!(status.contains("not used"), "{status}");
+    let other = f.keys().into_iter().find(|k| k.name == "openai").unwrap();
+    assert!(!other.environment);
+}
+
+#[test]
+fn after_save_a_key_shows_what_the_store_says_not_what_was_asked() {
+    // Removed from the keyring, but the environment still sets it.
+    let (_dir, path) = config_file(None);
+    let keys = MockKeys {
+        environment: vec!["anthropic"],
+        ..MockKeys::with(&["anthropic"])
+    };
+    let mut f = Form::load(&path, &keys).unwrap();
+    f.remove_key("anthropic");
+    assert!(matches!(f.save(&path, &keys, now()), Outcome::Saved { .. }));
+    let k = f
+        .keys()
+        .into_iter()
+        .find(|k| k.name == "anthropic")
+        .unwrap();
+    assert!(k.stored, "the environment's key is still used");
+}

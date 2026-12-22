@@ -72,8 +72,10 @@ impl Panel {
             UiEvent::Privacy(_) => {}
             // Only after the user's own command (tray, panel button, `cclinux settings`).
             UiEvent::Settings => {
-                if let Some(app) = self.window.application() {
-                    crate::settings::open(&app, self.settings.clone());
+                if let Some(app) = self.window.application()
+                    && !crate::settings::open(&app, self.settings.clone())
+                {
+                    self.status.set_label(crate::settings::ALREADY_OPEN);
                 }
             }
             UiEvent::Background(n) => {

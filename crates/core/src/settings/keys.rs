@@ -76,6 +76,11 @@ impl std::fmt::Debug for Secret {
 pub trait Keys: Send + Sync {
     /// Whether `name` has a value (environment or keyring).
     fn stored(&self, name: &str) -> bool;
+    /// Whether the environment sets `name`: it then wins over the keyring,
+    /// so replacing or removing it here is not used.
+    fn in_environment(&self, _name: &str) -> bool {
+        false
+    }
     /// Store `value` as `name`, replacing any value.
     fn replace(&self, name: &str, value: &Secret) -> Result<()>;
     /// Remove `name` from the keyring.

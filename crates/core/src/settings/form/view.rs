@@ -62,13 +62,21 @@ impl EntryView {
 impl KeyView {
     /// The key's state and what Save will do, in plain words.
     pub fn status(&self) -> String {
-        match self.pending {
+        let mut text = match self.pending {
             Some(KeyPending::Replace) => format!("{}; a new one is kept when you save", self.state),
             Some(KeyPending::Remove) => format!("{}; it is removed when you save", self.state),
             None => self.state.to_string(),
+        };
+        if self.environment {
+            text.push_str(ENVIRONMENT);
         }
+        text
     }
 }
+
+/// Said after a key the environment sets.
+pub const ENVIRONMENT: &str = ". It is set outside this window (an environment variable), which \
+     the assistant uses first, so a key added or removed here is not used while that is set";
 
 /// One section with the entries shown in it.
 #[derive(Debug, Clone, PartialEq)]
@@ -93,6 +101,9 @@ pub struct KeyView {
     /// "Stored" or "Not stored", in words a window shows as they are.
     pub state: &'static str,
     pub stored: bool,
+    /// Set by the environment, which wins over the keyring: replacing or
+    /// removing it here is not used while it is.
+    pub environment: bool,
     pub pending: Option<KeyPending>,
 }
 

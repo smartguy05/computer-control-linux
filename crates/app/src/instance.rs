@@ -30,6 +30,27 @@ pub fn lock(path: &Path) -> std::io::Result<Option<Lock>> {
     }
 }
 
+/// Whether a process holds the lock at `path` now (a missing file: no). Only
+/// looks: the shared lock it takes for that is dropped at once.
+pub fn held(path: &Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+}
+
+/// [`lock`], tried a few times over a few milliseconds: another process's
+/// [`held`] holds a shared lock for a moment.
+pub fn lock_soon(path: &Path) -> std::io::Result<Option<Lock>> {
+    for _ in 0..4 {
+        if let Some(lock) = lock(path)? {
+            return Ok(Some(lock));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Ok(None)
+}
+
 /// The lock file for the socket at `socket`.
 pub fn lock_path(socket: &Path) -> PathBuf {
     socket.with_extension("lock")
@@ -64,6 +85,19 @@ impl OwnSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_says_whether_another_holder_has_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cclinux-settings.lock");
+        assert!(!held(&path), "no file: nobody");
+        let first = lock(&path).unwrap().expect("free at first");
+        assert!(held(&path), "held, also seen from this process");
+        drop(first);
+        assert!(!held(&path), "a file left behind is not a holder");
+        let again = lock_soon(&path).unwrap();
+        assert!(again.is_some(), "looking never keeps the lock");
+    }
 
     #[test]
     fn a_second_lock_is_refused_while_the_first_is_held() {

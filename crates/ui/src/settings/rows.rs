@@ -2,6 +2,7 @@
 //! the help, the safety note, a problem when there is one, and "Back to
 //! default". Every control carries its accessible name and description.
 
+use super::focus;
 use super::window::Ui;
 use cc_core::settings::{EntryView, Input, Kind, SectionView, Value};
 use gtk::prelude::*;
@@ -76,6 +77,9 @@ fn row(ui: &Rc<Ui>, view: &EntryView) -> gtk::Widget {
     };
     marks.show(view);
     let control = control(ui, view, &marks);
+    // The names keep the focus on this setting across a rebuild.
+    control.set_widget_name(&focus::name("setting", key));
+    marks.reset.set_widget_name(&focus::name("reset", key));
     control.update_property(&[
         gtk::accessible::Property::Label(&view.accessible_name),
         gtk::accessible::Property::Description(&view.description),

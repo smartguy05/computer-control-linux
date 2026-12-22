@@ -10,7 +10,11 @@ mod build;
 mod save;
 mod view;
 
-pub use view::{ChoiceView, EntryView, KeyPending, KeyView, ProfileView, SectionView};
+pub use view::{ChoiceView, ENVIRONMENT, EntryView, KeyPending, KeyView, ProfileView, SectionView};
+
+/// The window's button that drops every pending change (both windows use
+/// this name, so a message that names it is right).
+pub const UNDO_ALL: &str = "Undo all changes";
 
 use super::edit::{self, Edit};
 use super::read::{Reading, read};
@@ -109,6 +113,8 @@ pub struct Form {
     search: String,
     /// Which offered keys are stored (never their values).
     stored: Vec<(&'static str, bool)>,
+    /// Which offered keys the environment sets.
+    environment: Vec<&'static str>,
     keys: Vec<(&'static str, KeyChange)>,
 }
 
@@ -133,12 +139,29 @@ impl Form {
             devices: HashMap::new(),
             advanced: false,
             search: String::new(),
-            stored: super::KEYS
-                .iter()
-                .map(|k| (k.name, keys.stored(k.name)))
-                .collect(),
+            stored: Vec::new(),
+            environment: Vec::new(),
             keys: Vec::new(),
-        })
+        }
+        .with_keys_from(keys))
+    }
+
+    /// Which keys are stored and which the environment sets, as `keys` says now.
+    fn with_keys_from(mut self, keys: &dyn Keys) -> Form {
+        self.read_keys(keys);
+        self
+    }
+
+    fn read_keys(&mut self, keys: &dyn Keys) {
+        self.stored = super::KEYS
+            .iter()
+            .map(|k| (k.name, keys.stored(k.name)))
+            .collect();
+        self.environment = super::KEYS
+            .iter()
+            .filter(|k| keys.in_environment(k.name))
+            .map(|k| k.name)
+            .collect();
     }
 
     /// [`Form::new`] over the file at `path` (missing: no file yet).

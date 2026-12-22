@@ -5,7 +5,6 @@ use super::{
     ChoiceView, EntryView, Form, Input, KeyChange, KeyPending, KeyView, ProfileView, SectionView,
     shown,
 };
-use crate::settings::edit::Edit;
 use crate::settings::{Entry, Kind, Level, Section, Source, Value, entries};
 
 /// Said for a blank device: the system's own choice.
@@ -106,7 +105,8 @@ fn choices(f: &Form, e: &Entry, current: &Value) -> Vec<ChoiceView> {
 }
 
 /// Changed and not saved: typed text that does not fit, a value other than
-/// the file's, or "back to default" for a line the file has.
+/// the file's, or the file's line for it going or coming (back to default, or
+/// the default typed, over a line the file has, a bad one too).
 pub(super) fn dirty(f: &Form, e: &Entry) -> bool {
     if f.typed.contains_key(e.key) {
         return true;
@@ -114,14 +114,8 @@ pub(super) fn dirty(f: &Form, e: &Entry) -> bool {
     let (Some(before), Some(after)) = (f.base.get(e.key), f.now.get(e.key)) else {
         return false;
     };
-    if !before.value.same(&after.value) {
-        return true;
-    }
-    let removed = f
-        .pending
-        .iter()
-        .any(|(k, edit)| *k == e.key && matches!(edit, Edit::Remove { .. }));
-    removed && before.source != after.source
+    !before.value.same(&after.value)
+        || (before.source == Source::File) != (after.source == Source::File)
 }
 
 /// The input as a value for `e` (`Err`: why it does not fit), with the text
@@ -222,6 +216,7 @@ pub(super) fn keys(f: &Form) -> Vec<KeyView> {
                 label: k.label,
                 state: if stored { "Stored" } else { "Not stored" },
                 stored,
+                environment: f.environment.contains(&k.name),
                 pending,
             }
         })

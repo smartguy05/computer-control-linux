@@ -1,13 +1,14 @@
 //! `cclinux settings` and the settings window's platform half: the config
-//! file, the keyring, cc-audio's device lists, and restarting in place after
-//! a save.
+//! file, the keyring, cc-audio's device lists, the lock that says a settings
+//! window is open (to every process, [`open_anywhere`]), the check that saved
+//! settings can start the assistant, and restarting in place after a save.
 
 use crate::secrets::KeyStore;
 use cc_assistant::settings::{Activity, SecretKeys};
-use cc_core::privacy::Policy;
+use cc_core::privacy::{OpenElsewhere, Policy};
 use cc_core::settings::DeviceKind;
 use cc_ui::UiCommand;
-use cc_ui::settings::{Devices, SettingsHost};
+use cc_ui::settings::{Claim, Devices, SettingsHost};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::UnboundedSender;
@@ -17,6 +18,44 @@ pub fn devices() -> Devices {
     Arc::new(|kind| cc_audio::io::device::list(kind == DeviceKind::Microphone))
 }
 
+/// The lock a settings window holds while it is open (one window at a time,
+/// whichever process opened it), beside the socket.
+pub fn lock_path() -> PathBuf {
+    crate::ipc::socket_path().with_file_name("cclinux-settings.lock")
+}
+
+/// Whether a settings window is open in any process: every policy that
+/// screenshots for a model asks (`Policy::with_open_elsewhere`), so a window
+/// of `cclinux settings` alone, or of the assistant while a `cclinux ask`
+/// runs, is hidden from the model too.
+pub fn open_anywhere() -> OpenElsewhere {
+    let path = lock_path();
+    Arc::new(move || crate::instance::held(&path))
+}
+
+/// Take the settings window's lock (`None`: a window is open already).
+fn claim() -> Claim {
+    let path = lock_path();
+    Arc::new(move || match crate::instance::lock_soon(&path) {
+        Ok(Some(lock)) => Some(Box::new(lock) as Box<dyn std::any::Any>),
+        Ok(None) => None,
+        Err(e) => {
+            // Fail closed: no lock, no window (it would not be hidden).
+            tracing::warn!("settings: the window's lock cannot be taken: {e}");
+            None
+        }
+    })
+}
+
+/// Whether the settings in the file at `path` can start the assistant.
+fn check(path: &Path) -> Result<(), String> {
+    let cfg = cc_core::config::load_from(path).map_err(|e| match e {
+        cc_core::CoreError::Config(why) => why,
+        other => other.to_string(),
+    })?;
+    cc_assistant::settings::can_start(&cfg, &KeyStore)
+}
+
 /// What the window needs: `privacy` and `commands` are the running
 /// assistant's (`None` for the window alone).
 pub fn host(
@@ -24,13 +63,17 @@ pub fn host(
     commands: Option<UnboundedSender<UiCommand>>,
     activity: Arc<Mutex<Activity>>,
 ) -> anyhow::Result<SettingsHost> {
+    let path = cc_core::config::config_path()?;
+    let checked = path.clone();
     Ok(SettingsHost {
-        path: cc_core::config::config_path()?,
+        path,
         keys: Arc::new(SecretKeys(Arc::new(KeyStore))),
         privacy,
         devices: devices(),
         commands,
         activity,
+        claim: claim(),
+        check: Arc::new(move || check(&checked)),
     })
 }
 
@@ -44,11 +87,11 @@ pub fn open() -> anyhow::Result<()> {
         return rt.block_on(crate::ipc::send("settings"));
     }
     drop(rt);
-    let lock_path = crate::ipc::socket_path().with_file_name("cclinux-settings.lock");
-    let Some(_lock) = crate::instance::lock(&lock_path)? else {
-        println!("The settings window is already open.");
+    // The window takes the lock itself when it opens (`SettingsHost::claim`).
+    if crate::instance::held(&lock_path()) {
+        println!("{}", cc_ui::settings::ALREADY_OPEN);
         return Ok(());
-    };
+    }
     cc_ui::settings::standalone(host(None, None, Arc::default())?);
     Ok(())
 }

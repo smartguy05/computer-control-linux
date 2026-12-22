@@ -4,7 +4,9 @@
 //! [`save`] refuses text that does not parse as a config, and refuses when the
 //! file on disk is no longer the text the window read (someone else changed
 //! it meanwhile). Nothing to change: no backup, no write. Backups sit beside
-//! the file ([`backup_path`]); only the newest [`BACKUPS_KEPT`] stay.
+//! the file ([`backup_path`]; a second one in the same second gets `-1`,
+//! `-2`, …); only the newest [`BACKUPS_KEPT`] stay. A config file that is a
+//! link (a dotfiles folder) is replaced at its target: the link stays.
 
 use crate::error::{CoreError, Result};
 use jiff::Timestamp;
@@ -48,15 +50,39 @@ pub fn save(path: &Path, read: Option<&str>, text: &str, now: Timestamp) -> Resu
     std::fs::create_dir_all(dir)?;
     let backup = match &on_disk {
         Some(old) => {
-            let backup = backup_path(path, now);
+            let backup = free_backup_path(path, now);
             std::fs::write(&backup, old)?;
             Some(backup)
         }
         None => None,
     };
-    replace(path, text)?;
+    replace(&target(path), text)?;
     prune(path);
     Ok(Written::Saved { backup })
+}
+
+/// The file to replace: a link's target (followed to the end), else `path`.
+fn target(path: &Path) -> PathBuf {
+    let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    match is_link.then(|| std::fs::canonicalize(path)) {
+        Some(Ok(real)) => real,
+        _ => path.to_path_buf(),
+    }
+}
+
+/// [`backup_path`], or with `-1`, `-2`, … after the highest count of that
+/// second already there (two saves in one second keep both, in order).
+fn free_backup_path(config: &Path, now: Timestamp) -> PathBuf {
+    let stamp = now.strftime("%Y%m%d-%H%M%S").to_string();
+    let last = backups(config)
+        .into_iter()
+        .filter(|((s, _), _)| *s == stamp)
+        .map(|((_, n), _)| n)
+        .max();
+    match last {
+        None => backup_path(config, now),
+        Some(n) => config.with_file_name(format!("{}.{stamp}-{}.bak", file_name(config), n + 1)),
+    }
 }
 
 /// Write `text` beside `path`, then rename it over `path` in one step.
@@ -93,35 +119,49 @@ pub fn backup_path(config: &Path, now: Timestamp) -> PathBuf {
     config.with_file_name(format!("{name}.{}.bak", now.strftime("%Y%m%d-%H%M%S")))
 }
 
-/// Keep only the newest [`BACKUPS_KEPT`] backups of `config` (their names
-/// sort by time).
+/// Keep only the newest [`BACKUPS_KEPT`] backups of `config`.
 fn prune(config: &Path) {
+    let mut backups = backups(config);
+    backups.sort();
+    let extra = backups.len().saturating_sub(BACKUPS_KEPT);
+    for (_, old) in &backups[..extra] {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// The backups of `config` beside it, each with its place in time.
+fn backups(config: &Path) -> Vec<((String, u32), PathBuf)> {
     let name = file_name(config);
-    let Some(dir) = config.parent() else { return };
-    let dir = if dir.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        dir
+    let dir = match config.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
     };
     let Ok(read) = std::fs::read_dir(dir) else {
-        return;
+        return Vec::new();
     };
-    let mut backups: Vec<PathBuf> = read
-        .flatten()
+    read.flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
+        .filter_map(|p| {
+            let order = p
+                .file_name()
                 .and_then(|n| n.to_str())
                 .and_then(|n| n.strip_prefix(&format!("{name}.")))
                 .and_then(|n| n.strip_suffix(".bak"))
-                .is_some_and(is_stamp)
+                .and_then(order)?;
+            Some((order, p))
         })
-        .collect();
-    backups.sort();
-    let extra = backups.len().saturating_sub(BACKUPS_KEPT);
-    for old in &backups[..extra] {
-        let _ = std::fs::remove_file(old);
-    }
+        .collect()
+}
+
+/// A backup's place in time: `YYYYMMDD-HHMMSS`, then its count within that
+/// second (`-1`, `-2`, …; none is 0).
+fn order(s: &str) -> Option<(String, u32)> {
+    let (stamp, n) = match s.get(15..) {
+        Some("") => (s, 0),
+        Some(rest) => (&s[..15], rest.strip_prefix('-')?.parse().ok()?),
+        None => return None,
+    };
+    is_stamp(stamp).then(|| (stamp.to_string(), n))
 }
 
 /// `YYYYMMDD-HHMMSS`.

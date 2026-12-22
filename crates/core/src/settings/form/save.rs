@@ -32,7 +32,8 @@ pub(super) fn save(f: &mut Form, path: &Path, keys: &dyn Keys, now: Timestamp) -
         {
             let label = key_name(name).map(|k| k.label).unwrap_or(name);
             return Outcome::Refused(format!(
-                "the {label} is empty: paste the whole key, or press Revert"
+                "the {label} is empty: paste the whole key, or press \"{}\"",
+                super::UNDO_ALL
             ));
         }
     }
@@ -71,18 +72,15 @@ pub(super) fn save(f: &mut Form, path: &Path, keys: &dyn Keys, now: Timestamp) -
             KeyChange::Remove => keys.remove(name),
         };
         match done {
-            Ok(()) => {
-                keys_changed = true;
-                if let Some(slot) = f.stored.iter_mut().find(|(n, _)| *n == name) {
-                    slot.1 = matches!(change, KeyChange::Replace(_));
-                }
-            }
+            Ok(()) => keys_changed = true,
             Err(_) => {
                 tracing::warn!("settings: the {name} key could not be changed");
                 unsaved_keys.push(name);
             }
         }
     }
+    // What the store says now, not what was asked (the environment still wins).
+    f.read_keys(keys);
     if !written && !keys_changed && unsaved_keys.is_empty() {
         f.pending.clear();
         f.profile = None;

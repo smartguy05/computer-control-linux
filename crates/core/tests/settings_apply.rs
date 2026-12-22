@@ -99,3 +99,34 @@ fn the_status_after_save_says_what_happens_next() {
     let refused = status(&Outcome::Refused("no".into()), Apply::Nothing, true);
     assert!(refused.starts_with("Not saved"), "{refused}");
 }
+
+#[test]
+fn settings_the_assistant_cannot_start_with_never_restart_it() {
+    use cc_core::settings::apply::{checked, status};
+    let why = "no key for Google Gemini is stored".to_string();
+    for (running, busy) in [
+        (true, IDLE),
+        (true, Busy { turn: true, ..IDLE }),
+        (false, IDLE),
+    ] {
+        let decision = checked(
+            &saved(true),
+            decide(&saved(true), running, busy),
+            Err(why.clone()),
+        );
+        assert_eq!(decision, Apply::Blocked(why.clone()));
+        let said = status(&saved(true), decision, running);
+        assert!(said.contains(&why), "{said}");
+        assert!(said.contains("would not start"), "{said}");
+        assert!(!said.contains("Restarting"), "{said}");
+    }
+    // A start that works changes nothing; nothing needing a restart is not checked.
+    assert_eq!(
+        checked(&saved(true), Apply::Restart, Ok(())),
+        Apply::Restart
+    );
+    assert_eq!(
+        checked(&saved(false), Apply::Nothing, Err(why)),
+        Apply::Nothing
+    );
+}

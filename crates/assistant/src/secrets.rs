@@ -32,6 +32,13 @@ pub trait Secrets: Send + Sync {
         )))
     }
 
+    /// Whether the environment sets the secret `name` (it then wins over
+    /// what [`Secrets::store`] keeps): for the settings window. Never the value.
+    fn in_environment(&self, name: &str) -> bool {
+        let _ = name;
+        false
+    }
+
     /// Remove the secret `name` from where it is kept: for the settings
     /// window. Refused by default.
     fn remove(&self, name: &str) -> cc_core::Result<()> {

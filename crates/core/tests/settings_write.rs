@@ -167,3 +167,72 @@ fn only_the_newest_backups_are_kept() {
         "the newest stays: {backups:?}"
     );
 }
+
+#[test]
+fn a_linked_file_is_replaced_at_its_target_and_the_link_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let dotfiles = dir.path().join("dotfiles");
+    std::fs::create_dir(&dotfiles).unwrap();
+    let target = dotfiles.join("cclinux.toml");
+    std::fs::write(&target, "[voice]\nwake = false\n").unwrap();
+    let link = dir.path().join("config.toml");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    save(
+        &link,
+        Some("[voice]\nwake = false\n"),
+        "[voice]\nwake = true\n",
+        at("2026-12-21T10:15:00Z"),
+    )
+    .unwrap();
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link is still a link"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "[voice]\nwake = true\n",
+        "the target has the change"
+    );
+}
+
+#[test]
+fn two_saves_in_one_second_keep_both_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let first = "[voice]\nsilence_ms = 1000\n";
+    std::fs::write(&path, first).unwrap();
+    let now = at("2026-12-21T10:15:00Z");
+    let second = "[voice]\nsilence_ms = 1100\n";
+    let Written::Saved { backup: Some(a) } = save(&path, Some(first), second, now).unwrap() else {
+        panic!("saved with a backup");
+    };
+    let third = "[voice]\nsilence_ms = 1200\n";
+    let Written::Saved { backup: Some(b) } = save(&path, Some(second), third, now).unwrap() else {
+        panic!("saved with a backup");
+    };
+    assert_ne!(a, b);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), first, "the original");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), second);
+}
+
+#[test]
+fn backups_of_one_second_are_pruned_oldest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut text = String::from("[voice]\nsilence_ms = 1000\n");
+    std::fs::write(&path, &text).unwrap();
+    let now = at("2026-12-21T10:15:00Z");
+    let mut made = Vec::new();
+    for i in 1..=BACKUPS_KEPT + 2 {
+        let next = format!("[voice]\nsilence_ms = {}\n", 1000 + i);
+        if let Written::Saved { backup: Some(b) } = save(&path, Some(&text), &next, now).unwrap() {
+            made.push(b);
+        }
+        text = next;
+    }
+    let kept: Vec<_> = made.iter().filter(|b| b.exists()).cloned().collect();
+    assert_eq!(kept, made[made.len() - BACKUPS_KEPT..], "the newest stay");
+}

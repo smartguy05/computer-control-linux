@@ -2,15 +2,22 @@
 //! down the side (the profile first, the keys last), Save and Revert at the
 //! bottom, and a status line that says what happened.
 
-use super::{SettingsHost, pages, rows};
+use super::{SettingsHost, focus, pages, rows};
 use crate::UiCommand;
 use cc_core::privacy::PrivateWindow;
 use cc_core::settings::apply::{self, Apply, LATER, LATER_STATUS, NOW};
+use cc_core::settings::form::UNDO_ALL;
 use cc_core::settings::{DeviceKind, Form};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::RefCell;
 use std::rc::Rc;
+
+/// What the open window holds until it is destroyed.
+struct Held {
+    _private: Option<PrivateWindow>,
+    _lock: Box<dyn std::any::Any>,
+}
 
 /// The window's state: the form and the widgets rebuilt from it.
 pub(super) struct Ui {
@@ -23,7 +30,11 @@ pub(super) struct Ui {
     revert: gtk::Button,
 }
 
-pub(super) fn build(app: &gtk::Application, host: Rc<SettingsHost>) -> gtk::ApplicationWindow {
+pub(super) fn build(
+    app: &gtk::Application,
+    host: Rc<SettingsHost>,
+    lock: Box<dyn std::any::Any>,
+) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Settings - Computer Control")
@@ -31,9 +42,12 @@ pub(super) fn build(app: &gtk::Application, host: Rc<SettingsHost>) -> gtk::Appl
         .default_height(760)
         .build();
     window.add_css_class("cclinux-settings");
-    // The model never sees or touches it while it is open.
-    let guard: RefCell<Option<PrivateWindow>> =
-        RefCell::new(host.privacy.as_ref().map(|p| p.private_window()));
+    // The model never sees or touches it while it is open: this process's
+    // policy knows at once, every process's through the lock.
+    let guard: RefCell<Option<Held>> = RefCell::new(Some(Held {
+        _private: host.privacy.as_ref().map(|p| p.private_window()),
+        _lock: lock,
+    }));
     window.connect_destroy(move |_| drop(guard.borrow_mut().take()));
     let form = match Form::load(&host.path, host.keys.as_ref()) {
         Ok(f) => f,
@@ -56,7 +70,7 @@ pub(super) fn build(app: &gtk::Application, host: Rc<SettingsHost>) -> gtk::Appl
     status.update_property(&[gtk::accessible::Property::Label("Status")]);
     let save = gtk::Button::with_mnemonic("_Save");
     save.add_css_class("suggested-action");
-    let revert = gtk::Button::with_mnemonic("_Undo all changes");
+    let revert = gtk::Button::with_mnemonic(&format!("_{UNDO_ALL}"));
     let close = gtk::Button::with_mnemonic("_Close");
     let ui = Rc::new(Ui {
         form: RefCell::new(form),
@@ -193,9 +207,11 @@ fn unreadable(why: &str) -> gtk::Widget {
 }
 
 impl Ui {
-    /// Build every page again from the form, keeping the page that was shown.
+    /// Build every page again from the form, keeping the page that was
+    /// shown, the focus on the same setting and the page's scroll position.
     pub fn rebuild(self: &Rc<Self>) {
         let shown = self.stack.visible_child_name();
+        let kept = focus::keep(&self.window, self.stack.visible_child());
         while let Some(child) = self.stack.first_child() {
             self.stack.remove(&child);
         }
@@ -215,6 +231,7 @@ impl Ui {
         {
             self.stack.set_visible_child_name(&name);
         }
+        focus::restore(kept, self.stack.visible_child());
         self.changed();
     }
 
@@ -246,7 +263,14 @@ impl Ui {
             .map(|a| a.busy())
             .unwrap_or_default();
         let decision = apply::decide(&outcome, running, busy);
-        self.say(&apply::status(&outcome, decision, running));
+        // Never restart into settings the assistant cannot start with.
+        let needs = matches!(
+            outcome,
+            cc_core::settings::Outcome::Saved { restart: true, .. }
+        );
+        let start = if needs { (self.host.check)() } else { Ok(()) };
+        let decision = apply::checked(&outcome, decision, start);
+        self.say(&apply::status(&outcome, decision.clone(), running));
         self.rebuild();
         match decision {
             Apply::Restart => self.restart(),
@@ -273,7 +297,7 @@ impl Ui {
                     },
                 );
             }
-            Apply::Nothing => {}
+            Apply::Nothing | Apply::Blocked(_) => {}
         }
     }
 

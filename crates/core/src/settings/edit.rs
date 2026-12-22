@@ -9,6 +9,9 @@
 //! - a key set to anything else is written in its table (made when missing),
 //!   an existing line changed in place;
 //! - [`Edit::Remove`] removes the key's line (back to the profile or default);
+//! - the approval setting (`control.confirm`) also takes the old
+//!   `confirm_each_step` line with it, which reading counts as its line: back
+//!   to default then really is the default, and a set value is the only one;
 //! - [`Edit::Profile`] puts `profile = "<name>"` first, above every table, or
 //!   removes it, and touches nothing else;
 //! - the result is parsed and every edited value checked against its entry
@@ -134,33 +137,50 @@ fn set(doc: &mut DocumentMut, entry: &Entry, value: &Value) -> Result<bool> {
         return Ok(had);
     }
     let empty = doc.to_string().trim().is_empty();
+    let legacy = remove_legacy(doc, entry);
     let table = table_in(doc.as_table_mut(), entry.table(), empty)?;
-    match table.get_mut(entry.name()) {
+    let changed = match table.get_mut(entry.name()) {
         Some(item) => match item.as_value_mut() {
-            Some(old) if plain(old).is_some_and(|v| v.same(value)) => Ok(false),
+            Some(old) if plain(old).is_some_and(|v| v.same(value)) => false,
             Some(old) => {
                 let decor = old.decor().clone();
                 *old = value.to_edit();
                 *old.decor_mut() = decor;
-                Ok(true)
+                true
             }
             None => {
                 *item = Item::Value(value.to_edit());
-                Ok(true)
+                true
             }
         },
         None => {
             table.insert(entry.name(), Item::Value(value.to_edit()));
-            Ok(true)
+            true
         }
-    }
+    };
+    Ok(changed || legacy)
 }
+
+/// The old line that reading counts as `control.confirm`'s.
+const LEGACY_CONFIRM: &str = "confirm_each_step";
 
 /// Remove the entry's line; whether there was one.
 fn remove(doc: &mut DocumentMut, entry: &Entry) -> bool {
-    doc.get_mut(entry.table())
+    let line = doc
+        .get_mut(entry.table())
         .and_then(|t| t.as_table_like_mut())
-        .is_some_and(|t| t.remove(entry.name()).is_some())
+        .is_some_and(|t| t.remove(entry.name()).is_some());
+    remove_legacy(doc, entry) || line
+}
+
+/// For `control.confirm`: remove the old `confirm_each_step` line; whether
+/// there was one.
+fn remove_legacy(doc: &mut DocumentMut, entry: &Entry) -> bool {
+    entry.key == "control.confirm"
+        && doc
+            .get_mut(entry.table())
+            .and_then(|t| t.as_table_like_mut())
+            .is_some_and(|t| t.remove(LEGACY_CONFIRM).is_some())
 }
 
 /// The table `name` at the top of the file, made when it is not there.

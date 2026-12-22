@@ -6,6 +6,11 @@
 //! background task works, the window asks first ([`question`]) and the user
 //! picks [`NOW`] or [`LATER`]. Restarting now stops what is running and skips
 //! a waiting step: it never approves one.
+//!
+//! Before any restart the platform checks that the saved settings can start
+//! the assistant (the chosen model's key is there, …; [`checked`]): when they
+//! cannot, nothing is restarted, so the assistant keeps running on the
+//! settings it started with and the window says what to fix.
 
 use super::form::Outcome;
 
@@ -32,7 +37,7 @@ impl Busy {
 }
 
 /// What the window does after Save.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Apply {
     /// Nothing to tell the assistant (nothing saved, nothing that needs a
     /// restart, or no assistant running).
@@ -41,6 +46,9 @@ pub enum Apply {
     Restart,
     /// Ask the user first ([`question`]): the assistant is busy.
     Ask(Busy),
+    /// No restart: the assistant would not start with the saved settings
+    /// (why, in plain words).
+    Blocked(String),
 }
 
 /// The decision for `outcome`, given whether an assistant is running and what it is doing.
@@ -57,6 +65,16 @@ pub fn decide(outcome: &Outcome, running: bool, busy: Busy) -> Apply {
     }
 }
 
+/// `decision` once the platform has checked that the saved settings can start
+/// the assistant (`start`): a change that needs a restart is never restarted
+/// into settings that cannot start.
+pub fn checked(outcome: &Outcome, decision: Apply, start: Result<(), String>) -> Apply {
+    match (outcome, start) {
+        (Outcome::Saved { restart: true, .. }, Err(why)) => Apply::Blocked(why),
+        _ => decision,
+    }
+}
+
 /// What the window says after Save, once `decision` is known: the outcome,
 /// then what happens to the running assistant.
 pub fn status(outcome: &Outcome, decision: Apply, running: bool) -> String {
@@ -65,6 +83,16 @@ pub fn status(outcome: &Outcome, decision: Apply, running: bool) -> String {
     match decision {
         Apply::Restart => text.push_str(" Restarting the assistant now."),
         Apply::Ask(_) => {}
+        Apply::Blocked(why) => {
+            text.push_str(&format!(
+                " But the assistant would not start with these settings: {}.",
+                why.trim_end_matches('.')
+            ));
+            if running {
+                text.push_str(" It keeps running with the settings it started with.");
+            }
+            text.push_str(" Fix this here, then press Save again.");
+        }
         Apply::Nothing if restart && !running => {
             text.push_str(" They apply the next time the assistant starts.")
         }

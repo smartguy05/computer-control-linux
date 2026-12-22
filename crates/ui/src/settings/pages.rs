@@ -1,5 +1,6 @@
 //! The eyes-free profile's page and the keys' page.
 
+use super::focus;
 use super::rows::{scrolled, wrapped};
 use super::window::Ui;
 use cc_core::config::Profile;
@@ -27,6 +28,7 @@ pub(super) fn profile(ui: &Rc<Ui>) -> gtk::Widget {
         .active(view.profile == Some(Profile::EyesFree))
         .halign(gtk::Align::Start)
         .build();
+    on.set_widget_name(&focus::name("profile", "eyes_free"));
     let label = gtk::Label::with_mnemonic("_Use the eyes-free profile");
     label.add_css_class("setting-label");
     label.set_xalign(0.0);
@@ -97,11 +99,13 @@ pub(super) fn keys(ui: &Rc<Ui>) -> gtk::Widget {
             .hexpand(true)
             .placeholder_text("Paste a new key here")
             .build();
+        entry.set_widget_name(&focus::name("key", key.name));
         entry.update_property(&[gtk::accessible::Property::Label(&format!(
             "New {}",
             key.label
         ))]);
         let replace = gtk::Button::with_label(if key.stored { "Replace" } else { "Add" });
+        replace.set_widget_name(&focus::name("key-replace", key.name));
         let (u, e, name) = (ui.clone(), entry.clone(), key.name);
         replace.connect_clicked(move |_| {
             let value = Secret::new(e.text().to_string());
@@ -115,6 +119,7 @@ pub(super) fn keys(ui: &Rc<Ui>) -> gtk::Widget {
         controls.append(&replace);
         if key.stored {
             let remove = gtk::Button::with_label("Remove");
+            remove.set_widget_name(&focus::name("key-remove", key.name));
             remove.update_property(&[gtk::accessible::Property::Label(&format!(
                 "Remove the {}",
                 key.label
