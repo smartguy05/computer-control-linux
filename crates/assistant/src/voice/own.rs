@@ -39,6 +39,17 @@ impl Voice {
             .hears_itself(Instant::now(), speaker)
     }
 
+    /// When our own sound ends: now while a line or cue plays (it goes on),
+    /// else when the last one left the speaker (now if none ever played).
+    pub(super) fn own_sound_end(&self) -> Instant {
+        let now = Instant::now();
+        let speaker = self.speaker.as_ref().and_then(|s| s.sounding_until());
+        if self.is_speaking() {
+            return speaker.map_or(now, |u| u.max(now));
+        }
+        self.own.lock().unwrap().sound_end(now, speaker)
+    }
+
     /// Whether a wake detection now is our own word (`echo::OwnVoice::guarded`).
     pub(super) fn own_guarded(&self) -> bool {
         self.own.lock().unwrap().guarded(Instant::now())

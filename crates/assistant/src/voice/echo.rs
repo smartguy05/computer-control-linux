@@ -141,6 +141,19 @@ impl OwnVoice {
         end.is_some_and(|e| now < e + ECHO_TAIL)
     }
 
+    /// When our own sound ends, seen at `now`: now while a line plays,
+    /// else the later of our last sound's end and `speaker_until` (the
+    /// speaker's own signal); `now` when nothing ever played.
+    pub fn sound_end(&self, now: Instant, speaker_until: Option<Instant>) -> Instant {
+        if self.line.is_some() {
+            return speaker_until.map_or(now, |u| u.max(now));
+        }
+        match (self.sound_until, speaker_until) {
+            (Some(a), Some(b)) => a.max(b),
+            (a, b) => a.or(b).unwrap_or(now),
+        }
+    }
+
     /// Whether a wake detection at `now` is our own word: a line naming it
     /// plays, or one ended less than [`ECHO_TAIL`] ago.
     pub fn guarded(&self, now: Instant) -> bool {

@@ -22,7 +22,7 @@ use cc_audio::wake::WakeDetector;
 use cc_audio::{Vad, VadConfig, VadEvent};
 use cc_core::traits::AudioClip;
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Audio kept from just before the wake word fired or follow-up speech started. The
 /// detector fires a moment after the phrase ends, so this holds the first words of
@@ -183,11 +183,10 @@ impl Voice {
         let score = wake.push(chunk);
         if speaking {
             // Our own voice or a cue, and its echo just after: never him
-            // going on with his command.
-            self.carry
-                .lock()
-                .unwrap()
-                .cue_until(Instant::now() + ECHO_TAIL);
+            // going on with his command. The tail runs from our sound's
+            // real end, once.
+            let end = self.own_sound_end();
+            self.carry.lock().unwrap().cue_until(end + ECHO_TAIL);
         }
         let carrying = self.carry_on_open();
         let in_follow_up = self.in_follow_up();

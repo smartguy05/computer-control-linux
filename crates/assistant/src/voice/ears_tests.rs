@@ -1,6 +1,7 @@
 use super::*;
 use cc_core::config::{Config, VoiceMode};
 use std::sync::Arc;
+use std::time::Instant;
 
 /// A wake detector that fires on every chunk, counting resets.
 #[derive(Default)]
@@ -125,6 +126,25 @@ fn our_own_voice_and_its_echo_never_carry_a_command_on() {
     v.talking.store(false, std::sync::atomic::Ordering::SeqCst);
     assert!((0..15).all(|_| v.gate(&mut ears, &mut Never, &loud()).0 == Decision::Nothing));
     assert!(!v.carry_on_open(), "deaf for the echo");
+}
+
+#[test]
+fn the_carry_on_is_deaf_for_one_echo_tail_after_our_sound_not_two() {
+    // Our last sound left the speaker 390 ms ago: one chunk still in its
+    // echo tail. The window opens again when that tail ends, not a whole
+    // tail after the chunk.
+    let v = voice();
+    carry_on_open(&v);
+    let t = Instant::now();
+    v.own.lock().unwrap().cue(t - Duration::from_millis(390));
+    let mut ears = Ears::new(v.vad_config());
+    assert_eq!(v.gate(&mut ears, &mut Never, &loud()).0, Decision::Nothing);
+    let carry = v.carry.lock().unwrap();
+    assert!(!carry.is_open(t), "still the echo");
+    assert!(
+        carry.is_open(t + Duration::from_millis(30)),
+        "the tail is paid once"
+    );
 }
 
 /// A wake detector that fires on every chunk once `fire` is set.
