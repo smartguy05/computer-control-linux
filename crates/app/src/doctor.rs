@@ -5,6 +5,8 @@ use cc_core::config::{Config, LiveProvider, ProviderKind, VoiceMode, expand_home
 use cc_core::traits::Desktop;
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 
+mod stt;
+
 struct Report {
     problems: usize,
 }
@@ -23,6 +25,10 @@ impl Report {
     fn warn(&mut self, what: &str, fix: &str) {
         self.problems += 1;
         println!("  ✗ {what}\n      fix: {fix}");
+    }
+    /// Works, with something missing: shown, not counted as a problem.
+    fn note(&self, what: &str, fix: &str) {
+        println!("  ! {what}\n      fix: {fix}");
     }
     fn check(&mut self, cond: bool, what: &str, detail: &str, fix: &str) {
         if cond {
@@ -153,19 +159,15 @@ pub async fn run(
     match cfg.voice.mode {
         VoiceMode::Off => {}
         VoiceMode::Pipeline => {
-            r.check(
-                on_path(&cfg.voice.whisper_bin),
-                "whisper.cpp",
-                &cfg.voice.whisper_bin,
-                "scripts/install.sh builds whisper-cli, or set voice.whisper_bin",
-            );
             let model = expand_home(&cfg.voice.whisper_model);
-            r.check(
-                model.exists(),
-                "whisper model",
-                &model.display().to_string(),
-                "scripts/download-models.sh",
-            );
+            let found = stt::Found {
+                bin: &cfg.voice.whisper_bin,
+                bin_ok: on_path(&cfg.voice.whisper_bin),
+                model: model.display().to_string(),
+                model_ok: model.exists(),
+                key: secrets::get(ProviderKind::OpenAi).is_some(),
+            };
+            stt::report(&mut r, stt::lines(cfg.voice.stt, &found));
             let piper =
                 on_path(&cfg.voice.piper_bin) && expand_home(&cfg.voice.piper_voice).exists();
             let espeak = on_path("espeak-ng");
