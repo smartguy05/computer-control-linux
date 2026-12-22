@@ -107,8 +107,9 @@ pub async fn prepare_image_async(
     max_side: u32,
     quality: u8,
 ) -> Result<Screenshot> {
-    let _ = (img, crop, max_side, quality);
-    todo!("prepare_image_async")
+    tokio::task::spawn_blocking(move || prepare_image(img, crop, max_side, quality))
+        .await
+        .map_err(|e| CoreError::Desktop(format!("screenshot encode stopped: {e}")))?
 }
 
 #[cfg(test)]

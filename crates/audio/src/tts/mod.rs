@@ -69,6 +69,14 @@ pub struct Fallback(pub Vec<Box<dyn TextToSpeech>>);
 
 #[async_trait]
 impl TextToSpeech for Fallback {
+    /// Warms the first engine only: the one that will speak when all is well.
+    async fn warm(&self) -> Result<()> {
+        match self.0.first() {
+            Some(engine) => engine.warm().await,
+            None => Ok(()),
+        }
+    }
+
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
         let mut last = None;
         for engine in &self.0 {

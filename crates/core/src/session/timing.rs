@@ -126,8 +126,10 @@ mod tests {
         assert_eq!(times.model, Duration::from_millis(900));
         assert_eq!(times.paced, Duration::ZERO);
         assert!(t.line(2).contains(", act "), "{}", t.line(2));
-        let mut t = StepTiming::default();
-        t.last = Some(Instant::now() - Duration::from_millis(500));
+        let mut t = StepTiming {
+            last: Some(Instant::now() - Duration::from_millis(500)),
+            ..StepTiming::default()
+        };
         t.end_step(Waits {
             paced: Duration::from_millis(300),
             review: Duration::from_millis(100),

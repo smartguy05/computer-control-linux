@@ -15,19 +15,19 @@ impl StartClock {
     /// Samples were queued at `at`; `was_empty` says the queue was empty
     /// before (only that starts a line: more of a playing line is no start).
     pub fn queued(&mut self, at: Instant, was_empty: bool) {
-        let _ = (at, was_empty, &self.queued);
-        todo!("StartClock::queued")
+        if was_empty && self.queued.is_none() {
+            self.queued = Some(at);
+        }
     }
 
     /// The device took queued samples at `at`: the start's time, once per start.
     pub fn played(&mut self, at: Instant) -> Option<Duration> {
-        let _ = at;
-        todo!("StartClock::played")
+        self.queued.take().map(|q| at.saturating_duration_since(q))
     }
 
     /// The queue was cleared (a line interrupted): no start is pending.
     pub fn cleared(&mut self) {
-        todo!("StartClock::cleared")
+        self.queued = None;
     }
 }
 

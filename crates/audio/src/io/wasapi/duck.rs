@@ -12,8 +12,6 @@
 //! microphone: it is logged once, at info. Unverified on real hardware.
 
 /// The outcome of opting the capture session out of ducking.
-// Until `sys.rs` opts the stream out (the implementation step of this phase).
-#[cfg_attr(windows, allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ducking {
     /// Opted out: other sounds keep their volume while the assistant listens.
@@ -24,7 +22,6 @@ pub(crate) enum Ducking {
     Failed(i32),
 }
 
-#[cfg_attr(windows, allow(dead_code))]
 impl Ducking {
     /// `communications` is whether the stream is in the Communications category
     /// (or on the communications role's endpoint); `opt_out` gets the session
@@ -34,14 +31,29 @@ impl Ducking {
         communications: bool,
         opt_out: impl FnOnce() -> std::result::Result<(), i32>,
     ) -> Self {
-        let _ = (communications, opt_out);
-        todo!("Ducking::decide")
+        if !communications {
+            return Self::NotNeeded;
+        }
+        match opt_out() {
+            Ok(()) => Self::OptedOut,
+            Err(hr) => Self::Failed(hr),
+        }
     }
 
     /// One line for the log and for `doctor`; HRESULTs as `0x` and eight
     /// upper-case hex digits.
     pub(crate) fn describe(self) -> String {
-        todo!("Ducking::describe")
+        match self {
+            Self::OptedOut => {
+                "microphone: other sounds keep their volume while listening (ducking off)".into()
+            }
+            Self::NotNeeded => "microphone: not a communications stream; nothing is ducked".into(),
+            Self::Failed(hr) => format!(
+                "microphone: could not keep other sounds at their volume (0x{:08X}); \
+                 Windows may turn them down while listening",
+                hr as u32
+            ),
+        }
     }
 }
 

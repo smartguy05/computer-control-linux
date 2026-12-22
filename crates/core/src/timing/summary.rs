@@ -130,14 +130,13 @@ fn measured(line: &str) -> Option<Vec<(String, u64, bool)>> {
             .filter_map(exact)
             .map(|(n, v, ms)| (format!("step {n}"), v, ms))
             .collect()
-    } else if let Some(rest) = message.strip_prefix("voice timing: ") {
+    } else {
+        let rest = message.strip_prefix("voice timing: ")?;
         let head = rest.split('(').next().unwrap_or_default();
         up_to_number(head)
             .map(|(n, v, ms)| (format!("voice {n}"), v, ms))
             .into_iter()
             .collect()
-    } else {
-        return None;
     };
     (!found.is_empty()).then_some(found)
 }
