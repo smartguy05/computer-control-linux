@@ -6,6 +6,7 @@ use cc_core::traits::Desktop;
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 
 mod stt;
+pub mod timings;
 
 struct Report {
     problems: usize,
