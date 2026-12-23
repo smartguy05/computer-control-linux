@@ -11,6 +11,8 @@ mod commit_tests;
 mod context;
 #[cfg(test)]
 mod context_tests;
+#[cfg(test)]
+mod fetching_tests;
 mod harmless;
 // The rule is off on Windows (`harmless::risky_review_in`), where only
 // `harmless::windows_tests` applies.

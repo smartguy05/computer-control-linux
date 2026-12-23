@@ -24,15 +24,24 @@ same('idle', dotLook('idle', 0), {style: 'cclinux-idle', pulse: 'none', label: '
 same('unknown is idle', dotLook('bogus', 0), dotLook('idle', 0));
 same('thinking pulses', dotLook('thinking', 0).pulse, 'busy');
 
-// Resting with a background task: its own look, a gentle breathe, said in words.
+// Resting with a background task: its own look, a gentle breathe, and the work
+// in words, counted as the panel's status line says it
+// (cc-assistant's overlay::background_status).
 for (const rest of ['idle', 'armed']) {
-    const look = dotLook(rest, 1);
-    same(`${rest} + background style`, look.style, 'cclinux-background');
-    same(`${rest} + background pulse`, look.pulse, 'breathe');
-    ok(`${rest} + background label`, look.label.includes('background'), look.label);
+    for (const [count, label] of [
+        [1, 'Working on 1 task in the background'],
+        [2, 'Working on 2 tasks in the background'],
+        [12, 'Working on 12 tasks in the background'],
+    ]) {
+        same(`${rest} + ${count} in the background`, dotLook(rest, count),
+            {style: 'cclinux-background', pulse: 'breathe', label});
+    }
+    // The owner, 2026-12-23: no "Listening for your wake word" while it works.
+    ok(`${rest} + background names the work, not the wake word`,
+        !/wake word|listening/i.test(dotLook(rest, 1).label), dotLook(rest, 1).label);
 }
-ok('armed + background still says it listens',
-    dotLook('armed', 2).label.includes('wake word'), dotLook('armed', 2).label);
+// Once the last task ends, the wake word is back.
+same('armed after the work', dotLook('armed', 0).label, 'Listening for your wake word');
 // The foreground's own work and listening always win.
 for (const busy of ['followup', 'listening', 'thinking', 'speaking', 'acting', 'live'])
     same(`${busy} wins`, dotLook(busy, 1), dotLook(busy, 0));
