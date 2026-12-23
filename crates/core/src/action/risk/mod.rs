@@ -11,6 +11,9 @@ mod commit_tests;
 mod context;
 #[cfg(test)]
 mod context_tests;
+mod fetching;
+#[cfg(test)]
+mod fetching_edge_tests;
 #[cfg(test)]
 mod fetching_tests;
 mod harmless;

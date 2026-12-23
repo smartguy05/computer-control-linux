@@ -44,3 +44,5 @@
 - 2026-12-23: steps that only look run without asking under `confirm = "risky"`, in the foreground and in a background
   task (`risk/harmless.rs`, `command/readonly/`); the prompts, the live schema and ACTIONS.md flag only consequences.
   Tests: `readonly_tests.rs`, `harmless_tests/`, `prompt/review_tests.rs`, `core/tests/harmless_steps.rs`.
+- 2026-12-23: a click or key that only looks for, downloads or checks on an installer runs without asking
+  (`risk/fetching.rs`, tests in `fetching_tests.rs` and `core/tests/approvals.rs`).

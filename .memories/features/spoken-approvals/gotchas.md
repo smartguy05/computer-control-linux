@@ -93,3 +93,7 @@
 - Search words in the address bar, any path typed into a save dialog, and typing after a click still ask. The Enter rule looks
   only at the step directly before: type, look, Enter is not held (unchanged).
 - **unverified** on the real desktop: that the owner's request now runs with no question.
+- The installer rule reads the model's wording, and a click is judged by nothing else: "Download the installer" on a
+  click that runs it is not caught. The list of acting words cannot be complete inside a clause that starts with
+  "find" or "download". Known false alarms, on purpose: any other clause beside an installer's name asks ("Click the search box" with
+  say "I'll look for the installer", "Press Ctrl+J to check the installer download", "Start the installer download").

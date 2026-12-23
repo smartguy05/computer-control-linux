@@ -104,3 +104,7 @@ Done in code and tests; left:
   one: …" when `AppLauncher::focus_next` is false, and `open_app` says a plain "Launched X" only when `activate` gave
   `Some(false)`: a ccwin test or fake that pins "Opened X" / "Launched X" with other answers must follow.
   `BackDesk::opens_new` has a default (false), `action::notes` names the loop's notes.
+- [ ] **ccwin, when its shared rev moves past the installer wording rule**: its pill must say "Working on 1 task in the
+  background" / "Working on N tasks in the background" while idle or armed with tasks counted (`background_status`'s
+  words without the full stop), with no wake word. The risk rule comes with cc-core on Windows too (it reads wording
+  only): a ccwin test that expects "Download the installer" to ask must follow, and "Open the download" is High now.

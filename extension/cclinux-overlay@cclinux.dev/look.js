@@ -31,9 +31,10 @@ export function dotLook(state, background) {
     if (!STATES.includes(state))
         state = 'idle';
     if (background > 0 && BACKGROUND_SHOWS.has(state)) {
-        const label = state === 'armed'
-            ? 'Listening for your wake word. Still working in the background.'
-            : 'Working in the background';
+        // The panel's words (cc-assistant's overlay::background_status), without
+        // the wake word: the work is what he wants to know, talking still works.
+        const tasks = background === 1 ? '1 task' : `${background} tasks`;
+        const label = `Working on ${tasks} in the background`;
         return {style: 'cclinux-background', pulse: 'breathe', label};
     }
     let pulse = 'none';

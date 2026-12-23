@@ -18,7 +18,8 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
-                    risk/ (review_reason, Risk Normal|High, Danger, risky_review), about/ (About: what an approval
+                    risk/ (review_reason, Risk Normal|High, Danger, risky_review; fetching: wording that
+                    only looks for or downloads an installer is not High), about/ (About: what an approval
                     is for, the content at stake bounded and redacted, a password never kept, Place: where a
                     background step happens; one value for the card, the panel's bar and the spoken question),
                     command/ (a typed command in plain words from a fixed table, never the model's; Warning from

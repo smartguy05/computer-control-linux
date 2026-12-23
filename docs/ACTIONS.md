@@ -105,7 +105,8 @@ older overlay's Allow card has no Peek and does not say it.
 Each click or key is also given a risk level (`risk::risk_level`, `Risk::Normal | High`). High means
 a purchase or payment, sending or transferring money, deleting for good or in bulk (Shift+Delete,
 emptying the trash, "delete all"), installing or running a program (`.exe`, `.msi`, an install command
-before Enter) or remote access (AnyDesk, TeamViewer, Quick Assist). It is read from the `message`, the
+before Enter), opening a download ("Open the download", not its page or folder) or remote access
+(AnyDesk, TeamViewer, Quick Assist). It is read from the `message`, the
 `say`, the chord and the step before, never from `review` alone. Under `confirm = "risky"` a High step
 is reviewed even when nothing else flagged it (`risk::risky_review`); under `"never"` nothing is asked.
 A spoken approval of a High step needs a yes plus the step's own action word ("yes, buy it"); a yes
@@ -116,6 +117,19 @@ Order", "Make payments", "Subscribe", "Top up", "Confirm booking") is High, and 
 "Next", "Submit") right after typing into a card form field or typing an amount. A typed number is an
 amount only with money context (a currency sign or pence, "Type the amount", or a next step such as
 "Send" or "Pay"), so a zip code or year then Enter stays Normal.
+
+Naming a program's file ("the installer", "the downloaded file", "the setup file") makes a click or key
+High, except where every clause of the `message` and `say` only looks for it, goes to it, downloads or
+saves it, or checks on it (`risk/fetching.rs`): "Find the FreeBSD 15.2 installer for Intel and AMD
+computers", "Download the installer", Ctrl+J with "Check the installer download progress" are Normal.
+Each clause must start with find, look, search, browse, scroll, go to, download, save or check (or open
+the Downloads folder or a download page, or click a download link) and hold no word for acting (open, run,
+start, keep, allow, anyway, a box to tick, …). So "Download the installer and run it", "Click the
+installer" and "FreeBSD installer" stay High, and what is not recognised does too. A file's own name
+("setup.exe", "code.deb") is High whatever the verb: it is often the label of the file itself. Keys are
+let go only when the chord opens and answers nothing (Ctrl+J, Ctrl+F, Page Down, …) and nothing was just
+typed; never Enter, Space, Ctrl+O or Alt+R. The limit, as before: the wording is the model's, and a click
+is judged by nothing else, so a click described as something it is not is judged by the description.
 
 A `type` step whose text holds a payment card number (a card issuer's prefix with that issuer's length,
 and the Luhn check), an ID number shaped `123-45-6789` or an API key is refused before anyone is asked,

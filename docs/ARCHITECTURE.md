@@ -390,6 +390,8 @@ coordinator); then plain `risk::risky_review` decides. A launch counts as a new 
 words, which on the back desk need `BackDesk::opens_new`.
 `action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
+Wording that names an installer is High unless every clause only looks for it, fetches it or checks on it
+(`fetching.rs`, closed lists of words; the rule and its limit are in `docs/ACTIONS.md`).
 
 Spoken approvals (SPEC §4, `control.approve_by`, default `card`) are split in two. The pure half is
 in cc-core and done: `session::question` builds what is asked ("Next I'll pay £42.50 to Tesco. This
@@ -501,7 +503,8 @@ captured while an app is marked. The model cannot change the policy. Details and
 - States: idle, armed, followup, listening, thinking, speaking, acting, live. Armed and followup shrink
   to a quiet dot. While idle or armed with a background task counted, the dot has its own look
   (`look.js` `dotLook`: `cclinux-background`, gold with a white ring, the slow breathe; the caption
-  says it works in the background). The extension draws it from `SetBackground`'s count, so the
+  says "Working on 1 task in the background", counted, in `background_status`'s words, and never the wake
+  word meanwhile). The extension draws it from `SetBackground`'s count, so the
   protocol is unchanged and an older extension just shows the chip. The chip's words come from
   `overlay::background_words` ("1 background task needs you" while `UiEvent::BackgroundWaiting`).
 - Review and confirm cards' words are `confirm::review_text` over `cc_core::action::about::About`
@@ -511,7 +514,8 @@ captured while an app is marked. The model cannot change the policy. Details and
   and `PEEK_HINT` only on a background card that has a Peek button (`confirm::Peek::Offered`: the v3
   card's `peek=Peek`, the panel bar's Peek, which sends `UiCommand::PeekBackground`). The Windows
   overlay must mirror: cards from `review_text` (with `Peek::NotOffered` unless its card has Peek),
-  the background dot while idle/armed with tasks counted, `set_background_text`'s words on its chip,
+  the background dot and its caption ("Working on N tasks in the background", no wake word) while
+  idle/armed with tasks counted, `set_background_text`'s words on its chip,
   and the panel line from `background_status`.
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go
   to a hidden transcript behind a temporary button, which expands it in the pill and hides itself 30 s

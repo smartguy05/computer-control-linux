@@ -162,7 +162,8 @@ pub(super) const SOFTWARE: &[&str] = &[
 ];
 
 /// Names of a program's or a download's file: opening one may run it, but a
-/// checksum of one only reads it.
+/// checksum of one only reads it, and looking for one or downloading it runs
+/// nothing (`fetching.rs`).
 pub(super) const SOFTWARE_FILES: &[&str] = &[
     "installer",
     "downloaded file",

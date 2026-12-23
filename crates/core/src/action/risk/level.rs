@@ -10,7 +10,7 @@
 //! changes nothing.
 
 use super::words::{self, any, any_act};
-use super::{commit, context, money};
+use super::{commit, context, fetching, money};
 use crate::action::{Action, ActionKind};
 
 /// How careful the user's answer must be before a step runs.
@@ -119,8 +119,21 @@ fn buys_in_clauses(w: &str) -> bool {
 
 /// The danger in a step's lowercase wording.
 fn danger_in_words(w: &str) -> Option<Danger> {
-    let names_software = any(w, words::SOFTWARE_FILES) || words::names_program(w);
+    let names_software =
+        any(w, words::SOFTWARE_FILES) || words::names_program(w) || fetching::opens_a_download(w);
     danger_in_acts(w, names_software)
+}
+
+/// [`danger_in_words`] of a step that cannot open what is selected: a noun for
+/// a program's file ("the installer") means nothing where every clause only
+/// looks for it, fetches it or checks on it ([`fetching::only_fetches`]). A
+/// file's own name ("setup.exe") always counts: it is often the label of the
+/// file itself, and a click on that runs it (SPEC §5.4).
+fn danger_in_fetching_words(w: &str) -> Option<Danger> {
+    if !words::names_program(w) && fetching::only_fetches(w) {
+        return danger_in_acts_only(w);
+    }
+    danger_in_words(w)
 }
 
 /// [`danger_in_words`] where naming a program's file means nothing: only words
@@ -240,7 +253,16 @@ fn chord(action: &Action) -> Vec<String> {
 /// Why `action` is High risk, or `None` when it is Normal. `previous` is the
 /// step before it.
 pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
-    danger_by(action, previous, danger_in_command, danger_in_words)
+    let after_typing = previous.is_some_and(|p| p.action == ActionKind::Type);
+    // A key may open the selection or run what was typed, whatever it says.
+    let quiet =
+        action.action == ActionKind::Click || !after_typing && fetching::is_quiet(&chord(action));
+    let by_words = if quiet {
+        danger_in_fetching_words
+    } else {
+        danger_in_words
+    };
+    danger_by(action, previous, danger_in_command, by_words)
 }
 
 /// [`danger`] of Enter where the typed line is proven to only look, in a

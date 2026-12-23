@@ -18,7 +18,8 @@ pub fn background_words(count: usize, waiting: bool) -> String {
 
 /// The panel's status line for the same: "Working on 1 task in the
 /// background." or "A background task needs your answer."; `None` for none
-/// (the line is cleared, never left saying a task runs).
+/// (the line is cleared, never left saying a task runs). The pill's caption
+/// (`look.js`) uses the counted words too, without the full stop.
 pub fn background_status(count: usize, waiting: bool) -> Option<String> {
     Some(match (count, waiting) {
         (0, _) => return None,
