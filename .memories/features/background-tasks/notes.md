@@ -61,8 +61,20 @@ logged out each task; risky steps wait for approval with **no timeout**.
   no `schedule`/`background`/memory saving). New and stricter than `schedule`: his own words must ask for the
   background, and only worker 0 may start one. Learning and problem reports skip its words
   (`is_model_worded`), which a plain background id would have let in as his.
-- Our own question can carry the background or a time ("Shall I do it in the background?") unless his answer
-  is a no or a stop. A question is any answer of ours with a "?"; three back at most.
+- (review) What counts as his words (`workers/asked/`): an earlier request counts only when his next words answer
+  our question (`answer.rs`: a yes, a short choice, a correction; in doubt it is a new request, which costs at
+  most one more question) within 5 minutes, three back at most. The question is the reply's last sentence, or its
+  first (the owner's had an explanation after it), recorded in `session::Exchange` as the turn ends; a stopped or
+  failed turn, or one the app answered, has none. Our own question carries the background or a time only after a
+  plain yes, only as the reply's last sentence, and only as an offer ("Shall I …", never "here or …").
+- (review) The newest words win (`place.rs`): "not in the background", "do it here" take an earlier wish back.
+- (review) `background` refuses when he named a time (`names_a_time`), also when it may only be part of what to
+  look up ("a hotel for two weeks"): the model then asks whether to start now, and "now" or that yes settles it.
+  `route` sends a request that OPENS with a time ("Tomorrow, …") to the assistant that can schedule.
+- (review) The tool always says the start itself (once, also with `background.announce` off: it answers his
+  "yes"); the narrator skips `is_handed` ids and any `say` on `background` and `schedule` add/cancel.
 - Without a back desk the task runs on an extra assistant, as "in the background, …" does there.
 - A background task that ends asking something: only that one sentence (40 words) enters the primary
-  history. It is model text that may come from a page, like any answer in that history.
+  history. It is model text that may come from a page, like any answer in that history: its app-made "In the
+  background: …" is never his words; only his answer to it opens the background. Dropped after 30 minutes, by
+  `cancel_background` and by `cancel_all`.

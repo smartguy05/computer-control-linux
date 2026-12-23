@@ -83,7 +83,8 @@ that share the screen (at most 3 in total).
 "In the background" in the middle of a request, or a request that needed a question first ("Do you mean
 FreeBSD?" / "yes"), reaches the primary assistant. It starts the task itself with the `background` tool, which
 takes the same path (`BackgroundDoor` → `Coordinator::start_background`). `workers::Asked` holds the user's own
-words for the turn, including those before our last (up to 3) questions; the tool starts nothing unless they
+words for the turn, including those before our last (up to 3) questions when he answered them within 5 minutes (a no, a stop, a stopped
+turn or a new request ends it, and "not in the background" takes it back); the tool starts nothing unless they
 ask for the background, and the step's message reminds the model of the way (`prompt::BACKGROUND_NOTE`).
 `schedule` refuses or redirects there a task for the next 5 minutes when he named no time.
 

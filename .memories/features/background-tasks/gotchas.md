@@ -62,5 +62,8 @@
 
 - (B3) A time is recognised by words (`workers/asked.rs::names_a_time`), in doubt yes: a missed form only
   matters for a task within 5 minutes of now. Live voice has no words for a turn (`Asked::is_known` false):
-  the `background` tool refuses there and `schedule` works as before.
+  the `background` tool is not offered there (`ToolBox::for_live`) and `schedule` works as before, only told in the
+  prompt never to stand in for "now".
+- (B3 review) `answer.rs`'s list of request verbs cannot be complete: an unknown one-word order after a yes-or-no
+  question reads as a choice. It then only lets the model start what he had asked for minutes before.
 - (B3) **unverified** with a real model: that it uses `background` after a question, and asks short ones.

@@ -115,7 +115,7 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - "Remind me in 2 minutes to stretch": it says "Okay, I'll remind you today at …: stretch.", then the reminder comes by voice and card. "Snooze 2
       minutes" brings it back; "done" closes the card.
     - "In 3 minutes, find today's top Linux story in the background" waits, then runs on the back desk. It says one short
-      sentence with the time, never the whole task.
+      sentence with the time, never the whole task, and shows the whole task on a card.
     - Quit, let a reminder and a task pass by more than 5 minutes, start again: the reminder is read out once, and
       the task is offered on a card without running. Do the same with a suspend.
 15. Arrows, labels, monitors and pictures (overlay v4; `scripts/install-extension.sh`, log out and in):

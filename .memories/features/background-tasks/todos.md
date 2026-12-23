@@ -71,7 +71,8 @@ Done in code and tests (see completed.md); left:
 Done in code and tests; left:
 - [ ] On the desktop: the FreeBSD request end to end; a reminder's and a scheduled task's spoken line; "what is
   it" after one (the history has the whole text).
-- [ ] Live voice: give a live turn his words (`RealtimeEvent::UserTranscript`), so `background` works there.
+- [ ] Live voice: give a live turn his words (`RealtimeEvent::UserTranscript`, which can arrive after the tool call), so
+  `background` works there and `schedule` can tell a task for now.
 - [ ] A second background request while one runs is said only when it starts, when he marked it himself
   ("in the background, …"); from the tool he hears "Okay, I'll do that in the background next.".
 - [ ] **ccwin, when its shared rev moves past B3** (what its binary must change):
@@ -83,7 +84,13 @@ Done in code and tests; left:
     ccwin reading a new file ignores it). `cc_tools::schedule::ScheduleTool` has a new `door` field.
   - `narrate::scheduled` is now `narrate::confirmation`; `cc_core::prompt::StepContext` has a new `background`
     field; `cc_assistant::memory::Turned` has `model_worded`.
-  - Nothing to wire: `Parts::new` builds the tool and `session::run` connects it. ccwin has no back desk, so a
+  - (review fixes) `History::push` takes a third argument, a `session::Exchange`; `Asked::new` takes `&[Exchange]`;
+    `spoken::naming` cuts nothing (`None` when the name does not fit); `spoken::fact` and `Job::spoken_name` are new.
+    `Confirm` has only `Model` and `Say`. A ccwin match on these must follow.
+  - (review fixes) A scheduled task raises a `UiEvent::HandOff` card ("Scheduled task", one `ok=OK` button, id from
+    `schedule::CARD_BASE`): its overlay shows it as any card, its transcript may ignore it. Tests that expect the
+    apology before "I'll remember that …", or a cut memory or reminder read out, must follow the new lines.
+  - Nothing else to wire: `Parts::new` builds the tool and `session::run` connects it. ccwin has no back desk, so a
     task started this way runs on an extra assistant (ids from `HANDED_EXTRA_BASE`), and he hears
     "Okay, I'm working on that in the background.".
   - Its live check's fixed replies (`scripts/vm/fake-model.ps1`) are unaffected, but tests that expect

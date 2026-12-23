@@ -43,7 +43,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   workers/          Coordinator (primary queue, background queue, extras), queue (the back desk's), routing
                     ("in the background …", requests for later), asked (the user's own words behind a turn, also
                     before our question), door (how a turn starts a background task now)
-  spoken/           how long a line the app says may be, and what is never read out: title, naming, brief, announcement
+  spoken/           how long a line the app says may be, and what is never read out: title, naming,
+                    fact (his own facts: whole, "and more", or not at all), brief, announcement
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths (<PREFIX>_CONFIG names another file), tuning (model effort,
                     priority), profile (`profile = "eyes_free"`: defaults under the file's own keys; describe)
@@ -52,7 +53,7 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   timing/           TurnTiming (`turn timing:` line), StepTimes (a step's model/act/paced/review);
                     summary (the `timings` reader: median, worst, count; reads only timing lines)
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
-  schedule/         reminders and scheduled tasks: jobs, next times, times in words
+  schedule/         reminders and scheduled tasks: jobs, next times, times in words, title (an honest short name)
   report/           problem reports, pure: trouble (detector), phrases, build (redacted report; paths: file paths
                     and addresses cut down), log (shareable log lines), duplicate, deliver, outbox (private
                     queue, backs off, gives up after 7 days), marker (crash on the last run); traits/issues.rs: IssueTracker
@@ -302,19 +303,23 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   user text reaches `Reporter::intercept`. GitHub must say a repository is private before anything is
   sent to it. Tests: `assistant/tests/session_report{,_guard}.rs`, `providers/tests/github{,_setup}.rs`.
 - **Background from a turn** (B3): a request that said "in the background" but needed a question first goes on in
-  the answer (`workers::Asked`: his words before our questions count). The turn starts it with the `background`
+  the answer (`workers::Asked`: his words before our question count, when his next words really answer it within
+  5 minutes; `session::Exchange` records how each turn ended, a stopped one asks nothing; the newest words win, so
+  "not in the background" ends it; an offer of ours counts only after a plain yes). The turn starts it with the `background`
   tool (`cc_tools::background` → `BackgroundDoor` → `Coordinator::start_background`, connected by the session).
   Only HIS words open it (never the model's or a page's), only worker 0, and its agent and approvals are those
   of any background task. Its text is the model's: ids from `HANDED_BASE` / `HANDED_EXTRA_BASE`
   (`is_model_worded`), never learnt from and never reported as said. A background task that ends with a
-  question leaves it in the primary assistant's history (`workers/queue.rs`).
-- **What the app says** (B3): a tool sets `ToolOutput::confirm` (`Say(line)`, `Elsewhere`, default `Model`); its
+  question leaves it in the primary assistant's history (`workers/queue.rs`: dropped after 30 minutes or by a stop).
+  Live voice has no such tool (`ToolBox::for_live`).
+- **What the app says** (B3): a tool sets `ToolOutput::confirm` (`Say(line)`, default `Model`); its
   `message` is for the panel, the card and the model and is NEVER spoken. Build the line with
-  `cc_core::spoken::naming` (at most 15 words; only the name is cut, never the time), and any text someone
+  `cc_core::spoken::naming` (at most 15 words, nothing in it cut), a reminder's or a memory's words with `fact`, and any text someone
   else wrote with `brief`/`announcement`. No task text, link, path, checksum or list is read out.
 - **Schedule**: the `schedule` tool is for a time the user named (a task within 5 minutes of now that he gave no
   time for starts in the background, or is refused); `Job::name()` is its short name (a checked title, else the
-  text's first words). It writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
+  text's first words, or the act they leave out, "and more"). A task's whole text is shown on a card when it is
+  set (`Reminders::set`). It writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
 ## Commands
