@@ -56,5 +56,5 @@
   read-only command or folder path no longer waits for him; see spoken-approvals/notes.md.
 - 2026-12-23 (owner: "still lots of approval requests", and the pill's "Listening for your wake word..." while it
   works): downloading an installer no longer asks (spoken-approvals/notes.md); the pill's caption while idle or armed
-  is "Working on N tasks in the background" (`look.js`), without the wake word. Checked by tests only, not yet on his
+  is "Working on N tasks in the background" (`look.js`; "A background task needs your answer" while one waits), without the wake word. Checked by tests only, not yet on his
   desktop (the extension must be reinstalled for the caption).

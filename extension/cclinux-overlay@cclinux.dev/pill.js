@@ -8,7 +8,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {placeAt} from './geometry.js';
-import {DOT_STYLES, STATES, dotLook} from './look.js';
+import {DOT_STYLES, STATES, dotLook, needsAnswer} from './look.js';
 import {Drag, OutsideClick} from './pointer.js';
 import {PrivacyMenu} from './privacy.js';
 import {Tooltip} from './tooltip.js';
@@ -36,6 +36,7 @@ export class Pill {
     constructor({onStop, onTalk, onSubmit, onHistory, onBackground, onPrivacy}) {
         this.state = 'idle';
         this._background = 0;
+        this._backgroundWaits = false;
         this._transcript = {user: '', assistant: ''};
         this._transcriptHideId = 0;
         this._callbacks = {onStop, onTalk, onSubmit, onHistory, onBackground};
@@ -220,7 +221,7 @@ export class Pill {
     /** The dot and the state caption for the state and the background count
      * (look.js): a "working in the background" dot while the foreground rests. */
     _applyLook() {
-        const look = dotLook(this.state, this._background);
+        const look = dotLook(this.state, this._background, this._backgroundWaits);
         const key = `${look.style}/${look.pulse}`;
         if (key !== this._lookKey) {
             this._lookKey = key;
@@ -340,7 +341,7 @@ export class Pill {
                 if (!RESTING.has(this.state) && this.state !== 'speaking')
                     return GLib.SOURCE_CONTINUE;
                 this._fadeId = 0;
-                this._setCaption('state', dotLook(this.state, this._background).label);
+                this._setCaption('state', dotLook(this.state, this._background, this._backgroundWaits).label);
                 this._refresh();
                 return GLib.SOURCE_REMOVE;
             });
@@ -392,6 +393,7 @@ export class Pill {
         this._transcriptLabel.hide();
         this._transcriptBtn.visible = false;
         this._background = 0;
+        this._backgroundWaits = false;
         this._chip.visible = false;
         this._privacy.hide();
         this.setPrivacy([]);
@@ -414,6 +416,7 @@ export class Pill {
 
     setBackground(count, text) {
         this._background = count;
+        this._backgroundWaits = needsAnswer(text);
         this._chip.label = text || (count === 1 ? '1 background task' : `${count} background tasks`);
         this._chip.visible = count > 0;
         this._applyLook();

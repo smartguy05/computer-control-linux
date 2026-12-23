@@ -13,6 +13,8 @@ mod context;
 mod context_tests;
 mod fetching;
 #[cfg(test)]
+mod fetching_doubt_tests;
+#[cfg(test)]
 mod fetching_edge_tests;
 #[cfg(test)]
 mod fetching_tests;

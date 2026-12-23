@@ -22,19 +22,29 @@ export const LABELS = {
     live: 'Live conversation',
 };
 
+/** Whether the chip's words say a background task waits for his answer
+ * (cc-assistant's overlay::background_words: "1 background task needs you").
+ * SetBackground carries nothing else that tells. */
+export function needsAnswer(words) {
+    return /\bneeds you$/.test(words ?? '');
+}
+
 /**
- * The dot for `state` with `background` tasks running: `{style, pulse, label}`,
+ * The dot for `state` with `background` tasks running, one of them stopped
+ * until he answers when `waiting`: `{style, pulse, label}`,
  * `style` the dot's style class, `pulse` 'none' | 'breathe' | 'busy', `label`
  * the state caption. An unknown state is idle.
  */
-export function dotLook(state, background) {
+export function dotLook(state, background, waiting = false) {
     if (!STATES.includes(state))
         state = 'idle';
     if (background > 0 && BACKGROUND_SHOWS.has(state)) {
         // The panel's words (cc-assistant's overlay::background_status), without
         // the wake word: the work is what he wants to know, talking still works.
         const tasks = background === 1 ? '1 task' : `${background} tasks`;
-        const label = `Working on ${tasks} in the background`;
+        const label = waiting
+            ? 'A background task needs your answer'
+            : `Working on ${tasks} in the background`;
         return {style: 'cclinux-background', pulse: 'breathe', label};
     }
     let pulse = 'none';

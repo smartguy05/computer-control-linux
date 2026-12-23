@@ -5,7 +5,8 @@
 /// The chip's words for `count` background tasks, one of them waiting for the
 /// user's answer when `waiting`: "1 background task", "2 background tasks",
 /// "1 background task needs you", "2 background tasks: one needs you"; empty
-/// for none.
+/// for none. The extension tells a waiting task by the "needs you" at the end
+/// (`look.js` `needsAnswer`): change both together.
 pub fn background_words(count: usize, waiting: bool) -> String {
     match (count, waiting) {
         (0, _) => String::new(),
@@ -19,7 +20,7 @@ pub fn background_words(count: usize, waiting: bool) -> String {
 /// The panel's status line for the same: "Working on 1 task in the
 /// background." or "A background task needs your answer."; `None` for none
 /// (the line is cleared, never left saying a task runs). The pill's caption
-/// (`look.js`) uses the counted words too, without the full stop.
+/// (`look.js`) uses the same words, without the full stop.
 pub fn background_status(count: usize, waiting: bool) -> Option<String> {
     Some(match (count, waiting) {
         (0, _) => return None,

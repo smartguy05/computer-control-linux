@@ -503,8 +503,9 @@ captured while an app is marked. The model cannot change the policy. Details and
 - States: idle, armed, followup, listening, thinking, speaking, acting, live. Armed and followup shrink
   to a quiet dot. While idle or armed with a background task counted, the dot has its own look
   (`look.js` `dotLook`: `cclinux-background`, gold with a white ring, the slow breathe; the caption
-  says "Working on 1 task in the background", counted, in `background_status`'s words, and never the wake
-  word meanwhile). The extension draws it from `SetBackground`'s count, so the
+  says "Working on 1 task in the background", counted, or "A background task needs your answer" while one
+  waits (`needsAnswer`, read from the chip's words), in `background_status`'s words, and never the wake word
+  meanwhile). The extension draws it from `SetBackground`'s count and text, so the
   protocol is unchanged and an older extension just shows the chip. The chip's words come from
   `overlay::background_words` ("1 background task needs you" while `UiEvent::BackgroundWaiting`).
 - Review and confirm cards' words are `confirm::review_text` over `cc_core::action::about::About`
@@ -514,7 +515,7 @@ captured while an app is marked. The model cannot change the policy. Details and
   and `PEEK_HINT` only on a background card that has a Peek button (`confirm::Peek::Offered`: the v3
   card's `peek=Peek`, the panel bar's Peek, which sends `UiCommand::PeekBackground`). The Windows
   overlay must mirror: cards from `review_text` (with `Peek::NotOffered` unless its card has Peek),
-  the background dot and its caption ("Working on N tasks in the background", no wake word) while
+  the background dot and its caption ("Working on N tasks in the background", "A background task needs your answer" while one waits, no wake word) while
   idle/armed with tasks counted, `set_background_text`'s words on its chip,
   and the panel line from `background_status`.
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go

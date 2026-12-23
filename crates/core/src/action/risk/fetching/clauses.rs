@@ -1,7 +1,7 @@
 //! The clauses of a step's wording, split finer than
 //! [`super::super::context::clauses`] so that a second step is never missed.
 
-use super::lists::{DOTTED_ENDS, is};
+use super::lists::{IMAGE_ENDS, SITE_ENDS, is};
 
 /// A clause's words, and whether it could be the rest of a list (after a comma,
 /// "and", "/"), not a new sentence.
@@ -53,7 +53,7 @@ fn add_token(all: &mut Vec<Clause>, token: &str) {
     let core = token.trim_matches(|c: char| !c.is_alphanumeric());
     let dotted = core
         .rsplit_once('.')
-        .is_some_and(|(_, e)| is(DOTTED_ENDS, e));
+        .is_some_and(|(_, e)| is(SITE_ENDS, e) || is(IMAGE_ENDS, e));
     let address = core.contains("://");
     let chars: Vec<char> = token.chars().collect();
     let mut word = String::new();

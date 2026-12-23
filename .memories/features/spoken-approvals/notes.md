@@ -219,8 +219,15 @@ saying what the command does"; "after clicking approve it still continued to rea
   `words::SOFTWARE_FILES` count for nothing when EVERY clause of message and say starts with a looking/fetching verb and
   holds no acting word. Unknown verb, no verb, "it" after an unknown word, "to" + an unknown word, an unlisted "-ing"
   word: High. After a comma or "and" only platform and computer words may follow without a verb.
-- Decision: `words::names_program` (.exe, .msi, .deb, …) is NOT relaxed. SPEC §5.4 wants the careful yes for running
-  downloads, and such a name is often the label of the file itself. Words for remote access, money and deletion win as
+- Decision: `words::names_program` (.exe, .msi, .deb, …) is NOT relaxed. it stays High, also inside an
+  address (`names_program_anywhere`): such a name is often the label of the file itself. Words for remote access, money and deletion win as
   before; "Download the AnyDesk installer" is now `RemoteAccess` ("yes, allow it"), no longer `Software`.
+- Departs from SPEC §5.4 ("Downloads and running downloaded programs are risky", ccwin repo): downloading alone no
+  longer asks, on the owner's 2026-12-23 report; running is unchanged. The spec line itself still needs the owner's
+  decision. Consequence: a remote-access tool missing from `words::REMOTE` ("Download the Zoho Assist installer") now
+  downloads unasked, and only opening it can ask.
+- Second pass (`fetching_doubt_tests.rs`): browsers' words for a flagged download, "go to" only a known place, "save
+  to" only a usual folder, "check" only a download or "whether", "download" + "of/notification/…" is the noun, a
+  double click is never relaxed; "-ing" openings of `say`, "show … progress", sizes and "its checksum" are let go.
 - Keys: only `QUIET_CHORDS`, and never right after typing (Ctrl+J is Enter to a terminal).
 - New High: "Open the download" (its page or folder is Normal).

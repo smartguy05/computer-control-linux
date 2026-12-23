@@ -106,5 +106,7 @@ Done in code and tests; left:
   `BackDesk::opens_new` has a default (false), `action::notes` names the loop's notes.
 - [ ] **ccwin, when its shared rev moves past the installer wording rule**: its pill must say "Working on 1 task in the
   background" / "Working on N tasks in the background" while idle or armed with tasks counted (`background_status`'s
-  words without the full stop), with no wake word. The risk rule comes with cc-core on Windows too (it reads wording
+  words without the full stop), or "A background task needs your answer" while one waits, with no wake word. The risk rule comes with cc-core on Windows too (it reads wording
   only): a ccwin test that expects "Download the installer" to ask must follow, and "Open the download" is High now.
+- [ ] **ccwin: amend SPEC §5.4** ("Downloads and running downloaded programs are risky"): downloading alone is not asked
+  since 2026-12-23. The owner decides the wording, and whether more remote-access tools belong in `words::REMOTE`.

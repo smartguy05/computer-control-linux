@@ -130,7 +130,7 @@ fn danger_in_words(w: &str) -> Option<Danger> {
 /// file's own name ("setup.exe") always counts: it is often the label of the
 /// file itself, and a click on that runs it (SPEC §5.4).
 fn danger_in_fetching_words(w: &str) -> Option<Danger> {
-    if !words::names_program(w) && fetching::only_fetches(w) {
+    if !fetching::names_program_anywhere(w) && fetching::only_fetches(w) {
         return danger_in_acts_only(w);
     }
     danger_in_words(w)
@@ -254,9 +254,12 @@ fn chord(action: &Action) -> Vec<String> {
 /// step before it.
 pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     let after_typing = previous.is_some_and(|p| p.action == ActionKind::Type);
-    // A key may open the selection or run what was typed, whatever it says.
-    let quiet =
-        action.action == ActionKind::Click || !after_typing && fetching::is_quiet(&chord(action));
+    // A double click opens what is under it, and a key may open the selection
+    // or run what was typed, whatever the wording says.
+    let quiet = match action.action {
+        ActionKind::Click => action.double != Some(true),
+        _ => !after_typing && fetching::is_quiet(&chord(action)),
+    };
     let by_words = if quiet {
         danger_in_fetching_words
     } else {

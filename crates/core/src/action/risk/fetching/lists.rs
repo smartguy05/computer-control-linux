@@ -1,4 +1,4 @@
-//! The closed word lists of [`super`]. Adding a word to any but [`ACTING`] lets
+//! The closed word lists of [`super`]. Adding a word to any but [`super::ACTING`] lets
 //! more steps run unasked: prove it in `fetching_tests.rs` first.
 
 pub(super) fn is(list: &[&str], word: &str) -> bool {
@@ -6,7 +6,13 @@ pub(super) fn is(list: &[&str], word: &str) -> bool {
 }
 
 /// Openings of a `say` line ("I'll download the installer").
-pub(super) const ANNOUNCING: &[&[&str]] = &[&["i'll"], &["i", "will"], &["let", "me"]];
+pub(super) const ANNOUNCING: &[&[&str]] = &[
+    &["i'll"],
+    &["i", "will"],
+    &["let", "me"],
+    &["i'm"],
+    &["i", "am"],
+];
 
 /// Words that only say how the step is done ("Click Download installer").
 pub(super) const POINTING: &[&str] = &["click", "press", "tap", "select", "choose", "on"];
@@ -15,6 +21,72 @@ pub(super) const POINTING: &[&str] = &["click", "press", "tap", "select", "choos
 pub(super) const FETCHING: &[&str] = &[
     "find", "look", "search", "browse", "scroll", "download", "save", "check",
 ];
+
+/// Those verbs as `say` tells them ("Checking the installer download.").
+pub(super) const LEADING_ING: &[(&str, &str)] = &[
+    ("finding", "find"),
+    ("looking", "look"),
+    ("searching", "search"),
+    ("browsing", "browse"),
+    ("downloading", "download"),
+    ("saving", "save"),
+    ("checking", "check"),
+];
+
+/// Words after "download" that make it the downloaded file, not the verb.
+pub(super) const DOWNLOADED_THINGS: &[&str] = &[
+    "of",
+    "notification",
+    "entry",
+    "item",
+    "items",
+    "bubble",
+    "popup",
+    "toast",
+    "row",
+    "card",
+    "icon",
+    "result",
+    "file",
+    "files",
+    "complete",
+    "completed",
+    "finished",
+    "done",
+    "ready",
+];
+
+/// Words right after "check" that make it finding out, not ticking.
+pub(super) const CHECKING_THAT: &[&str] = &["if", "whether", "that", "on", "for"];
+
+/// What else "check" may be about: a download, not a box of the installer.
+pub(super) const CHECKED: &[&str] = &[
+    "download",
+    "downloads",
+    "downloaded",
+    "downloading",
+    "progress",
+];
+
+/// Where a setup wizard goes on to.
+pub(super) const WIZARD_STEPS: &[&str] = &[
+    "step",
+    "steps",
+    "stage",
+    "screen",
+    "first",
+    "last",
+    "final",
+    "following",
+    "previous",
+    "finish",
+    "done",
+    "end",
+    "summary",
+];
+
+/// Words that end the name of a place ("the download page | for the installer").
+pub(super) const PREPOSITIONS: &[&str] = &["for", "of", "in", "on", "at", "from", "to", "with"];
 
 pub(super) const DETERMINERS: &[&str] = &[
     "the", "a", "an", "this", "that", "my", "your", "his", "her", "their",
@@ -48,119 +120,8 @@ pub(super) const DOWNLOAD_PLACES: &[&str] = &[
     "options",
 ];
 
-/// Places "to" may name without a determiner ("save it to Downloads").
+/// Folders "to" may name ("save it to Downloads"): nothing in them runs by itself.
 pub(super) const PLACES: &[&str] = &["downloads", "documents", "desktop", "disk"];
-
-/// Words that act on a file, answer a dialog about one or tick a box: none may
-/// be in a clause that only fetches.
-pub(super) const ACTING: &[&str] = &[
-    // Opening and running.
-    "open",
-    "opens",
-    "opened",
-    "reopen",
-    "run",
-    "runs",
-    "rerun",
-    "launch",
-    "launches",
-    "start",
-    "starts",
-    "restart",
-    "begin",
-    "execute",
-    "executes",
-    "executable",
-    "invoke",
-    "double",
-    "doubleclick",
-    "use",
-    "try",
-    "view",
-    "load",
-    "boot",
-    "mount",
-    "burn",
-    "flash",
-    // Installing and unpacking.
-    "reinstall",
-    "uninstall",
-    "set",
-    "sideload",
-    "unpack",
-    "unzip",
-    "extract",
-    "apply",
-    "activate",
-    "enable",
-    "register",
-    "replace",
-    "wizard",
-    // Past a warning.
-    "allow",
-    "allows",
-    "keep",
-    "keeps",
-    "trust",
-    "trusts",
-    "anyway",
-    "ignore",
-    "bypass",
-    "override",
-    "dismiss",
-    "unblock",
-    "unlock",
-    "warning",
-    "warnings",
-    "dangerous",
-    "unsafe",
-    // Answering a dialog.
-    "accept",
-    "agree",
-    "confirm",
-    "continue",
-    "proceed",
-    "next",
-    "yes",
-    "ok",
-    "okay",
-    "approve",
-    "authorise",
-    "authorize",
-    "grant",
-    "permit",
-    "let",
-    "give",
-    "make",
-    "permission",
-    "permissions",
-    "admin",
-    "administrator",
-    "password",
-    "prompt",
-    // Ticking and pressing: a second click in the same clause.
-    "box",
-    "checkbox",
-    "checkmark",
-    "tickbox",
-    "tick",
-    "toggle",
-    "switch",
-    "option",
-    "options",
-    "click",
-    "clicks",
-    "press",
-    "tap",
-    "select",
-    "choose",
-    "hit",
-    "push",
-    "enter",
-    "type",
-    "drag",
-    "drop",
-];
 
 /// "-ing" words that are not an act on the file; any other one is.
 pub(super) const HARMLESS_ING: &[&str] = &[
@@ -180,7 +141,8 @@ pub(super) const HARMLESS_ING: &[&str] = &[
     "existing",
 ];
 
-/// Which computers a file is for, and what kind of file it is: all that may
+/// Which computers a file is for, what kind of file it is, its size, checksum
+/// and folder: all that may
 /// follow a comma or "and" without a verb of its own ("Intel and AMD computers").
 pub(super) const DESCRIPTION: &[&str] = &[
     "the",
@@ -250,12 +212,45 @@ pub(super) const DESCRIPTION: &[&str] = &[
     "release",
     "stable",
     "lts",
+    "about",
+    "kb",
+    "mb",
+    "gb",
+    "mib",
+    "gib",
+    "its",
+    "checksum",
+    "checksums",
+    "is",
+    "downloads",
 ];
 
-/// Ends of site names, and of disc images, whose dots end no sentence. A
-/// program's ending is not here.
-pub(super) const DOTTED_ENDS: &[&str] = &[
-    "com", "org", "net", "io", "dev", "edu", "gov", "uk", "de", "eu", "iso", "img", "xz",
+/// Ends of site names, whose dots end no sentence.
+pub(super) const SITE_ENDS: &[&str] = &[
+    "com", "org", "net", "io", "dev", "edu", "gov", "uk", "de", "eu",
+];
+
+/// The same for disc images. A program's ending is not here.
+pub(super) const IMAGE_ENDS: &[&str] = &["iso", "img", "xz"];
+
+/// Program endings [`super::super::words::PROGRAMS`] lacks. An address is read
+/// as one word, so these are looked for in it too.
+pub(super) const OTHER_PROGRAMS: &[&str] = &[
+    ".rpm",
+    ".run",
+    ".sh",
+    ".jar",
+    ".snap",
+    ".flatpak",
+    ".flatpakref",
+    ".apk",
+    ".msixbundle",
+    ".appxbundle",
+    ".appinstaller",
+    ".hta",
+    ".js",
+    ".lnk",
+    ".reg",
 ];
 
 /// Chords that only move about, find, save or show the downloads. Any other key

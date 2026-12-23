@@ -96,4 +96,5 @@
 - The installer rule reads the model's wording, and a click is judged by nothing else: "Download the installer" on a
   click that runs it is not caught. The list of acting words cannot be complete inside a clause that starts with
   "find" or "download". Known false alarms, on purpose: any other clause beside an installer's name asks ("Click the search box" with
-  say "I'll look for the installer", "Press Ctrl+J to check the installer download", "Start the installer download").
+  say "I'll look for the installer", "Press Ctrl+J to check the installer download", "Start the installer download",
+  "Check the installer", "Save the installer to my home folder", "Download the Norton Security installer").

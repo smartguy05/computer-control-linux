@@ -122,14 +122,25 @@ Naming a program's file ("the installer", "the downloaded file", "the setup file
 High, except where every clause of the `message` and `say` only looks for it, goes to it, downloads or
 saves it, or checks on it (`risk/fetching.rs`): "Find the FreeBSD 15.2 installer for Intel and AMD
 computers", "Download the installer", Ctrl+J with "Check the installer download progress" are Normal.
-Each clause must start with find, look, search, browse, scroll, go to, download, save or check (or open
-the Downloads folder or a download page, or click a download link) and hold no word for acting (open, run,
-start, keep, allow, anyway, a box to tick, …). So "Download the installer and run it", "Click the
+Each clause must start with find, look, search, browse, scroll, go to, download, save or check, also as
+"Downloading …" (or open the Downloads folder or a download page, click a download link, or show the
+progress) and hold no word for acting (open, run, start, keep, allow, anyway, a box to tick, a browser's
+words for a flagged download such as "suspicious" or "insecure", …). "Go to" counts only for a website, a
+download page or the Downloads folder, never a setup wizard's step; "save to" only for Downloads,
+Documents, the desktop or a disk, never the Startup folder; "check" only for a download or "whether …",
+not a box of the installer; "Download notification" and "Download of …" are the file, not the verb. So "Download the installer and run it", "Click the
 installer" and "FreeBSD installer" stay High, and what is not recognised does too. A file's own name
-("setup.exe", "code.deb") is High whatever the verb: it is often the label of the file itself. Keys are
+("setup.exe", "code.deb", also inside a web address) is High whatever the verb: it is often the label of
+the file itself. A double click is never let go: it opens what is under it. Keys are
 let go only when the chord opens and answers nothing (Ctrl+J, Ctrl+F, Page Down, …) and nothing was just
 typed; never Enter, Space, Ctrl+O or Alt+R. The limit, as before: the wording is the model's, and a click
 is judged by nothing else, so a click described as something it is not is judged by the description.
+
+This departs from SPEC §5.4 (in the ccwin repo), which calls downloads risky as well as running what was
+downloaded. Since the owner's report of 2026-12-23 downloading alone is not asked; opening or running an
+installer still is. One consequence: the installer of a remote-access tool that `words::REMOTE` does not
+list ("Download the Zoho Assist installer") is now saved without a question, and only the step that opens
+it asks.
 
 A `type` step whose text holds a payment card number (a card issuer's prefix with that issuer's length,
 and the Luhn check), an ID number shaped `123-45-6789` or an API key is refused before anyone is asked,

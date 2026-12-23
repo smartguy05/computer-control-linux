@@ -177,7 +177,7 @@ pub(super) const SOFTWARE_FILES: &[&str] = &[
 ];
 
 /// File endings of programs and installers.
-const PROGRAMS: &[&str] = &[
+pub(super) const PROGRAMS: &[&str] = &[
     ".exe",
     ".msi",
     ".msix",

@@ -7,11 +7,15 @@
 //! hold no word for acting; a clause that cannot be read that way (no verb,
 //! another verb, a step after "and") keeps the step High. The list of acting
 //! words cannot be complete: it backs up the rule on the first verb.
-//! The rules are fixed by `fetching_tests.rs`.
+//! The rules are fixed by `fetching_tests.rs`, `fetching_edge_tests.rs` and
+//! `fetching_doubt_tests.rs`.
 
+mod acting;
 mod clauses;
 mod lists;
 
+use super::words::PROGRAMS;
+use acting::ACTING;
 use clauses::clauses;
 use lists::*;
 
@@ -53,7 +57,14 @@ fn fetches(words: &[String]) -> bool {
     let Some((verb, rest)) = words.split_first() else {
         return false;
     };
-    let rest = match verb.as_str() {
+    let verb = plain(verb);
+    let rest = match verb {
+        // "Click Download notification": the downloaded file, not the verb.
+        "download" if rest.first().is_some_and(|w| is(DOWNLOADED_THINGS, w)) => return false,
+        // "Check the desktop shortcut" ticks a box.
+        "check" if !checks_on(rest) => return false,
+        "show" | "see" if !rest.iter().any(|w| is(&["progress", "status"], w)) => return false,
+        "show" | "see" => rest,
         v if is(FETCHING, v) => rest,
         // "Go ahead" and "go through" are not going somewhere.
         "go" => match rest {
@@ -72,23 +83,89 @@ fn fetches(words: &[String]) -> bool {
         },
     };
     let goes = is(&["go", "browse", "scroll"], verb);
+    if goes && !goes_to_a_known_place(rest) {
+        return false;
+    }
     !rest.iter().enumerate().any(|(i, w)| {
-        let next = rest.get(i + 1).map(String::as_str);
-        let last = i.checked_sub(1).map_or(verb.as_str(), |l| &rest[l]);
+        let after = &rest[i + 1..];
+        let last = i.checked_sub(1).map_or(verb, |l| &rest[l]);
         match w.as_str() {
             // "Find it", "whether it has finished"; "it" elsewhere is what a
             // verb this list does not know acts on ("to authorise it").
             "it" | "them" => !is(FETCHING, last) && !is(&["if", "whether", "that", "for"], last),
-            "to" => !(goes && i == 0) && !next.is_some_and(leads_nowhere_else),
+            "to" => !(goes && i == 0) && !leads_nowhere_else(last, after),
+            "into" | "onto" => !is_a_usual_folder(after),
             w => is(ACTING, w) || w.ends_with("ing") && !is(HARMLESS_ING, w),
         }
     })
 }
 
-/// Whether "to" before `next` names a place or another fetch, not a purpose
-/// ("to the Downloads folder", "to download it"; not "to run it").
-fn leads_nowhere_else(next: &str) -> bool {
-    is(DETERMINERS, next) || is(PLACES, next) || is(FETCHING, next)
+/// A leading verb without its "-ing" ("Downloading the installer." in `say`).
+fn plain(verb: &str) -> &str {
+    LEADING_ING
+        .iter()
+        .find(|(ing, _)| *ing == verb)
+        .map_or(verb, |(_, plain)| plain)
+}
+
+/// Whether the words after "check" make it looking at a download, not ticking.
+fn checks_on(rest: &[String]) -> bool {
+    rest.first().is_some_and(|w| is(CHECKING_THAT, w)) || rest.iter().any(|w| is(CHECKED, w))
+}
+
+/// For the words after "go", "browse" and "scroll": whether they stay clear of
+/// a setup wizard's steps and, after "to", name a website, a page for downloads or the
+/// Downloads folder.
+fn goes_to_a_known_place(rest: &[String]) -> bool {
+    if rest.iter().any(|w| is(WIZARD_STEPS, w)) {
+        return false;
+    }
+    let [to, place @ ..] = rest else {
+        return true;
+    };
+    if to != "to" {
+        return true;
+    }
+    let place = skip_determiner(place);
+    let end = place.iter().position(|w| is(PREPOSITIONS, w));
+    match &place[..end.unwrap_or(place.len())] {
+        [.., before, last] if is(&["download", "downloads"], before) => is(DOWNLOAD_PLACES, last),
+        [.., before, last] if before == "installer" => {
+            is(&["page", "pages", "image", "images"], last)
+        }
+        [.., before, last] if before == "search" => last == "results",
+        [.., last] => is(&["downloads", "site", "website"], last) || is(SITE_ENDS, last),
+        [] => false,
+    }
+}
+
+/// Whether "to" between `last` and `after` names a usual folder, another fetch
+/// or what a link is for, not a purpose or some other place ("to the Downloads
+/// folder", "to download it"; not "to run it", "to the Startup folder").
+fn leads_nowhere_else(last: &str, after: &[String]) -> bool {
+    after.first().is_some_and(|next| {
+        is(FETCHING, next) || is(&["link", "links"], last) && is(DETERMINERS, next)
+    }) || is_a_usual_folder(after)
+}
+
+/// Whether `words` start with a folder that runs nothing kept in it.
+fn is_a_usual_folder(words: &[String]) -> bool {
+    match skip_determiner(words) {
+        [d, folder, ..] if d == "download" => is(&["folder", "directory"], folder),
+        [place, ..] => is(PLACES, place),
+        [] => false,
+    }
+}
+
+/// Whether a program's file ending is anywhere in `w`, also inside an address
+/// ("https://example.com/setup.exe?dl=1").
+pub(super) fn names_program_anywhere(w: &str) -> bool {
+    PROGRAMS.iter().chain(OTHER_PROGRAMS).any(|p| {
+        w.match_indices(p).any(|(i, _)| {
+            let after = w[i + p.len()..].chars().next();
+            after.is_none_or(|c| !c.is_alphanumeric())
+        })
+    })
 }
 
 /// For the words after "open": what follows "the Downloads folder" or "the

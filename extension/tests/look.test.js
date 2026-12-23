@@ -1,7 +1,7 @@
 // Run with: gjs -m extension/tests/look.test.js (scripts/dev-check.sh does).
 
 import GLib from 'gi://GLib';
-import {dotLook} from '../cclinux-overlay@cclinux.dev/look.js';
+import {dotLook, needsAnswer} from '../cclinux-overlay@cclinux.dev/look.js';
 
 let failed = 0;
 function same(name, got, want) {
@@ -40,6 +40,19 @@ for (const rest of ['idle', 'armed']) {
     ok(`${rest} + background names the work, not the wake word`,
         !/wake word|listening/i.test(dotLook(rest, 1).label), dotLook(rest, 1).label);
 }
+// One waits for his answer: the caption says so, as the panel does, and never
+// that it is being worked on. Known from the chip's words (background_words).
+for (const [count, words] of [[1, '1 background task needs you'], [2, '2 background tasks: one needs you']]) {
+    ok(`"${words}" waits`, needsAnswer(words));
+    for (const rest of ['idle', 'armed']) {
+        same(`${rest}, ${words}`, dotLook(rest, count, needsAnswer(words)),
+            {style: 'cclinux-background', pulse: 'breathe', label: 'A background task needs your answer'});
+    }
+    same('his own turn still wins', dotLook('listening', count, true), dotLook('listening', 0));
+}
+for (const words of ['1 background task', '2 background tasks', '', undefined])
+    ok(`"${words}" does not wait`, !needsAnswer(words));
+same('none left, none waits', dotLook('armed', 0, true), dotLook('armed', 0));
 // Once the last task ends, the wake word is back.
 same('armed after the work', dotLook('armed', 0).label, 'Listening for your wake word');
 // The foreground's own work and listening always win.
