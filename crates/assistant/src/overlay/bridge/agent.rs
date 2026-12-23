@@ -184,6 +184,7 @@ mod tests {
                 name: "chart".into(),
                 message: "Saved".into(),
                 files: files.iter().map(PathBuf::from).collect(),
+                confirm: Default::default(),
             })
         };
         let mut b = Bridge::new(caps(4));

@@ -32,6 +32,8 @@ struct Doc {
 pub struct NewJob {
     pub kind: JobKind,
     pub text: String,
+    /// A few words for it, or empty ([`checked_title`]).
+    pub title: String,
     /// The first time. `None` works it out from `repeat`.
     pub at: Option<Timestamp>,
     pub repeat: Option<Repeat>,
@@ -51,6 +53,28 @@ pub struct Schedule {
 
 fn refuse(why: &str) -> CoreError {
     CoreError::tool("schedule", why)
+}
+
+/// `title` when it honestly names `text`: at most a few sayable words, each
+/// one that means something also in the text (so a task cannot be announced
+/// as something else). Empty otherwise: then the text's own first words name
+/// it ([`Job::name`]).
+pub fn checked_title(title: &str, text: &str) -> String {
+    const PLAIN: [&str; 8] = ["the", "and", "for", "with", "from", "your", "his", "her"];
+    let words = |t: &str| -> Vec<String> {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() > 2 && !PLAIN.contains(w))
+            .map(|w| w.chars().take(5).collect())
+            .collect()
+    };
+    let title = crate::spoken::title(title, crate::spoken::TITLE_WORDS);
+    let (named, has) = (words(&title), words(text));
+    if !named.is_empty() && named.iter().all(|w| has.contains(w)) {
+        title
+    } else {
+        String::new()
+    }
 }
 
 impl Schedule {
@@ -81,6 +105,7 @@ impl Schedule {
         if text.is_empty() {
             return Err(refuse("text is empty"));
         }
+        let title = checked_title(&new.title, &text);
         if let Some(Repeat::Minutes(m)) = new.repeat {
             let min = match new.kind {
                 JobKind::Task => MIN_TASK_MINUTES,
@@ -107,6 +132,7 @@ impl Schedule {
                 id: doc.last_id,
                 kind: new.kind,
                 text,
+                title,
                 next,
                 repeat: new.repeat,
             };
@@ -176,6 +202,7 @@ mod tests {
         NewJob {
             kind: JobKind::Reminder,
             text: text.into(),
+            title: String::new(),
             at: Some(at(t).timestamp()),
             repeat: None,
         }
@@ -209,6 +236,7 @@ mod tests {
         let daily = NewJob {
             kind: JobKind::Task,
             text: "news".into(),
+            title: String::new(),
             at: None,
             repeat: Some(Repeat::Weekly {
                 days: Weekday::ALL[..5].to_vec(),
@@ -225,6 +253,41 @@ mod tests {
     }
 
     #[test]
+    fn a_title_must_name_what_the_task_does() {
+        let text =
+            "Find the latest FreeBSD release on freebsd.org and download its ISO to ~/Downloads.";
+        for (title, want) in [
+            ("Download FreeBSD", "Download FreeBSD"),
+            ("the FreeBSD download.", "the FreeBSD download"),
+            // Something else, or nothing at all: the text names itself.
+            ("Water the plants", ""),
+            ("buy FreeBSD", ""),
+            ("https://freebsd.org", ""),
+            ("  ", ""),
+        ] {
+            assert_eq!(checked_title(title, text), want, "{title}");
+        }
+        let (_dir, s) = schedule();
+        let now = at("2026-12-17T14:00");
+        let mut new = once(text, "2026-12-17T15:00");
+        new.title = "download FreeBSD".into();
+        assert_eq!(s.add(new.clone(), &now).unwrap().name(), "download FreeBSD");
+        new.title = "read your mail".into();
+        let job = s.add(new, &now).unwrap();
+        assert_eq!(job.name(), "Find the latest FreeBSD release on freebsd.org");
+        assert_eq!(job.text, text, "the whole task stays");
+    }
+
+    #[test]
+    fn a_schedule_from_before_titles_still_reads() {
+        let job: Job = serde_json::from_str(
+            r#"{"id":1,"kind":"reminder","text":"call Sam","next":"2026-12-17T15:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(job.name(), "call Sam");
+    }
+
+    #[test]
     fn refuses_the_past_and_floods() {
         let (_dir, s) = schedule();
         let now = at("2026-12-17T14:00");
@@ -233,6 +296,7 @@ mod tests {
         let every = |kind, m| NewJob {
             kind,
             text: "x".into(),
+            title: String::new(),
             at: None,
             repeat: Some(Repeat::Minutes(m)),
         };

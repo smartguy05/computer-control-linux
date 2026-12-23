@@ -26,6 +26,8 @@ pub mod steps;
 use cc_core::CoreError;
 use cc_core::action::{Action, ActionKind};
 use cc_core::event::{AgentEvent, StepPlan, WorkerId};
+use cc_core::spoken::{MAX_WORDS, announcement, brief};
+use cc_core::traits::Confirm;
 use cc_core::workers::{is_background, is_scheduled};
 use std::collections::{HashMap, HashSet};
 
@@ -47,6 +49,8 @@ struct TurnState {
     tools: HashSet<String>,
     said: bool,
     acted: bool,
+    /// The app told the user what a tool set up.
+    confirmed: bool,
 }
 
 /// Remembers each worker's turn, so lines are not repeated.
@@ -97,6 +101,10 @@ impl Narrator {
             // The back desk is never on screen, but a running commentary while the
             // user works would be noise. Approvals are asked aloud elsewhere.
             _ if is_background(worker) => None,
+            AgentEvent::ToolOutput { confirm, .. } if *confirm != Confirm::Model => {
+                self.turns.entry(worker).or_default().confirmed = true;
+                None
+            }
             AgentEvent::Planned { action, plan, .. } => self.planned(worker, action, *plan),
             AgentEvent::Reply { text, .. } => {
                 let t = self.turns.get(&worker)?;
@@ -104,6 +112,8 @@ impl Narrator {
                     return None;
                 }
                 match (t.said, t.acted) {
+                    // "Okay, I'll remind you …" was the answer.
+                    _ if t.confirmed => None,
                     (true, true) => Some("All done.".to_string()),
                     // Nothing done, nothing said: an empty answer must not be silence.
                     (false, false) => Some(
@@ -131,7 +141,7 @@ impl Narrator {
         if action.action == ActionKind::Tool {
             let name = action.name.clone().unwrap_or_default();
             let line = match &action.say {
-                Some(say) => Some(say.clone()),
+                Some(say) => Some(announcement(say)),
                 None => tool_line(&name, action.args.as_ref()).or_else(|| {
                     let line = steps.then(|| steps::step_line(action)).flatten();
                     self.announced = line.is_some();
@@ -151,7 +161,7 @@ impl Narrator {
         match &action.say {
             Some(say) if !t.said => {
                 t.said = true;
-                return Some(say.clone());
+                return Some(announcement(say));
             }
             _ => {}
         }
@@ -171,7 +181,9 @@ impl Narrator {
 /// screen at once, or that finish too fast to need it.
 fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     Some(match tool {
-        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" => return None,
+        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" | "background" => {
+            return None;
+        }
         "web_search" => match args
             .and_then(|a| a["query"].as_str())
             .map(|q| words(q, QUERY_WORDS))
@@ -187,15 +199,16 @@ fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     })
 }
 
-/// What was just scheduled, with its time in words. Always said aloud, by the app
-/// and not the model, so a misheard time is noticed.
-pub fn scheduled(event: &AgentEvent) -> Option<String> {
+/// What a tool just set up (scheduled with its time, cancelled, handed over),
+/// in the tool's own few words ([`Confirm::Say`]), bounded here once more.
+/// Always said aloud, by the app and not the model, so a misheard time is
+/// noticed. The tool's whole message is never spoken.
+pub fn confirmation(event: &AgentEvent) -> Option<String> {
     match event {
-        AgentEvent::ToolOutput { name, message, .. }
-            if name == "schedule" && message.starts_with("I'll ") =>
-        {
-            Some(message.clone())
-        }
+        AgentEvent::ToolOutput {
+            confirm: Confirm::Say(line),
+            ..
+        } => Some(brief(line, MAX_WORDS)).filter(|l| !l.is_empty()),
         _ => None,
     }
 }

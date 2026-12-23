@@ -8,4 +8,5 @@ mod listener_tests;
 
 pub(crate) use system::{LISTENER, PROTECT, SCREEN_UNSEEN_RULE};
 pub use system::{SystemPrompt, ToolDoc};
+pub(crate) use user::BACKGROUND_NOTE;
 pub use user::{StepContext, StepRecord};

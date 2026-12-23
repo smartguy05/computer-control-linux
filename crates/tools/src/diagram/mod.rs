@@ -98,7 +98,7 @@ impl Tool for DiagramTool {
         Ok(ToolOutput {
             message: format!("Saved the diagram to {}", files[0].display()),
             files,
-            finish: false,
+            ..Default::default()
         })
     }
 }

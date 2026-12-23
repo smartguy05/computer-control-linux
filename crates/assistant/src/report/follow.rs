@@ -83,7 +83,13 @@ impl State {
             .unwrap_or_default()
             .trim()
             .to_string();
-        if turn.foreground && ended != Ended::Cancelled {
+        // The model's words never reach a report as his.
+        let request = if turn.model_worded {
+            String::new()
+        } else {
+            request
+        };
+        if turn.foreground && !turn.model_worded && ended != Ended::Cancelled {
             self.recent.push_back(TurnFacts {
                 said: request.clone(),
                 ok: ended == Ended::Ok,

@@ -1,7 +1,8 @@
 //! Runs the primary assistant's queue, the background queue (one task at a time
 //! on the back desk) and, without a back desk, extra assistants.
 
-use super::{BACKGROUND_BASE, MAX_WORKERS, Route, SCHEDULED_BASE, route};
+use super::queue::{Asides, Background, By};
+use super::{HANDED_EXTRA_BASE, Handed, MAX_WORKERS, Route, route};
 use crate::event::{AgentEvent, WorkerId};
 use crate::session::{Agent, CancelFlag, Supersede};
 use crate::traits::ChatModel;
@@ -33,74 +34,11 @@ pub struct Coordinator {
     generation: Arc<AtomicU64>,
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
+    next_handed: AtomicUsize,
     background: Option<Background>,
     intercept: Mutex<Option<Interceptor>>,
     /// The model for a retry the user asked for ([`Coordinator::submit_strong`]).
     strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>>,
-}
-
-/// The back desk's queue. Tasks run one at a time, each on a fresh agent.
-struct Background {
-    queue: UnboundedSender<(WorkerId, String, u64)>,
-    cancel: CancelFlag,
-    /// The task running now (0 = none).
-    current: Arc<AtomicUsize>,
-    /// Tasks submitted and not finished yet (running or queued).
-    pending: Arc<AtomicUsize>,
-    next_id: AtomicUsize,
-    next_scheduled: AtomicUsize,
-    /// Bumped by [`Coordinator::cancel_background`] so queued tasks are dropped.
-    generation: Arc<AtomicU64>,
-}
-
-impl Background {
-    fn start(factory: AgentFactory, events: UnboundedSender<AgentEvent>) -> Self {
-        let (tx, mut rx) = mpsc::unbounded_channel::<(WorkerId, String, u64)>();
-        let cancel = CancelFlag::new();
-        let current = Arc::new(AtomicUsize::new(0));
-        let pending = Arc::new(AtomicUsize::new(0));
-        let generation = Arc::new(AtomicU64::new(0));
-        let (c, cur, pend, gen_now) = (
-            cancel.clone(),
-            current.clone(),
-            pending.clone(),
-            generation.clone(),
-        );
-        tokio::spawn(async move {
-            while let Some((id, request, generation)) = rx.recv().await {
-                if generation == gen_now.load(Ordering::SeqCst) {
-                    c.reset();
-                    cur.store(id, Ordering::SeqCst);
-                    let mut agent = factory();
-                    let _ = agent.run_turn(id, &request, &events, &c).await;
-                    cur.store(0, Ordering::SeqCst);
-                }
-                pend.fetch_sub(1, Ordering::SeqCst);
-            }
-        });
-        Self {
-            queue: tx,
-            cancel,
-            current,
-            pending,
-            next_id: AtomicUsize::new(BACKGROUND_BASE),
-            next_scheduled: AtomicUsize::new(SCHEDULED_BASE),
-            generation,
-        }
-    }
-
-    fn submit(&self, request: String, scheduled: bool) -> WorkerId {
-        let ids = if scheduled {
-            &self.next_scheduled
-        } else {
-            &self.next_id
-        };
-        let id = ids.fetch_add(1, Ordering::SeqCst);
-        self.pending.fetch_add(1, Ordering::SeqCst);
-        let generation = self.generation.load(Ordering::SeqCst);
-        let _ = self.queue.send((id, request, generation));
-        id
-    }
 }
 
 impl Coordinator {
@@ -117,7 +55,8 @@ impl Coordinator {
         background: Option<AgentFactory>,
         events: UnboundedSender<AgentEvent>,
     ) -> Self {
-        let background = background.map(|f| Background::start(f, events.clone()));
+        let asides = Asides::default();
+        let background = background.map(|f| Background::start(f, events.clone(), asides.clone()));
         let (tx, mut rx) = mpsc::unbounded_channel::<Queued>();
         let primary_cancel = CancelFlag::new();
         let generation = Arc::new(AtomicU64::new(0));
@@ -142,6 +81,9 @@ impl Coordinator {
                     .then(|| strong_model.lock().unwrap().clone())
                     .flatten();
                 let normal = swap.map(|m| std::mem::replace(&mut agent.model, m));
+                for (request, question) in asides.lock().unwrap().drain(..) {
+                    agent.history.push(&request, &question);
+                }
                 cancel.start_running();
                 let _ = agent.run_turn(0, &item.request, &ev, &cancel).await;
                 let unread = cancel.finish_running();
@@ -166,6 +108,7 @@ impl Coordinator {
             generation,
             extras: Arc::new(Mutex::new(Vec::new())),
             next_id: AtomicUsize::new(1),
+            next_handed: AtomicUsize::new(HANDED_EXTRA_BASE),
             background,
             intercept: Mutex::new(None),
             strong,
@@ -257,12 +200,12 @@ impl Coordinator {
         match route(request) {
             Route::Background(body) if !body.is_empty() && self.background.is_some() => {
                 let b = self.background.as_ref().expect("checked");
-                (b.submit(body, false), false)
+                (b.submit(body, By::User), false)
             }
             Route::Background(body)
                 if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS =>
             {
-                (self.spawn_extra(body), false)
+                (self.spawn_extra(body, &self.next_id), false)
             }
             Route::Primary(body) if self.primary_cancel.is_running() => {
                 // While the assistant works, what the user says steers it ("no, the
@@ -314,11 +257,28 @@ impl Coordinator {
     /// Queue a scheduled task on the back desk. `None` without one.
     pub fn submit_scheduled(&self, request: &str) -> Option<WorkerId> {
         let b = self.background.as_ref()?;
-        Some(b.submit(request.trim().to_string(), true))
+        Some(b.submit(request.trim().to_string(), By::Schedule))
     }
 
-    fn spawn_extra(&self, request: String) -> WorkerId {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+    /// Start `request`, worded by the assistant he talks to, in the background
+    /// now: where "in the background, …" goes ([`route`]), with the same rules
+    /// (its agent's, its approvals). `None` when there is no room for another
+    /// assistant beside him.
+    pub fn start_background(&self, request: &str) -> Option<Handed> {
+        let request = request.trim().to_string();
+        if let Some(b) = &self.background {
+            let waits = self.background_pending() > 0;
+            let worker = b.submit(request, By::Handed);
+            return Some(Handed { worker, waits });
+        }
+        (self.active_extras() + 1 < MAX_WORKERS).then(|| Handed {
+            worker: self.spawn_extra(request, &self.next_handed),
+            waits: false,
+        })
+    }
+
+    fn spawn_extra(&self, request: String, ids: &AtomicUsize) -> WorkerId {
+        let id = ids.fetch_add(1, Ordering::SeqCst);
         let cancel = CancelFlag::new();
         self.extras.lock().unwrap().push((id, cancel.clone()));
         let mut agent = (self.factory)();

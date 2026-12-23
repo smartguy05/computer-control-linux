@@ -1,6 +1,7 @@
 //! Events the agent emits while working. The UI, CLI and logs subscribe to these.
 
 use crate::action::{Action, Point, Rect, Shape};
+use crate::traits::Confirm;
 use std::path::PathBuf;
 
 /// Identifies one assistant (worker). The primary assistant is `0`.
@@ -64,12 +65,14 @@ pub enum AgentEvent {
         shapes: Vec<Shape>,
         message: String,
     },
-    /// A tool produced output (message plus any files written).
+    /// A tool produced output (message plus any files written). `confirm` says
+    /// who tells the user what it set up; the message itself is never spoken.
     ToolOutput {
         worker: WorkerId,
         name: String,
         message: String,
         files: Vec<PathBuf>,
+        confirm: Confirm,
     },
     /// More of the final answer while the model is still writing it (the primary
     /// assistant, with `voice.stream_replies`). The `Reply` that follows holds all of it.

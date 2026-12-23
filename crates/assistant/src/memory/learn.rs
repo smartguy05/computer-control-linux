@@ -6,7 +6,7 @@
 //! might need changing. A local check (`cc_core::memory::cue`) skips the call for
 //! most requests.
 
-use super::say::spoken;
+use super::say::{forgotten, spoken};
 use cc_core::action::extract_json_object;
 use cc_core::memory::{Entry, Kind, Memory, NewEntry, cue, guard};
 use cc_core::traits::{ChatModel, StepRequest};
@@ -262,7 +262,7 @@ fn apply(memory: &Memory, v: Verdict, offered: Vec<u32>) -> cc_core::Result<Opti
         ([], []) => None,
         ([], gone) => Some(Learned {
             line: match gone {
-                [one] => format!("Okay, forgotten: {}", one.line()),
+                [one] => forgotten(one),
                 _ => format!("Okay, I've forgotten {} things.", gone.len()),
             },
             detail: format!("Forgot: {}", list(&mut gone.iter())),
@@ -313,7 +313,7 @@ mod tests {
             assert!(requests.iter().all(|r| r.image.is_none()));
         }
         let c = l.heard("forget that", &[]).await.unwrap();
-        assert_eq!(c.line, "Okay, forgotten: Prefers imperial units");
+        assert_eq!(c.line, "Okay, forgotten: Prefers imperial units.");
         assert!(l.memory.entries().is_empty());
     }
 
@@ -357,7 +357,30 @@ mod tests {
         );
         // The model left the wording out.
         let plain = l.heard("remember that I work from home", &[]).await;
-        assert_eq!(plain.unwrap().line, "I'll remember this: Works from home");
+        assert_eq!(plain.unwrap().line, "I'll remember this: Works from home.");
+    }
+
+    #[tokio::test]
+    async fn a_long_memory_is_named_in_a_few_words_and_shown_whole() {
+        let (_d, _m, l) = learner(&[
+            r#"{"save":[{"kind":"fact","text":"Takes the blue pills with breakfast and the white ones with dinner except on Sundays","say":"you take the blue pills with breakfast and the white ones with dinner except on Sundays"}]}"#,
+            r#"{"save":[{"kind":"fact","text":"Has a dog called Rex who is ten","say":"you have a dog called Rex who is ten"},
+                        {"kind":"fact","text":"Lives in Arvada","say":"you live in Arvada near the park"},
+                        {"kind":"fact","text":"Budget is https://a.example/b","say":"your budget is at https://a.example/b"}]}"#,
+        ]);
+        let one = l.heard("remember my pills", &[]).await.unwrap();
+        assert!(
+            one.line
+                .starts_with("I'll remember that you take the blue pills")
+        );
+        assert!(one.line.split_whitespace().count() <= 15, "{}", one.line);
+        assert!(
+            one.detail.contains("except on Sundays"),
+            "all of it is shown"
+        );
+        let many = l.heard("remember my dog and home", &[]).await.unwrap();
+        assert!(many.line.split_whitespace().count() <= 15, "{}", many.line);
+        assert!(many.line.contains("a dog") && many.line.ends_with("and 2 more things."));
     }
 
     #[tokio::test]

@@ -1,24 +1,23 @@
 //! The one short line said when a background task ends: the first sentence
 //! of its summary, and where its file is.
 
+use cc_core::spoken;
 use std::path::Path;
 
 /// Most words of a task's summary said when it ends.
 pub const END_WORDS: usize = 20;
 
 /// What is said when a background task ends: the first sentence of its
-/// summary ([`first_sentence`]), at most [`END_WORDS`] words, then where its
-/// file is ("It is in your Downloads folder.") unless that sentence says so
-/// already. One short line: the rest is on its card.
+/// summary (the one that asks him something, when one does), at most
+/// [`END_WORDS`] words and nothing that cannot be listened to
+/// (`cc_core::spoken::brief`), then where its file is ("It is in your
+/// Downloads folder.") unless that sentence says so already. One short line:
+/// the rest is on its card.
 pub fn end_line(summary: &str, file: Option<&Path>, home: Option<&Path>) -> String {
-    let first = first_sentence(summary).unwrap_or("Your background task is done.");
-    let words: Vec<&str> = first.split_whitespace().collect();
-    let mut line = words[..words.len().min(END_WORDS)].join(" ");
-    if words.len() > END_WORDS {
-        line = line.trim_end_matches([',', ';', ':']).to_string();
-        line.push('…');
-    } else if !line.ends_with(['.', '!', '?']) {
-        line.push('.');
+    let said = spoken::question(summary).unwrap_or(summary);
+    let mut line = spoken::brief(said, END_WORDS);
+    if line.is_empty() {
+        line = "Your background task is done.".into();
     }
     if let (Some(f), Some(h)) = (file, home) {
         let folder = cc_tools::handoff::result::folder_words(f, h);
@@ -31,22 +30,6 @@ pub fn end_line(summary: &str, file: Option<&Path>, home: Option<&Path>) -> Stri
         }
     }
     line
-}
-
-/// The first sentence of `text`: up to a `.`, `!` or `?` followed by a space
-/// or the end, or a line's end. A number's point ("$212.50", "41.1") or a
-/// file name ("fedora.iso") never ends it. `None` when there is nothing.
-pub fn first_sentence(text: &str) -> Option<&str> {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let mut chars = line.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let ends =
-            matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|(_, n)| n.is_whitespace());
-        if ends {
-            return Some(&line[..at + c.len_utf8()]);
-        }
-    }
-    Some(line)
 }
 
 #[cfg(test)]
@@ -87,6 +70,19 @@ mod tests {
         assert_eq!(
             end_line("I saved fedora.iso for you. Done.", None, None),
             "I saved fedora.iso for you."
+        );
+        // Its question is what he must hear; a link or a path never is.
+        assert_eq!(
+            end_line("I found two. Do you mean FreeBSD or NetBSD?", None, None),
+            "Do you mean FreeBSD or NetBSD?"
+        );
+        assert_eq!(
+            end_line(
+                "I saved ~/Downloads/fedora.iso from https://a.example/f.iso.",
+                None,
+                None
+            ),
+            "I saved a file from a link."
         );
         // Where the file is is said once.
         assert_eq!(

@@ -128,6 +128,7 @@ mod tests {
         let new = NewJob {
             kind,
             text: text.into(),
+            title: String::new(),
             at: Some(at(when).timestamp()),
             repeat: None,
         };
@@ -160,6 +161,7 @@ mod tests {
         let daily = NewJob {
             kind: JobKind::Task,
             text: "news".into(),
+            title: String::new(),
             at: None,
             repeat: Some(Repeat::Weekly {
                 days: vec![],

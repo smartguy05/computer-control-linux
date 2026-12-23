@@ -117,9 +117,26 @@ pub struct Job {
     pub kind: JobKind,
     /// What to say, or what to do.
     pub text: String,
+    /// A few words for it ("download FreeBSD"), when it has its own; see
+    /// [`name`](Self::name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     pub next: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
+}
+
+impl Job {
+    /// What it is called wherever it is said or shown short: its title, else
+    /// the first few words of its text. The whole `text` is for the card and
+    /// the panel.
+    pub fn name(&self) -> String {
+        if self.title.is_empty() {
+            crate::spoken::title(&self.text, crate::spoken::TITLE_WORDS)
+        } else {
+            self.title.clone()
+        }
+    }
 }
 
 #[cfg(test)]

@@ -64,7 +64,7 @@ impl Tool for DraftEmail {
         Ok(ToolOutput {
             message: format!("Saved an unsent draft at {}", path.display()),
             files: vec![path],
-            finish: false,
+            ..Default::default()
         })
     }
 }

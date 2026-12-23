@@ -157,6 +157,28 @@ mod tests {
     }
 
     #[test]
+    fn confirmations_and_questions_are_short_in_every_prompt() {
+        // B3: "it read all that", and three sentences where "Do you mean
+        // FreeBSD?" would do.
+        for (screen, background) in [(false, false), (true, false), (true, true)] {
+            let text = SystemPrompt {
+                screen,
+                control: screen,
+                background,
+                ..SystemPrompt::default()
+            }
+            .render();
+            assert!(text.contains("at most about fifteen words"), "{text}");
+            assert!(text.contains("the shortest question that settles it"));
+            // Real answers are not muzzled.
+            assert!(text.contains("may be as long as it needs"));
+        }
+        let live = crate::session::live::live_instructions(true, &[], "now", "", false);
+        assert!(live.contains("at most about fifteen words"), "{live}");
+        assert!(live.contains("the shortest question that settles it"));
+    }
+
+    #[test]
     fn a_review_step_asks_a_yes_no_question() {
         let control = SystemPrompt {
             screen: true,

@@ -3,7 +3,7 @@
 use cc_core::AgentEvent;
 use cc_core::action::{Action, ActionKind};
 use cc_core::event::WorkerId;
-use cc_core::workers::{is_background, is_scheduled};
+use cc_core::workers::{is_background, is_model_worded, is_scheduled};
 use std::collections::HashMap;
 
 /// One finished turn.
@@ -18,6 +18,9 @@ pub struct Turned {
     pub ok: bool,
     /// It ran on the user's own screen.
     pub foreground: bool,
+    /// The model wrote the request (a task it handed to the background): not
+    /// his words, so nothing is learnt from it or reported as said.
+    pub model_worded: bool,
 }
 
 #[derive(Default)]
@@ -79,6 +82,7 @@ impl TurnLog {
                     Turned {
                         request: prompt.clone(),
                         foreground: !is_background(worker),
+                        model_worded: is_model_worded(worker),
                         ..Turned::default()
                     },
                 );
@@ -101,7 +105,7 @@ impl TurnLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cc_core::workers::SCHEDULED_BASE;
+    use cc_core::workers::{HANDED_BASE, HANDED_EXTRA_BASE, SCHEDULED_BASE};
 
     fn planned(worker: WorkerId, json: &str) -> AgentEvent {
         AgentEvent::Planned {
@@ -145,6 +149,13 @@ mod tests {
         );
         assert_eq!(t.opened, ["https://a.example"]);
         assert!(t.ok && t.foreground);
+        assert!(!t.model_worded);
+        // A task the model handed over is followed, but not as his words.
+        for worker in [HANDED_BASE, HANDED_EXTRA_BASE] {
+            log.on_event(&started(worker));
+            let t = log.on_event(&AgentEvent::Finished { worker }).unwrap();
+            assert!(t.model_worded);
+        }
         // Scheduled tasks are not the user talking.
         log.on_event(&started(SCHEDULED_BASE));
         let end = AgentEvent::Finished {

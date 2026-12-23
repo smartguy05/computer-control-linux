@@ -12,6 +12,7 @@ use cc_core::session::{
     Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, History, ToolBox,
 };
 use cc_core::traits::{ChatModel, Desktop, Tool, TurnContext};
+use cc_core::workers::BackgroundDoor;
 use std::sync::Arc;
 
 /// Shared, reusable pieces (one desktop connection for all assistants).
@@ -57,6 +58,8 @@ pub struct Parts {
     /// How long a foreground turn is quiet before "Still working on it."
     /// (with `voice.state_cues`). The default in the binaries; tests shorten it.
     pub patience: crate::voice::Patience,
+    /// Where a turn starts a background task now; the session connects it.
+    pub(crate) door: BackgroundDoor,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -103,16 +106,15 @@ fn image_tool(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Tool>> {
     Some(Arc::new(tool))
 }
 
-/// The built-in tools, plus picture generation, web search, memory and the schedule. With memory on,
-/// what they open and make is counted.
+/// The built-in tools, plus picture generation, web search, memory and the schedule.
+/// With memory on, what they open and make is counted.
 fn tools(
     cfg: &Config,
     platform: &cc_tools::Platform,
     secrets: &dyn Secrets,
     search: &Option<Arc<dyn Tool>>,
     memory: &Option<Arc<Memory>>,
-    schedule: &Option<Arc<Schedule>>,
-    tasks: bool,
+    schedule: Option<cc_tools::schedule::ScheduleTool>,
 ) -> Vec<Arc<dyn Tool>> {
     let mut tools = cc_tools::default_tools(&cfg.ui.output_dir, platform);
     tools.extend(search.clone());
@@ -127,10 +129,7 @@ fn tools(
         tools.push(Arc::new(cc_tools::memory::Recall(memory.clone())));
     }
     if let Some(schedule) = schedule {
-        tools.push(Arc::new(cc_tools::schedule::ScheduleTool {
-            schedule: schedule.clone(),
-            tasks,
-        }));
+        tools.push(Arc::new(schedule));
     }
     tools
 }
@@ -170,15 +169,24 @@ impl Parts {
             .then(Schedule::open_default)
             .transpose()?
             .map(Arc::new);
-        let tools = tools(
+        let door = BackgroundDoor::default();
+        let mut tools = tools(
             cfg,
             &platform,
             secrets.as_ref(),
             &search,
             &memory,
-            &schedule,
-            back.is_some(),
+            schedule
+                .clone()
+                .map(|schedule| cc_tools::schedule::ScheduleTool {
+                    schedule,
+                    tasks: back.is_some(),
+                    door: door.clone(),
+                }),
         );
+        tools.push(Arc::new(cc_tools::background::BackgroundTool {
+            door: door.clone(),
+        }));
         Ok(Self {
             model,
             desktop,
@@ -197,6 +205,7 @@ impl Parts {
             crashed: false,
             note: crate::note::RequestNote::default(),
             patience: crate::voice::Patience::default(),
+            door,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })

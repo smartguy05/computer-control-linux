@@ -204,6 +204,7 @@ fn the_turn_doing_or_saying_anything_closes_it() {
             name: "open_app".into(),
             message: String::new(),
             files: Vec::new(),
+            confirm: Default::default(),
         },
     ];
     for e in acting {

@@ -90,11 +90,12 @@ pub(super) async fn fan_out(
             hub.on_event(&event).await;
         }
         let quiet = cc_core::workers::is_background(event.worker()) && !announce;
-        if let Some(line) = crate::narrate::scheduled(&event) {
+        if let Some(line) = crate::narrate::confirmation(&event) {
             let voice = voice.clone();
             tokio::spawn(async move { voice.speak(&line).await });
         }
         if let Some(turn) = turns.on_event(&event)
+            && !turn.model_worded
             && let Some(learner) = &learner
         {
             let (learner, ui, voice) = (learner.clone(), ui.clone(), voice.clone());

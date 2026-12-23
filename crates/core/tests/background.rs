@@ -201,3 +201,27 @@ async fn scheduled_tasks_share_the_queue_under_their_own_ids() {
     let without = Coordinator::new(factory(CLICK_THEN_DONE), tx);
     assert!(without.submit_scheduled("x").is_none());
 }
+
+#[tokio::test]
+async fn a_task_handed_over_by_a_turn_runs_where_his_own_do() {
+    use cc_core::workers::{HANDED_BASE, HANDED_EXTRA_BASE, is_model_worded};
+    let done = || factory(&[r#"{"action":"done","message":"hi"}"#]);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::with_background(done(), Some(factory(CLICK_THEN_DONE)), tx);
+    let his = coord.submit("in the background, find a flight");
+    let first = coord.start_background("Find a hotel").unwrap();
+    assert_eq!(first.worker, HANDED_BASE);
+    assert!(first.waits, "his own task still runs");
+    assert!(is_background(first.worker) && !is_scheduled(first.worker));
+    // Its words are the model's, his own task's are his.
+    assert!(is_model_worded(first.worker) && !is_model_worded(his) && !is_model_worded(0));
+    until_finished(&mut rx, 2).await;
+    // Without a back desk: beside him, as many as there is room for.
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::new(factory(CLICK_THEN_DONE), tx);
+    let one = coord.start_background("Find a hotel").unwrap();
+    assert_eq!(one.worker, HANDED_EXTRA_BASE);
+    assert!(is_model_worded(one.worker) && !is_background(one.worker));
+    assert!(coord.start_background("Find a car").is_some());
+    assert_eq!(coord.start_background("Find a boat"), None, "no room");
+}

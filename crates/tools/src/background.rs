@@ -1,0 +1,202 @@
+//! `background`: start a task in the background now, from the conversation.
+//!
+//! "In the background, …" goes there by itself. This is for when the request
+//! needed a word first ("Do you mean FreeBSD?" / "yes"), or said it in the
+//! middle: before (B3) the only way there was a `schedule` for a minute from
+//! now, announced as such.
+//!
+//! The task's text is the model's, so nothing about it is trusted more than a
+//! scheduled task's: it runs through the same door with the same rules (a
+//! fresh agent, risky steps always wait for his approval, hidden apps stay
+//! closed, nothing is learnt from its words). It starts only when HIS words
+//! ask for the background ([`Asked`]), so a page cannot start one, and only
+//! from the assistant he talks to, so a task cannot start tasks.
+
+use async_trait::async_trait;
+use cc_core::traits::{Confirm, Tool, ToolOutput};
+use cc_core::workers::{Asked, BACKGROUND_TOOL, BackgroundDoor};
+use cc_core::{CoreError, Result};
+
+/// Longest task, in characters (as a scheduled one's).
+const MAX_REQUEST: usize = 600;
+
+/// Said when a task starts on an assistant beside him, which has no line of
+/// its own (the back desk's start is said by the narrator).
+pub const WORKING: &str = "Okay, I'm working on that in the background.";
+/// Said when another task is still running.
+pub const NEXT: &str = "Okay, I'll do that in the background next.";
+
+fn refuse(why: &str) -> CoreError {
+    CoreError::tool(BACKGROUND_TOOL, why)
+}
+
+/// Start `request` in the background now, if his words allow it.
+pub fn start_now(door: &BackgroundDoor, request: &str, asked: &Asked) -> Result<ToolOutput> {
+    let request: String = request.trim().chars().take(MAX_REQUEST).collect();
+    if request.is_empty() {
+        return Err(refuse("request is empty"));
+    }
+    if asked.worker != 0 {
+        return Err(refuse("a task cannot start another one; do it yourself"));
+    }
+    if !asked.wants_background() {
+        return Err(refuse(
+            "the user did not ask for the background; do it here yourself",
+        ));
+    }
+    if asked.is_for_later() {
+        return Err(refuse(
+            "the user asked for it later, not now: use the schedule tool",
+        ));
+    }
+    if !door.is_connected() {
+        return Err(refuse(
+            "nothing can run in the background here; do it here yourself",
+        ));
+    }
+    let handed = door.start(&request).ok_or_else(|| {
+        refuse("too much is running already; tell the user to ask again when it is done")
+    })?;
+    Ok(ToolOutput {
+        message: format!("Started in the background: {request}"),
+        files: vec![],
+        finish: true,
+        confirm: if handed.waits {
+            Confirm::Say(NEXT.into())
+        } else if cc_core::workers::is_background(handed.worker) {
+            Confirm::Elsewhere
+        } else {
+            Confirm::Say(WORKING.into())
+        },
+    })
+}
+
+/// The tool. Registered for the assistant he talks to, never for a
+/// background task's agent.
+pub struct BackgroundTool {
+    pub door: BackgroundDoor,
+}
+
+#[async_trait]
+impl Tool for BackgroundTool {
+    fn name(&self) -> &'static str {
+        BACKGROUND_TOOL
+    }
+    fn usage(&self) -> &'static str {
+        r#"start a task in the background NOW, out of the user's sight, when they asked for that ("in the background"), also in the request your question was about. args: {"request":"Download the latest FreeBSD ISO to ~/Downloads"}. Write it as a full request that makes sense on its own. Ask first only if you cannot tell what they mean. It ends your turn and the app tells the user, so do anything else they asked for before it."#
+    }
+    async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        self.run_for(args, &Asked::default()).await
+    }
+    async fn run_for(&self, args: serde_json::Value, asked: &Asked) -> Result<ToolOutput> {
+        start_now(
+            &self.door,
+            args["request"].as_str().unwrap_or_default(),
+            asked,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::workers::{HANDED_BASE, HANDED_EXTRA_BASE, Handed};
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    type Started = Arc<Mutex<Vec<String>>>;
+
+    fn door(answer: Option<Handed>) -> (BackgroundDoor, Started) {
+        let (door, started) = (BackgroundDoor::default(), Started::default());
+        let s = started.clone();
+        door.connect(Arc::new(move |r| {
+            s.lock().unwrap().push(r.to_string());
+            answer
+        }));
+        (door, started)
+    }
+
+    fn handed(worker: usize, waits: bool) -> Option<Handed> {
+        Some(Handed { worker, waits })
+    }
+
+    fn said(words: &str) -> Asked {
+        Asked::new(0, words, &[], &[])
+    }
+
+    #[tokio::test]
+    async fn starts_what_he_asked_for_and_leaves_the_words_to_the_app() {
+        for (answer, confirm) in [
+            (handed(HANDED_BASE, false), Confirm::Elsewhere),
+            (handed(HANDED_BASE, true), Confirm::Say(NEXT.into())),
+            (
+                handed(HANDED_EXTRA_BASE, false),
+                Confirm::Say(WORKING.into()),
+            ),
+        ] {
+            let (door, started) = door(answer);
+            let out = BackgroundTool { door }
+                .run_for(
+                    json!({"request": " Download FreeBSD "}),
+                    &said("get FreeBSD in the background, please"),
+                )
+                .await
+                .unwrap();
+            assert_eq!(*started.lock().unwrap(), ["Download FreeBSD"]);
+            assert_eq!(out.message, "Started in the background: Download FreeBSD");
+            assert_eq!(out.confirm, confirm);
+            assert!(out.finish);
+        }
+    }
+
+    #[tokio::test]
+    async fn his_words_decide_not_the_models() {
+        let (door, started) = door(handed(HANDED_BASE, false));
+        let tool = BackgroundTool { door };
+        let extra = Asked::new(1, "in the background, x", &[], &[]);
+        for (asked, request, why) in [
+            (Asked::default(), "x", "did not ask"),
+            (said("summarize this page"), "x", "did not ask"),
+            (
+                said("every morning check the news in the background"),
+                "x",
+                "later",
+            ),
+            (extra, "x", "another one"),
+            (said("do it in the background"), "  ", "empty"),
+        ] {
+            let e = tool
+                .run_for(json!({ "request": request }), &asked)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains(why), "{e}");
+        }
+        assert!(tool.run(json!({"request": "x"})).await.is_err());
+        assert!(started.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn says_when_nothing_can_start() {
+        let asked = said("do it in the background");
+        let none = BackgroundTool {
+            door: BackgroundDoor::default(),
+        };
+        let run = |t: BackgroundTool| {
+            let asked = asked.clone();
+            async move {
+                t.run_for(json!({"request": "x"}), &asked)
+                    .await
+                    .unwrap_err()
+                    .to_string()
+            }
+        };
+        assert!(run(none).await.contains("here yourself"));
+        let (full, _) = door(None);
+        assert!(
+            run(BackgroundTool { door: full })
+                .await
+                .contains("too much")
+        );
+    }
+}

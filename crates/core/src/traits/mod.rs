@@ -25,5 +25,5 @@ pub use launcher::{AppEntry, AppLauncher};
 pub use model::{ChatModel, ChatTurn, ImagePart, Role, StepRequest};
 pub use rate::{RATE_RANGE, SpeechRate};
 pub use realtime::{RealtimeConfig, RealtimeEvent, RealtimeModel, RealtimeSession};
-pub use tool::{Tool, ToolOutput};
+pub use tool::{Confirm, Tool, ToolOutput};
 pub use voice::{AudioClip, SpeechToText, TextToSpeech};

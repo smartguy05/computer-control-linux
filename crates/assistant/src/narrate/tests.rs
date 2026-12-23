@@ -6,14 +6,26 @@ use serde_json::json;
 
 #[test]
 fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
-    let out = |message: &str| AgentEvent::ToolOutput {
+    let whole = "I'll do this today at 3 PM: find the ISO at https://a.example, then verify it";
+    let out = |confirm| AgentEvent::ToolOutput {
         worker: 0,
         name: "schedule".into(),
-        message: message.into(),
+        message: whole.into(),
         files: vec![],
+        confirm,
     };
-    assert!(scheduled(&out("I'll remind you today at 3 PM: call")).is_some());
-    assert!(scheduled(&out("Nothing is scheduled.")).is_none());
+    let line = "Okay, I'll find the ISO today at 3 PM.";
+    assert_eq!(
+        confirmation(&out(Confirm::Say(line.into()))).as_deref(),
+        Some(line)
+    );
+    // The message itself is never spoken (this asserted that it was before).
+    assert!(confirmation(&out(Confirm::Model)).is_none());
+    assert!(confirmation(&out(Confirm::Elsewhere)).is_none());
+    // Whatever a tool gives, one short sentence is said.
+    let long = confirmation(&out(Confirm::Say(whole.repeat(3)))).unwrap();
+    assert!(long.split_whitespace().count() <= MAX_WORDS, "{long}");
+    assert!(!long.contains("https"), "{long}");
     let started = |worker| AgentEvent::Started {
         worker,
         prompt: "x".into(),
@@ -21,6 +33,39 @@ fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
     let mut n = Narrator::default();
     assert!(n.line(&started(BACKGROUND_BASE)).is_some());
     assert!(n.line(&started(cc_core::workers::SCHEDULED_BASE)).is_none());
+}
+
+#[test]
+fn what_the_app_confirmed_needs_no_other_word() {
+    for confirm in [Confirm::Say("Okay.".into()), Confirm::Elsewhere] {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        assert!(n.line(&tool(0, "schedule", json!({"op": "add"}))).is_none());
+        let out = AgentEvent::ToolOutput {
+            worker: 0,
+            name: "schedule".into(),
+            message: "m".into(),
+            files: vec![],
+            confirm,
+        };
+        assert!(n.line(&out).is_none());
+        assert!(n.line(&reply("")).is_none(), "no \"say it another way\"");
+    }
+}
+
+#[test]
+fn a_long_say_is_cut() {
+    let say = "I'm going to look for the latest stable production release on the official site and \
+               then download it from https://a.example/x.iso to ~/Downloads and verify its checksum. \
+               After that I will report.";
+    for e in [
+        with_say(tool(0, "web_search", json!({})), say),
+        step(ActionKind::Click, Some(say)),
+    ] {
+        let line = Narrator::default().line(&e).unwrap();
+        assert!(line.split_whitespace().count() <= 20, "{line}");
+        assert!(!line.contains("https") && !line.contains('~'), "{line}");
+    }
 }
 
 fn tool(worker: WorkerId, name: &str, args: serde_json::Value) -> AgentEvent {

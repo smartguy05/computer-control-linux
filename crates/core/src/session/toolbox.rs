@@ -6,7 +6,8 @@ use crate::action::Action;
 use crate::error::Result;
 use crate::event::AgentEvent;
 use crate::prompt::ToolDoc;
-use crate::traits::Tool;
+use crate::traits::{Confirm, Tool};
+use crate::workers::{Asked, BACKGROUND_TOOL};
 use std::sync::Arc;
 
 /// Registered tools, looked up by name.
@@ -45,6 +46,23 @@ impl ToolBox {
 }
 
 impl Agent {
+    /// The user's own words for this turn.
+    pub(super) fn asked(&self, turn: &Turn<'_>) -> Asked {
+        Asked::new(turn.worker, turn.request, &turn.heard, self.history.turns())
+    }
+
+    /// What the step's message says when he asked for the background and
+    /// this assistant can start a task there: the way does not get lost in a
+    /// question and its answer.
+    pub(super) fn background_note(&self, turn: &Turn<'_>) -> Option<&'static str> {
+        let asked = self.asked(turn);
+        (turn.worker == 0
+            && self.tools.get(BACKGROUND_TOOL).is_some()
+            && asked.wants_background()
+            && !asked.names_a_time())
+        .then_some(crate::prompt::BACKGROUND_NOTE)
+    }
+
     /// Run one `tool` step. Returns `Some(answer)` when the tool ends the turn.
     pub(super) async fn run_tool(
         &self,
@@ -59,18 +77,22 @@ impl Agent {
         };
         turn.status(&format!("Using {name}…"));
         let args = action.args.clone().unwrap_or(serde_json::Value::Null);
-        match tool.run(args).await {
+        let asked = self.asked(turn);
+        match tool.run_for(args, &asked).await {
             Ok(out) => {
                 turn.emit(AgentEvent::ToolOutput {
                     worker: turn.worker,
                     name: name.clone(),
                     message: out.message.clone(),
                     files: out.files.clone(),
+                    confirm: out.confirm.clone(),
                 });
-                let finish = out.finish;
-                let message = out.message.clone();
-                turn.record(action, format!("ok: {message}"));
-                Ok(finish.then_some(message))
+                turn.record(action, format!("ok: {}", out.message));
+                Ok(out.finish.then_some(match out.confirm {
+                    Confirm::Model => out.message,
+                    // The app says it, in its own few words.
+                    Confirm::Say(_) | Confirm::Elsewhere => String::new(),
+                }))
             }
             // The computer is locked (the launcher refuses): as for input, the
             // plain refusal once, then the end; the desktop's words go to the log.

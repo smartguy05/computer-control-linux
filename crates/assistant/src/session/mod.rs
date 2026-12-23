@@ -166,6 +166,21 @@ async fn session(
         background_factory,
         events_tx.clone(),
     ));
+    // "Do you mean FreeBSD?" / "yes": the turn starts the task itself.
+    parts.door.connect({
+        let (coordinator, hub) = (
+            Arc::downgrade(&coordinator),
+            hub.as_ref().map(Arc::downgrade),
+        );
+        Arc::new(move |request: &str| {
+            let handed = coordinator.upgrade()?.start_background(request);
+            // One that waits its turn counts on the pill's chip already.
+            if let Some(hub) = hub.as_ref().and_then(|h| h.upgrade()) {
+                hub.refresh_count(std::time::Duration::from_millis(50));
+            }
+            handed
+        })
+    });
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,

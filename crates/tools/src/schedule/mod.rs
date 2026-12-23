@@ -1,8 +1,18 @@
 //! `schedule`: reminders and background tasks for later.
+//!
+//! It is for a time the USER named. A task the model puts a moment from now
+//! though he named none is a background task for now: it starts at once
+//! ([`crate::background::start_now`]) when he asked for the background, else
+//! it is refused (B3).
+//!
+//! What is said is a few words with the time ([`confirm`]); the whole text is
+//! the message, for the panel and the model.
 
 use async_trait::async_trait;
-use cc_core::schedule::{JobKind, NewJob, Repeat, Schedule, Weekday, when};
-use cc_core::traits::{Tool, ToolOutput};
+use cc_core::schedule::{Job, JobKind, NewJob, Repeat, Schedule, Weekday, when};
+use cc_core::spoken::{lower_first, naming};
+use cc_core::traits::{Confirm, Tool, ToolOutput};
+use cc_core::workers::{Asked, BackgroundDoor};
 use cc_core::{CoreError, Result};
 use jiff::civil::{DateTime, Time};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -13,7 +23,12 @@ pub struct ScheduleTool {
     pub schedule: Arc<Schedule>,
     /// Background tasks can run here (there is a back desk).
     pub tasks: bool,
+    /// Where a task for now goes.
+    pub door: BackgroundDoor,
 }
+
+/// A task this close, with no time named by him, is for now.
+const NOW: SignedDuration = SignedDuration::from_mins(5);
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -21,6 +36,7 @@ struct Args {
     op: String,
     kind: Option<JobKind>,
     text: String,
+    title: String,
     at: Option<String>,
     in_minutes: Option<f64>,
     repeat: Option<RepeatArgs>,
@@ -80,13 +96,71 @@ fn first(at: Option<&str>, minutes: Option<f64>, now: &ZonedDateTime) -> Result<
         .map_err(|e| bad(e.to_string()))
 }
 
+/// Whether the first time asked for is now, give or take [`NOW`].
+fn is_now(a: &Args, now: &ZonedDateTime) -> bool {
+    if a.repeat.is_some() {
+        return false;
+    }
+    if let Some(m) = a.in_minutes {
+        return m * 60.0 <= NOW.as_secs_f64();
+    }
+    a.at.as_deref()
+        .and_then(|at| at.parse::<DateTime>().ok())
+        .and_then(|t| t.to_zoned_datetime(now.time_zone().clone()).ok())
+        .is_some_and(|t| t.timestamp().duration_since(now.timestamp()).abs() <= NOW)
+}
+
+/// What is said about a new job: one short sentence with its time.
+fn confirm(job: &Job, when: &str) -> String {
+    let name = job.name();
+    match job.kind {
+        JobKind::Reminder => {
+            let before = format!("Okay, I'll remind you {when}:");
+            naming(&before, &name, "").unwrap_or(format!("Okay, I'll remind you {when}."))
+        }
+        JobKind::Task => naming("Okay, I'll", &lower_first(&name), when)
+            .unwrap_or(format!("Okay, I'll do that {when}.")),
+    }
+}
+
+fn plain(message: String) -> ToolOutput {
+    ToolOutput {
+        message,
+        ..Default::default()
+    }
+}
+
 impl ScheduleTool {
-    /// The tool at a given time (for tests).
+    /// The tool's message at a given time, without his words (for tests).
     pub fn run_at(&self, args: serde_json::Value, now: &ZonedDateTime) -> Result<String> {
+        self.run_for_at(args, &Asked::default(), now)
+            .map(|out| out.message)
+    }
+
+    /// The tool at a given time.
+    pub fn run_for_at(
+        &self,
+        args: serde_json::Value,
+        asked: &Asked,
+        now: &ZonedDateTime,
+    ) -> Result<ToolOutput> {
         let a: Args = serde_json::from_value(args).map_err(|e| bad(e.to_string()))?;
         match a.op.as_str() {
             "add" => {
                 let kind = a.kind.unwrap_or(JobKind::Reminder);
+                if kind == JobKind::Task
+                    && asked.is_known()
+                    && !asked.names_a_time()
+                    && is_now(&a, now)
+                {
+                    if asked.wants_background() {
+                        return crate::background::start_now(&self.door, &a.text, asked);
+                    }
+                    return Err(bad(
+                        "the user named no time, so nothing is scheduled: do it now yourself, \
+                         or ask when they want it",
+                    ));
+                }
                 if kind == JobKind::Task && !self.tasks {
                     return Err(bad(
                         "background tasks are off, so only reminders can be scheduled \
@@ -99,23 +173,34 @@ impl ScheduleTool {
                     NewJob {
                         kind,
                         text: a.text,
+                        title: a.title,
                         at,
                         repeat,
                     },
                     now,
                 )?;
                 let when = when(job.next, job.repeat.as_ref(), now);
-                Ok(match kind {
+                let message = match kind {
                     JobKind::Reminder => format!("I'll remind you {when}: {}", job.text),
                     JobKind::Task => format!("I'll do this {when}: {}", job.text),
+                };
+                Ok(ToolOutput {
+                    confirm: Confirm::Say(confirm(&job, &when)),
+                    ..plain(message)
                 })
             }
-            "list" => Ok(list(&self.schedule, now)),
+            "list" => Ok(plain(list(&self.schedule, now))),
             "cancel" => {
                 let id =
                     a.id.ok_or_else(|| bad("cancel needs the id; list shows them"))?;
                 match self.schedule.cancel(id)? {
-                    Some(job) => Ok(format!("Cancelled: {}", job.text)),
+                    Some(job) => Ok(ToolOutput {
+                        confirm: Confirm::Say(
+                            naming("Okay, cancelled:", &job.name(), "")
+                                .unwrap_or("Okay, I cancelled that.".into()),
+                        ),
+                        ..plain(format!("Cancelled: {}", job.text))
+                    }),
                     None => Err(bad(format!("nothing is scheduled with id {id}"))),
                 }
             }
@@ -136,12 +221,12 @@ pub fn list(schedule: &Schedule, now: &ZonedDateTime) -> String {
                 JobKind::Reminder => "reminder",
                 JobKind::Task => "task",
             };
-            format!(
-                "{}. {kind} {}: {}",
-                j.id,
-                when(j.next, j.repeat.as_ref(), now),
-                j.text
-            )
+            let when = when(j.next, j.repeat.as_ref(), now);
+            if j.title.is_empty() {
+                format!("{}. {kind} {when}: {}", j.id, j.text)
+            } else {
+                format!("{}. {kind} {when}: {} ({})", j.id, j.title, j.text)
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -153,96 +238,15 @@ impl Tool for ScheduleTool {
         "schedule"
     }
     fn usage(&self) -> &'static str {
-        r#"set a reminder, or a task to run later in the background on a hidden desktop, only when the user asks. Work out times from "Now". args: {"op":"add","kind":"reminder"|"task","text":"Call the dentist","at":"2026-01-31T15:00" or "in_minutes":20,"repeat":{"days":["mon","tue"],"time":"08:00"} (no days = every day) or {"day_of_month":1,"time":"09:00"} or {"every_minutes":60}} | {"op":"list"} | {"op":"cancel","id":3}. Write a task's text as a full request that makes sense on its own. The app tells the user the time it set, so after an add finish with an empty done message unless there is more to do. Ask when the time is unclear."#
+        r#"set a reminder, or a task to run later in the background on a hidden desktop, only for a time the user named, never for now. Work out times from "Now". args: {"op":"add","kind":"reminder"|"task","text":"Call the dentist","title":"call the dentist","at":"2026-01-31T15:00" or "in_minutes":20,"repeat":{"days":["mon","tue"],"time":"08:00"} (no days = every day) or {"day_of_month":1,"time":"09:00"} or {"every_minutes":60}} | {"op":"list"} | {"op":"cancel","id":3}. Write a task's text as a full request that makes sense on its own, and its title in two to six of the same words, starting with a verb ("download FreeBSD"). The app tells the user what was set or cancelled, so after an add or cancel finish with an empty done message unless there is more to do. Ask when the time is unclear."#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
-        Ok(ToolOutput {
-            message: self.run_at(args, &ZonedDateTime::now())?,
-            ..Default::default()
-        })
+        self.run_for(args, &Asked::default()).await
+    }
+    async fn run_for(&self, args: serde_json::Value, asked: &Asked) -> Result<ToolOutput> {
+        self.run_for_at(args, asked, &ZonedDateTime::now())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use jiff::tz::TimeZone;
-    use serde_json::json;
-
-    fn tool(tasks: bool) -> (tempfile::TempDir, ScheduleTool, ZonedDateTime) {
-        let dir = tempfile::tempdir().unwrap();
-        let schedule = Arc::new(Schedule::open(dir.path().join("s.json")));
-        let now = "2026-12-17T14:00"
-            .parse::<DateTime>()
-            .unwrap()
-            .to_zoned_datetime(TimeZone::get("America/Denver").unwrap())
-            .unwrap();
-        (dir, ScheduleTool { schedule, tasks }, now)
-    }
-
-    #[test]
-    fn adds_lists_and_cancels() {
-        let (_d, t, now) = tool(true);
-        let run = |a| t.run_at(a, &now);
-        assert_eq!(
-            run(json!({"op":"add","kind":"reminder","text":"call the dentist","at":"2026-12-17T15:00"}))
-                .unwrap(),
-            "I'll remind you today at 3 PM: call the dentist"
-        );
-        assert_eq!(
-            run(json!({"op":"add","text":"stretch","in_minutes":20})).unwrap(),
-            "I'll remind you today at 2:20 PM: stretch"
-        );
-        assert_eq!(
-            run(
-                json!({"op":"add","kind":"task","text":"Summarize the Linux news",
-                "repeat":{"days":["mon","tue","wed","thu","fri"],"time":"08:00"}})
-            )
-            .unwrap(),
-            "I'll do this every weekday at 8 AM: Summarize the Linux news"
-        );
-        assert_eq!(
-            run(json!({"op":"list"})).unwrap().lines().next(),
-            Some("2. reminder today at 2:20 PM: stretch")
-        );
-        assert!(
-            run(json!({"op":"cancel","id":2}))
-                .unwrap()
-                .contains("stretch")
-        );
-        assert!(run(json!({"op":"cancel","id":2})).is_err());
-    }
-
-    #[test]
-    fn explains_what_is_wrong() {
-        let (_d, t, now) = tool(false);
-        for (args, why) in [
-            (
-                json!({"op":"add","kind":"task","text":"x","in_minutes":5}),
-                "background tasks are off",
-            ),
-            (
-                json!({"op":"add","text":"x","at":"2026-12-17T13:00"}),
-                "past",
-            ),
-            (
-                json!({"op":"add","text":"x","at":"tomorrow"}),
-                "not a local time",
-            ),
-            (
-                json!({"op":"add","text":"x","repeat":{"days":["mon"]}}),
-                "needs a time",
-            ),
-            (json!({"op":"add","text":"x"}), "needs a time"),
-            (
-                json!({"op":"add","text":"x","in_minutes":-3}),
-                "more than 0",
-            ),
-            (json!({"op":"dance"}), "unknown op"),
-        ] {
-            let e = t.run_at(args.clone(), &now).unwrap_err().to_string();
-            assert!(e.contains(why), "{args}: {e}");
-        }
-        assert!(t.schedule.jobs().is_empty());
-    }
-}
+mod tests;

@@ -5,6 +5,7 @@ use cc_core::Result;
 use cc_core::home::{collapse_home, expand_home_in};
 use cc_core::memory::{Memory, UsedKind};
 use cc_core::traits::{Tool, ToolOutput};
+use cc_core::workers::Asked;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
@@ -69,9 +70,12 @@ impl Tool for Recorded {
         self.tool.usage()
     }
     async fn run(&self, args: Value) -> Result<ToolOutput> {
+        self.run_for(args, &Asked::default()).await
+    }
+    async fn run_for(&self, args: Value, asked: &Asked) -> Result<ToolOutput> {
         let home = cc_core::home::home_dir().unwrap_or_default();
         let used = uses(self.name(), &args, &home);
-        let out = self.tool.run(args).await?;
+        let out = self.tool.run_for(args, asked).await?;
         let memory = self.memory.clone();
         let _ = tokio::task::spawn_blocking(move || {
             for (kind, name) in used {
@@ -123,5 +127,38 @@ mod tests {
         assert_eq!(tool.name(), "echo");
         tool.run(json!({"text": "hi"})).await.unwrap();
         assert_eq!(memory.used()[0].name, "echo");
+    }
+
+    /// Says whether it was told his words.
+    struct Told;
+
+    #[async_trait]
+    impl Tool for Told {
+        fn name(&self) -> &'static str {
+            "told"
+        }
+        fn usage(&self) -> &'static str {
+            ""
+        }
+        async fn run(&self, _: Value) -> Result<ToolOutput> {
+            Ok(ToolOutput::default())
+        }
+        async fn run_for(&self, _: Value, asked: &Asked) -> Result<ToolOutput> {
+            Ok(ToolOutput {
+                finish: asked.is_known(),
+                ..Default::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn passes_on_what_he_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = Recorded {
+            tool: Arc::new(Told),
+            memory: Arc::new(Memory::open(dir.path(), &Default::default())),
+        };
+        let asked = Asked::new(0, "his words", &[], &[]);
+        assert!(tool.run_for(json!({}), &asked).await.unwrap().finish);
     }
 }

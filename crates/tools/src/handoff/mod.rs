@@ -127,6 +127,7 @@ impl Tool for HandOffTool {
             message: summary,
             files: vec![],
             finish: true,
+            ..Default::default()
         })
     }
 }

@@ -11,9 +11,11 @@
 //! | `find_files`  | finds files in the home folder (read-only)        |
 //! | `recall`      | looks up what is remembered about the user        |
 //! | `schedule`    | reminders and background tasks for later          |
+//! | `background`  | starts a background task now, when he asked for that  |
 //! | `hand_off`    | ends a background task with its result (back desk only) |
 
 pub mod apps;
+pub mod background;
 pub mod calculator;
 pub mod chart;
 pub mod diagram;

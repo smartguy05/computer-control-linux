@@ -9,6 +9,7 @@ use crate::{Notifier, UiEvent};
 use async_trait::async_trait;
 use cc_core::config::ScheduleConfig;
 use cc_core::schedule::{Job, JobKind, NewJob, Schedule};
+use cc_core::spoken::{lower_first, naming};
 use cc_core::workers::Coordinator;
 use jiff::{SignedDuration, ZonedDateTime};
 use std::collections::HashMap;
@@ -139,6 +140,7 @@ impl Reminders {
         let new = NewJob {
             kind: JobKind::Reminder,
             text,
+            title: String::new(),
             at: now.timestamp().checked_add(wait).ok(),
             repeat: None,
         };
@@ -184,6 +186,24 @@ impl Reminders {
     }
 }
 
+/// Said when a task could not start: its short name, never its whole text
+/// (that is on the panel).
+fn could_not_run(job: &Job) -> String {
+    naming(
+        "Background tasks are off, so I couldn't",
+        &lower_first(&job.name()),
+        "",
+    )
+    .unwrap_or("Background tasks are off, so a scheduled task could not run.".into())
+}
+
+/// Said when a task's time passed while the computer was off; its card has
+/// the whole text and the button.
+fn missed(job: &Job) -> String {
+    naming("While you were away, I missed a task:", &job.name(), "")
+        .unwrap_or("While you were away, I missed a scheduled task.".into())
+}
+
 #[async_trait]
 impl Deliver for Reminders {
     async fn remind(&self, jobs: &[Job], missed: bool) {
@@ -215,21 +235,50 @@ impl Deliver for Reminders {
                     .ui
                     .send(UiEvent::Notice(format!("{why}: {}", job.text)))
                     .await;
-                self.say(format!("{why}: {}", job.text));
+                self.say(could_not_run(job));
             }
         }
     }
 
     async fn missed_task(&self, job: &Job) {
         self.show(
-            "Missed while you were away",
+            &format!("Missed while you were away: {}", job.name()),
             &job.text,
             Card::Missed(job.clone()),
         )
         .await;
-        self.say(format!(
-            "While you were away, I missed a scheduled task: {}. You can still run it from its card.",
-            job.text.trim_end_matches('.')
-        ));
+        self.say(missed(job));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_is_named_not_read_out() {
+        let mut job = Job {
+            id: 1,
+            kind: JobKind::Task,
+            text: "Find the latest stable production release of FreeBSD on the official \
+                   freebsd.org website and download its ISO to ~/Downloads."
+                .into(),
+            title: "download FreeBSD".into(),
+            next: jiff::Timestamp::UNIX_EPOCH,
+            repeat: None,
+        };
+        assert_eq!(
+            missed(&job),
+            "While you were away, I missed a task: download FreeBSD."
+        );
+        assert_eq!(
+            could_not_run(&job),
+            "Background tasks are off, so I couldn't download FreeBSD."
+        );
+        job.title.clear();
+        for line in [missed(&job), could_not_run(&job)] {
+            assert!(line.split_whitespace().count() <= 15, "{line}");
+            assert!(!line.contains('~'), "{line}");
+        }
     }
 }

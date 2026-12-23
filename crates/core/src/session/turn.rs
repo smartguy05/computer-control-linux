@@ -88,6 +88,8 @@ pub(super) struct Turn<'a> {
     pub(super) events: &'a UnboundedSender<AgentEvent>,
     pub(super) cancel: &'a CancelFlag,
     pub(super) steps: Vec<StepRecord>,
+    /// What the user said while it ran.
+    pub(super) heard: Vec<String>,
     /// The monitor `look` chose; `None` shows all of them.
     pub(super) view: Option<usize>,
     /// Hidden apps the user was already asked about this turn (by name).
@@ -118,6 +120,7 @@ impl<'a> Turn<'a> {
             events,
             cancel,
             steps: Vec::new(),
+            heard: Vec::new(),
             view: None,
             asked: Vec::new(),
             whole_request,
@@ -186,7 +189,8 @@ impl Agent {
         }
         match &result {
             Ok(answer) => {
-                self.history.push(request, answer);
+                let kept = recovery::kept_answer(answer, &turn.steps);
+                self.history.push(request, &kept);
                 turn.emit(AgentEvent::Reply {
                     worker,
                     text: answer.clone(),
@@ -277,6 +281,7 @@ impl Agent {
                     Action::done("(the user said)"),
                     recovery::note_outcome(&note),
                 );
+                turn.heard.push(note);
             }
             if step == self.settings.max_steps && step > 1 {
                 turn.record(Action::done("(last step)"), recovery::LAST_STEP);
@@ -300,6 +305,7 @@ impl Agent {
                     monitors,
                     hidden: super::hide::hidden_line(&self.hidden().await),
                     screen: turn.blocked.map(ScreenBlock::note),
+                    background: self.background_note(turn),
                 }
                 .render(),
                 image,

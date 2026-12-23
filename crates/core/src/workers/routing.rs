@@ -55,7 +55,7 @@ fn is_question(text: &str) -> bool {
 
 /// "Every morning at eight, …", "in 20 minutes, …", "remind me …": something to
 /// schedule, even if it mentions the background. Only the primary assistant can.
-fn is_for_later(text: &str) -> bool {
+pub(super) fn is_for_later(text: &str) -> bool {
     const EVERY: [&str; 16] = [
         "day",
         "morning",
