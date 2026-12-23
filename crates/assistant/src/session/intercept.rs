@@ -24,6 +24,9 @@ use cc_core::session::{Answer, interpret};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
+/// Said when "stop the background task" stopped it.
+pub const STOPPED_BACKGROUND: &str = "Okay, I stopped your background task.";
+
 /// Shown when something is submitted while a spoken question waits for its answer.
 const WAITING_FOR_ANSWER: &str =
     "I'm waiting for your answer to my question first. Say yes or no, or press Stop.";
@@ -152,6 +155,11 @@ pub(super) fn interceptor(
             match reply {
                 Reply::Answer(decision) => {
                     let _ = cmds.send(UiCommand::Confirm { id, decision });
+                    // A stop ends its task: heard, as by "stop the
+                    // background task" (the answer silences the question).
+                    if decision == cc_core::session::Decision::Stop {
+                        say_stopped(&voice);
+                    }
                     return true;
                 }
                 Reply::AskAgain(line) | Reply::ToBeSure(line) => {
@@ -174,11 +182,28 @@ pub(super) fn interceptor(
                 });
                 true
             }
+            Intercepted::OpenPage(id) => {
+                let _ = cmds.send(UiCommand::Card {
+                    id,
+                    button: "open".into(),
+                });
+                true
+            }
             Intercepted::StopBackground => {
                 let _ = cmds.send(UiCommand::StopBackground);
+                // Heard: one short line once the question's hush is silenced
+                // (the stop answers it), never the panel's notice alone.
+                say_stopped(&voice);
                 true
             }
             Intercepted::No => false,
         }
     })
+}
+
+/// Say [`STOPPED_BACKGROUND`] once.
+fn say_stopped(voice: &std::sync::Weak<Voice>) {
+    if let Some(voice) = voice.upgrade() {
+        tokio::spawn(async move { voice.speak(STOPPED_BACKGROUND).await });
+    }
 }

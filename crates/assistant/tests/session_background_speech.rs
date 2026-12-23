@@ -77,3 +77,52 @@ async fn a_background_task_says_little_and_never_the_command() {
     }
     s.quit().await;
 }
+
+/// Stopping a background task by voice is heard: one short line, never only
+/// the panel's notice.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_background_task_by_voice_says_so() {
+    let sounds = Arc::new(RecordingSounds::default());
+    let s = start(Setup {
+        replies: vec![TYPE, ENTER, HAND_OFF],
+        control: true,
+        back: true,
+        confirm: Some(ConfirmPolicy::Risky),
+        voice: Some(VoiceMode::Pipeline),
+        sounds: Some(sounds.clone()),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit(
+        "in the background, download the latest fedora iso".into(),
+    ));
+    s.until(
+        "the background review",
+        |e| matches!(e, UiEvent::Review { worker, .. } if is_background(*worker)),
+    )
+    .await;
+    eventually("the question", || {
+        sounds
+            .lines()
+            .iter()
+            .any(|l| l.ends_with("Shall I let it?"))
+    })
+    .await;
+    s.send(UiCommand::Submit("stop the background task".into()));
+    s.agent(
+        "the task ending",
+        |e| matches!(e, AgentEvent::Finished { worker } if is_background(*worker)),
+    )
+    .await;
+    let stopped = "Okay, I stopped your background task.";
+    eventually("the stop said", || {
+        sounds.lines().iter().any(|l| l == stopped)
+    })
+    .await;
+    assert_eq!(
+        sounds.lines().iter().filter(|l| *l == stopped).count(),
+        1,
+        "once: {:?}",
+        sounds.lines()
+    );
+    s.quit().await;
+}

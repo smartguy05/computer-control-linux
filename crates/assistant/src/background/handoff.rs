@@ -5,7 +5,7 @@
 //! expected it to open the folder where it downloaded it"): a file the task
 //! downloaded or made is shown in its folder (never opened or run), else its
 //! page is opened. The button says which ("Show the file", "Open the page"),
-//! and the spoken end says where the file is ([`end_line`]).
+//! and the spoken end says where the file is ([`super::ending::end_line`]).
 
 use cc_core::traits::AppLauncher;
 use cc_tools::handoff::{HandOff, report};
@@ -52,10 +52,14 @@ pub struct HandOffs {
 }
 
 /// Buttons for a hand-off card: "show" says what it will show.
+/// With a file, its page stays one button away ("open").
 pub fn buttons(has_file: bool, has_url: bool, has_report: bool) -> Vec<String> {
     let mut b = Vec::new();
     if has_file {
         b.push("show=Show the file".to_string());
+        if has_url {
+            b.push("open=Open the page".to_string());
+        }
     } else if has_url {
         b.push("show=Open the page".to_string());
     }
@@ -77,7 +81,9 @@ fn words(text: &str) -> String {
         .join(" ")
 }
 
-/// "Show me", "open it", "let me see": open the last hand-off's page.
+/// "Show me", "open it", "let me see", the card's own "show the file" and
+/// "open the page", "open the folder", "where is it": show the last
+/// hand-off's result (its file in its folder, else its page).
 pub fn is_show_me(text: &str) -> bool {
     matches!(
         words(text).as_str(),
@@ -86,6 +92,16 @@ pub fn is_show_me(text: &str) -> bool {
             | "show it"
             | "show it to me"
             | "show me the page"
+            | "show the page"
+            | "show the file"
+            | "show me the file"
+            | "show the folder"
+            | "show me the folder"
+            | "open the folder"
+            | "open the file"
+            | "show me where it is"
+            | "where is it"
+            | "where is the file"
             | "open it"
             | "open the page"
             | "let me see"
@@ -93,6 +109,14 @@ pub fn is_show_me(text: &str) -> bool {
             | "yes show me"
             | "ok show me"
             | "okay show me"
+    )
+}
+
+/// "Open the page", "show me the page": its page, even when it made a file.
+pub fn wants_page(text: &str) -> bool {
+    matches!(
+        words(text).as_str(),
+        "open the page" | "show me the page" | "show the page"
     )
 }
 
@@ -113,6 +137,14 @@ impl HandOffs {
     /// When the current task began (its downloads are newer).
     pub fn began(&self) -> Option<SystemTime> {
         *self.began.lock().unwrap()
+    }
+
+    /// The current task has handed off, though its card comes later (its
+    /// download is still being written).
+    pub fn handed_off_later(&self) {
+        if let Some(c) = self.current.lock().unwrap().as_mut() {
+            c.2 = true;
+        }
     }
 
     /// Whether the current task has handed off already.
@@ -162,6 +194,7 @@ impl HandOffs {
                 Some(f) => Choice::ShowFile(f),
                 None => Choice::Open(d.url?),
             },
+            "open" => Choice::Open(d.url?),
             "report" => Choice::Report(d.report?),
             "peek" => Choice::Peek,
             _ => Choice::Dismiss,
@@ -184,40 +217,20 @@ impl HandOffs {
         (d.at.elapsed() < SHOW_ME_FOR && (d.file.is_some() || d.url.is_some())).then_some(id)
     }
 
+    /// Whether hand-off `id` has a page.
+    pub fn has_page(&self, id: u64) -> bool {
+        self.delivered
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|d| d.url.is_some())
+    }
+
     /// The file of the last hand-off, if it has one.
     pub fn last_file(&self) -> Option<PathBuf> {
         let id = (*self.last.lock().unwrap())?;
         self.delivered.lock().unwrap().get(&id)?.file.clone()
     }
-}
-
-/// Most words of a task's summary said when it ends.
-pub const END_WORDS: usize = 20;
-
-/// What is said when a background task ends: the first sentence of its
-/// summary, at most [`END_WORDS`] words, then where its file is ("It is in
-/// your Downloads folder."). One short line: the rest is on its card.
-pub fn end_line(summary: &str, file: Option<&Path>, home: Option<&Path>) -> String {
-    let first = summary
-        .split_inclusive(['.', '!', '?', '\n'])
-        .map(str::trim)
-        .find(|s| !s.is_empty())
-        .unwrap_or("Your background task is done.");
-    let words: Vec<&str> = first.split_whitespace().collect();
-    let mut line = words[..words.len().min(END_WORDS)].join(" ");
-    if words.len() > END_WORDS {
-        line = line.trim_end_matches([',', ';', ':']).to_string();
-        line.push('…');
-    } else if !line.ends_with(['.', '!', '?']) {
-        line.push('.');
-    }
-    if let (Some(f), Some(h)) = (file, home) {
-        line.push_str(&format!(
-            " It is in {}.",
-            cc_tools::handoff::result::folder_words(f, h)
-        ));
-    }
-    line
 }
 
 /// Open `target` (a URL or a file) on the user's own screen with its default
@@ -248,6 +261,19 @@ mod tests {
         assert!(is_show_me("okay, show me"));
         assert!(is_show_me("open it"));
         assert!(!is_show_me("show me the weather in Paris"));
+        // The card's own label, and what he expects of a file.
+        for said in [
+            "Show the file",
+            "show me the file",
+            "open the folder",
+            "show me the folder",
+            "show me where it is",
+            "where is it",
+            "open the page",
+        ] {
+            assert!(is_show_me(said), "{said}");
+        }
+        assert!(wants_page("Open the page.") && !wants_page("show me the file"));
         assert!(is_stop_background("Stop the background task"));
         assert!(is_stop_background("cancel the background task please"));
         assert!(!is_stop_background("stop the music"));
@@ -292,29 +318,18 @@ mod tests {
         };
         let (id, buttons) = h.deliver(&handoff, dir.path());
         assert_eq!(buttons[0], "show=Show the file");
-        assert!(!buttons.iter().any(|b| b.contains("Open the page")));
+        // The page stays one button away.
+        assert_eq!(buttons[1], "open=Open the page");
+        assert_eq!(
+            h.choose(id, "open"),
+            Some(Choice::Open(
+                "https://fedoraproject.org/workstation/download".into()
+            ))
+        );
+        let (id, _) = h.deliver(&handoff, dir.path());
         assert_eq!(h.recent(), Some(id));
         assert_eq!(h.last_file(), Some(file.clone()));
         assert_eq!(h.choose(id, "show"), Some(Choice::ShowFile(file)));
-    }
-
-    #[test]
-    fn the_end_is_one_short_sentence_and_says_where_the_file_is() {
-        let home = tempfile::tempdir().unwrap();
-        let downloads = home.path().join("Downloads");
-        std::fs::create_dir(&downloads).unwrap();
-        let file = downloads.canonicalize().unwrap().join("fedora.iso");
-        let long = "I downloaded the Fedora Workstation 41 live image for x86_64 from the official mirror using the browser, which took about four minutes. It is 2.3 GB.";
-        let line = end_line(long, Some(&file), Some(home.path()));
-        assert!(line.ends_with("It is in your Downloads folder."), "{line}");
-        assert!(!line.contains("2.3 GB"), "one sentence: {line}");
-        let said = line.split_whitespace().count();
-        assert!(said <= END_WORDS + 7, "{said} words: {line}");
-        assert_eq!(
-            end_line("Cheapest is $212", None, Some(home.path())),
-            "Cheapest is $212."
-        );
-        assert_eq!(end_line("  ", None, None), "Your background task is done.");
     }
 
     #[test]

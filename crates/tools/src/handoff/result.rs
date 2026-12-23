@@ -66,6 +66,34 @@ pub fn newest_since(dirs: &[PathBuf], since: SystemTime, home: &Path) -> Option<
         .and_then(|(_, p)| checked_file(&p.to_string_lossy(), home))
 }
 
+/// Files directly in `dirs` that a browser or download tool is still writing
+/// (`.crdownload`, `.part` …), changed at or after `since`.
+pub fn partial_since(dirs: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
+    dirs.iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            PARTIAL.iter().any(|p| name.ends_with(p))
+                && e.metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|changed| changed >= since)
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
+/// The finished file `partial` becomes (`x.iso.crdownload` → `x.iso`), if it
+/// is there, checked with [`checked_file`].
+pub fn finished_from(partial: &Path, home: &Path) -> Option<PathBuf> {
+    let name = partial.file_name()?.to_string_lossy().into_owned();
+    let lower = name.to_lowercase();
+    let suffix = PARTIAL.iter().find(|p| lower.ends_with(*p))?;
+    let done = partial.with_file_name(&name[..name.len() - suffix.len()]);
+    checked_file(&done.to_string_lossy(), home)
+}
+
 /// Where `file` is, as said: "your Downloads folder", "your home folder",
 /// "the Trip folder".
 pub fn folder_words(file: &Path, home: &Path) -> String {
@@ -156,6 +184,25 @@ mod tests {
         assert_eq!(found, Some(dir.join("fedora.iso").canonicalize().unwrap()));
         let later = SystemTime::now() + Duration::from_secs(60);
         assert_eq!(newest_since(&[dir], later, h.path()), None);
+    }
+
+    #[test]
+    fn downloads_still_being_written() {
+        let h = home();
+        let dir = h.path().join("Downloads");
+        let since = SystemTime::now() - Duration::from_secs(1);
+        std::fs::write(dir.join("fedora.iso.crdownload"), b"x").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+        let partial = partial_since(std::slice::from_ref(&dir), since);
+        assert_eq!(partial, [dir.join("fedora.iso.crdownload")]);
+        assert_eq!(finished_from(&partial[0], h.path()), None, "not done yet");
+        std::fs::rename(&partial[0], dir.join("fedora.iso")).unwrap();
+        assert_eq!(
+            finished_from(&partial[0], h.path()),
+            Some(dir.join("fedora.iso").canonicalize().unwrap())
+        );
+        let later = SystemTime::now() + Duration::from_secs(60);
+        assert!(partial_since(&[dir], later).is_empty());
     }
 
     #[test]

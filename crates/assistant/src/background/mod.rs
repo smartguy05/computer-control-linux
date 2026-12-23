@@ -2,6 +2,8 @@
 //! lifecycle, hand-off delivery (card, voice, report, notification), the card
 //! buttons, "show me" / "stop the background task", and the peek window.
 
+mod downloads;
+pub mod ending;
 pub mod handoff;
 mod place;
 mod terminal;
@@ -10,7 +12,9 @@ use crate::{BackHost, Notifier, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::traits::AppLauncher;
 use cc_core::workers::{Coordinator, is_background};
+use cc_tools::handoff::result;
 use cc_tools::handoff::{HandOff, HandOffSink};
+use downloads::TaskFiles;
 use handoff::{Choice, HANDOFF_BASE, HandOffs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
@@ -40,7 +44,17 @@ pub struct Hub {
     /// His own folders and where a task's downloads land
     /// (`result::download_dirs`).
     files: std::sync::Mutex<(Option<PathBuf>, Vec<PathBuf>)>,
+    /// What the current task downloaded, and a download still going.
+    downloads: TaskFiles,
+    /// How often a download still going is looked at (tests: shorter).
+    poll: std::sync::Mutex<Duration>,
+    /// Says a line aloud (the session's voice): the end of a download that
+    /// finished after its task.
+    speaker: OnceLock<Speaker>,
 }
+
+/// Says one line aloud.
+pub type Speaker = Arc<dyn Fn(String) + Send + Sync>;
 
 impl Hub {
     /// `launcher` opens "show me" pages on the user's own screen; `notifier`
@@ -67,7 +81,20 @@ impl Hub {
                 cc_core::home::home_dir(),
                 cc_tools::handoff::result::download_dirs(),
             )),
+            downloads: TaskFiles::default(),
+            poll: std::sync::Mutex::new(downloads::POLL),
+            speaker: OnceLock::new(),
         })
+    }
+
+    /// How the hub says a line aloud.
+    pub fn on_speak(&self, speaker: Speaker) {
+        let _ = self.speaker.set(speaker);
+    }
+
+    /// Look at a download still going every `poll` (tests).
+    pub fn poll_downloads(&self, poll: Duration) {
+        *self.poll.lock().unwrap() = poll;
     }
 
     /// Connect the coordinator (built after the hub, since its agents need the sink).
@@ -90,14 +117,38 @@ impl Hub {
     }
 
     fn deliver(self: &Arc<Self>, mut h: HandOff) {
-        // A file it downloaded without saying so: the newest finished one
-        // since the task began.
         let (home, dirs) = self.files.lock().unwrap().clone();
-        if h.file.is_none()
-            && let (Some(since), Some(home)) = (self.handoffs.began(), &home)
-        {
-            h.file = cc_tools::handoff::result::newest_since(&dirs, since, home);
+        let since = self.handoffs.began();
+        // Its own steps downloaded something: a file in his downloads folder
+        // may be its result (else it is his own, never the task's).
+        let ours = self.downloads.downloaded();
+        let partial = since.map_or_else(Vec::new, |s| result::partial_since(&dirs, s));
+        if !partial.is_empty() && !self.downloads.waiting() {
+            // Still being written by the back desk's browser: it stays open.
+            self.downloads
+                .hold(partial.clone(), ours && h.file.is_none());
+            let later = (ours && h.file.is_none()).then(|| h.clone());
+            self.clone().await_download(later, partial);
+            if ours && h.file.is_none() {
+                // Its card and its end come once the file is there.
+                self.handoffs.handed_off_later();
+                let _ = self
+                    .ui
+                    .try_send(UiEvent::Notice(downloads::STILL_GOING.into()));
+                return;
+            }
         }
+        if h.file.is_none()
+            && ours
+            && let (Some(since), Some(home)) = (since, &home)
+        {
+            h.file = result::newest_since(&dirs, since, home);
+        }
+        self.show_card(h);
+    }
+
+    /// The hand-off's card (or notification).
+    fn show_card(self: &Arc<Self>, h: HandOff) {
         let (id, buttons) = self.handoffs.deliver(&h, &self.output_dir);
         let title = format!("Done: {}", h.title);
         let _ = self.ui.try_send(UiEvent::HandOff {
@@ -118,16 +169,71 @@ impl Hub {
         }
     }
 
+    /// Wait for `partial` (being written when the task handed off) to be
+    /// done, then let the back desk go; `later`: the hand-off whose card
+    /// waits for it, shown with the finished file and said in one line.
+    fn await_download(self: Arc<Self>, later: Option<HandOff>, partial: Vec<PathBuf>) {
+        tokio::spawn(async move {
+            let poll = *self.poll.lock().unwrap();
+            let finished = loop {
+                tokio::time::sleep(poll).await;
+                let alive: Vec<&PathBuf> = partial.iter().filter(|p| p.exists()).collect();
+                if alive.is_empty() {
+                    break true;
+                }
+                let grew = alive
+                    .iter()
+                    .filter_map(|p| p.metadata().ok()?.modified().ok())
+                    .max();
+                if grew.is_none_or(|t| t.elapsed().unwrap_or_default() > downloads::STALLED) {
+                    break false;
+                }
+            };
+            let finished_task = self.downloads.release();
+            if let Some(mut h) = later {
+                let (home, dirs) = self.files.lock().unwrap().clone();
+                if finished && let Some(home) = &home {
+                    h.file = partial
+                        .iter()
+                        .find_map(|p| result::finished_from(p, home))
+                        .or_else(|| {
+                            self.handoffs
+                                .began()
+                                .and_then(|s| result::newest_since(&dirs, s, home))
+                        });
+                }
+                let line = if h.file.is_some() {
+                    self.end_line_for("Your download is done.", h.file.as_deref())
+                } else {
+                    downloads::STOPPED.to_string()
+                };
+                self.show_card(h);
+                if let Some(say) = self.speaker.get() {
+                    say(line);
+                }
+            }
+            // The task ended while it waited: its windows stay to peek at,
+            // until a card, the next task or the idle stop lets them go.
+            if finished_task {
+                self.back.desk.finish_task();
+            }
+        });
+    }
+
     /// Track background tasks in the agent event stream.
     pub async fn on_event(self: &Arc<Self>, e: &AgentEvent) {
         if !is_background(e.worker()) {
             return;
         }
         self.place.note(e);
+        self.downloads.note(e);
         match e {
             AgentEvent::Started { prompt, .. } => {
                 self.handoffs.begin(prompt);
-                self.back.desk.begin_task().await;
+                // Never under a download the back desk's browser is writing.
+                if !self.downloads.waiting() {
+                    self.back.desk.begin_task().await;
+                }
                 self.refresh_count(Duration::ZERO);
             }
             // The model ended with "done" instead of hand_off: hand off its answer.
@@ -148,7 +254,9 @@ impl Hub {
                 self.deliver(h);
             }
             AgentEvent::Finished { .. } => {
-                self.back.desk.finish_task();
+                if !self.downloads.task_finished() {
+                    self.back.desk.finish_task();
+                }
                 // The coordinator counts the task until just after this event.
                 self.refresh_count(Duration::from_millis(100));
             }
@@ -180,7 +288,7 @@ impl Hub {
         match self.handoffs.choose(id, button) {
             Some(Choice::Open(url)) => {
                 handoff::open_here(self.launcher.as_ref(), Path::new(&url)).await;
-                self.back.desk.release_task().await;
+                self.release_task().await;
             }
             // Its folder, with the file in it: never the file itself.
             Some(Choice::ShowFile(file)) => {
@@ -196,12 +304,20 @@ impl Hub {
                 if let Err(e) = shown {
                     tracing::debug!("{e}");
                 }
-                self.back.desk.release_task().await;
+                self.release_task().await;
             }
             Some(Choice::Report(path)) => handoff::open_here(self.launcher.as_ref(), &path).await,
             Some(Choice::Peek) => self.peek().await,
-            Some(Choice::Dismiss) => self.back.desk.release_task().await,
+            Some(Choice::Dismiss) => self.release_task().await,
             None => {}
+        }
+    }
+
+    /// Let the back desk close the task's windows, unless its browser is
+    /// still writing a download (then that download's end does).
+    async fn release_task(&self) {
+        if !self.downloads.waiting() {
+            self.back.desk.release_task().await;
         }
     }
 
@@ -218,15 +334,19 @@ impl Hub {
         self.handoffs.recent().is_some()
     }
 
-    /// The one short line said as a background task ends ([`handoff::end_line`]):
+    /// The one short line said as a background task ends ([`ending::end_line`]):
     /// its summary's first sentence and where its file is.
+    /// While its download is still going it says so instead.
     pub fn end_line(&self, summary: &str) -> String {
+        if self.downloads.card_waits() {
+            return downloads::STILL_GOING.into();
+        }
+        self.end_line_for(summary, self.handoffs.last_file().as_deref())
+    }
+
+    fn end_line_for(&self, summary: &str, file: Option<&Path>) -> String {
         let home = self.files.lock().unwrap().0.clone();
-        handoff::end_line(
-            summary,
-            self.handoffs.last_file().as_deref(),
-            home.as_deref(),
-        )
+        ending::end_line(summary, file, home.as_deref())
     }
 
     /// Take `home` as the user's own folders and look for a task's downloads
@@ -240,6 +360,9 @@ impl Hub {
         if is_show_me(text)
             && let Some(id) = self.handoffs.recent()
         {
+            if handoff::wants_page(text) && self.handoffs.has_page(id) {
+                return Intercepted::OpenPage(id);
+            }
             return Intercepted::ShowMe(id);
         }
         if is_stop_background(text)
@@ -261,5 +384,7 @@ pub enum Intercepted {
     No,
     /// "Show me": show this hand-off's result.
     ShowMe(u64),
+    /// "Open the page": this hand-off's page, even when it made a file.
+    OpenPage(u64),
     StopBackground,
 }

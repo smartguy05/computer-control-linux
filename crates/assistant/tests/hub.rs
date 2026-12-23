@@ -205,6 +205,7 @@ async fn show_me_shows_a_downloaded_file_in_its_folder() {
     })
     .await;
     tokio::time::sleep(Duration::from_millis(20)).await;
+    hub.on_event(&download_click()).await;
     // The browser saved it; the model named only the page.
     let iso = downloads.join("Fedora-Workstation-Live-41.iso");
     std::fs::write(&iso, b"iso").unwrap();
@@ -216,6 +217,10 @@ async fn show_me_shows_a_downloaded_file_in_its_folder() {
     });
     let (id, buttons) = buttons_of(&ui).await;
     assert_eq!(buttons[0], "show=Show the file", "{buttons:?}");
+    assert!(
+        buttons.contains(&"open=Open the page".to_string()),
+        "{buttons:?}"
+    );
     assert_eq!(
         hub.end_line("The Fedora 41 image is downloaded. It took four minutes."),
         "The Fedora 41 image is downloaded. It is in your Downloads folder."
@@ -244,4 +249,126 @@ async fn without_a_file_show_me_opens_the_page() {
     assert!(launcher.calls().contains(&LaunchCall::Open(PathBuf::from(
         "https://example.com/flights"
     ))));
+}
+
+const TASK: usize = cc_core::workers::BACKGROUND_BASE;
+
+fn download_click() -> cc_core::AgentEvent {
+    cc_core::AgentEvent::Executed {
+        worker: TASK,
+        action: serde_json::from_str(
+            r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the Download button"}"#,
+        )
+        .unwrap(),
+    }
+}
+
+async fn begin(hub: &Arc<Hub>, home: &std::path::Path, downloads: &std::path::Path) {
+    hub.look_for_files(home.to_path_buf(), vec![downloads.to_path_buf()]);
+    hub.poll_downloads(Duration::from_millis(20));
+    hub.on_event(&cc_core::AgentEvent::Started {
+        worker: TASK,
+        prompt: "find the cheapest flight to Rome".into(),
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+}
+
+/// He keeps working while the task runs: his own download is never taken as
+/// its result.
+#[tokio::test]
+async fn his_own_download_is_never_the_tasks_result() {
+    let (out, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let launcher = Arc::new(MockLauncher::default());
+    let (hub, ui, _) = hub_with(launcher.clone(), out.path());
+    begin(&hub, home.path(), &downloads).await;
+    std::fs::write(downloads.join("attachment.pdf"), b"pdf").unwrap();
+    (hub.sink())(flights());
+    let (id, buttons) = buttons_of(&ui).await;
+    assert_eq!(buttons[0], "show=Open the page", "{buttons:?}");
+    assert_eq!(hub.end_line("Cheapest is $212.50."), "Cheapest is $212.50.");
+    hub.card(id, "show").await;
+    assert!(launcher.calls().contains(&LaunchCall::Open(PathBuf::from(
+        "https://example.com/flights"
+    ))));
+}
+
+/// A download still going when the task hands off: the back desk's browser
+/// is never closed under it, the end says it is still going, and the card
+/// (with the file) and one short line come when it is done.
+#[tokio::test]
+async fn a_download_still_going_keeps_the_browser_and_says_so() {
+    let (out, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let launcher = Arc::new(MockLauncher::default());
+    let (hub, ui, desk) = hub_with(launcher.clone(), out.path());
+    let said = Arc::new(Mutex::new(Vec::<String>::new()));
+    let lines = said.clone();
+    hub.on_speak(Arc::new(move |l: String| lines.lock().unwrap().push(l)));
+    begin(&hub, home.path(), &downloads).await;
+    hub.on_event(&download_click()).await;
+    let partial = downloads.join("Fedora-41.iso.crdownload");
+    std::fs::write(&partial, b"half").unwrap();
+    (hub.sink())(HandOff {
+        title: "Fedora".into(),
+        summary: "I downloaded the Fedora ISO.".into(),
+        url: Some("https://fedoraproject.org/workstation/download".into()),
+        ..HandOff::default()
+    });
+    match tokio::time::timeout(Duration::from_secs(5), ui.recv()).await {
+        Ok(Ok(UiEvent::Notice(n))) => assert!(n.contains("still going"), "{n}"),
+        other => panic!("expected the notice, got {other:?}"),
+    }
+    assert_eq!(
+        hub.end_line("I downloaded the Fedora ISO."),
+        "Your download is still going. I'll tell you when it's done."
+    );
+    hub.on_event(&cc_core::AgentEvent::Finished { worker: TASK })
+        .await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let calls = desk.calls();
+    assert!(!calls.contains(&BackCall::ReleaseTask), "{calls:?}");
+    assert!(
+        !calls.contains(&BackCall::FinishTask),
+        "kept busy: {calls:?}"
+    );
+    // Chrome finishes it.
+    std::fs::rename(&partial, downloads.join("Fedora-41.iso")).unwrap();
+    let (id, buttons) = buttons_of(&ui).await;
+    assert_eq!(buttons[0], "show=Show the file", "{buttons:?}");
+    until("the end said", || !said.lock().unwrap().is_empty()).await;
+    assert_eq!(
+        said.lock().unwrap().as_slice(),
+        ["Your download is done. It is in your Downloads folder."]
+    );
+    until("the task let go", || {
+        desk.calls().contains(&BackCall::FinishTask)
+    })
+    .await;
+    hub.card(id, "show").await;
+    let real = downloads.join("Fedora-41.iso").canonicalize().unwrap();
+    assert!(launcher.calls().contains(&LaunchCall::ShowInFolder(real)));
+    assert!(desk.calls().contains(&BackCall::ReleaseTask));
+}
+
+/// A card pressed while any download is still being written never closes
+/// the back desk's browser.
+#[tokio::test]
+async fn a_card_never_closes_the_browser_under_a_download() {
+    let (out, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let (hub, ui, desk) = hub_with(Arc::new(MockLauncher::default()), out.path());
+    begin(&hub, home.path(), &downloads).await;
+    let partial = downloads.join("x.iso.part");
+    std::fs::write(&partial, b"half").unwrap();
+    (hub.sink())(flights());
+    let (id, _) = buttons_of(&ui).await;
+    hub.card(id, "dismiss").await;
+    assert!(!desk.calls().contains(&BackCall::ReleaseTask));
+    std::fs::remove_file(&partial).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
 }

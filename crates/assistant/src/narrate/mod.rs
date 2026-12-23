@@ -12,7 +12,7 @@
 //!   asks the user to say it another way.
 //! - Background tasks announce their start and any failure in a few words
 //!   ([`BACKGROUND_FAILED`]); the hand-off speaks the end in one short line
-//!   (`background::handoff::end_line`). Their steps and their own `say` stay
+//!   (`background::ending::end_line`). Their steps and their own `say` stay
 //!   quiet; only an approval is asked aloud, in plain words (B2).
 //! - With `voice.narrate_steps`, each step of the primary (foreground)
 //!   assistant is announced; an extra assistant's steps are not.

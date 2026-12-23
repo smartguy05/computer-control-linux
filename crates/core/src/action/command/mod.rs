@@ -245,7 +245,18 @@ pub(super) struct Ctx<'a> {
     pub piped_in: bool,
 }
 
+/// Whether `command` downloads something (`wget`, `curl`, `npx` …).
+pub fn fetches(command: &str) -> bool {
+    let home = crate::home::home_dir().map(|h| h.to_string_lossy().into_owned());
+    analyse(command, home.as_deref()).1
+}
+
 pub(super) fn describe_in(command: &str, home: Option<&str>) -> Plain {
+    analyse(command, home).0
+}
+
+/// `command` in plain words, and whether it downloads something.
+fn analyse(command: &str, home: Option<&str>) -> (Plain, bool) {
     let mut sum = Sum {
         known: true,
         ..Sum::default()
@@ -265,12 +276,13 @@ pub(super) fn describe_in(command: &str, home: Option<&str>) -> Plain {
     }
     let short: Vec<&str> = sum.said.iter().map(|s| s.short.as_str()).collect();
     let detail: Vec<&str> = sum.said.iter().map(|s| s.detail.as_str()).collect();
-    Plain {
+    let plain = Plain {
         sentence: joined(&short, SAID_PARTS),
         detail: format!("It will {}.", joined(&detail, DETAIL_PARTS)),
-        warnings: sum.warnings.into_iter().collect(),
+        warnings: sum.warnings.iter().copied().collect(),
         known: sum.known,
-    }
+    };
+    (plain, sum.downloads)
 }
 
 /// "a", "a, then b", "a, then b, and 3 more steps".

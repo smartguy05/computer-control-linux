@@ -182,6 +182,13 @@ async fn session(
         confirmer.with_place(hub.place.clone());
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
+        // A download that ends after its task says so in one line.
+        let v = Arc::downgrade(&voice);
+        hub.on_speak(Arc::new(move |line: String| {
+            if let Some(v) = v.upgrade() {
+                tokio::spawn(async move { v.speak(&line).await });
+            }
+        }));
         hub.back.life.reap_leftovers().await;
         hub.back.life.watch_idle();
     }
