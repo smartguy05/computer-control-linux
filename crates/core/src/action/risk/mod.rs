@@ -58,8 +58,13 @@ const RISKY_WORDS: &[&str] = &[
 ];
 
 fn mentions_risk(message: &str) -> bool {
+    RISKY_WORDS.iter().any(|w| mentions_risk_of(message, w))
+}
+
+/// `message` holds the risky word `w` as a whole word.
+fn mentions_risk_of(message: &str, w: &str) -> bool {
     let m = message.to_lowercase();
-    RISKY_WORDS.iter().any(|w| {
+    {
         m.match_indices(w).any(|(i, _)| {
             // Whole word: not part of "sender", "posted"-like text inside other words.
             let before = m[..i]
@@ -72,7 +77,37 @@ fn mentions_risk(message: &str) -> bool {
                 .is_none_or(|c| !c.is_alphabetic());
             before && after
         })
-    })
+    }
+}
+
+/// The risky word in `message`, if any.
+fn risky_word(message: &str) -> Option<&'static str> {
+    RISKY_WORDS
+        .iter()
+        .copied()
+        .find(|w| mentions_risk_of(message, w))
+}
+
+/// Which rule holds a step for review, for the log: a fixed phrase from this
+/// module only, never the step's own text (a `message` may quote the screen).
+pub fn review_cause(action: &Action, previous: Option<&Action>) -> String {
+    if action.review == Some(true) {
+        return "the model's flag".into();
+    }
+    if let Some(d) = level::danger(action, previous) {
+        return format!("high risk ({})", d.verb());
+    }
+    if action.action == ActionKind::Key {
+        let parts = chord_parts(action);
+        let has = |k: &str| parts.iter().any(|p| p == k);
+        if has("return") || has("enter") || has("kp_enter") {
+            return "enter after typing".into();
+        }
+    }
+    match action.message.as_deref().and_then(risky_word) {
+        Some(w) => format!("the word \"{w}\" in its explanation"),
+        None => "another rule".into(),
+    }
 }
 
 fn chord_parts(action: &Action) -> Vec<String> {
@@ -175,6 +210,24 @@ mod tests {
         assert!(review_reason(&safe, None).is_none());
         let safe2 = a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the search box"}"#);
         assert!(review_reason(&safe2, None).is_none());
+    }
+
+    #[test]
+    fn the_log_names_the_rule_and_never_the_text() {
+        let flagged = a(r#"{"action":"click","x":0.5,"y":0.5,"review":true,"message":"secret"}"#);
+        assert_eq!(review_cause(&flagged, None), "the model's flag");
+        let word =
+            a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Choose the image format for Bob"}"#);
+        assert_eq!(
+            review_cause(&word, None),
+            "the word \"format\" in its explanation"
+        );
+        let typed = a(r#"{"action":"type","text":"hello Bob"}"#);
+        let enter = a(r#"{"action":"key","text":"return"}"#);
+        assert_eq!(review_cause(&enter, Some(&typed)), "enter after typing");
+        let install =
+            a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the installer for Bob"}"#);
+        assert_eq!(review_cause(&install, None), "high risk (install)");
     }
 
     #[test]

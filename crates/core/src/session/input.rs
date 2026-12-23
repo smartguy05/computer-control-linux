@@ -302,6 +302,11 @@ impl Agent {
             }
             ConfirmPolicy::Risky => {
                 let reason = risky(turn, action)?;
+                tracing::info!(
+                    "review: a {} step is held by {}",
+                    action.label(),
+                    crate::action::risk::review_cause(action, previous)
+                );
                 turn.status(&format!("Review: {}", action.label()));
                 let ask = Ask::new(turn.worker, action, previous, Some(&reason));
                 Some(self.confirmer.review_step(ask).await)
