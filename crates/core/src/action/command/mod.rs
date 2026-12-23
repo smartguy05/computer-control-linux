@@ -17,6 +17,11 @@ mod download;
 mod files;
 mod paths;
 mod programs;
+pub mod readonly;
+#[cfg(test)]
+pub(in crate::action) mod readonly_tables;
+#[cfg(test)]
+pub(in crate::action) mod readonly_tests;
 #[cfg(test)]
 mod review_tests;
 mod shells;

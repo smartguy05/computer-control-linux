@@ -11,12 +11,16 @@ mod commit_tests;
 mod context;
 #[cfg(test)]
 mod context_tests;
+mod harmless;
+#[cfg(test)]
+mod harmless_tests;
 mod level;
 #[cfg(test)]
 mod level_tests;
 mod money;
 mod words;
 
+pub use harmless::{Step, risky_review_after, risky_review_in};
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
 
 /// A word of `text` names a program or installer file ("AnyDeskSetup.exe").

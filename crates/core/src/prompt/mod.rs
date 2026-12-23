@@ -5,6 +5,8 @@ mod user;
 
 #[cfg(test)]
 mod listener_tests;
+#[cfg(test)]
+mod review_tests;
 
 pub(crate) use system::{LISTENER, PROTECT, SCREEN_UNSEEN_RULE};
 pub use system::{SystemPrompt, ToolDoc};

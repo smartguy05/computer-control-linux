@@ -196,13 +196,13 @@ mod tests {
     fn live_review_steps_name_what_will_happen_without_asking_aloud() {
         // Live calls have no `say`, and the card (the default) asks for the
         // approval: the model must not speak a question of its own and wait for
-        // an answer, so only the step's message changes.
+        // an answer, so only the step's message changes. Which steps are
+        // flagged is `prompt/review_tests.rs`'s.
         let text = live_instructions(true, &[], "now", "", false);
         assert!(
             text.contains(
-                "Set review=true on steps that send, submit, post, delete, buy or are otherwise \
-                 hard to undo, and give such a step a message that names what will happen, \
-                 e.g. \"Send the email to Sarah\".\n"
+                "give such a step a message that names what will happen, \
+                 e.g. \"Send the email to Sarah\"."
             ),
             "{text}"
         );
