@@ -34,6 +34,14 @@ pub trait BackDesk: Desktop {
         )))
     }
 
+    /// Whether launching `app` now (`None`: the task's browser) is sure to open
+    /// a new window: it has none here yet, from this task or an earlier one.
+    /// An app that may be running can bring its old window forward instead,
+    /// with whatever was left in it. False when that cannot be told.
+    async fn opens_new(&self, _app: Option<&AppEntry>) -> bool {
+        false
+    }
+
     /// The page the task's browser is showing, if any.
     async fn current_url(&self) -> Option<String>;
 

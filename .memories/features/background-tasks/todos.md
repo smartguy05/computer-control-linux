@@ -100,4 +100,7 @@ Done in code and tests; left:
   stays. The rules know Linux shells and paths only: under `cfg(windows)` nothing passes, so every Enter after
   typing asks there as before (PowerShell and `C:\` lines need their own allow-list and tests first). The control,
   background and live prompts changed: a ccwin test that pins the old "hard to undo" sentence must follow.
-  `control.confirm`'s help text in the settings window changed.
+  `control.confirm`'s help text in the settings window changed. `open` now adds "Its window may stay behind another
+  one: …" when `AppLauncher::focus_next` is false, and `open_app` says a plain "Launched X" only when `activate` gave
+  `Some(false)`: a ccwin test or fake that pins "Opened X" / "Launched X" with other answers must follow.
+  `BackDesk::opens_new` has a default (false), `action::notes` names the loop's notes.

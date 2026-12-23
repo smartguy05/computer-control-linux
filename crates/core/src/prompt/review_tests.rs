@@ -20,6 +20,9 @@ const FLAGGED: &[&str] = &[
     "sign out",
     "share",
     "change settings",
+    "grant or allow access",
+    // The list is never complete.
+    "anything else hard to undo",
 ];
 
 /// None of these is, "even with a typed command".

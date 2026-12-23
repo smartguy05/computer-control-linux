@@ -12,7 +12,7 @@ use super::input;
 use super::recovery;
 use super::timing::StepTiming;
 use super::{CancelFlag, Confirmer, Exchange, History, ToolBox};
-use crate::action::{Action, ActionKind, Pace, parse_action};
+use crate::action::{Action, ActionKind, Pace, notes, parse_action};
 use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
 use crate::event::{AgentEvent, WorkerId};
@@ -243,7 +243,7 @@ impl Agent {
         let mut turn = Turn::new(worker, "", events, cancel, false);
         // Live voice has no capture per step: the desktop says if it is blocked.
         let unseen = self.unseen_now(&mut turn, &action).await;
-        let plan = self.plan(&action, &[], refused.is_some() || unseen);
+        let plan = self.plan(&turn, &action, refused.is_some() || unseen);
         turn.emit(AgentEvent::Planned {
             worker,
             action: action.clone(),
@@ -279,7 +279,7 @@ impl Agent {
         for step in 1..=self.settings.max_steps {
             if turn.cancel.wait_while_paused().await {
                 turn.record(
-                    Action::done("(paused)"),
+                    Action::done(notes::PAUSED),
                     "The user took over the screen for a while and may have changed things. \
                      Look again before continuing.",
                 );
@@ -291,13 +291,13 @@ impl Agent {
             for note in turn.cancel.take_notes() {
                 turn.status(&format!("Heard: {note}"));
                 turn.record(
-                    Action::done("(the user said)"),
+                    Action::done(notes::USER_SAID),
                     recovery::note_outcome(&note),
                 );
                 turn.heard.push(note);
             }
             if step == self.settings.max_steps && step > 1 {
-                turn.record(Action::done("(last step)"), recovery::LAST_STEP);
+                turn.record(Action::done(notes::LAST_STEP), recovery::LAST_STEP);
             }
             timing.mark("wait");
             let image = self.capture(turn).await?;
@@ -365,7 +365,7 @@ impl Agent {
                     tracing::warn!("model reply rejected ({})", recovery::rejected_kind(&e));
                     tracing::debug!("model reply rejected: {e}");
                     turn.record(
-                        Action::done("(invalid reply)"),
+                        Action::done(notes::INVALID_REPLY),
                         format!("rejected: {e}. Reply with one valid JSON action."),
                     );
                     continue;
@@ -384,7 +384,7 @@ impl Agent {
                 return Err(CoreError::Cancelled);
             }
             let unseen = self.unseen_now(turn, &action).await;
-            let plan = self.plan(&action, &turn.steps, refused.is_some() || unseen);
+            let plan = self.plan(turn, &action, refused.is_some() || unseen);
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),
@@ -399,7 +399,7 @@ impl Agent {
             if let Some(last) = turn.steps.last().map(|s| s.action.clone())
                 && recovery::repeated(&turn.steps, &last)
             {
-                turn.record(Action::done("(repeating)"), recovery::repeat_outcome());
+                turn.record(Action::done(notes::REPEATING), recovery::repeat_outcome());
             }
         }
         Err(super::observe::out_of_steps(turn, self.settings.max_steps))

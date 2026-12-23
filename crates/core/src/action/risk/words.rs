@@ -141,20 +141,12 @@ pub(super) const SOFTWARE: &[&str] = &[
     "install",
     "installs",
     "installing",
-    "installer",
     // Windows SmartScreen and User Account Control.
     "run anyway",
     "allow this app",
     "make changes to your device",
-    "downloaded file",
-    "file you downloaded",
     "run the program",
     "run the downloaded",
-    "downloaded program",
-    "downloaded installer",
-    "downloaded app",
-    "downloaded application",
-    "downloaded setup",
     "user account control",
     // Browser extensions and flagged downloads.
     "add to chrome",
@@ -166,6 +158,20 @@ pub(super) const SOFTWARE: &[&str] = &[
     "keep dangerous file",
     "run setup",
     "run the setup",
+    "run the installer",
+];
+
+/// Names of a program's or a download's file: opening one may run it, but a
+/// checksum of one only reads it.
+pub(super) const SOFTWARE_FILES: &[&str] = &[
+    "installer",
+    "downloaded file",
+    "file you downloaded",
+    "downloaded program",
+    "downloaded installer",
+    "downloaded app",
+    "downloaded application",
+    "downloaded setup",
     "setup file",
 ];
 

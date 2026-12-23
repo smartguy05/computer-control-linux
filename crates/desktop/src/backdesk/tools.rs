@@ -27,6 +27,11 @@ async fn gio_open(mut cmd: tokio::process::Command, target: &str) -> Result<()> 
     gio(cmd, target).await
 }
 
+/// Apps that open as the task's own Chrome.
+fn is_browser(app: &AppEntry) -> bool {
+    browser::is_chrome(&app.id) || browser::is_chrome(&app.name)
+}
+
 #[async_trait]
 impl cc_core::traits::BackDesk for BackDesktop {
     async fn open_browser(&self, url: Option<&str>) -> Result<()> {
@@ -39,12 +44,20 @@ impl cc_core::traits::BackDesk for BackDesktop {
 
     /// Chrome gets the task's fresh profile; other apps go through `gio launch`.
     async fn launch(&self, app: &AppEntry) -> Result<()> {
-        if browser::is_chrome(&app.id) || browser::is_chrome(&app.name) {
+        if is_browser(app) {
             return self.desk().open_browser(None).await;
         }
+        self.desk().note_launch(&app.id).await?;
         let mut cmd = self.desk().command("gio").await?;
         cmd.arg("launch").arg(&app.path);
         gio(cmd, &app.name).await
+    }
+
+    async fn opens_new(&self, app: Option<&AppEntry>) -> bool {
+        match app.filter(|a| !is_browser(a)) {
+            Some(app) => self.desk().is_new(&app.id).await,
+            None => self.desk().browser_is_new(),
+        }
     }
 
     async fn current_url(&self) -> Option<String> {

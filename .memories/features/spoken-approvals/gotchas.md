@@ -85,8 +85,11 @@
 - The steps say what the assistant did, not what has the keyboard: if he clicks into another window between two steps
   in the foreground, a harmless line could be entered there. Only text that is harmless as a command, a folder path
   or a web address can go that way.
-- On the back desk `open_app` always says "Launched", also when the app was open already, so a line half typed there
-  earlier in the task is seen only back to that launch.
-- Search words in the address bar, an existing file's path, and typing after a click still ask. The Enter rule looks
+- On the back desk a terminal left open by an earlier task (until the desk stops, 10 idle minutes) makes the next task's
+  commands ask again. Closing such apps in `release_task` would lift that; it is not done.
+- A page may also take Ctrl+L for itself. Then a plain web address, and nothing else, could be sent to that page.
+- **unverified** on the real back desk: that a running Ptyxis, Console or Terminal owns its desktop id as bus name
+  (`process::may_be_running`).
+- Search words in the address bar, any path typed into a save dialog, and typing after a click still ask. The Enter rule looks
   only at the step directly before: type, look, Enter is not held (unchanged).
 - **unverified** on the real desktop: that the owner's request now runs with no question.

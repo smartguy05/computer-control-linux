@@ -118,6 +118,31 @@ fn err(what: &str, e: impl std::fmt::Display) -> CoreError {
     CoreError::Desktop(format!("back desk {what}: {e}"))
 }
 
+/// The bus name a running app with the desktop id `id` owns
+/// (`org.gnome.Ptyxis.desktop`); `None` for an id that is no such name
+/// (`kitty.desktop`).
+pub fn app_bus_name(id: &str) -> Option<&str> {
+    let name = id.strip_suffix(".desktop").unwrap_or(id);
+    zbus::names::WellKnownName::try_from(name).ok()?;
+    Some(name)
+}
+
+/// Whether the app that owns `name` may be running on `bus`: true also when the
+/// bus does not answer.
+pub async fn may_be_running(bus: &str, name: &str) -> bool {
+    let ask = async {
+        let conn = zbus::connection::Builder::address(bus).build().await.ok()?;
+        let dbus = zbus::fdo::DBusProxy::new(&conn).await.ok()?;
+        let name = zbus::names::BusName::try_from(name).ok()?;
+        dbus.name_has_owner(name).await.ok()
+    };
+    tokio::time::timeout(Duration::from_secs(2), ask)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(true)
+}
+
 /// Seed the shell's settings under `dir/config`.
 fn seed(dir: &Path) -> Result<()> {
     let settings = dir.join("config/glib-2.0/settings");
@@ -257,6 +282,20 @@ mod tests {
         );
         assert_eq!(parse_address("\n"), None);
         assert_eq!(parse_address("gnome-shell: oops"), None);
+    }
+
+    #[test]
+    fn an_app_s_bus_name_is_its_desktop_id() {
+        assert_eq!(
+            app_bus_name("org.gnome.Ptyxis.desktop"),
+            Some("org.gnome.Ptyxis")
+        );
+        assert_eq!(app_bus_name("kitty.desktop"), None);
+    }
+
+    #[tokio::test]
+    async fn an_app_on_a_bus_that_does_not_answer_may_be_running() {
+        assert!(may_be_running("unix:path=/nonexistent/bus", "org.gnome.Ptyxis").await);
     }
 
     #[test]

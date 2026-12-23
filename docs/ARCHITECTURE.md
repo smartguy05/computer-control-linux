@@ -383,7 +383,11 @@ that only shows a card implements just those.
 the model's wording: `harmless/line.rs` follows where the keyboard is and whether the line there is
 empty, `action/command/readonly/` holds the strict line reader (`lex.rs`), the allow-list of programs and
 options (`tools.rs`) and the paths and web addresses (`places.rs`). What is not recognised asks. The list
-of what passes is in `docs/ACTIONS.md`; the `background` task's agent uses the same rules.
+of what passes is in `docs/ACTIONS.md`; the `background` task's agent uses the same rules. The proof needs the
+keyboard to have been the turn's alone: `CancelFlag::keyboard_was_ours` is false after a take-over it has not
+noted yet and in a turn that shared the desktop with another assistant (`share_desktop`, set by the
+coordinator); then plain `risk::risky_review` decides. A launch counts as a new window only by the tool's exact
+words, which on the back desk need `BackDesk::opens_new`.
 `action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
 

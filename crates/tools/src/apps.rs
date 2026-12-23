@@ -66,11 +66,20 @@ impl Tool for OpenApp {
                     ),
                 ));
             }
+            let new = desk.opens_new(Some(&entry)).await;
             desk.launch(&entry).await?;
             tokio::time::sleep(Duration::from_millis(2500)).await;
-            return Ok(message(format!("Launched {}", entry.name)));
+            return Ok(message(if new {
+                format!("Launched {}", entry.name)
+            } else {
+                format!(
+                    "Launched {}. It may have been open already: look at its window before typing.",
+                    entry.name
+                )
+            }));
         }
-        if self.launcher.activate(&entry).await == Some(true) {
+        let open = self.launcher.activate(&entry).await;
+        if open == Some(true) {
             tokio::time::sleep(Duration::from_millis(500)).await;
             return Ok(message(format!(
                 "Switched to {}, which was already open",
@@ -81,7 +90,10 @@ impl Tool for OpenApp {
         self.launcher.launch(&entry).await?;
         // Give the window time to appear before the next screenshot.
         tokio::time::sleep(Duration::from_millis(1200)).await;
-        Ok(message(launched(&entry.name, raises)))
+        Ok(message(launched(
+            &entry.name,
+            raises && open == Some(false),
+        )))
     }
 }
 
@@ -93,18 +105,29 @@ fn message(message: String) -> ToolOutput {
 }
 
 /// What the model is told after a launch. Without the overlay the shell may not
-/// raise an app that was already running, so say how to switch to it.
-/// `cc_core::action::risk` reads "Launched X" (nothing after it), and `open`'s
-/// "Opened <target>", as proof of a new window: with other words every Enter
-/// after typing asks again.
-fn launched(name: &str, raises: bool) -> String {
-    if raises {
+/// raise an app that was already running, or not say whether it was, so say how
+/// to switch to it. `new`: it had no window, and its new one comes to the front.
+/// `cc_core::action::risk` reads "Launched X" (nothing after it) as proof of
+/// that: with other words every Enter after typing asks again.
+fn launched(name: &str, new: bool) -> String {
+    if new {
         format!("Launched {name}")
     } else {
         format!(
             "Launched {name}. If it was already open its window may stay behind: \
              press super, type its name and press return to switch to it."
         )
+    }
+}
+
+/// What the model is told after `open`. `in_front`: its window has the
+/// keyboard, which `cc_core::action::risk` reads from "Opened X" (nothing after
+/// it) as above.
+fn opened(target: &str, in_front: bool) -> String {
+    if in_front {
+        format!("Opened {target}")
+    } else {
+        format!("Opened {target}. Its window may stay behind another one: look before typing.")
     }
 }
 
@@ -170,19 +193,22 @@ impl Tool for Open {
             return Err(CoreError::tool("open", PRIVATE));
         }
         if let Target::Back(desk) = &self.target {
+            let mut in_front = true;
             if is_web(target) {
+                // A browser that is open gets a tab, wherever its window is.
+                in_front = desk.opens_new(None).await;
                 desk.open_browser(Some(target)).await?;
             } else {
                 desk.open(target).await?;
             }
             tokio::time::sleep(Duration::from_millis(2500)).await;
-            return Ok(message(format!("Opened {target}")));
+            return Ok(message(opened(target, in_front)));
         }
         let path = cc_core::config::expand_home(target);
-        self.launcher.focus_next().await;
+        let raises = self.launcher.focus_next().await;
         self.launcher.open(&path).await?;
         tokio::time::sleep(Duration::from_millis(800)).await;
-        Ok(message(format!("Opened {target}")))
+        Ok(message(opened(target, raises)))
     }
 }
 

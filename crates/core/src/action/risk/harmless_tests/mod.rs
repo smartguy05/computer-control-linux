@@ -6,6 +6,7 @@ use crate::action::command::readonly_tests::ann;
 use crate::action::{Action, ActionKind};
 
 mod asks;
+mod doubt;
 mod runs;
 mod wording;
 

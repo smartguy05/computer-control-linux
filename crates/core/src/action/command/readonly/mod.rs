@@ -11,7 +11,7 @@ mod lex;
 mod places;
 mod tools;
 
-pub use places::{is_folder_path, is_new_file_path, is_web_page};
+pub use places::{is_folder_path, is_web_page};
 
 use std::path::Path;
 

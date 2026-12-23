@@ -190,8 +190,9 @@ saying what the command does"; "after clicking approve it still continued to rea
   any Enter right after typing was held (`SUBMIT_REASON`), whatever was typed, and the prompt let the model flag
   anything "hard to undo" without saying what not to flag.
 - `risk::risky_review_after(action, steps)` (used by `plan()` and `approval()` in `session/input.rs`) lets an Enter go
-  only when (1) `harmless/line.rs` proves the place and that its line was empty: Terminal, FilesLocation, AddressBar
-  or SaveDialog, from the tool outcomes "ok: Launched X" / "ok: Opened URL" and the chords Ctrl+L, Ctrl+S, Ctrl+Alt+T;
+  only when (1) `harmless/line.rs` proves the place and that its line was empty: Terminal, FilesLocation or
+  AddressBar, from the tool outcomes "ok: Launched X" / "ok: Switched to X, which was already open" (not a terminal) /
+  "ok: Opened URL" and Ctrl+L;
   and (2) `command/readonly/` accepts the text for that place. Then the flag, the wording and the danger still count.
 - `readonly/lex.rs` is on purpose not `split.rs`: that one finds as many commands as it can to warn about, this one
   refuses whatever it does not understand completely.
@@ -199,3 +200,13 @@ saying what the command does"; "after clicking approve it still continued to rea
   dangerous options in `STILL_ASKS` (`readonly_tables.rs`). It must be known to `describe` too (a test checks).
 - After Enter the terminal's line counts as empty only if the line was read-only or a one-job program
   (`returns_to_the_prompt`): not after `python3`, `sudo`, `alias`, or an opener (its window takes the keyboard).
+- Review fixes (2026-12-23), each a way half a line could be sent with a harmless one behind it: a terminal opened a
+  second time, or any window opened while typed text was left somewhere, is unknown; Ctrl+Alt+T and Ctrl+S prove
+  nothing ("ok" only says the chord was sent), so the save dialog's place is gone; the "(paused)" note
+  (`action/notes.rs`) makes the place unknown, also for a take-over that began and ended within one step
+  (`CancelFlag::taken_over`); another assistant on the same desktop turns the rule off for the turn (`share_desktop`,
+  kept until the turn ends, since what it typed outlives it).
+- `open_app` says "Launched X" and no more only for a window it knows is new: on his desktop the extension said the app
+  had none and will raise it; on the back desk `BackDesk::opens_new` (not launched since that shell started, and its
+  bus name not owned). Apps on the back desk outlive their task (`gio launch` exits, the app stays), so a second task
+  within the idle time that opens the terminal again asks.

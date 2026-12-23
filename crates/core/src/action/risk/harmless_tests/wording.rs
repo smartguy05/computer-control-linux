@@ -82,3 +82,54 @@ fn high_risk_stays_high() {
         );
     }
 }
+
+/// Words that only name the file being checked ("the downloaded file") are not
+/// an act: the typed line is proven to look.
+#[test]
+fn naming_the_file_that_is_checked_does_not_ask() {
+    let line = "sha256sum ~/Downloads/FreeBSD.iso";
+    for message in [
+        "Verify the checksum of the downloaded file",
+        "Check the checksum of the file you downloaded",
+        "Check the installer's checksum",
+        "Check the checksum of the setup file",
+        "Check the checksum of the downloaded installer",
+        "Verify the checksum of setup.exe",
+    ] {
+        let mut enter = key("return");
+        enter.message = Some(message.into());
+        let mut steps = terminal();
+        steps.push((typed(line), "ok"));
+        assert_eq!(review(&enter, &steps), None, "{message}");
+        // Only for a line proven to look, in a place proven too.
+        assert_eq!(
+            danger(&enter, Some(&typed("hello there"))),
+            Some(Danger::Software)
+        );
+        let unknown = [(typed(line), "ok")];
+        assert!(review(&enter, &unknown).is_some(), "{message}");
+    }
+    let click = a(r#"{"action":"click","x":0.5,"y":0.5,"message":"Open the downloaded file"}"#);
+    assert_eq!(danger(&click, None), Some(Danger::Software));
+}
+
+#[test]
+fn acting_words_still_ask_for_a_line_that_looks() {
+    let mut steps = terminal();
+    steps.push((typed("ls ~/Downloads"), "ok"));
+    for message in [
+        "Install the downloaded file",
+        "Run the downloaded file",
+        "Run anyway",
+        "Run the program",
+        "Run the setup file",
+        "Run setup",
+        "Delete all the downloaded files",
+        "Pay $20 for the installer",
+        "Start AnyDesk with the setup file",
+    ] {
+        let mut enter = key("return");
+        enter.message = Some(message.into());
+        assert!(review(&enter, &steps).is_some(), "{message}");
+    }
+}

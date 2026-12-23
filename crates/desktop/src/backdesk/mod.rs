@@ -17,6 +17,7 @@ pub use desktop::BackDesktop;
 pub use mutter::MutterSession;
 
 use cc_core::{CoreError, Result};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -45,6 +46,9 @@ impl Default for BackDeskOptions {
 
 struct Running {
     shell: process::Shell,
+    /// The apps launched since the shell started (desktop ids). They outlive
+    /// the task that launched them.
+    launched: HashSet<String>,
     session: MutterSession,
 }
 
@@ -129,7 +133,11 @@ impl BackDesk {
                     return Err(e);
                 }
             };
-            *guard = Some(Running { shell, session });
+            *guard = Some(Running {
+                shell,
+                launched: HashSet::new(),
+                session,
+            });
         }
         Ok(guard)
     }
@@ -209,6 +217,39 @@ impl BackDesk {
         let mut cmd = self.command(bin).await?;
         cmd.args(browser::args(&profile, url));
         self.spawn(cmd)
+    }
+
+    /// Whether the task has no Chrome of its own yet.
+    pub fn browser_is_new(&self) -> bool {
+        self.task.lock().unwrap().profile.is_none()
+    }
+
+    /// Whether the app `id` surely has no window here: never launched since the
+    /// shell started, and not on its bus (it may have been started from the
+    /// shell, or in the peek window).
+    pub async fn is_new(&self, id: &str) -> bool {
+        let bus = match self.ensure().await {
+            Ok(g) => {
+                let r = g.as_ref().expect("started above");
+                if r.launched.contains(id) {
+                    return false;
+                }
+                r.shell.bus.clone()
+            }
+            Err(_) => return false,
+        };
+        match process::app_bus_name(id) {
+            Some(name) => !process::may_be_running(&bus, name).await,
+            None => true,
+        }
+    }
+
+    /// Remember that the app `id` is being launched.
+    async fn note_launch(&self, id: &str) -> Result<()> {
+        let mut guard = self.ensure().await?;
+        let r = guard.as_mut().expect("started above");
+        r.launched.insert(id.to_string());
+        Ok(())
     }
 
     /// The page the task's Chrome is showing.

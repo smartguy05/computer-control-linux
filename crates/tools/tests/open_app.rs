@@ -89,6 +89,35 @@ async fn without_the_overlay_it_launches_and_says_how_to_switch() {
     assert!(l.calls().contains(&LaunchCall::Launch(CALC.into())));
 }
 
+/// It cannot say whether the app is open: the window that comes up may be an old
+/// one, so it is not called new.
+#[tokio::test(start_paused = true)]
+async fn a_launch_that_may_raise_an_old_window_says_so() {
+    let out = open_app(&launcher(None, true))
+        .run(json!({"name": "calculator"}))
+        .await
+        .unwrap();
+    assert!(
+        out.message.starts_with("Launched Calculator. "),
+        "{}",
+        out.message
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn opening_says_when_the_window_may_stay_behind() {
+    let out = open(&launcher(None, false))
+        .run(json!({"target": "https://example.com"}))
+        .await
+        .unwrap();
+    assert!(
+        out.message.starts_with("Opened https://example.com. "),
+        "{}",
+        out.message
+    );
+    assert!(out.message.contains("behind"), "{}", out.message);
+}
+
 #[tokio::test(start_paused = true)]
 async fn matches_spoken_words_like_before() {
     let l = launcher(Some(&[]), true);

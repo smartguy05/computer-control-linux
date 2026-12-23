@@ -178,6 +178,13 @@ impl BackDesk for MockBackDesk {
         self.log(BackCall::Launch(app.id.clone()));
         Ok(())
     }
+    async fn opens_new(&self, app: Option<&AppEntry>) -> bool {
+        !self.calls().iter().any(|c| match (c, app) {
+            (BackCall::Launch(id), Some(app)) => *id == app.id,
+            (BackCall::OpenBrowser(_), None) => true,
+            _ => false,
+        })
+    }
     async fn current_url(&self) -> Option<String> {
         self.log(BackCall::CurrentUrl);
         self.url.lock().unwrap().clone()

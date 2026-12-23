@@ -61,6 +61,8 @@ impl Coordinator {
         let background = background.map(|f| Background::start(f, events.clone(), asides.clone()));
         let (tx, mut rx) = mpsc::unbounded_channel::<Queued>();
         let primary_cancel = CancelFlag::new();
+        let extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>> = Arc::default();
+        let beside = extras.clone();
         let generation = Arc::new(AtomicU64::new(0));
         let mut agent = factory();
         let (cancel, gen_now, ev) = (primary_cancel.clone(), generation.clone(), events.clone());
@@ -76,6 +78,11 @@ impl Coordinator {
                 // `restart_foreground` bump the generation first): dropped.
                 if item.generation != gen_now.load(Ordering::SeqCst) {
                     continue;
+                }
+                // After the reset: one that starts from here on says so itself
+                // (`spawn_extra`).
+                if !beside.lock().unwrap().is_empty() {
+                    cancel.share_desktop();
                 }
                 // A retry on the stronger model keeps this assistant's history.
                 let swap = item
@@ -106,7 +113,7 @@ impl Coordinator {
             primary: tx,
             primary_cancel,
             generation,
-            extras: Arc::new(Mutex::new(Vec::new())),
+            extras,
             next_id: AtomicUsize::new(1),
             next_handed: AtomicUsize::new(HANDED_EXTRA_BASE),
             background,
@@ -278,10 +285,14 @@ impl Coordinator {
         })
     }
 
+    /// An assistant beside the primary one, on the same desktop: neither can
+    /// tell from its own steps what waits on a line (`share_desktop`).
     fn spawn_extra(&self, request: String, ids: &AtomicUsize) -> WorkerId {
         let id = ids.fetch_add(1, Ordering::SeqCst);
         let cancel = CancelFlag::new();
+        cancel.share_desktop();
         self.extras.lock().unwrap().push((id, cancel.clone()));
+        self.primary_cancel.share_desktop();
         let mut agent = (self.factory)();
         let (events, extras) = (self.events.clone(), self.extras.clone());
         tokio::spawn(async move {

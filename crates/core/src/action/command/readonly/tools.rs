@@ -278,6 +278,12 @@ impl Tool {
         if may_turn_into_option && operands.iter().any(|w| w.leading_glob) {
             return false;
         }
+        // A pattern may stand for a file that is not to be read out
+        // (`pass*` for passwords.txt), so what prints files takes none.
+        let prints = matches!(name, "cat" | "head" | "tail" | "grep");
+        if prints && operands.iter().any(|w| w.glob) {
+            return false;
+        }
         let min = if piped {
             self.min.saturating_sub(1)
         } else {

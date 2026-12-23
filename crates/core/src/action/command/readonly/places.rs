@@ -141,27 +141,6 @@ pub fn is_folder_path(text: &str, local: Local<'_>) -> bool {
     typed_path(text, local).is_some_and(|p| local.disk.entry(&p) == Entry::Folder)
 }
 
-/// `text` is a path where nothing is yet, in one of his folders, for a file
-/// that would not run: saving there replaces nothing.
-pub fn is_new_file_path(text: &str, local: Local<'_>) -> bool {
-    let Some(path) = typed_path(text, local).filter(|_| !text.ends_with('/')) else {
-        return false;
-    };
-    let name = path.file_name().and_then(|n| n.to_str());
-    let Some(folder) = path.parent().and_then(Path::to_str) else {
-        return false;
-    };
-    // `special` is what starts by itself (`~/bin`, autostart), written with `~`.
-    let from_home = local
-        .home
-        .and_then(|h| path.strip_prefix(h).ok())
-        .map(|rest| format!("~/{}", rest.display()));
-    name.is_some_and(|n| !runs(n))
-        && local.disk.entry(&path) == Entry::Missing
-        && local.disk.entry(Path::new(folder)) == Entry::Folder
-        && super::super::paths::special(&from_home.unwrap_or_else(|| text.into())).is_none()
-}
-
 /// `text` is the address of an ordinary web page: http(s), a site by a plain
 /// ASCII name (no `user@`, punycode, number or name of his own network), and
 /// not a file that runs.
@@ -222,7 +201,6 @@ fn decoded(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::readonly_tests::ann;
     use super::*;
 
     #[test]
@@ -252,23 +230,6 @@ mod tests {
             " https://a.example/",
         ] {
             assert!(!is_web_page(no), "{no}");
-        }
-    }
-
-    #[test]
-    fn a_new_file_only_where_nothing_starts_by_itself() {
-        assert!(is_new_file_path("~/Downloads/FreeBSD-15.iso", ann()));
-        assert!(is_new_file_path("/home/ann/Downloads/notes", ann()));
-        for no in [
-            "~/bin/new",
-            "/home/ann/bin/new",
-            "~/Downloads/new.py",
-            "~/Downloads/new.sh ",
-            "~/Downloads/new/",
-            "~/Downloads/passwords.txt",
-            "~/Downloads",
-        ] {
-            assert!(!is_new_file_path(no, ann()), "{no}");
         }
     }
 }

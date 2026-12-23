@@ -117,7 +117,19 @@ fn buys_in_clauses(w: &str) -> bool {
         .any(|c| commit::checks_out(c) || !context::is_looking(c) && commit::orders(c))
 }
 
+/// The danger in a step's lowercase wording.
 fn danger_in_words(w: &str) -> Option<Danger> {
+    let names_software = any(w, words::SOFTWARE_FILES) || words::names_program(w);
+    danger_in_acts(w, names_software)
+}
+
+/// [`danger_in_words`] where naming a program's file means nothing: only words
+/// for doing something count.
+fn danger_in_acts_only(w: &str) -> Option<Danger> {
+    danger_in_acts(w, false)
+}
+
+fn danger_in_acts(w: &str, names_software: bool) -> Option<Danger> {
     if act_in_clauses(w, money::PURCHASE) || buys_in_clauses(w) {
         return Some(Danger::Purchase);
     }
@@ -145,7 +157,7 @@ fn danger_in_words(w: &str) -> Option<Danger> {
     {
         return Some(Danger::Deletion);
     }
-    if any(w, words::SOFTWARE) || words::names_program(w) || context::is_bare_run(w) {
+    if names_software || any(w, words::SOFTWARE) || context::is_bare_run(w) {
         return Some(Danger::Software);
     }
     if any(w, words::REMOTE) || context::clauses(w).iter().any(|c| commit::lets_control(c)) {
@@ -228,7 +240,14 @@ fn chord(action: &Action) -> Vec<String> {
 /// Why `action` is High risk, or `None` when it is Normal. `previous` is the
 /// step before it.
 pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
-    danger_by(action, previous, danger_in_command)
+    danger_by(action, previous, danger_in_command, danger_in_words)
+}
+
+/// [`danger`] of Enter where the typed line is proven to only look, in a
+/// terminal proven to hold nothing else: "the checksum of the downloaded file"
+/// only names what it looks at. Words for installing or running still count.
+pub(super) fn danger_of_a_look(action: &Action, previous: Option<&Action>) -> Option<Danger> {
+    danger_by(action, previous, danger_in_command, danger_in_acts_only)
 }
 
 /// [`danger`] of Enter where what was typed is known to be a path or an
@@ -236,14 +255,16 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
 /// names counts, being "run" by a shell does not (`/home/ann/Downloads` there
 /// is a folder, not a program's path).
 pub(super) fn danger_in_a_box(action: &Action, previous: Option<&Action>) -> Option<Danger> {
-    danger_by(action, previous, listed_command_danger)
+    danger_by(action, previous, listed_command_danger, danger_in_words)
 }
 
-/// [`danger`], with what Enter makes of the typed text judged by `typed_danger`.
+/// [`danger`], with what Enter makes of the typed text judged by `typed_danger`
+/// and the step's wording by `word_danger`.
 fn danger_by(
     action: &Action,
     previous: Option<&Action>,
     typed_danger: fn(&str) -> Option<Danger>,
+    word_danger: fn(&str) -> Option<Danger>,
 ) -> Option<Danger> {
     if !matches!(action.action, ActionKind::Click | ActionKind::Key) {
         return None;
@@ -281,7 +302,7 @@ fn danger_by(
     if typed.is_some_and(|t| commit::sends_amount(t, &typing_wording, &w, enter)) {
         return Some(Danger::Money);
     }
-    danger_in_words(&w)
+    word_danger(&w)
 }
 
 /// How risky `action` is. `previous` is the step before it (Enter after typing a

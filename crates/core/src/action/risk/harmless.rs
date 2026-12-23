@@ -1,8 +1,6 @@
 //! Enter right after typing, when the text can only look: a read-only command
 //! line in a terminal ([`is_read_only`]), a folder's path in the file manager,
-//! the path a download is saved under, or a web address in the browser's
-//! address bar. Such an Enter
-//! is not held for [`super::SUBMIT_REASON`]; every other reason
+//! or a web address in the browser's address bar. Such an Enter is not held for [`super::SUBMIT_REASON`]; every other reason
 //! ([`super::risky_review`]: the model's flag, the wording, the danger of what
 //! was typed) still holds it.
 //!
@@ -16,7 +14,7 @@ mod line;
 use super::level;
 use crate::action::Action;
 use crate::action::command::readonly::{
-    Local, RealDisk, is_folder_path, is_new_file_path, is_read_only, is_web_page,
+    Local, RealDisk, is_folder_path, is_read_only, is_web_page,
 };
 use line::Place;
 
@@ -53,11 +51,11 @@ pub fn risky_review_in(action: &Action, steps: &[Step<'_>], local: Local<'_>) ->
     let Some(place) = only_looks(steps, local) else {
         return Some(reason);
     };
-    // Everything but the typing still counts: the flag, the wording, the
-    // danger of what was typed.
+    // Everything but the typing still counts: the flag, the wording (not the
+    // name of the file looked at), the danger of what was typed.
     super::review_reason(action, None).or_else(|| {
         let danger = match place {
-            Place::Terminal => level::danger(action, previous),
+            Place::Terminal => level::danger_of_a_look(action, previous),
             _ => level::danger_in_a_box(action, previous),
         };
         danger.map(|d| level::high_reason(action, d))
@@ -77,7 +75,6 @@ fn only_looks(steps: &[Step<'_>], local: Local<'_>) -> Option<Place> {
         Place::Terminal => is_read_only(text, local),
         Place::FilesLocation => is_folder_path(text, local),
         Place::AddressBar => is_web_page(text),
-        Place::SaveDialog => is_folder_path(text, local) || is_new_file_path(text, local),
     };
     looks.then_some(place)
 }

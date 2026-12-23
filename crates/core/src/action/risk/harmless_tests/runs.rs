@@ -34,11 +34,6 @@ fn one_command_after_another_runs() {
 }
 
 #[test]
-fn a_terminal_by_its_chord_is_new_too() {
-    assert_eq!(enter_after(&[(key("ctrl+alt+t"), "ok")], "ls"), None);
-}
-
-#[test]
 fn looking_and_scrolling_leave_the_line_empty() {
     let mut steps = terminal();
     steps.push((a(r#"{"action":"look","monitor":1}"#), "ok"));
@@ -61,16 +56,6 @@ fn a_folder_typed_into_the_file_manager_opens() {
     ] {
         assert_eq!(enter_after(&files_location(), folder), None, "{folder}");
     }
-}
-
-/// Saving the file he asked for into the folder he named is part of the task:
-/// nothing is there yet, so nothing is replaced, sent or run.
-#[test]
-fn a_new_files_path_in_the_save_dialog_is_saved() {
-    let mut steps = address_bar();
-    steps.pop();
-    steps.push((key("ctrl+s"), "ok"));
-    assert_eq!(enter_after(&steps, "~/Downloads/FreeBSD-15.iso"), None);
 }
 
 #[test]
@@ -104,13 +89,27 @@ fn a_check_after_a_download_he_allowed_runs() {
     assert_eq!(enter_after(&steps, "sha256sum FreeBSD.iso"), None);
 }
 
-/// The dialog's own Ctrl+L keeps it the save dialog.
+/// Ctrl+L selects the whole location, so what was there before is replaced:
+/// Files and the browser may have been open already (a terminal may not).
 #[test]
-fn a_folder_in_the_save_dialog_opens() {
-    let mut steps = address_bar();
-    steps.pop();
-    steps.push((key("ctrl+s"), "ok"));
-    assert_eq!(enter_after(&steps, "~/Downloads"), None);
-    steps.push((key("ctrl+l"), "ok"));
-    assert_eq!(enter_after(&steps, "~/Downloads/FreeBSD-15.iso"), None);
+fn files_or_a_browser_that_was_already_open_works_too() {
+    let files = [
+        (
+            open_app("Files"),
+            "ok: Switched to Files, which was already open",
+        ),
+        (key("ctrl+l"), "ok"),
+    ];
+    assert_eq!(enter_after(&files, "~/Downloads"), None);
+    let browser = [
+        (
+            open_app("Google Chrome"),
+            "ok: Switched to Google Chrome, which was already open",
+        ),
+        (key("ctrl+l"), "ok"),
+    ];
+    assert_eq!(enter_after(&browser, "https://www.freebsd.org/"), None);
+    // Without Ctrl+L the keyboard may be anywhere in it.
+    assert!(enter_after(&files[..1], "~/Downloads").is_some());
+    assert!(enter_after(&browser[..1], "https://www.freebsd.org/").is_some());
 }

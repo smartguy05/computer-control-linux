@@ -24,7 +24,7 @@
 
 use super::turn::Turn;
 use super::{Agent, Ask, Decision};
-use crate::action::risk::{Step, risky_review_after};
+use crate::action::risk::{Step, risky_review, risky_review_after};
 use crate::action::{Action, ActionKind, keys};
 use crate::config::ConfirmPolicy;
 use crate::error::{CoreError, Result};
@@ -145,6 +145,18 @@ fn taken(steps: &[StepRecord]) -> Vec<Step<'_>> {
         .collect()
 }
 
+/// Why `action` is reviewed under `confirm = "risky"`. When somebody else may
+/// have typed too (another assistant on the same desktop, the user taking
+/// over), the turn's steps do not show what Enter submits, so only the step
+/// before counts and every Enter after typing is held.
+fn risky(turn: &Turn<'_>, action: &Action) -> Option<String> {
+    if turn.cancel.keyboard_was_ours() {
+        risky_review_after(action, &taken(&turn.steps))
+    } else {
+        risky_review(action, turn.steps.last().map(|s| &s.action))
+    }
+}
+
 /// Record a `type` step refused by [`screen`], telling the model why.
 fn refuse(turn: &mut Turn<'_>, action: Action, secret: guard::Secret) {
     tracing::warn!("refused to type {}", secret.describe());
@@ -247,12 +259,12 @@ impl Agent {
 
     /// What will happen to `action` before it runs (`AgentEvent::Planned`):
     /// the same rules as [`run_input`](Self::run_input) and the approval,
-    /// with the same steps before it. `refused`: [`screen`]'s verdict, or a step
+    /// after the same steps of `turn`. `refused`: [`screen`]'s verdict, or a step
     /// that needs the screen while it cannot be seen (any kind of step).
     pub(super) fn plan(
         &self,
+        turn: &Turn<'_>,
         action: &Action,
-        steps: &[StepRecord],
         refused: bool,
     ) -> crate::event::StepPlan {
         use crate::event::StepPlan;
@@ -268,7 +280,7 @@ impl Agent {
         let asked = match self.settings.confirm {
             ConfirmPolicy::Never => false,
             ConfirmPolicy::Every => true,
-            ConfirmPolicy::Risky => risky_review_after(action, &taken(steps)).is_some(),
+            ConfirmPolicy::Risky => risky(turn, action).is_some(),
         };
         if asked {
             StepPlan::Asked
@@ -289,7 +301,7 @@ impl Agent {
                 Some(self.confirmer.confirm_step(ask).await)
             }
             ConfirmPolicy::Risky => {
-                let reason = risky_review_after(action, &taken(&turn.steps))?;
+                let reason = risky(turn, action)?;
                 turn.status(&format!("Review: {}", action.label()));
                 let ask = Ask::new(turn.worker, action, previous, Some(&reason));
                 Some(self.confirmer.review_step(ask).await)

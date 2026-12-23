@@ -8,6 +8,7 @@ pub mod about;
 pub mod command;
 pub mod keys;
 mod kind;
+pub mod notes;
 mod pace;
 pub mod parse;
 pub mod risk;

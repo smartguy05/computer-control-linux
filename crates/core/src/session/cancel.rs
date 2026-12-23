@@ -8,6 +8,10 @@ use tokio::sync::Notify;
 struct Inner {
     cancelled: AtomicBool,
     paused: AtomicBool,
+    /// Paused since the turn last noticed ([`CancelFlag::wait_while_paused`]).
+    taken_over: AtomicBool,
+    /// Another assistant used the same desktop during this turn.
+    shared: AtomicBool,
     changed: Notify,
     /// Whether a turn is running under this flag, and what the user said while
     /// it ran (for its next step). One lock, so a note never lands between turns.
@@ -61,6 +65,20 @@ impl CancelFlag {
         *steps = Steps::default();
         self.0.cancelled.store(false, Ordering::SeqCst);
         self.0.paused.store(false, Ordering::SeqCst);
+        self.0.taken_over.store(false, Ordering::SeqCst);
+        self.0.shared.store(false, Ordering::SeqCst);
+    }
+    /// Another assistant shares the turn's desktop and keyboard, for the rest
+    /// of the turn: what it typed may still be there after it ended.
+    pub fn share_desktop(&self) {
+        self.0.shared.store(true, Ordering::SeqCst);
+    }
+    /// Whether only the turn itself can have used its keyboard since the steps
+    /// it recorded: no other assistant, and no take-over it has not noted yet.
+    pub fn keyboard_was_ours(&self) -> bool {
+        ![&self.0.shared, &self.0.taken_over, &self.0.paused]
+            .iter()
+            .any(|b| b.load(Ordering::SeqCst))
     }
     /// The turn is about to plan a step other than looking (`answers`: one
     /// that ends it with an answer). False when it was stopped meanwhile:
@@ -124,6 +142,7 @@ impl CancelFlag {
     }
     /// Hold the turn at its next checkpoint until [`resume`](Self::resume).
     pub fn pause(&self) {
+        self.0.taken_over.store(true, Ordering::SeqCst);
         self.0.paused.store(true, Ordering::SeqCst);
     }
     pub fn resume(&self) {
@@ -143,13 +162,14 @@ impl CancelFlag {
             changed.await;
         }
     }
-    /// Wait while paused (cancelling also ends the wait). Returns whether it waited.
+    /// Wait while paused (cancelling also ends the wait). Returns whether the
+    /// turn was paused since the last call, also when that is over already.
     pub async fn wait_while_paused(&self) -> bool {
         let mut waited = false;
         loop {
             let changed = self.0.changed.notified();
             if !self.is_paused() || self.is_cancelled() {
-                return waited;
+                return self.0.taken_over.swap(false, Ordering::SeqCst) || waited;
             }
             waited = true;
             changed.await;

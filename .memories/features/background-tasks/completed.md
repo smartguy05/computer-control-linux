@@ -53,4 +53,4 @@
   Tests: `tests/session_background_question.rs`, `workers/asked/tests.rs`, `spoken/tests.rs`,
   `cc-tools` `background` and `schedule/tests.rs`.
 - 2026-12-23 (owner: "excessive prompts for things like opening a download folder, checking md5"): a task's typed
-  read-only command, folder path or download path no longer waits for him; see spoken-approvals/notes.md.
+  read-only command or folder path no longer waits for him; see spoken-approvals/notes.md.

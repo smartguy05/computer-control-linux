@@ -65,6 +65,15 @@ struct Ran {
 }
 
 async fn run(worker: WorkerId, answer: Decision, steps: &[String]) -> Ran {
+    run_under(&CancelFlag::new(), worker, answer, steps).await
+}
+
+async fn run_under(
+    cancel: &CancelFlag,
+    worker: WorkerId,
+    answer: Decision,
+    steps: &[String],
+) -> Ran {
     let mut replies: Vec<&str> = steps.iter().map(String::as_str).collect();
     replies.push(r#"{"action":"done","message":"Finished."}"#);
     let desktop = Arc::new(MockDesktop::default());
@@ -92,7 +101,7 @@ async fn run(worker: WorkerId, answer: Decision, steps: &[String]) -> Ran {
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     let out = agent
-        .run_turn(worker, "get the FreeBSD ISO", &tx, &CancelFlag::new())
+        .run_turn(worker, "get the FreeBSD ISO", &tx, cancel)
         .await;
     assert_eq!(out.unwrap(), "Finished.");
     drop(tx);
@@ -204,4 +213,29 @@ async fn a_flagged_step_is_still_reviewed() {
     steps.push(r#"{"action":"key","text":"return","review":true,"message":"List"}"#.into());
     let ran = run(BACKGROUND_BASE, Decision::Skip, &steps).await;
     assert_eq!(ran.reviewed, ["ls"]);
+}
+
+/// Another assistant may have typed into the same window.
+#[tokio::test]
+async fn a_shared_desktop_proves_nothing() {
+    let cancel = CancelFlag::new();
+    cancel.share_desktop();
+    let mut steps = vec![app("Terminal")];
+    steps.extend(line("ls", "List the files"));
+    let ran = run_under(&cancel, 0, Decision::Skip, &steps).await;
+    assert_eq!(ran.reviewed, ["ls"]);
+    assert_eq!(ran.enters, [StepPlan::Asked]);
+}
+
+/// He takes the screen over and hands it back within one step: the turn never
+/// waits, but he may have typed there.
+#[tokio::test]
+async fn a_take_over_within_one_step_is_noticed() {
+    let cancel = CancelFlag::new();
+    cancel.pause();
+    cancel.resume();
+    assert!(!cancel.keyboard_was_ours());
+    assert!(cancel.wait_while_paused().await, "noted at the next step");
+    assert!(cancel.keyboard_was_ours());
+    assert!(!cancel.wait_while_paused().await, "once");
 }
