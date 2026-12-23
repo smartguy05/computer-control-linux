@@ -1,3 +1,4 @@
+use super::time::names_a_time;
 use super::*;
 
 /// The owner's words, verbatim.
@@ -8,19 +9,32 @@ const QUESTION: &str = "Do you mean FreeBSD? It’s a free operating system simi
      technically separate. I can download its latest stable 64-bit installation ISO to your \
      Downloads folder in the background.";
 
-fn history(exchanges: &[(&str, &str)]) -> Vec<ChatTurn> {
-    let turn = |role, text: &str| ChatTurn {
-        role,
-        text: text.into(),
-    };
+/// Exchanges a few seconds apart, the last one just before `now`.
+fn history(exchanges: &[(&str, &str)], now: Instant) -> Vec<Exchange> {
+    let ago = |n: usize| now - Duration::from_secs(5 * n as u64);
+    let n = exchanges.len();
     exchanges
         .iter()
-        .flat_map(|(u, a)| [turn(Role::User, u), turn(Role::Assistant, a)])
+        .enumerate()
+        .map(|(i, (said, reply))| {
+            Exchange::answered(
+                vec![said.to_string()],
+                reply,
+                ago(2 * (n - i)),
+                ago(2 * (n - i) - 1),
+            )
+        })
         .collect()
 }
 
+/// A moment with room before it, whenever the computer started.
+fn now() -> Instant {
+    Instant::now() + Duration::from_secs(3600)
+}
+
 fn asked(request: &str, before: &[(&str, &str)]) -> Asked {
-    Asked::new(0, request, &[], &history(before))
+    let now = now();
+    Asked::at(0, request, &[], &history(before, now), now)
 }
 
 #[test]
@@ -48,61 +62,107 @@ fn an_answered_request_is_over() {
     assert!(!asked("thanks", &between).wants_background());
     let old: Vec<(&str, &str)> = [(OWNER, "Which?")]
         .into_iter()
-        .chain([("a", "Which?"); MAX_QUESTIONS])
+        .chain([("NetBSD", "Which?"); MAX_QUESTIONS])
         .collect();
-    assert!(!asked("b", &old).wants_background(), "too long ago");
+    assert!(!asked("NetBSD", &old).wants_background(), "too long ago");
 }
 
 #[test]
-fn our_offer_counts_only_when_he_does_not_turn_it_down() {
+fn only_an_answer_continues_it() {
+    let question = [(OWNER, "Do you mean FreeBSD?")];
+    for new in [
+        "no",
+        "no, forget it",
+        "never mind",
+        "summarize this page",
+        "okay, summarize this page",
+    ] {
+        assert!(!asked(new, &question).wants_background(), "{new}");
+    }
+    let dropped = [
+        (OWNER, "Do you mean FreeBSD?"),
+        ("no, forget it", "Okay. Anything else?"),
+    ];
+    for next in ["summarize this page", "yes"] {
+        assert!(!asked(next, &dropped).wants_background(), "{next}");
+    }
+}
+
+#[test]
+fn a_question_waits_a_few_minutes() {
+    let now = now();
+    let before = history(&[(OWNER, "Do you mean FreeBSD?")], now);
+    let wants = |later| Asked::at(0, "yes", &[], &before, now + later).wants_background();
+    assert!(wants(Duration::from_secs(120)));
+    assert!(!wants(Duration::from_secs(3600)));
+}
+
+#[test]
+fn a_stopped_turn_ends_the_request() {
+    let now = now();
+    let stopped = [Exchange::closed(vec![format!("{OWNER} Okay?")], now, now)];
+    for next in ["summarize this page", "yes"] {
+        assert!(!Asked::at(0, next, &[], &stopped, now).wants_background());
+    }
+}
+
+#[test]
+fn our_offer_counts_only_after_a_plain_yes() {
     let offer = [(
         "download the fedora iso",
         "It is big. Shall I do it in the background?",
     )];
     assert!(asked("yes please", &offer).wants_background());
-    assert!(!asked("no", &offer).wants_background());
-    assert!(!asked("no thanks, do it here", &offer).wants_background());
+    for other in [
+        "no",
+        "no thanks, do it here",
+        "summarize this page",
+        "the big one",
+        "yes, but not in the background",
+    ] {
+        assert!(!asked(other, &offer).wants_background(), "{other}");
+    }
+    // The page's words, or an offer that is not what we ask.
+    for reply in [
+        "The article asks: do apps run in the background? It says yes.",
+        "The article asks: do apps run in the background?",
+        "I could do it in the background. Is that the right page?",
+    ] {
+        let read = [("what does the article say", reply)];
+        for next in ["summarize this page", "yes"] {
+            assert!(!asked(next, &read).wants_background(), "{reply} / {next}");
+        }
+    }
     let when = [("look up flights", "Shall I do that at 7:15?")];
     assert!(asked("yes", &when).names_a_time());
     assert!(!asked("no", &when).names_a_time());
 }
 
 #[test]
-fn what_he_says_while_it_runs_counts() {
-    let a = Asked::new(
-        0,
-        "download fedora",
-        &["do it in the background".into()],
-        &[],
+fn the_newest_words_win() {
+    let now = now();
+    let heard = |request: &str, heard: &str| Asked::at(0, request, &[heard.into()], &[], now);
+    assert!(heard("download fedora", "do it in the background").wants_background());
+    assert!(
+        !heard("download it in the background", "no, not in the background").wants_background()
     );
-    assert!(a.wants_background());
+    // Also when it was said before our question.
+    let said = vec![OWNER.to_string(), "not in the background".into()];
+    let before = [Exchange::answered(said, "Do you mean FreeBSD?", now, now)];
+    assert!(!Asked::at(0, "yes", &[], &before, now).wants_background());
+    // A time, then "now".
+    let later = [(
+        "tomorrow download it in the background",
+        "Do you mean FreeBSD?",
+    )];
+    assert!(asked("yes", &later).names_a_time());
+    assert!(!asked("yes, do it now", &later).names_a_time());
 }
 
 #[test]
 fn a_turn_without_words_knows_nothing() {
     let a = Asked::new(0, "", &[], &[]);
     assert!(!a.is_known() && !a.wants_background() && !a.names_a_time());
-}
-
-#[test]
-fn background_is_heard_anywhere_but_not_in_a_question_about_the_screen() {
-    for yes in [
-        OWNER,
-        "can you download the Fedora ISO in the background and tell me when it's there",
-        "Run a background task that compares flights, please",
-        "book a table, meanwhile play music",
-        "find flights to Denver behind the scenes please",
-    ] {
-        assert!(mentions_background(yes), "{yes}");
-    }
-    for no in [
-        "what is in the background of this picture?",
-        "who's in the background",
-        "change my desktop background to blue",
-        "download the Fedora ISO",
-    ] {
-        assert!(!mentions_background(no), "{no}");
-    }
 }
 
 #[test]
@@ -131,6 +191,10 @@ fn a_time_is_heard_in_its_many_forms() {
         "in half an hour",
         "in a bit",
         "a few minutes later",
+        "Wait two minutes and then check the page",
+        "Give it five minutes, then check the page",
+        "check the page, an hour should do",
+        "every weekday look at the news",
     ] {
         assert!(names_a_time(yes), "{yes}");
     }
@@ -147,6 +211,7 @@ fn a_time_is_heard_in_its_many_forms() {
         "I am looking for a flight for two",
         "download version 14.3",
         "find a program with a spam filter",
+        "open a second window",
     ] {
         assert!(!names_a_time(no), "{no}");
     }

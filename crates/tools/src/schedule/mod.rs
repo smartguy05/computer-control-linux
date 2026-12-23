@@ -10,7 +10,7 @@
 
 use async_trait::async_trait;
 use cc_core::schedule::{Job, JobKind, NewJob, Repeat, Schedule, Weekday, when};
-use cc_core::spoken::{lower_first, naming};
+use cc_core::spoken::{MAX_WORDS, lower_first, naming};
 use cc_core::traits::{Confirm, Tool, ToolOutput};
 use cc_core::workers::{Asked, BackgroundDoor};
 use cc_core::{CoreError, Result};
@@ -110,16 +110,43 @@ fn is_now(a: &Args, now: &ZonedDateTime) -> bool {
         .is_some_and(|t| t.timestamp().duration_since(now.timestamp()).abs() <= NOW)
 }
 
+/// How the message about a new task begins ([`sets_task`]).
+const TASK_SET: &str = "I'll do this ";
+
+/// Whether the tool's `message` says that a task was scheduled: its whole
+/// text then goes on a card, since only a few words of it are said.
+pub fn sets_task(message: &str) -> bool {
+    message.starts_with(TASK_SET)
+}
+
+/// "`before` NAME `after`.", or `without` when the job's name does not fit or
+/// a part of it could mislead.
+fn say(job: &Job, before: &str, after: &str, without: String) -> String {
+    let used = before.split_whitespace().count() + after.split_whitespace().count();
+    MAX_WORDS
+        .checked_sub(used)
+        .and_then(|room| job.spoken_name(room))
+        .map(|name| match job.kind {
+            JobKind::Task => lower_first(&name),
+            JobKind::Reminder => name,
+        })
+        .and_then(|name| naming(before, &name, after))
+        .unwrap_or(without)
+}
+
 /// What is said about a new job: one short sentence with its time.
 fn confirm(job: &Job, when: &str) -> String {
-    let name = job.name();
     match job.kind {
         JobKind::Reminder => {
-            let before = format!("Okay, I'll remind you {when}:");
-            naming(&before, &name, "").unwrap_or(format!("Okay, I'll remind you {when}."))
+            let plain = format!("Okay, I'll remind you {when}");
+            say(job, &format!("{plain}:"), "", format!("{plain}."))
         }
-        JobKind::Task => naming("Okay, I'll", &lower_first(&name), when)
-            .unwrap_or(format!("Okay, I'll do that {when}.")),
+        JobKind::Task => say(
+            job,
+            "Okay, I'll",
+            when,
+            format!("Okay, I'll do that {when}."),
+        ),
     }
 }
 
@@ -182,7 +209,7 @@ impl ScheduleTool {
                 let when = when(job.next, job.repeat.as_ref(), now);
                 let message = match kind {
                     JobKind::Reminder => format!("I'll remind you {when}: {}", job.text),
-                    JobKind::Task => format!("I'll do this {when}: {}", job.text),
+                    JobKind::Task => format!("{TASK_SET}{when}: {}", job.text),
                 };
                 Ok(ToolOutput {
                     confirm: Confirm::Say(confirm(&job, &when)),
@@ -195,10 +222,12 @@ impl ScheduleTool {
                     a.id.ok_or_else(|| bad("cancel needs the id; list shows them"))?;
                 match self.schedule.cancel(id)? {
                     Some(job) => Ok(ToolOutput {
-                        confirm: Confirm::Say(
-                            naming("Okay, cancelled:", &job.name(), "")
-                                .unwrap_or("Okay, I cancelled that.".into()),
-                        ),
+                        confirm: Confirm::Say(say(
+                            &job,
+                            "Okay, cancelled:",
+                            "",
+                            "Okay, I cancelled that.".into(),
+                        )),
                         ..plain(format!("Cancelled: {}", job.text))
                     }),
                     None => Err(bad(format!("nothing is scheduled with id {id}"))),
@@ -238,7 +267,7 @@ impl Tool for ScheduleTool {
         "schedule"
     }
     fn usage(&self) -> &'static str {
-        r#"set a reminder, or a task to run later in the background on a hidden desktop, only for a time the user named, never for now. Work out times from "Now". args: {"op":"add","kind":"reminder"|"task","text":"Call the dentist","title":"call the dentist","at":"2026-01-31T15:00" or "in_minutes":20,"repeat":{"days":["mon","tue"],"time":"08:00"} (no days = every day) or {"day_of_month":1,"time":"09:00"} or {"every_minutes":60}} | {"op":"list"} | {"op":"cancel","id":3}. Write a task's text as a full request that makes sense on its own, and its title in two to six of the same words, starting with a verb ("download FreeBSD"). The app tells the user what was set or cancelled, so after an add or cancel finish with an empty done message unless there is more to do. Ask when the time is unclear."#
+        r#"set a reminder, or a task to run later in the background on a hidden desktop, only for a time the user named, never for now. Work out times from "Now". args: {"op":"add","kind":"reminder"|"task","text":"Call the dentist","title":"call the dentist","at":"2026-01-31T15:00" or "in_minutes":20,"repeat":{"days":["mon","tue"],"time":"08:00"} (no days = every day) or {"day_of_month":1,"time":"09:00"} or {"every_minutes":60}} | {"op":"list"} | {"op":"cancel","id":3}. Write a task's text as a full request that makes sense on its own, and its title in two to six of the same words, starting with a verb ("download FreeBSD"). The app tells the user what was set or cancelled, so leave "say" out, and after an add or cancel finish with an empty done message unless there is more to do. Ask when the time is unclear."#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         self.run_for(args, &Asked::default()).await

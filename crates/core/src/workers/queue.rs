@@ -3,9 +3,10 @@
 
 use super::{AgentFactory, BACKGROUND_BASE, HANDED_BASE, SCHEDULED_BASE, is_scheduled};
 use crate::event::{AgentEvent, WorkerId};
-use crate::session::CancelFlag;
+use crate::session::{CancelFlag, Exchange, History};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 /// Who worded a background task, which decides its id.
@@ -18,21 +19,53 @@ pub(super) enum By {
     Schedule,
 }
 
-/// Exchanges the assistant he talks to must know of: a background task that
-/// ended by asking him something, so his answer means something to it.
-pub(super) type Asides = Arc<Mutex<Vec<(String, String)>>>;
+/// A background task that ended by asking him something, for the assistant he
+/// talks to: so his answer means something to it. `request` may be the
+/// model's words, and the question may come from a page.
+pub(super) struct Aside {
+    request: String,
+    question: String,
+    ended: Instant,
+}
+
+pub(super) type Asides = Arc<Mutex<Vec<Aside>>>;
 
 /// Longest question kept for that, in words.
 const ASIDE_WORDS: usize = 40;
+/// An older question is dropped: he has moved on.
+const ASIDE_FOR: Duration = Duration::from_secs(30 * 60);
 
-/// The exchange to keep when a background task for `request` ended with
-/// `answer`: only when it asks him something, and only that sentence.
-fn aside(request: &str, answer: &str) -> Option<(String, String)> {
-    let question = crate::spoken::question(answer)?;
-    let cut: Vec<&str> = question.split_whitespace().collect();
-    let start = cut.len().saturating_sub(ASIDE_WORDS);
-    let question = cut[start..].join(" ");
-    Some((format!("In the background: {request}"), question))
+impl Aside {
+    /// What to keep when a background task for `request` ended with `answer`:
+    /// only when it asks him something, and only that sentence.
+    fn of(request: &str, answer: &str) -> Option<Self> {
+        let question = crate::spoken::question(answer)?;
+        let cut: Vec<&str> = question.split_whitespace().collect();
+        let start = cut.len().saturating_sub(ASIDE_WORDS);
+        Some(Self {
+            request: request.to_string(),
+            question: cut[start..].join(" "),
+            ended: Instant::now(),
+        })
+    }
+
+    /// Put it into `history`, unless it is too old at `now`.
+    fn tell(self, history: &mut History, now: Instant) {
+        if now.saturating_duration_since(self.ended) <= ASIDE_FOR {
+            history.push(
+                &format!("In the background: {}", self.request),
+                &self.question,
+                Exchange::from_background(&self.question, self.ended),
+            );
+        }
+    }
+}
+
+/// Move what is waiting into `history`.
+pub(super) fn tell(asides: &Asides, history: &mut History) {
+    for aside in asides.lock().unwrap().drain(..) {
+        aside.tell(history, Instant::now());
+    }
 }
 
 /// The back desk's queue. Tasks run one at a time, each on a fresh agent.
@@ -76,9 +109,13 @@ impl Background {
                     let ended = agent.run_turn(id, &request, &events, &c).await;
                     if !is_scheduled(id)
                         && let Ok(answer) = ended
-                        && let Some(aside) = aside(&request, &answer)
+                        && let Some(aside) = Aside::of(&request, &answer)
                     {
-                        asides.lock().unwrap().push(aside);
+                        // Not when he stopped it as it ended (`stop`).
+                        let mut asides = asides.lock().unwrap();
+                        if generation == gen_now.load(Ordering::SeqCst) {
+                            asides.push(aside);
+                        }
                     }
                     cur.store(0, Ordering::SeqCst);
                 }
@@ -108,5 +145,35 @@ impl Background {
         let generation = self.generation.load(Ordering::SeqCst);
         let _ = self.queue.send((id, request, generation));
         id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workers::Asked;
+
+    #[test]
+    fn a_task_s_question_is_no_word_of_his_and_expires() {
+        let aside = || Aside::of("find reviews", "I read ten. Do you want more results?").unwrap();
+        let mut h = History::default();
+        let asked = aside();
+        let ended = asked.ended;
+        asked.tell(&mut h, ended);
+        assert_eq!(h.turns()[0].text, "In the background: find reviews");
+        assert_eq!(h.turns()[1].text, "Do you want more results?");
+        let wants = |said: &str, wait: u64| {
+            let at = ended + Duration::from_secs(wait);
+            Asked::at(0, said, &[], h.exchanges(), at).wants_background()
+        };
+        assert!(wants("yes", 5), "his answer continues that task");
+        assert!(!wants("summarize this page", 5));
+        assert!(!wants("no", 5));
+        assert!(!wants("yes, but not in the background", 5));
+        assert!(!wants("yes", 3600), "too long ago");
+        let mut late = History::default();
+        aside().tell(&mut late, ended + ASIDE_FOR * 2);
+        assert!(late.turns().is_empty());
+        assert!(Aside::of("x", "I found ten.").is_none());
     }
 }

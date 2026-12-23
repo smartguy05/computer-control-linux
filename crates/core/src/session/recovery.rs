@@ -97,8 +97,7 @@ pub(super) fn kept_answer(answer: &str, steps: &[StepRecord]) -> String {
         .filter(|s| s.action.action == ActionKind::Tool)
         .and_then(|s| s.outcome.strip_prefix("ok: "))
         .unwrap_or_default()
-        // A question mark here would read as our question (`workers::Asked`).
-        .replace('?', ".")
+        .to_string()
 }
 
 /// What kind of reply was rejected, in fixed words (never the reply's text).
@@ -169,7 +168,7 @@ mod tests {
         done[0].outcome = "ok: Started in the background: find out who won?".into();
         assert_eq!(
             kept_answer("", &done),
-            "Started in the background: find out who won."
+            "Started in the background: find out who won?"
         );
         assert_eq!(kept_answer("Hi.", &done), "Hi.");
         assert_eq!(kept_answer("", &steps(&[click(0.5)])), "");

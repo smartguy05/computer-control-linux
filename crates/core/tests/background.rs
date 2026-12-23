@@ -149,6 +149,43 @@ async fn cancel_background_stops_the_task_and_drops_the_queue() {
     let _ = b;
 }
 
+/// A task's question reaches the assistant he talks to, unless he stopped
+/// the background work or everything since.
+#[tokio::test]
+async fn a_stop_drops_the_question_a_task_ended_with() {
+    type Stop = fn(&Coordinator);
+    let stops: [(Stop, bool); 3] = [
+        (|_| {}, true),
+        (Coordinator::cancel_background, false),
+        (Coordinator::cancel_all, false),
+    ];
+    for (stop, told) in stops {
+        let model = Arc::new(MockModel::new([r#"{"action":"done","message":"hi"}"#]));
+        let front = model.clone();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let coord = Coordinator::with_background(
+            Arc::new(move || Agent {
+                model: front.clone(),
+                ..factory(&[])()
+            }),
+            Some(factory(&[
+                r#"{"action":"done","message":"Do you want more results?"}"#,
+            ])),
+            tx,
+        );
+        coord.submit("in the background, find reviews");
+        until_finished(&mut rx, 1).await;
+        while coord.background_pending() > 0 {
+            tokio::task::yield_now().await;
+        }
+        stop(&coord);
+        coord.submit("yes");
+        until_finished(&mut rx, 1).await;
+        let history = model.requests.lock().unwrap()[0].history.len();
+        assert_eq!(history, if told { 2 } else { 0 });
+    }
+}
+
 #[tokio::test]
 async fn without_a_back_desk_background_requests_use_extra_assistants() {
     let (tx, mut rx) = mpsc::unbounded_channel();

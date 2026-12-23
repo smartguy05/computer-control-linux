@@ -14,8 +14,6 @@ pub enum Confirm {
     /// The app says this line at once: one short plain sentence
     /// (`crate::spoken::naming`), never the tool's whole `message`.
     Say(String),
-    /// The app says it as it happens (a background task's start).
-    Elsewhere,
 }
 
 /// What a tool returns to the agent (and the user).

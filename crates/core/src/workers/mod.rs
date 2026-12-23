@@ -32,6 +32,12 @@ pub const HANDED_BASE: WorkerId = 1_500_000;
 /// up to [`BACKGROUND_BASE`].
 pub const HANDED_EXTRA_BASE: WorkerId = 500_000;
 
+/// Whether `worker` is a back desk task the assistant he talks to started
+/// with a tool, which confirms it (its start is not said again).
+pub fn is_handed(worker: WorkerId) -> bool {
+    (HANDED_BASE..SCHEDULED_BASE).contains(&worker)
+}
+
 /// Whether the model wrote `worker`'s request, so it is never taken for his
 /// words (what is learnt about him, a problem report).
 pub fn is_model_worded(worker: WorkerId) -> bool {

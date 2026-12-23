@@ -107,6 +107,8 @@ pub struct Setup {
     pub overlay: bool,
     /// Memory on, in a temporary folder, with learning on.
     pub learn: bool,
+    /// A schedule in the temporary folder, and only its tool.
+    pub schedule: bool,
     /// The overlay shows cards (`OverlayCaps::cards`).
     pub cards: bool,
     /// The overlay's `show_entry` never returns.
@@ -238,6 +240,18 @@ pub fn start(setup: Setup) -> Running {
         .learn
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));
     parts.memory = memory.clone();
+    if setup.schedule {
+        let schedule = Arc::new(cc_core::schedule::Schedule::open(
+            dir.path().join("schedule.json"),
+        ));
+        parts.schedule = Some(schedule.clone());
+        let tool = cc_tools::schedule::ScheduleTool {
+            schedule,
+            tasks: true,
+            door: Default::default(),
+        };
+        parts.tools = cc_core::session::ToolBox::new(vec![Arc::new(tool)]);
+    }
     let overlay = Arc::new(Recorder::new(setup.overlay_hangs));
     let notes = Arc::new(Notes::default());
     let shell = Shell {

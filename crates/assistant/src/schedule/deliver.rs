@@ -9,7 +9,7 @@ use crate::{Notifier, UiEvent};
 use async_trait::async_trait;
 use cc_core::config::ScheduleConfig;
 use cc_core::schedule::{Job, JobKind, NewJob, Schedule};
-use cc_core::spoken::{lower_first, naming};
+use cc_core::spoken::{MAX_WORDS, lower_first, naming};
 use cc_core::workers::Coordinator;
 use jiff::{SignedDuration, ZonedDateTime};
 use std::collections::HashMap;
@@ -29,6 +29,8 @@ const START_DELAY: Duration = Duration::from_secs(8);
 enum Card {
     Reminder(String),
     Missed(Job),
+    /// A task just scheduled: all of what it will do, only to be read.
+    Set,
 }
 
 pub struct Reminders {
@@ -94,6 +96,7 @@ impl Reminders {
                 format!("snooze=Snooze {} min", self.cfg.snooze_minutes.max(1)),
             ],
             Card::Missed(_) => vec!["run=Run now".into(), "skip=Skip".into()],
+            Card::Set => vec!["ok=OK".into()],
         };
         self.open.lock().unwrap().insert(id, card);
         let _ = self
@@ -116,6 +119,12 @@ impl Reminders {
             });
         }
         id
+    }
+
+    /// A task was scheduled: `message` is the tool's, with the whole task and
+    /// its time. Only its short name is said.
+    pub async fn set(&self, message: &str) {
+        self.show("Scheduled task", message, Card::Set).await;
     }
 
     fn say(&self, line: String) {
@@ -186,22 +195,32 @@ impl Reminders {
     }
 }
 
+/// "`before` NAME.", or `without` when the task's name does not fit.
+fn about(job: &Job, before: &str, without: &str) -> String {
+    let room = MAX_WORDS.saturating_sub(before.split_whitespace().count());
+    job.spoken_name(room)
+        .and_then(|name| naming(before, &lower_first(&name), ""))
+        .unwrap_or(without.into())
+}
+
 /// Said when a task could not start: its short name, never its whole text
 /// (that is on the panel).
 fn could_not_run(job: &Job) -> String {
-    naming(
+    about(
+        job,
         "Background tasks are off, so I couldn't",
-        &lower_first(&job.name()),
-        "",
+        "Background tasks are off, so a scheduled task could not run.",
     )
-    .unwrap_or("Background tasks are off, so a scheduled task could not run.".into())
 }
 
 /// Said when a task's time passed while the computer was off; its card has
 /// the whole text and the button.
 fn missed(job: &Job) -> String {
-    naming("While you were away, I missed a task:", &job.name(), "")
-        .unwrap_or("While you were away, I missed a scheduled task.".into())
+    about(
+        job,
+        "While you were away, I missed a task:",
+        "While you were away, I missed a scheduled task.",
+    )
 }
 
 #[async_trait]

@@ -360,20 +360,38 @@ mod tests {
         assert_eq!(plain.unwrap().line, "I'll remember this: Works from home.");
     }
 
+    #[test]
+    fn a_name_or_a_date_is_not_cut_at_its_full_stop() {
+        for say in [
+            "your doctor is Samuel L. Jackson",
+            "your birthday is Jan. 5",
+            "your doctor's office is at 12 Oak Ave. in Denver",
+        ] {
+            let e = Entry {
+                kind: Kind::Fact,
+                ..Entry::default()
+            };
+            assert_eq!(
+                spoken(&[(e, Some(say.into()))], false),
+                format!("I'll remember that {say}.")
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_long_memory_is_named_in_a_few_words_and_shown_whole() {
         let (_d, _m, l) = learner(&[
             r#"{"save":[{"kind":"fact","text":"Takes the blue pills with breakfast and the white ones with dinner except on Sundays","say":"you take the blue pills with breakfast and the white ones with dinner except on Sundays"}]}"#,
-            r#"{"save":[{"kind":"fact","text":"Has a dog called Rex who is ten","say":"you have a dog called Rex who is ten"},
+            r#"{"save":[{"kind":"fact","text":"Has a dog called Rex","say":"you have a dog called Rex"},
                         {"kind":"fact","text":"Lives in Arvada","say":"you live in Arvada near the park"},
                         {"kind":"fact","text":"Budget is https://a.example/b","say":"your budget is at https://a.example/b"}]}"#,
         ]);
         let one = l.heard("remember my pills", &[]).await.unwrap();
-        assert!(
-            one.line
-                .starts_with("I'll remember that you take the blue pills")
+        // A part of it ("… and the white ones.") would be the wrong advice.
+        assert_eq!(
+            one.line,
+            "I'll remember that, and all of it is on your screen."
         );
-        assert!(one.line.split_whitespace().count() <= 15, "{}", one.line);
         assert!(
             one.detail.contains("except on Sundays"),
             "all of it is shown"

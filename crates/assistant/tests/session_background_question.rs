@@ -214,3 +214,113 @@ async fn nothing_is_learnt_from_a_task_the_model_wrote() {
     assert_eq!(s.model.calls(), 3, "the learner asked nothing");
     s.quit().await;
 }
+
+/// The task's start is the answer to his "yes": said once, whatever the model
+/// adds, and also when background announcements are off.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_start_is_said_exactly_once() {
+    const SAYS: &str = r#"{"action":"tool","name":"background","say":"I'll download FreeBSD in the background.","args":{"request":"Download FreeBSD."}}"#;
+    for tweak in [
+        None,
+        Some((|c| c.background.announce = false) as fn(&mut cc_core::config::Config)),
+    ] {
+        let sounds = Arc::new(RecordingSounds::default());
+        let s = start(Setup {
+            replies: vec![QUESTION, SAYS, HAND_OFF],
+            control: true,
+            back: true,
+            voice: Some(VoiceMode::Pipeline),
+            sounds: Some(sounds.clone()),
+            tweak,
+            ..Setup::default()
+        });
+        s.send(UiCommand::Submit(ASKED.into()));
+        finished(&s, 0).await;
+        s.send(UiCommand::Submit("yes".into()));
+        s.agent(
+            "the task ending",
+            |e| matches!(e, AgentEvent::Finished { worker } if is_background(*worker)),
+        )
+        .await;
+        eventually("the start said", || {
+            sounds.lines().iter().any(|l| l == WORKING)
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let about: Vec<_> = sounds
+            .lines()
+            .into_iter()
+            .filter(|l| l.contains("background"))
+            .collect();
+        assert_eq!(about, [WORKING]);
+        s.quit().await;
+    }
+}
+
+/// Words that do not answer the background task's question start nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_from_the_background_does_not_open_the_way_for_other_words() {
+    let (s, _) = session(
+        vec![
+            r#"{"action":"tool","name":"hand_off","args":{"summary":"I read ten. Do you want more results?"}}"#,
+            START,
+            r#"{"action":"done","message":"It is about birds."}"#,
+        ],
+        true,
+        false,
+    );
+    s.send(UiCommand::Submit("in the background, find reviews".into()));
+    s.agent(
+        "the first task ending",
+        |e| matches!(e, AgentEvent::Finished { worker } if is_background(*worker)),
+    )
+    .await;
+    s.send(UiCommand::Submit("summarize this page".into()));
+    let reply = s
+        .agent("the answer", |e| {
+            matches!(e, AgentEvent::Reply { worker: 0, .. })
+        })
+        .await;
+    assert!(matches!(reply, AgentEvent::Reply { text, .. } if text.contains("birds")));
+    let requests = s.model.requests.lock().unwrap().clone();
+    assert!(!requests[1].user.contains("mention the background"));
+    assert!(requests[2].user.contains("did not ask for the background"));
+    s.quit().await;
+}
+
+/// "Remember that …": the model answers with nothing, as it is told to, and
+/// the memory's line is the only one. When nothing is kept he is not left in
+/// silence either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_memory_is_confirmed_without_an_apology_first() {
+    let sounds = Arc::new(RecordingSounds::default());
+    const NOTHING: &str = r#"{"action":"done","message":""}"#;
+    let s = start(Setup {
+        replies: vec![
+            NOTHING,
+            r#"{"save":[{"kind":"fact","text":"Doctor is Dr. Lee","say":"your doctor is Dr. Lee"}]}"#,
+            NOTHING,
+        ],
+        control: true,
+        learn: true,
+        voice: Some(VoiceMode::Pipeline),
+        sounds: Some(sounds.clone()),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit(
+        "remember that my doctor is Dr Lee".into(),
+    ));
+    finished(&s, 0).await;
+    let kept = "I'll remember that your doctor is Dr. Lee.";
+    eventually("the memory said", || {
+        sounds.lines().iter().any(|l| l == kept)
+    })
+    .await;
+    assert_eq!(sounds.lines(), [kept]);
+    s.send(UiCommand::Submit("the blue thing".into()));
+    eventually("a word about the empty answer", || {
+        sounds.lines().iter().any(|l| l.contains("another way"))
+    })
+    .await;
+    s.quit().await;
+}

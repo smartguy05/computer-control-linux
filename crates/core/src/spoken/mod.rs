@@ -5,16 +5,21 @@
 //! link, a path, a checksum or a list. The full text goes on the card, the
 //! panel and into the history (so "what is it" can be answered).
 //!
-//! Three shapes, all pure:
+//! Four shapes, all pure:
 //! - [`naming`]: a confirmation around a name ("Okay, I'll" + "download
-//!   FreeBSD" + "today at 7 PM"). Only the name is ever cut: the time is what
-//!   he must hear right.
+//!   FreeBSD" + "today at 7 PM"). Nothing in it is cut.
+//! - [`fact`]: what he asked to be told or kept (a reminder's words, a
+//!   memory). Said whole, or with "and more", or not at all: never cut into
+//!   another statement.
 //! - [`brief`]: the first sentence of a text someone else wrote, bounded.
 //! - [`announcement`]: a line said before some work, whole sentences while
 //!   they fit.
 
+mod fact;
 mod odd;
 
+use fact::sayable;
+pub use fact::{changes_meaning, fact};
 pub use odd::speakable;
 
 /// Most words of a spoken confirmation.
@@ -34,14 +39,29 @@ const DANGLING: [&str; 40] = [
     "because",
 ];
 
-/// Whether `word`'s full stop is an abbreviation's ("Dr. Smith", "3 p.m."),
-/// not a sentence's end.
-fn abbreviates(word: &str) -> bool {
-    const SHORT: [&str; 12] = [
-        "dr", "mr", "mrs", "ms", "st", "jr", "sr", "prof", "vs", "a.m", "p.m", "e.g",
+/// Whether `word`'s full stop does not end a sentence: an abbreviation's
+/// ("Dr. Smith", "3 p.m.", "Oak Ave."), an initial's ("Samuel L. Jackson",
+/// "the U.S. office"), or any other when `next` goes on in lower case or with
+/// a number ("bill No. 45").
+fn abbreviates(word: &str, next: Option<&str>) -> bool {
+    const SHORT: [&str; 48] = [
+        "dr", "mr", "mrs", "ms", "st", "jr", "sr", "prof", "rev", "gen", "vs", "e.g", "i.e", "etc",
+        "approx", "dept", "est", "inc", "ltd", "co", "corp", "ave", "blvd", "rd", "ln", "hwy",
+        "apt", "ste", "mt", "ft", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept",
+        "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu", "fri",
     ];
-    word.strip_suffix('.')
-        .is_some_and(|w| SHORT.contains(&w.to_lowercase().as_str()))
+    let Some(w) = word.strip_suffix('.') else {
+        return false;
+    };
+    let w = w
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    let initials = !w.is_empty()
+        && w.split('.')
+            .all(|p| p.chars().count() == 1 && p.chars().all(char::is_alphabetic));
+    initials
+        || SHORT.contains(&w.as_str())
+        || next.is_some_and(|n| n.starts_with(|c: char| c.is_lowercase() || c.is_ascii_digit()))
 }
 
 fn count(text: &str) -> usize {
@@ -77,7 +97,8 @@ pub fn title(text: &str, max: usize) -> String {
         .find(|l| !l.is_empty())
         .unwrap_or("");
     let mut words: Vec<&str> = Vec::new();
-    for word in line.split_whitespace() {
+    let mut rest = line.split_whitespace().peekable();
+    while let Some(word) = rest.next() {
         if words.len() == max || odd::kind(word).is_some() || word.starts_with(['(', '[', '{']) {
             break;
         }
@@ -87,7 +108,8 @@ pub fn title(text: &str, max: usize) -> String {
         }
         let clean = word.trim_end_matches(['"', '”', '\'', '’', '*', ')']);
         words.push(clean);
-        let ends = (clean.ends_with(['.', ';', ':', '!', '?']) && !abbreviates(clean))
+        let ends = (clean.ends_with(['.', ';', ':', '!', '?'])
+            && !abbreviates(clean, rest.peek().copied()))
             || (clean.ends_with(',') && words.len() > MIN_NAME);
         if ends {
             break;
@@ -115,22 +137,17 @@ pub fn lower_first(name: &str) -> String {
         .collect()
 }
 
-/// "`before` `name` `after`." within [`MAX_WORDS`]: the name is shortened to
-/// fit, `before` and `after` never are. `None` when no name worth saying
-/// fits: say it without one.
+/// "`before` `name` `after`." within [`MAX_WORDS`]. Nothing is cut: a name
+/// that was would be another one, and the time is what he must hear right.
+/// `None` when it does not fit or cannot be said: say it without a name.
 pub fn naming(before: &str, name: &str, after: &str) -> Option<String> {
-    let room = MAX_WORDS.checked_sub(count(before) + count(after))?;
-    let short = title(name, room.min(TITLE_WORDS));
-    let whole = count(name) <= count(&short);
-    if short.is_empty() || (count(&short) < MIN_NAME && !whole) {
-        return None;
-    }
-    let line = [before.trim(), &short, after.trim()]
+    let name = sayable(name)?;
+    let line = [before.trim(), &name, after.trim()]
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    Some(format!("{line}."))
+    (count(&line) <= MAX_WORDS).then(|| format!("{line}."))
 }
 
 /// The first sentence of `text`: up to a `.`, `!` or `?` followed by a space
@@ -145,23 +162,27 @@ pub fn first_sentence(text: &str) -> Option<&str> {
         let end = at + c.len_utf8();
         let last = chars.peek().is_none();
         let word = line[..end].rsplit(char::is_whitespace).next().unwrap_or("");
-        if ends && (last || !abbreviates(word)) {
+        if ends && (last || !abbreviates(word, line[end..].split_whitespace().next())) {
             return Some(&line[..end]);
         }
     }
     Some(line)
 }
 
+/// Every sentence of `text`, in order.
+pub fn sentences(text: &str) -> Vec<&str> {
+    let mut rest = text.trim();
+    let mut out = Vec::new();
+    while let Some(sentence) = first_sentence(rest) {
+        out.push(sentence);
+        rest = rest[sentence.len()..].trim_start();
+    }
+    out
+}
+
 /// The first sentence of `text` that asks something.
 pub fn question(text: &str) -> Option<&str> {
-    let mut rest = text.trim();
-    loop {
-        let sentence = first_sentence(rest)?;
-        if sentence.ends_with('?') {
-            return Some(sentence);
-        }
-        rest = rest.trim_start()[sentence.len()..].trim_start();
-    }
+    sentences(text).into_iter().find(|s| s.ends_with('?'))
 }
 
 /// One sentence cut to `max` words: at its last comma when that keeps at
@@ -196,9 +217,8 @@ pub fn brief(text: &str, max: usize) -> String {
 /// [`ANNOUNCE_WORDS`]; a first one too long by itself is cut.
 pub fn announcement(text: &str) -> String {
     let text = speakable(text);
-    let mut rest = text.as_str();
     let mut out = String::new();
-    while let Some(sentence) = first_sentence(rest) {
+    for sentence in sentences(&text) {
         if out.is_empty() {
             out = cut(sentence, ANNOUNCE_WORDS);
         } else if count(&out) + count(sentence) <= ANNOUNCE_WORDS {
@@ -207,7 +227,6 @@ pub fn announcement(text: &str) -> String {
         } else {
             break;
         }
-        rest = rest.trim_start()[sentence.len()..].trim_start();
     }
     out
 }

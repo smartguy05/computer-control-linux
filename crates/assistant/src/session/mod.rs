@@ -310,13 +310,10 @@ async fn session(
     if let Some(learner) = &learner {
         let (learner, ui, v) = (learner.clone(), ui.clone(), voice.clone());
         voice.on_live_speech(Arc::new(move |said: String| {
-            tokio::spawn(events::learn(
-                learner.clone(),
-                ui.clone(),
-                v.clone(),
-                said,
-                vec![],
-            ));
+            let heard = events::learn(learner.clone(), ui.clone(), v.clone(), said, vec![]);
+            tokio::spawn(async move {
+                heard.await;
+            });
         }));
     }
 
@@ -337,6 +334,7 @@ async fn session(
             narrator: narrator(&cfg),
             cues,
             patience: parts.patience,
+            reminders: reminders.as_ref().map(Arc::downgrade),
             waiting: {
                 let cards = Arc::downgrade(&confirmer);
                 Arc::new(move || cards.upgrade().is_some_and(|c| c.foreground_waiting()))

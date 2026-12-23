@@ -36,6 +36,8 @@ pub struct Coordinator {
     next_id: AtomicUsize,
     next_handed: AtomicUsize,
     background: Option<Background>,
+    /// Questions background tasks ended with, for the primary assistant.
+    asides: Asides,
     intercept: Mutex<Option<Interceptor>>,
     /// The model for a retry the user asked for ([`Coordinator::submit_strong`]).
     strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>>,
@@ -63,7 +65,7 @@ impl Coordinator {
         let mut agent = factory();
         let (cancel, gen_now, ev) = (primary_cancel.clone(), generation.clone(), events.clone());
         let strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>> = Arc::default();
-        let (strong_model, requeue) = (strong.clone(), tx.clone());
+        let (strong_model, requeue, told) = (strong.clone(), tx.clone(), asides.clone());
         tokio::spawn(async move {
             while let Some(item) = rx.recv().await {
                 if item.generation != gen_now.load(Ordering::SeqCst) {
@@ -81,9 +83,7 @@ impl Coordinator {
                     .then(|| strong_model.lock().unwrap().clone())
                     .flatten();
                 let normal = swap.map(|m| std::mem::replace(&mut agent.model, m));
-                for (request, question) in asides.lock().unwrap().drain(..) {
-                    agent.history.push(&request, &question);
-                }
+                super::queue::tell(&told, &mut agent.history);
                 cancel.start_running();
                 let _ = agent.run_turn(0, &item.request, &ev, &cancel).await;
                 let unread = cancel.finish_running();
@@ -110,6 +110,7 @@ impl Coordinator {
             next_id: AtomicUsize::new(1),
             next_handed: AtomicUsize::new(HANDED_EXTRA_BASE),
             background,
+            asides,
             intercept: Mutex::new(None),
             strong,
         }
@@ -303,6 +304,8 @@ impl Coordinator {
             b.generation.fetch_add(1, Ordering::SeqCst);
             b.cancel.cancel();
         }
+        // After the generation, so a task ending just now leaves none either.
+        self.asides.lock().unwrap().clear();
     }
 
     /// Hold (or release) the running background task between steps, while the
@@ -344,6 +347,7 @@ impl Coordinator {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
+        self.asides.lock().unwrap().clear();
         for (_, flag) in self.extras.lock().unwrap().iter() {
             flag.cancel();
         }

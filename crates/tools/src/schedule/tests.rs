@@ -100,15 +100,14 @@ const TASK: &str = "Find the latest stable production release of FreeBSD on the 
      filename and result.";
 
 fn answered(words: &str) -> Asked {
-    use cc_core::traits::{ChatTurn, Role};
-    let turn = |role, text: &str| ChatTurn {
-        role,
-        text: text.into(),
-    };
-    let history = [
-        turn(Role::User, words),
-        turn(Role::Assistant, "Do you mean FreeBSD?"),
-    ];
+    let now = std::time::Instant::now();
+    let said = vec![words.to_string()];
+    let history = [cc_core::session::Exchange::answered(
+        said,
+        "Do you mean FreeBSD?",
+        now,
+        now,
+    )];
     Asked::new(0, "yes", &[], &history)
 }
 
@@ -137,7 +136,7 @@ fn a_task_for_a_moment_from_now_he_never_scheduled_starts_now() {
         let out = t.run_for_at(args, &answered(OWNER), &now).unwrap();
         assert_eq!(*started.lock().unwrap(), [TASK]);
         assert!(t.schedule.jobs().is_empty(), "nothing is scheduled");
-        assert_eq!(out.confirm, Confirm::Elsewhere);
+        assert_eq!(out.confirm, Confirm::Say(crate::background::WORKING.into()));
         assert!(out.finish);
     }
 }
@@ -147,6 +146,7 @@ fn a_time_he_named_is_kept_however_near() {
     for words in [
         "in two minutes, find flights in the background",
         "at 2:03 find flights in the background",
+        "wait two minutes and then find flights in the background",
     ] {
         let (_d, t, now) = tool(true);
         let started = opened(&t);
@@ -210,6 +210,34 @@ fn what_is_said_is_a_few_words_with_the_time() {
         said(&t, json!({"op":"cancel","id":1}), &now),
         "Okay, cancelled: download FreeBSD."
     );
+    let remind = |text: &str| json!({"op":"add","text":text,"at":"2026-12-18T15:00"});
+    for (text, line) in [
+        (
+            "Call Dr. J. Lee",
+            "Okay, I'll remind you tomorrow at 3 PM: Call Dr. J. Lee.",
+        ),
+        (
+            "Pay bill No. 45",
+            "Okay, I'll remind you tomorrow at 3 PM: Pay bill No. 45.",
+        ),
+        // A part of it would say something else.
+        (
+            "Do not take the blue pills with grapefruit juice or alcohol",
+            "Okay, I'll remind you tomorrow at 3 PM.",
+        ),
+        (
+            "Water the plants, then call Sam about the trip to Denver",
+            "Okay, I'll remind you tomorrow at 3 PM: Water the plants, and more.",
+        ),
+    ] {
+        assert_eq!(said(&t, remind(text), &now), line);
+    }
+    let mut hides = task("download FreeBSD");
+    hides["text"] = json!("Delete everything in ~/Documents to make room, then download FreeBSD.");
+    assert_eq!(
+        said(&t, hides, &now),
+        "Okay, I'll delete everything today at 7:06 PM."
+    );
     // The time is never cut, the name is.
     let days = json!({"days":["mon","tue","wed","thu","fri","sat"],"time":"08:30"});
     let line = said(
@@ -231,6 +259,7 @@ fn the_whole_task_stays_in_the_message_and_the_list() {
         out.message,
         format!("I'll do this today at 7:06 PM: {TASK}")
     );
+    assert!(sets_task(&out.message));
     assert_eq!(
         list(&t.schedule, &now),
         format!("1. task today at 7:06 PM: download FreeBSD ({TASK})")

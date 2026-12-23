@@ -37,9 +37,10 @@ impl std::fmt::Display for Ended {
 impl Voice {
     pub(super) async fn run_live(
         &self,
-        agent: Agent,
+        mut agent: Agent,
         events: UnboundedSender<AgentEvent>,
     ) -> Result<(), Ended> {
+        agent.tools = agent.tools.for_live();
         let provider = match self.cfg.voice.live_provider {
             cc_core::config::LiveProvider::OpenAi => cc_core::config::ProviderKind::OpenAi,
             cc_core::config::LiveProvider::Gemini => cc_core::config::ProviderKind::Gemini,

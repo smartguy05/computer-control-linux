@@ -20,8 +20,8 @@ use cc_core::{CoreError, Result};
 /// Longest task, in characters (as a scheduled one's).
 const MAX_REQUEST: usize = 600;
 
-/// Said when a task starts on an assistant beside him, which has no line of
-/// its own (the back desk's start is said by the narrator).
+/// Said when a task starts: the answer to him, so it is said whatever
+/// `background.announce` is, and once (the narrator leaves it to the tool).
 pub const WORKING: &str = "Okay, I'm working on that in the background.";
 /// Said when another task is still running.
 pub const NEXT: &str = "Okay, I'll do that in the background next.";
@@ -39,14 +39,21 @@ pub fn start_now(door: &BackgroundDoor, request: &str, asked: &Asked) -> Result<
     if asked.worker != 0 {
         return Err(refuse("a task cannot start another one; do it yourself"));
     }
+    if !asked.is_known() {
+        return Err(refuse(
+            "a background task cannot be started from here; tell the user so, and that they can \
+             ask for it outside this live conversation",
+        ));
+    }
     if !asked.wants_background() {
         return Err(refuse(
             "the user did not ask for the background; do it here yourself",
         ));
     }
-    if asked.is_for_later() {
+    if asked.names_a_time() {
         return Err(refuse(
-            "the user asked for it later, not now: use the schedule tool",
+            "the user named a time, so nothing starts now: use the schedule tool for it; if the \
+             time is only part of what they want to know, ask whether to start now",
         ));
     }
     if !door.is_connected() {
@@ -63,8 +70,6 @@ pub fn start_now(door: &BackgroundDoor, request: &str, asked: &Asked) -> Result<
         finish: true,
         confirm: if handed.waits {
             Confirm::Say(NEXT.into())
-        } else if cc_core::workers::is_background(handed.worker) {
-            Confirm::Elsewhere
         } else {
             Confirm::Say(WORKING.into())
         },
@@ -83,7 +88,7 @@ impl Tool for BackgroundTool {
         BACKGROUND_TOOL
     }
     fn usage(&self) -> &'static str {
-        r#"start a task in the background NOW, out of the user's sight, when they asked for that ("in the background"), also in the request your question was about. args: {"request":"Download the latest FreeBSD ISO to ~/Downloads"}. Write it as a full request that makes sense on its own. Ask first only if you cannot tell what they mean. It ends your turn and the app tells the user, so do anything else they asked for before it."#
+        r#"start a task in the background NOW, out of the user's sight, when they asked for that ("in the background"), also in the request your question was about. args: {"request":"Download the latest FreeBSD ISO to ~/Downloads"}. Write it as a full request that makes sense on its own. Ask first only if you cannot tell what they mean. It ends your turn and the app tells the user, so leave "say" out and do anything else they asked for before it."#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         self.run_for(args, &Asked::default()).await
@@ -127,7 +132,7 @@ mod tests {
     #[tokio::test]
     async fn starts_what_he_asked_for_and_leaves_the_words_to_the_app() {
         for (answer, confirm) in [
-            (handed(HANDED_BASE, false), Confirm::Elsewhere),
+            (handed(HANDED_BASE, false), Confirm::Say(WORKING.into())),
             (handed(HANDED_BASE, true), Confirm::Say(NEXT.into())),
             (
                 handed(HANDED_EXTRA_BASE, false),
@@ -155,12 +160,32 @@ mod tests {
         let tool = BackgroundTool { door };
         let extra = Asked::new(1, "in the background, x", &[], &[]);
         for (asked, request, why) in [
-            (Asked::default(), "x", "did not ask"),
+            (Asked::default(), "x", "cannot be started from here"),
+            (
+                said("Download it here, not in the background"),
+                "x",
+                "did not ask",
+            ),
+            (
+                said("At 7:06 tonight download the ISO in the background and tell me"),
+                "x",
+                "named a time",
+            ),
+            (
+                said("Tonight get the ISO in the background and tell me"),
+                "x",
+                "named a time",
+            ),
+            (
+                said("Tomorrow download the ISO in the background and tell me"),
+                "x",
+                "named a time",
+            ),
             (said("summarize this page"), "x", "did not ask"),
             (
                 said("every morning check the news in the background"),
                 "x",
-                "later",
+                "named a time",
             ),
             (extra, "x", "another one"),
             (said("do it in the background"), "  ", "empty"),

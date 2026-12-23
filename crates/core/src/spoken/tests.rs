@@ -39,6 +39,12 @@ fn a_name_is_the_first_clause_and_never_what_cannot_be_said() {
             "Call Dr. Smith about the test. Then rest",
             "Call Dr. Smith about the test",
         ),
+        (
+            "Call Dr. J. Lee tomorrow. Then rest",
+            "Call Dr. J. Lee tomorrow",
+        ),
+        ("Pay bill No. 45", "Pay bill No. 45"),
+        ("Drive up Mt. Evans. Take a coat", "Drive up Mt. Evans"),
         ("", ""),
     ] {
         assert_eq!(title(text, TITLE_WORDS), want, "{text}");
@@ -63,7 +69,18 @@ fn a_confirmation_never_passes_the_limit_and_keeps_its_time() {
         naming("Okay, I'll", "download FreeBSD", "today at 7:06 PM").as_deref(),
         Some("Okay, I'll download FreeBSD today at 7:06 PM.")
     );
-    // No room for a name, or nothing left of it: said without one.
+    // A name with its own full stops is whole.
+    assert_eq!(
+        naming(
+            "Okay, I'll remind you tomorrow at 3 PM:",
+            "Call Dr. J. Lee",
+            ""
+        )
+        .as_deref(),
+        Some("Okay, I'll remind you tomorrow at 3 PM: Call Dr. J. Lee.")
+    );
+    // No room for all of it, or it cannot be said: said without one.
+    assert_eq!(naming("Okay, cancelled:", TASK, ""), None);
     assert_eq!(
         naming("Okay, I'll remind you", "call the dentist", when),
         None
@@ -132,6 +149,15 @@ fn a_brief_line_is_one_bounded_sentence() {
         "Remember Dr. Smith at 3 p.m. today."
     );
     assert_eq!(brief("No. It is not.", 15), "No.");
+    for whole in [
+        "Your doctor is Samuel L. Jackson.",
+        "Your birthday is Jan. 5.",
+        "The office is at 12 Oak Ave. in Denver.",
+        "The U.S. Embassy is closed.",
+        "Bill No. 45 is paid.",
+    ] {
+        assert_eq!(brief(whole, 15), whole);
+    }
     let long = brief(TASK, MAX_WORDS);
     assert!(long.split_whitespace().count() <= MAX_WORDS, "{long}");
     assert!(!long.ends_with("the."), "{long}");
@@ -152,6 +178,10 @@ fn the_question_in_a_text_is_found() {
         Some("Do you mean FreeBSD 14.3?")
     );
     assert_eq!(question("I found two."), None);
+    assert_eq!(
+        sentences("One. Two?\n Three!  Four"),
+        ["One.", "Two?", "Three!", "Four"]
+    );
     assert_eq!(question(""), None);
 }
 

@@ -11,7 +11,7 @@
 use super::input;
 use super::recovery;
 use super::timing::StepTiming;
-use super::{CancelFlag, Confirmer, History, ToolBox};
+use super::{CancelFlag, Confirmer, Exchange, History, ToolBox};
 use crate::action::{Action, ActionKind, Pace, parse_action};
 use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
@@ -88,6 +88,7 @@ pub(super) struct Turn<'a> {
     pub(super) events: &'a UnboundedSender<AgentEvent>,
     pub(super) cancel: &'a CancelFlag,
     pub(super) steps: Vec<StepRecord>,
+    pub(super) began: std::time::Instant,
     /// What the user said while it ran.
     pub(super) heard: Vec<String>,
     /// The monitor `look` chose; `None` shows all of them.
@@ -120,6 +121,7 @@ impl<'a> Turn<'a> {
             events,
             cancel,
             steps: Vec::new(),
+            began: std::time::Instant::now(),
             heard: Vec::new(),
             view: None,
             asked: Vec::new(),
@@ -139,6 +141,16 @@ impl<'a> Turn<'a> {
             worker: self.worker,
             text: text.into(),
         });
+    }
+    /// This turn for the history: with `reply` it ended by answering him.
+    fn exchange(&self, reply: Option<&str>) -> Exchange {
+        let mut said = vec![self.request.to_string()];
+        said.extend(self.heard.iter().cloned());
+        let now = std::time::Instant::now();
+        match reply {
+            Some(reply) => Exchange::answered(said, reply, self.began, now),
+            None => Exchange::closed(said, self.began, now),
+        }
     }
     pub(super) fn record(&mut self, action: Action, outcome: impl Into<String>) {
         self.steps.push(StepRecord {
@@ -190,7 +202,8 @@ impl Agent {
         match &result {
             Ok(answer) => {
                 let kept = recovery::kept_answer(answer, &turn.steps);
-                self.history.push(request, &kept);
+                self.history
+                    .push(request, &kept, turn.exchange(Some(answer)));
                 turn.emit(AgentEvent::Reply {
                     worker,
                     text: answer.clone(),
@@ -204,8 +217,8 @@ impl Agent {
             }
             Err(e) => {
                 // A follow-up ("no, the other site") needs to know what went wrong.
-                self.history
-                    .push(request, &recovery::failure_summary(e, &turn.steps));
+                let kept = recovery::failure_summary(e, &turn.steps);
+                self.history.push(request, &kept, turn.exchange(None));
                 turn.emit(AgentEvent::Error {
                     worker,
                     message: e.to_string(),

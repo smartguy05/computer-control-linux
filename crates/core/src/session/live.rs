@@ -83,6 +83,7 @@ pub fn live_instructions(
             s.push_str(t);
             s.push('\n');
         }
+        s.push_str("You cannot start a background task from this conversation: if asked, say so, and never schedule one for now instead.\n");
     }
     s.push_str(&format!("This conversation started: {now}\n"));
     s.push_str(memory);
@@ -207,6 +208,33 @@ mod tests {
         );
         assert!(!text.contains("yes/no question"), "{text}");
         assert!(!live_instructions(false, &[], "now", "", false).contains("review=true"));
+    }
+
+    #[test]
+    fn the_live_voice_is_not_offered_what_it_cannot_start() {
+        use crate::session::ToolBox;
+        use crate::testing::EchoTool;
+        struct Background;
+        #[async_trait::async_trait]
+        impl crate::traits::Tool for Background {
+            fn name(&self) -> &'static str {
+                crate::workers::BACKGROUND_TOOL
+            }
+            fn usage(&self) -> &'static str {
+                ""
+            }
+            async fn run(&self, _: Value) -> crate::Result<crate::traits::ToolOutput> {
+                Ok(Default::default())
+            }
+        }
+        let tools = ToolBox::new(vec![
+            std::sync::Arc::new(EchoTool),
+            std::sync::Arc::new(Background),
+        ]);
+        assert_eq!(tools.for_live().names(), ["echo"]);
+        assert_eq!(tools.names().len(), 2);
+        let text = live_instructions(true, &["schedule: x".into()], "now", "", false);
+        assert!(text.contains("cannot start a background task"), "{text}");
     }
 
     #[test]

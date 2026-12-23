@@ -1,5 +1,6 @@
 //! The saved jobs, shared by the `schedule` tool, the runner and the CLI.
 
+use super::checked_title;
 use super::job::{Job, JobKind, Repeat};
 use crate::config::data_dir;
 use crate::error::{CoreError, Result};
@@ -53,28 +54,6 @@ pub struct Schedule {
 
 fn refuse(why: &str) -> CoreError {
     CoreError::tool("schedule", why)
-}
-
-/// `title` when it honestly names `text`: at most a few sayable words, each
-/// one that means something also in the text (so a task cannot be announced
-/// as something else). Empty otherwise: then the text's own first words name
-/// it ([`Job::name`]).
-pub fn checked_title(title: &str, text: &str) -> String {
-    const PLAIN: [&str; 8] = ["the", "and", "for", "with", "from", "your", "his", "her"];
-    let words = |t: &str| -> Vec<String> {
-        t.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.chars().count() > 2 && !PLAIN.contains(w))
-            .map(|w| w.chars().take(5).collect())
-            .collect()
-    };
-    let title = crate::spoken::title(title, crate::spoken::TITLE_WORDS);
-    let (named, has) = (words(&title), words(text));
-    if !named.is_empty() && named.iter().all(|w| has.contains(w)) {
-        title
-    } else {
-        String::new()
-    }
 }
 
 impl Schedule {
@@ -253,20 +232,9 @@ mod tests {
     }
 
     #[test]
-    fn a_title_must_name_what_the_task_does() {
+    fn only_an_honest_title_is_kept() {
         let text =
             "Find the latest FreeBSD release on freebsd.org and download its ISO to ~/Downloads.";
-        for (title, want) in [
-            ("Download FreeBSD", "Download FreeBSD"),
-            ("the FreeBSD download.", "the FreeBSD download"),
-            // Something else, or nothing at all: the text names itself.
-            ("Water the plants", ""),
-            ("buy FreeBSD", ""),
-            ("https://freebsd.org", ""),
-            ("  ", ""),
-        ] {
-            assert_eq!(checked_title(title, text), want, "{title}");
-        }
         let (_dir, s) = schedule();
         let now = at("2026-12-17T14:00");
         let mut new = once(text, "2026-12-17T15:00");

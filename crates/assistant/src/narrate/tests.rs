@@ -21,7 +21,11 @@ fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
     );
     // The message itself is never spoken (this asserted that it was before).
     assert!(confirmation(&out(Confirm::Model)).is_none());
-    assert!(confirmation(&out(Confirm::Elsewhere)).is_none());
+    let name = "Okay, I'll remind you today at 3 PM: Call Dr. J. Lee.";
+    assert_eq!(
+        confirmation(&out(Confirm::Say(name.into()))).as_deref(),
+        Some(name)
+    );
     // Whatever a tool gives, one short sentence is said.
     let long = confirmation(&out(Confirm::Say(whole.repeat(3)))).unwrap();
     assert!(long.split_whitespace().count() <= MAX_WORDS, "{long}");
@@ -33,11 +37,30 @@ fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
     let mut n = Narrator::default();
     assert!(n.line(&started(BACKGROUND_BASE)).is_some());
     assert!(n.line(&started(cc_core::workers::SCHEDULED_BASE)).is_none());
+    // The tool that started it said so, perhaps while another one ran.
+    assert!(n.line(&started(cc_core::workers::HANDED_BASE)).is_none());
+}
+
+#[test]
+fn a_say_before_a_tool_the_app_confirms_is_not_spoken() {
+    for (name, args) in [
+        ("background", json!({"request": "x"})),
+        ("schedule", json!({"op": "add"})),
+        ("schedule", json!({"op": "cancel", "id": 1})),
+    ] {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        let step = with_say(tool(0, name, args), "I'll download FreeBSD.");
+        assert!(n.line(&step).is_none(), "{name}");
+    }
+    let list = with_say(tool(0, "schedule", json!({"op": "list"})), "Looking.");
+    assert_eq!(Narrator::default().line(&list).as_deref(), Some("Looking."));
 }
 
 #[test]
 fn what_the_app_confirmed_needs_no_other_word() {
-    for confirm in [Confirm::Say("Okay.".into()), Confirm::Elsewhere] {
+    {
+        let confirm = Confirm::Say("Okay.".into());
         let mut n = Narrator::default();
         n.line(&start(0));
         assert!(n.line(&tool(0, "schedule", json!({"op": "add"}))).is_none());

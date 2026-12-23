@@ -36,6 +36,14 @@ impl ToolBox {
             .collect()
     }
 
+    /// Without the tools a live voice session cannot use: `background` needs
+    /// the user's own words, which come too late there (after the call).
+    pub fn for_live(&self) -> Self {
+        let mut tools = self.tools.clone();
+        tools.retain(|t| t.name() != BACKGROUND_TOOL);
+        Self { tools }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tools.is_empty()
     }
@@ -48,7 +56,13 @@ impl ToolBox {
 impl Agent {
     /// The user's own words for this turn.
     pub(super) fn asked(&self, turn: &Turn<'_>) -> Asked {
-        Asked::new(turn.worker, turn.request, &turn.heard, self.history.turns())
+        Asked::at(
+            turn.worker,
+            turn.request,
+            &turn.heard,
+            self.history.exchanges(),
+            turn.began,
+        )
     }
 
     /// What the step's message says when he asked for the background and
@@ -91,7 +105,7 @@ impl Agent {
                 Ok(out.finish.then_some(match out.confirm {
                     Confirm::Model => out.message,
                     // The app says it, in its own few words.
-                    Confirm::Say(_) | Confirm::Elsewhere => String::new(),
+                    Confirm::Say(_) => String::new(),
                 }))
             }
             // The computer is locked (the launcher refuses): as for input, the

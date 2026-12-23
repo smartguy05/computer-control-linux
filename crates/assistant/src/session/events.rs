@@ -4,11 +4,15 @@
 use crate::UiEvent;
 use crate::background::Hub;
 use crate::memory::{Learner, TurnLog};
+use crate::narrate::ANOTHER_WAY;
 use crate::narrate::cue::{Cue, StepCues};
+use crate::schedule::Reminders;
 use crate::voice::{Patience, Tone, Voice};
 use cc_core::AgentEvent;
 use cc_core::StepPlan;
-use std::sync::Arc;
+use cc_core::event::WorkerId;
+use std::collections::HashSet;
+use std::sync::{Arc, Weak};
 use tokio::sync::mpsc;
 
 /// Carry every agent event to the panel and the speaker, until the UI channel
@@ -29,11 +33,14 @@ pub(super) async fn fan_out(
         waiting,
         cues,
         patience,
+        reminders,
     } = after;
     // The primary assistant's step announcements (the only ones, `Narrator`)
     // that would pile up are dropped.
     let mut pacer = crate::narrate::steps::StepPacer::default();
     let mut turns = TurnLog::default();
+    // Turns that ended without a word: the memory may still answer them.
+    let mut unanswered: HashSet<WorkerId> = HashSet::new();
     // The foreground request now running, for the retry offer.
     let mut request = String::new();
     while let Some(event) = events_rx.recv().await {
@@ -94,18 +101,40 @@ pub(super) async fn fan_out(
             let voice = voice.clone();
             tokio::spawn(async move { voice.speak(&line).await });
         }
-        if let Some(turn) = turns.on_event(&event)
+        if let Some(reminders) = &reminders
+            && let AgentEvent::ToolOutput { name, message, .. } = &event
+            && name == "schedule"
+            && cc_tools::schedule::sets_task(message)
+            && let Some(reminders) = reminders.upgrade()
+        {
+            let message = message.clone();
+            tokio::spawn(async move { reminders.set(&message).await });
+        }
+        let finished = turns.on_event(&event);
+        let wordless =
+            matches!(event, AgentEvent::Finished { .. }) && unanswered.remove(&event.worker());
+        if let Some(turn) = finished
             && !turn.model_worded
             && let Some(learner) = &learner
         {
             let (learner, ui, voice) = (learner.clone(), ui.clone(), voice.clone());
             tokio::spawn(async move {
                 let (said, opened) = (turn.request.clone(), turn.opened.clone());
-                learn(learner.clone(), ui, voice, said, opened).await;
+                let told = learn(learner.clone(), ui, voice.clone(), said, opened).await;
+                if wordless && !told {
+                    voice.narrate(ANOTHER_WAY).await;
+                }
                 learner.note(&turn).await;
             });
+        } else if wordless {
+            let voice = voice.clone();
+            tokio::spawn(async move { voice.narrate(ANOTHER_WAY).await });
         }
-        if let Some(line) = narrator.line(&event)
+        let line = narrator.line(&event);
+        if line.as_deref() == Some(ANOTHER_WAY) && learner.is_some() {
+            // "Remember that …" is answered by the memory, after the turn.
+            unanswered.insert(event.worker());
+        } else if let Some(line) = line
             && !quiet
         {
             let voice = voice.clone();
@@ -177,6 +206,9 @@ pub(super) struct After {
     pub cues: Option<Arc<StepCues>>,
     /// When "Still working on it." is due (`Parts::patience`).
     pub patience: Patience,
+    /// Shows a scheduled task's whole text on a card. Weak: it holds the
+    /// coordinator, whose end ends the fan-out.
+    pub reminders: Option<Weak<Reminders>>,
 }
 
 /// An input step the agent runs without asking: it goes through
@@ -199,19 +231,22 @@ fn error_text(event: &AgentEvent) -> String {
     }
 }
 
-/// Learn from something the user said, and tell them what was kept.
+/// Learn from something the user said, and tell them what was kept. Whether
+/// they were told anything.
 pub(super) async fn learn(
     learner: Arc<Learner>,
     ui: async_channel::Sender<UiEvent>,
     voice: Arc<Voice>,
     said: String,
     opened: Vec<String>,
-) {
-    if let Some(learned) = learner.heard(&said, &opened).await {
+) -> bool {
+    let learned = learner.heard(&said, &opened).await;
+    if let Some(learned) = &learned {
         if !learned.detail.is_empty() {
-            let _ = ui.send(UiEvent::Notice(learned.detail)).await;
+            let _ = ui.send(UiEvent::Notice(learned.detail.clone())).await;
         }
         // Like a reply, so "no, forget that" works right after.
         voice.speak(&learned.line).await;
     }
+    learned.is_some()
 }
