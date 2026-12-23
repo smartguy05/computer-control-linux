@@ -116,7 +116,7 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
         }
         "git" => git(args),
         "xdg-open" | "open" | "start" | "invoke-item" | "ii" | "explorer" | "gnome-open"
-        | "kde-open" | "start-process" | "saps" => open(name, args, ctx),
+        | "kde-open" | "start-process" | "saps" | "nautilus" => open(name, args, ctx),
         "gio" if args.first().is_some_and(|a| a == "open") => open(name, &args[1..], ctx),
         _ => return None,
     })

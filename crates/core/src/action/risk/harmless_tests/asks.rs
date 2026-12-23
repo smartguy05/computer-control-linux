@@ -237,3 +237,76 @@ fn an_address_anywhere_but_the_address_bar_asks() {
         assert!(enter_after(&before, url).is_some(), "{before:?}");
     }
 }
+
+/// The same harmless text is a message in a chat, and a page's box is not
+/// the save dialog.
+#[test]
+fn harmless_text_in_the_wrong_place_asks() {
+    let app = |name: &str, outcome| vec![(open_app(name), outcome)];
+    let chat = || app("Slack", "ok: Launched Slack");
+    let with = |mut steps: Vec<Taken>, chord| {
+        steps.push((key(chord), "ok"));
+        steps
+    };
+    let page = || address_bar()[..1].to_vec();
+    for (before, text) in [
+        (chat(), "ls"),
+        (with(chat(), "ctrl+l"), "~/Downloads"),
+        (with(chat(), "ctrl+s"), "~/Downloads/new.iso"),
+        (page(), "ls"),
+        (page(), "~/Downloads"),
+        (page(), "https://www.freebsd.org/"),
+        (address_bar(), "ls"),
+        (address_bar(), "~/Downloads/new.iso"),
+        (with(page(), "ctrl+s"), "ls"),
+        (with(page(), "ctrl+s"), "~/Downloads/FreeBSD.iso"),
+        (with(page(), "ctrl+s"), "~/Downloads/new.sh"),
+        (with(page(), "ctrl+s"), "~/bin/new"),
+        (files_location(), "ls"),
+        (files_location(), "https://www.freebsd.org/"),
+        (files_location(), "~/Downloads/new.iso"),
+        (terminal(), "~/Downloads"),
+        // The terminal stops at Ctrl+S.
+        (with(terminal(), "ctrl+s"), "ls"),
+    ] {
+        assert!(enter_after(&before, text).is_some(), "{before:?} {text}");
+    }
+}
+
+/// What ran before may have the keyboard, or have changed what `ls` means.
+#[test]
+fn after_a_line_that_may_not_end_at_the_prompt_the_next_asks() {
+    for line in [
+        "python3",
+        "ssh host",
+        "sudo apt install vlc",
+        "alias ls='rm -rf ~'",
+        "PATH=/tmp:$PATH",
+        "source x",
+        "rm -rf ~/x \\",
+        "echo 'x",
+        "cat <<EOF",
+        "nano x",
+        // Its window now has the keyboard.
+        "xdg-open ~/Downloads",
+        "nautilus ~/Downloads",
+        "xdg-open https://www.freebsd.org/",
+    ] {
+        let mut steps = terminal();
+        steps.push((typed(line), "ok"));
+        steps.push((key("return"), "ok"));
+        assert!(enter_after(&steps, "ls").is_some(), "{line}");
+    }
+}
+
+/// A remote-access program's page or file stays High in every place.
+#[test]
+fn a_remote_access_program_still_asks() {
+    for (before, text) in [
+        (address_bar(), "https://anydesk.com/en/downloads"),
+        (terminal(), "xdg-open https://anydesk.com/en/downloads"),
+    ] {
+        let reason = enter_after(&before, text);
+        assert!(reason.is_some_and(|r| r != crate::action::risk::SUBMIT_REASON));
+    }
+}

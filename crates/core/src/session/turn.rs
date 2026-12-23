@@ -243,7 +243,7 @@ impl Agent {
         let mut turn = Turn::new(worker, "", events, cancel, false);
         // Live voice has no capture per step: the desktop says if it is blocked.
         let unseen = self.unseen_now(&mut turn, &action).await;
-        let plan = self.plan(&action, None, refused.is_some() || unseen);
+        let plan = self.plan(&action, &[], refused.is_some() || unseen);
         turn.emit(AgentEvent::Planned {
             worker,
             action: action.clone(),
@@ -384,8 +384,7 @@ impl Agent {
                 return Err(CoreError::Cancelled);
             }
             let unseen = self.unseen_now(turn, &action).await;
-            let previous = turn.steps.last().map(|s| &s.action);
-            let plan = self.plan(&action, previous, refused.is_some() || unseen);
+            let plan = self.plan(&action, &turn.steps, refused.is_some() || unseen);
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),

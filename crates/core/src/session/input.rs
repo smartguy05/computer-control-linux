@@ -4,9 +4,10 @@
 //! The approval decision (SPEC §4, §5.4):
 //! - `never`: nothing is asked.
 //! - `every`: every input step goes to `Confirmer::confirm_step`.
-//! - `risky`: a step goes to `Confirmer::review_step` when `risk::risky_review` gives
-//!   a reason: everything `review_reason` flags, plus any `Risk::High` step
-//!   (purchases and payments are always reviewed, whatever the model said).
+//! - `risky`: a step goes to `Confirmer::review_step` when `risk::risky_review_after`
+//!   gives a reason: everything `review_reason` flags, plus any `Risk::High` step
+//!   (purchases and payments are always reviewed, whatever the model said), but
+//!   not Enter after typing that provably only looks (`risk/harmless.rs`).
 //!
 //! Both carry an [`Ask`]: the step before this one, the reason and the risk, so
 //! a spoken question can read typed text back and ask "yes, buy it" at high
@@ -23,6 +24,7 @@
 
 use super::turn::Turn;
 use super::{Agent, Ask, Decision};
+use crate::action::risk::{Step, risky_review_after};
 use crate::action::{Action, ActionKind, keys};
 use crate::config::ConfirmPolicy;
 use crate::error::{CoreError, Result};
@@ -132,6 +134,17 @@ fn redact_strings(value: &mut serde_json::Value) {
     }
 }
 
+/// The steps of the turn so far, as the risk rules take them.
+fn taken(steps: &[StepRecord]) -> Vec<Step<'_>> {
+    steps
+        .iter()
+        .map(|s| Step {
+            action: &s.action,
+            outcome: &s.outcome,
+        })
+        .collect()
+}
+
 /// Record a `type` step refused by [`screen`], telling the model why.
 fn refuse(turn: &mut Turn<'_>, action: Action, secret: guard::Secret) {
     tracing::warn!("refused to type {}", secret.describe());
@@ -234,12 +247,12 @@ impl Agent {
 
     /// What will happen to `action` before it runs (`AgentEvent::Planned`):
     /// the same rules as [`run_input`](Self::run_input) and the approval,
-    /// with the same step before it. `refused`: [`screen`]'s verdict, or a step
+    /// with the same steps before it. `refused`: [`screen`]'s verdict, or a step
     /// that needs the screen while it cannot be seen (any kind of step).
     pub(super) fn plan(
         &self,
         action: &Action,
-        previous: Option<&Action>,
+        steps: &[StepRecord],
         refused: bool,
     ) -> crate::event::StepPlan {
         use crate::event::StepPlan;
@@ -255,7 +268,7 @@ impl Agent {
         let asked = match self.settings.confirm {
             ConfirmPolicy::Never => false,
             ConfirmPolicy::Every => true,
-            ConfirmPolicy::Risky => crate::action::risk::risky_review(action, previous).is_some(),
+            ConfirmPolicy::Risky => risky_review_after(action, &taken(steps)).is_some(),
         };
         if asked {
             StepPlan::Asked
@@ -276,7 +289,7 @@ impl Agent {
                 Some(self.confirmer.confirm_step(ask).await)
             }
             ConfirmPolicy::Risky => {
-                let reason = crate::action::risk::risky_review(action, previous)?;
+                let reason = risky_review_after(action, &taken(&turn.steps))?;
                 turn.status(&format!("Review: {}", action.label()));
                 let ask = Ask::new(turn.worker, action, previous, Some(&reason));
                 Some(self.confirmer.review_step(ask).await)

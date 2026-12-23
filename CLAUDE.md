@@ -131,10 +131,12 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   `OverlayCaps` from the extension's version. `Bridge::map` (`assistant/src/overlay/bridge/`) is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
-  maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review` picks the
+  maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review_after` picks the
   steps that get `Confirmer::review` (countdown card, auto-run unless cancelled): what `review_reason` flags
   plus every `Risk::High` step (purchases, payments, money, permanent or bulk deletion, installing software,
-  remote access), whatever the model said. The model can flag steps with `"review": true`. A `type` of a
+  remote access), whatever the model said. The model can flag steps with `"review": true`.
+  Enter after typing is not held when the typed text and the turn's steps prove it only looks (`risk/harmless.rs`,
+  the allow-list in `command/readonly/`; anything not recognised asks, wording never makes a step safer). A `type` of a
   card number, ID number or key (`memory::guard::secret_value`) is refused before anything is asked, under
   every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
   pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole

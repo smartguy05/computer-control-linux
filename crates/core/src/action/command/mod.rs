@@ -164,6 +164,17 @@ pub fn danger_of(command: &str) -> Option<Danger> {
     danger_in(command, home.as_deref())
 }
 
+/// Whether every command of `command` only looks ([`readonly::is_read_only`]),
+/// on this computer. The rules know Linux shells only: never on Windows.
+pub(super) fn only_looks(command: &str) -> bool {
+    let home = crate::home::home_dir();
+    let local = readonly::Local {
+        home: home.as_deref(),
+        disk: &readonly::RealDisk,
+    };
+    !cfg!(windows) && readonly::is_read_only(command, local)
+}
+
 pub(super) fn danger_in(command: &str, home: Option<&str>) -> Option<Danger> {
     describe_in(command, home)
         .warnings

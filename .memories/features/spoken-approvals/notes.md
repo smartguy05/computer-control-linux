@@ -184,3 +184,18 @@ saying what the command does"; "after clicking approve it still continued to rea
   clears only its own audio (it holds the speech queue). The foreground `both` race no longer bumps the
   speech generation when the card wins: a question still waiting its turn is dropped without cutting off
   the line that is playing.
+
+## Steps that only look (2026-12-23)
+- The owner's report: a background download asked before opening the Downloads folder and before a checksum. Cause:
+  any Enter right after typing was held (`SUBMIT_REASON`), whatever was typed, and the prompt let the model flag
+  anything "hard to undo" without saying what not to flag.
+- `risk::risky_review_after(action, steps)` (used by `plan()` and `approval()` in `session/input.rs`) lets an Enter go
+  only when (1) `harmless/line.rs` proves the place and that its line was empty: Terminal, FilesLocation, AddressBar
+  or SaveDialog, from the tool outcomes "ok: Launched X" / "ok: Opened URL" and the chords Ctrl+L, Ctrl+S, Ctrl+Alt+T;
+  and (2) `command/readonly/` accepts the text for that place. Then the flag, the wording and the danger still count.
+- `readonly/lex.rs` is on purpose not `split.rs`: that one finds as many commands as it can to warn about, this one
+  refuses whatever it does not understand completely.
+- To allow a program: a row in `readonly/tools.rs` with only options that cannot write or run, a row in `LOOKS` and its
+  dangerous options in `STILL_ASKS` (`readonly_tables.rs`). It must be known to `describe` too (a test checks).
+- After Enter the terminal's line counts as empty only if the line was read-only or a one-job program
+  (`returns_to_the_prompt`): not after `python3`, `sudo`, `alias`, or an opener (its window takes the keyboard).

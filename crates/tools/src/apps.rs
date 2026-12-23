@@ -94,6 +94,9 @@ fn message(message: String) -> ToolOutput {
 
 /// What the model is told after a launch. Without the overlay the shell may not
 /// raise an app that was already running, so say how to switch to it.
+/// `cc_core::action::risk` reads "Launched X" (nothing after it), and `open`'s
+/// "Opened <target>", as proof of a new window: with other words every Enter
+/// after typing asks again.
 fn launched(name: &str, raises: bool) -> String {
     if raises {
         format!("Launched {name}")

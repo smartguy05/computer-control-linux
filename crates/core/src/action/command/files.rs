@@ -170,8 +170,10 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
         | "gzip" | "xz" | "bzip2" | "expand-archive" | "compress-archive" => {
             archive(name, args, &ops, ctx)
         }
-        "sha256sum" | "sha1sum" | "md5sum" | "sha512sum" | "b2sum" | "get-filehash"
-        | "certutil" => Found::known(format!("check that {} is complete", what(&ops))),
+        "sha256sum" | "sha1sum" | "md5sum" | "sha512sum" | "sha224sum" | "sha384sum" | "b2sum"
+        | "cksum" | "shasum" | "get-filehash" | "certutil" => {
+            Found::known(format!("check that {} is complete", what(&ops)))
+        }
         "xargs" => return Some(xargs(args)),
         _ => return None,
     };

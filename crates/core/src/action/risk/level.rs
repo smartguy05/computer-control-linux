@@ -158,10 +158,17 @@ fn danger_in_words(w: &str) -> Option<Danger> {
 /// ([`crate::action::command::is_command_line`], from the text itself) is
 /// judged by its whole command ([`crate::action::command::danger_of`]: an
 /// unknown command is High too), plus a remote-access program it names;
-/// other typed text only by the commands and programs it names. Ordinary
-/// prose ("how do I install Python") stays Normal.
+/// other typed text only by the commands and programs it names. A command
+/// that only looks ([`crate::action::command::only_looks`]) has none, whatever
+/// file it names (the checksum of `setup.exe`), unless it opens the page of a
+/// remote-access program. Ordinary prose ("how do I install Python") stays
+/// Normal.
 fn danger_in_command(typed: &str) -> Option<Danger> {
     let listed = listed_command_danger(typed);
+    let lets_in = listed == Some(Danger::RemoteAccess) && typed.contains("://");
+    if !lets_in && crate::action::command::only_looks(typed) {
+        return None;
+    }
     if !crate::action::command::is_command_line(typed) {
         return listed;
     }
@@ -221,6 +228,23 @@ fn chord(action: &Action) -> Vec<String> {
 /// Why `action` is High risk, or `None` when it is Normal. `previous` is the
 /// step before it.
 pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
+    danger_by(action, previous, danger_in_command)
+}
+
+/// [`danger`] of Enter where what was typed is known to be a path or an
+/// address in a box for one, not a command: a program or remote-access tool it
+/// names counts, being "run" by a shell does not (`/home/ann/Downloads` there
+/// is a folder, not a program's path).
+pub(super) fn danger_in_a_box(action: &Action, previous: Option<&Action>) -> Option<Danger> {
+    danger_by(action, previous, listed_command_danger)
+}
+
+/// [`danger`], with what Enter makes of the typed text judged by `typed_danger`.
+fn danger_by(
+    action: &Action,
+    previous: Option<&Action>,
+    typed_danger: fn(&str) -> Option<Danger>,
+) -> Option<Danger> {
     if !matches!(action.action, ActionKind::Click | ActionKind::Key) {
         return None;
     }
@@ -239,7 +263,7 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     // The typed command's own danger: no wording changes it ("Press Enter to
     // install the update" after `find ~ -delete` is a deletion). Wording can
     // only make a command with none High.
-    if let Some(d) = typed.filter(|_| enter).and_then(danger_in_command) {
+    if let Some(d) = typed.filter(|_| enter).and_then(typed_danger) {
         return Some(d);
     }
     let w = wording(action);
@@ -273,16 +297,19 @@ pub fn risk_level(action: &Action, previous: Option<&Action>) -> Risk {
 /// [`super::review_reason`] says, or, for a `High` step it would let through,
 /// a reason of its own. `None` runs the step without asking.
 pub fn risky_review(action: &Action, previous: Option<&Action>) -> Option<String> {
-    super::review_reason(action, previous).or_else(|| {
-        let d = danger(action, previous)?;
-        let said = [&action.message, &action.say]
-            .into_iter()
-            .flatten()
-            .map(|s| s.trim())
-            .find(|s| !s.is_empty());
-        Some(match said {
-            Some(s) => format!("{s} {}", d.warning()),
-            None => d.warning().to_string(),
-        })
-    })
+    super::review_reason(action, previous)
+        .or_else(|| Some(high_reason(action, danger(action, previous)?)))
+}
+
+/// The reason a `High` step is held with.
+pub(super) fn high_reason(action: &Action, d: Danger) -> String {
+    let said = [&action.message, &action.say]
+        .into_iter()
+        .flatten()
+        .map(|s| s.trim())
+        .find(|s| !s.is_empty());
+    match said {
+        Some(s) => format!("{s} {}", d.warning()),
+        None => d.warning().to_string(),
+    }
 }

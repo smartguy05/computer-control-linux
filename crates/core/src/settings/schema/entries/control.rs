@@ -37,7 +37,8 @@ pub(super) const ENTRIES: &[Entry] = &[
     choice(
         "control.confirm",
         "When to ask before a step",
-        "Whether it asks you before it clicks or types.",
+        "Whether it asks you before it clicks or types. Steps that only look, open a folder or check \
+         a file are not hard to undo.",
         CONFIRM,
     )
     .safety("\"Never ask\" lets it act without your say: it stops only when you press Stop."),

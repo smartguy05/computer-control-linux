@@ -93,3 +93,13 @@ fn the_real_disk_tells_folders_from_files() {
     assert_eq!(RealDisk.entry(&file), Entry::File);
     assert_eq!(RealDisk.entry(&dir.path().join("y")), Entry::Missing);
 }
+
+/// Saving "to" a link that points nowhere would make a file somewhere else.
+#[cfg(unix)]
+#[test]
+fn a_link_to_nothing_is_not_a_free_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("new.txt");
+    std::os::unix::fs::symlink(dir.path().join("elsewhere"), &link).unwrap();
+    assert_eq!(RealDisk.entry(&link), Entry::Unknown);
+}

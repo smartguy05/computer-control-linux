@@ -372,12 +372,18 @@ type with a card number / ID / key, or completing a card split over typing steps
                 ──► refused: "blocked: … payment card number …" (any policy)
 confirm = never ──► run
 confirm = every ──► Confirmer::confirm_step(Ask)
-confirm = risky ──► risk::risky_review(step, previous)  = review_reason  or  a Risk::High reason
+confirm = risky ──► risk::risky_review_after(step, steps) = review_reason  or  a Risk::High reason,
+                    but not Enter after typing that provably only looks
                     Some(reason) ──► Confirmer::review_step(Ask)   None ──► run
 ```
 An `Ask` carries the step, the step before it (typed text is read back before Enter), the reason and
 `risk_level`. `confirm_step`/`review_step` fall back to the old `confirm`/`review`, so a confirmer
 that only shows a card implements just those.
+`action/risk/harmless.rs` decides "only looks" from the typed text and the turn's own steps, never from
+the model's wording: `harmless/line.rs` follows where the keyboard is and whether the line there is
+empty, `action/command/readonly/` holds the strict line reader (`lex.rs`), the allow-list of programs and
+options (`tools.rs`) and the paths and web addresses (`places.rs`). What is not recognised asks. The list
+of what passes is in `docs/ACTIONS.md`; the `background` task's agent uses the same rules.
 `action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
 

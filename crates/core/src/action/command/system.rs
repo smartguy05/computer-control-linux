@@ -103,7 +103,7 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
         "ip" | "ifconfig" | "ipconfig" | "nmcli" | "hostname" | "whoami" | "id" | "uname"
         | "date" | "uptime" | "lsb_release" | "neofetch" | "fastfetch" | "which" | "whereis"
         | "where" | "get-command" | "systeminfo" | "lscpu" | "lspci" | "lsusb" | "env"
-        | "printenv" | "history" | "man" | "help" | "get-help" | "file" | "stat" | "ver" => {
+        | "printenv" | "history" | "man" | "help" | "get-help" | "file" | "stat" | "ver" | "wc" => {
             Found::known("show some information")
         }
         "echo" | "printf" | "write-host" | "write-output" => Found::known(SHOW_TEXT),

@@ -83,6 +83,9 @@ idle_reminder_minutes = 0       # say "Say 'Juniper' when you need me." after th
 screen_context = true           # send a screenshot with each request
 # allow_actions = false         # let the model click/type/scroll/press keys
 # confirm = "every"             # every | risky (pause only before send/delete/buy…) | never
+# risky: opening a folder or page, looking, listing, reading and checking a checksum run without
+# asking, also as a typed command in a terminal it opened (ls, cd, sha256sum …). Enter after any
+# other typing asks, and so does anything that sends, pays, deletes, overwrites, installs or runs.
 review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
 # Spoken approvals: answer "Should I send it?" by voice (needs voice.mode = "pipeline").
 # voice: asked aloud, shown as a caption, no card, no countdown (risky steps never run on their own).

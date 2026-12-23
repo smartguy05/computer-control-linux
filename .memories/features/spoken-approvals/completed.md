@@ -41,3 +41,6 @@
   characters, "a password" for a password, and "To hear all of it, say: what is it" when there is more.
   New Explain phrases: "what is it", "what's it", "what is that", "what's that", "read it (out / to me)",
   "what does it say", "what did you type"; the explanation reads `About::full`.
+- 2026-12-23: steps that only look run without asking under `confirm = "risky"`, in the foreground and in a background
+  task (`risk/harmless.rs`, `command/readonly/`); the prompts, the live schema and ACTIONS.md flag only consequences.
+  Tests: `readonly_tests.rs`, `harmless_tests/`, `prompt/review_tests.rs`, `core/tests/harmless_steps.rs`.

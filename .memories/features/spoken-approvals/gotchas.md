@@ -80,3 +80,13 @@
   in a terminal still says it cannot be described.
 - An interpreter's `-c`/`-e` code is "run a small program" (RunsProgram, High), never read as a line;
   only real shells' `-c` lines are looked into (`bash -lc` too).
+- (steps that only look) The window names in `harmless/line.rs` are English launcher names. In another language, or
+  with an app not listed, every Enter after typing asks as before.
+- The steps say what the assistant did, not what has the keyboard: if he clicks into another window between two steps
+  in the foreground, a harmless line could be entered there. Only text that is harmless as a command, a folder path
+  or a web address can go that way.
+- On the back desk `open_app` always says "Launched", also when the app was open already, so a line half typed there
+  earlier in the task is seen only back to that launch.
+- Search words in the address bar, an existing file's path, and typing after a click still ask. The Enter rule looks
+  only at the step directly before: type, look, Enter is not held (unchanged).
+- **unverified** on the real desktop: that the owner's request now runs with no question.

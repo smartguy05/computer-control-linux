@@ -95,3 +95,9 @@ Done in code and tests; left:
     "Okay, I'm working on that in the background.".
   - Its live check's fixed replies (`scripts/vm/fake-model.ps1`) are unaffected, but tests that expect
     "I'll remind you …: …" to be SPOKEN must expect "Okay, I'll remind you …: ….".
+- [ ] **ccwin, when its shared rev moves past "steps that only look"** (nothing must change to compile unless it calls
+  these): `risk::{risky_review_after, risky_review_in, Step}` are new and the loop uses the first; `risky_review`
+  stays. The rules know Linux shells and paths only: under `cfg(windows)` nothing passes, so every Enter after
+  typing asks there as before (PowerShell and `C:\` lines need their own allow-list and tests first). The control,
+  background and live prompts changed: a ccwin test that pins the old "hard to undo" sentence must follow.
+  `control.confirm`'s help text in the settings window changed.

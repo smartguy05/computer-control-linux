@@ -55,7 +55,7 @@ you can set either alone.
 | `voice.narrate`, `narrate_steps` | on | He hears what is happening, including each step on screen ("Clicking Reply."). |
 | `voice.describe_for_listening` | on | The screen is described for someone who cannot see it: the most important thing first, no positions or colours, short sentences. |
 | `control.screen_context`, `allow_actions` | on | The assistant can see the screen and act on it. |
-| `control.confirm`, `approve_by`, `pace` | `risky`, `voice`, `guided` | Steps that are hard to undo (send, delete, buy, install, remote access) are asked aloud and answered by voice. Steps go a little slower. |
+| `control.confirm`, `approve_by`, `pace` | `risky`, `voice`, `guided` | Steps that are hard to undo (send, delete, buy, install, remote access) are asked aloud and answered by voice. Opening a folder, looking, and checking a file are not asked. Steps go a little slower. |
 | `memory.learn` | on | It remembers his preferences and routines from what he says. |
 | `ui.big_key` | `Scroll_Lock` | One big key (or a USB big button that sends it): press to talk, press while asked to mean no, hold to stop. It never means yes. Used by the Windows build; cclinux does not read it yet. |
 | `ui.scale`, `high_contrast` | 2.0, on | A bigger, high-contrast overlay where the platform has one (the Windows build). cclinux's GNOME overlay ignores them. |

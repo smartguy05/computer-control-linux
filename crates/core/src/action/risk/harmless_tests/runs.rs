@@ -93,3 +93,24 @@ fn a_web_address_in_the_address_bar_opens() {
     ];
     assert_eq!(enter_after(&browser, "https://www.freebsd.org/"), None);
 }
+
+/// A download he allowed ends at the same prompt; checking it is not asked.
+#[test]
+fn a_check_after_a_download_he_allowed_runs() {
+    let mut steps = terminal();
+    steps.push((typed("wget https://a.example/FreeBSD.iso"), "ok"));
+    assert!(review(&key("return"), &steps).is_some());
+    steps.push((key("return"), "ok"));
+    assert_eq!(enter_after(&steps, "sha256sum FreeBSD.iso"), None);
+}
+
+/// The dialog's own Ctrl+L keeps it the save dialog.
+#[test]
+fn a_folder_in_the_save_dialog_opens() {
+    let mut steps = address_bar();
+    steps.pop();
+    steps.push((key("ctrl+s"), "ok"));
+    assert_eq!(enter_after(&steps, "~/Downloads"), None);
+    steps.push((key("ctrl+l"), "ok"));
+    assert_eq!(enter_after(&steps, "~/Downloads/FreeBSD-15.iso"), None);
+}

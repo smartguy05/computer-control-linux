@@ -51,12 +51,31 @@ the model, so the live instructions only add that a `review` step's `message` na
 values (card numbers, ID numbers, keys) in any step's `message` or `say` are replaced by their
 description ("a payment card number") before the step is logged, shown or spoken.
 
-Any input action may carry `"review": true`. The model sets it on steps that send, submit, post,
-delete, buy or are otherwise hard to undo. Under `control.confirm = "risky"` those steps pause with a
-cancellable countdown (`control.review_seconds`, default 3) and everything else runs straight away.
-As a backstop, `core/src/action/risk/` also reviews Enter right after typing, Ctrl+Enter,
+Any input action may carry `"review": true`. The model sets it only on steps with a consequence outside
+the task's own files (send, submit, post, buy, pay, delete, overwrite, install, run a program, sign in,
+sign out, share, change settings), never on opening folders or files, navigating, searching, scrolling,
+reading, listing or verifying a checksum, even with a typed command. The flag is always honoured: the
+model can make a step more careful, never less. Under `control.confirm = "risky"` those steps pause with
+a cancellable countdown (`control.review_seconds`, default 3) and everything else runs straight away.
+As a backstop, `core/src/action/risk/` also reviews Enter right after typing (but see below), Ctrl+Enter,
 Shift+Delete, and clicks or keys whose `message` mentions sending, deleting, buying and so on.
 `confirm = "every"` (the default) asks before every input step, and `"never"` never asks.
+
+Enter right after typing runs without a review only when the typed text and the turn's own steps prove
+that it only looks (`risk::risky_review_after`, `risk/harmless.rs`; the same for a background task):
+- in a terminal the turn has just opened (`open_app` said "Launched …", or Ctrl+Alt+T), a line whose
+  every command is on the read-only list (`command/readonly/`): checksums, `ls`, `cd`, `pwd`, `cat`, `head`,
+  `tail`, `wc`, `file`, `stat`, `du`, `df`, `grep`, `find` with tests only, and `xdg-open`, `gio open` or
+  `nautilus` on a folder that is there (the first two also on a web page). No output to a file, no `$`, backtick
+  or unlisted option, no hidden or secret file;
+- in the file manager's location box (Ctrl+L), the path of a folder that is there;
+- in the browser's save dialog (Ctrl+S), such a folder, or a path where nothing is yet for a file that
+  would not run; an existing file asks, because saving would replace it;
+- in the address bar of a browser the turn opened (Ctrl+L), an ordinary http(s) page.
+Everything else asks as before: search words, prose, any other app, a line that may hold more than what was
+typed last (after a click, Tab, a paste, an app that was already open, an Enter that was refused).
+The step's wording can still hold it, and a High step stays High. The rules know Linux only: on Windows
+every Enter after typing asks.
 
 A review, and a confirm card under `confirm = "every"`, says what it is for (`core/src/action/about/`,
 `About`): what will happen in plain words ("Press Enter to run this command", "Press Ctrl+Enter to send
