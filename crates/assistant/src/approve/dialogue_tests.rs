@@ -354,3 +354,25 @@ async fn a_question_cut_off_again_and_again_is_skipped() {
         "the tries, then WONT_DO"
     );
 }
+
+#[tokio::test]
+async fn read_the_command_reads_it_then_asks_again() {
+    let typed = step(r#"{"action":"type","text":"wget https://download.fedoraproject.org/x.iso"}"#);
+    let enter = step(r#"{"action":"key","text":"return"}"#);
+    let q = Question::step(&Ask::new(0, &enter, Some(&typed), None));
+    assert!(q.command.is_some(), "a command's question can read it");
+    let h = ScriptedHearing::answers(["read the command", "what's the command", "yes"]);
+    assert_eq!(ask(&h, &q, 0).await, RUN, "reading it uses no retry");
+    let said = h.said();
+    for line in &said[1..3] {
+        assert!(
+            line.starts_with("The command is: wget https://download.fedoraproject.org/x.iso.")
+                && line.ends_with(&q.text),
+            "{said:?}"
+        );
+    }
+    assert!(!said.iter().any(|l| l.contains(NOT_CAUGHT)), "{said:?}");
+    // Not a command: "read the command" is not understood.
+    let q = question_for(&send_email());
+    assert_eq!(q.command, None);
+}

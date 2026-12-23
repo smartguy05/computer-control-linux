@@ -16,8 +16,10 @@
 //!    - Run → Run. Skip → say `WONT_DO`, Skip. Stop → Stop (the caller cancels
 //!      the turn; nothing more is said here).
 //!    - Repeat → say the last line again. Explain → say [`Question::explain`],
-//!      then the question again. Neither uses up a retry, but together they are
-//!      capped at [`MAX_REPEATS`]; one more is no answer (`WONT_DO`, Skip).
+//!      then the question again. "Read the command" (`is_read_command`, for a
+//!      step with a [`Question::command`]) → say the command, then the
+//!      question again. None uses up a retry, but together they are capped at
+//!      [`MAX_REPEATS`]; one more is no answer (`WONT_DO`, Skip).
 //!    - Unclear, when `needs_explicit_yes_for` (a bare "yes" at high risk) and
 //!      the explicit question was not asked yet → say [`Question::explicit`]
 //!      ("To be sure: should I buy it? Say 'yes, buy it'."), once. A second such
@@ -35,7 +37,7 @@ use cc_core::action::risk::Risk;
 use cc_core::config::ControlConfig;
 use cc_core::report::refuses_sending;
 use cc_core::session::approve::{needs_explicit_yes_for, without_wake};
-use cc_core::session::question::{self, NOT_CAUGHT, WONT_DO};
+use cc_core::session::question::{self, NOT_CAUGHT, WONT_DO, is_read_command};
 use cc_core::session::{Answer, Ask, Decision, interpret_for, is_silence_artefact, step_verbs};
 use std::time::Duration;
 
@@ -60,6 +62,9 @@ pub struct Question {
     /// `cc_core::report::refuses_sending`) ends it like a stop (a report's
     /// picture question: the whole report is taken back).
     pub refusal_stops: bool,
+    /// The command a step's Enter runs (`About::command`): read out only
+    /// when he says "read the command" (the explanation offers it).
+    pub command: Option<String>,
 }
 
 impl Question {
@@ -80,6 +85,7 @@ impl Question {
             risk: ask.risk,
             verbs: step_verbs(action, previous),
             refusal_stops: false,
+            command: cc_core::action::about::about(action, previous, None).command(),
         }
     }
 
@@ -99,6 +105,7 @@ impl Question {
             risk: Risk::Normal,
             verbs,
             refusal_stops: false,
+            command: None,
         }
     }
 }
@@ -200,6 +207,16 @@ pub async fn converse_with(
         if q.refusal_stops && refuses_sending(&said) {
             tracing::info!("spoken approval: sending refused");
             return Spoken::Answered(Decision::Stop);
+        }
+        // The command itself, only when he asks for it (the explanation
+        // offers it), then the question again.
+        if let Some(command) = q.command.as_ref().filter(|_| is_read_command(&said)) {
+            repeats += 1;
+            if repeats > MAX_REPEATS {
+                return skip(hearing, declined).await;
+            }
+            line = format!("The command is: {command}. {}", q.text);
+            continue;
         }
         let answer = interpret_for(&said, q.risk, &q.verbs);
         tracing::info!("spoken approval: {answer:?}");

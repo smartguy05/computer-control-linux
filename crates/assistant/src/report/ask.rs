@@ -48,6 +48,7 @@ pub fn offer_question(helper: &str, reason: Reason) -> Question {
         risk: Risk::Normal,
         verbs: verbs(),
         refusal_stops: false,
+        command: None,
     }
 }
 
@@ -64,6 +65,7 @@ pub fn picture_question() -> Question {
         verbs: verbs(),
         // "No, don't send anything" takes back the whole report.
         refusal_stops: true,
+        command: None,
     }
 }
 
