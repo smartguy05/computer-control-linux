@@ -3,6 +3,7 @@
 
 use super::queue::{Asides, Background, By};
 use super::{HANDED_EXTRA_BASE, Handed, MAX_WORKERS, Route, route};
+use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
 use crate::session::{Agent, CancelFlag, Supersede};
 use crate::traits::ChatModel;
@@ -262,8 +263,10 @@ impl Coordinator {
         self.queue_primary(request.to_string(), true);
     }
 
-    /// Queue a scheduled task on the back desk. `None` without one.
-    pub fn submit_scheduled(&self, request: &str) -> Option<WorkerId> {
+    /// Queue a scheduled task on the back desk, with what his words allowed
+    /// when he scheduled it. `None` without one.
+    pub fn submit_scheduled(&self, request: &str, consent: Consent) -> Option<WorkerId> {
+        let _ = consent; // Not passed on yet.
         let b = self.background.as_ref()?;
         Some(b.submit(request.trim().to_string(), By::Schedule))
     }
@@ -271,8 +274,10 @@ impl Coordinator {
     /// Start `request`, worded by the assistant he talks to, in the background
     /// now: where "in the background, …" goes ([`route`]), with the same rules
     /// (its agent's, its approvals). `None` when there is no room for another
-    /// assistant beside him.
-    pub fn start_background(&self, request: &str) -> Option<Handed> {
+    /// assistant beside him. `consent`: what his words allowed the turn that
+    /// starts it.
+    pub fn start_background(&self, request: &str, consent: Consent) -> Option<Handed> {
+        let _ = consent; // Not passed on yet.
         let request = request.trim().to_string();
         if let Some(b) = &self.background {
             let waits = self.background_pending() > 0;

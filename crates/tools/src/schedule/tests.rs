@@ -114,7 +114,7 @@ fn answered(words: &str) -> Asked {
 fn opened(t: &ScheduleTool) -> Arc<std::sync::Mutex<Vec<String>>> {
     let started = Arc::new(std::sync::Mutex::new(Vec::new()));
     let s = started.clone();
-    t.door.connect(Arc::new(move |r| {
+    t.door.connect(Arc::new(move |r, _| {
         s.lock().unwrap().push(r.to_string());
         Some(cc_core::workers::Handed {
             worker: cc_core::workers::HANDED_BASE,
@@ -264,4 +264,26 @@ fn the_whole_task_stays_in_the_message_and_the_list() {
         list(&t.schedule, &now),
         format!("1. task today at 7:06 PM: download FreeBSD ({TASK})")
     );
+}
+
+/// The job's text is the model's: his own words when he scheduled it decide
+/// whether its download was asked for.
+#[test]
+fn a_scheduled_download_he_asked_for_is_remembered() {
+    for (words, downloads) in [
+        ("tonight at 7 download the FreeBSD ISO", true),
+        ("every morning at 8 download the newspaper PDF", true),
+        ("tonight at 7 look up the FreeBSD ISO", false),
+        ("tonight at 7 install AnyDesk", false),
+    ] {
+        let (_d, t, now) = tool(true);
+        let args = json!({"op":"add","kind":"task","text":"Download it, the user asked for the \
+            download","at":"2026-12-17T19:00"});
+        let asked = Asked::new(0, words, &[], &[]);
+        t.run_for_at(args.clone(), &asked, &now).unwrap();
+        assert_eq!(t.schedule.jobs()[0].downloads, downloads, "{words}");
+        // Without his words (a live conversation) nothing is assumed.
+        t.run_for_at(args, &Asked::default(), &now).unwrap();
+        assert!(!t.schedule.jobs()[1].downloads);
+    }
 }

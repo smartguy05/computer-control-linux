@@ -19,6 +19,7 @@ mod answer;
 mod place;
 mod time;
 
+use crate::action::risk::Consent;
 use crate::event::WorkerId;
 use crate::session::Exchange;
 use std::time::{Duration, Instant};
@@ -118,6 +119,22 @@ impl Asked {
             .unwrap_or(self.from_background)
     }
 
+    /// He asked for a download in this task, or said a plain yes to our offer
+    /// of one, and did not take it back since. Looking something up is not
+    /// asking for a download; a request for a remote-access tool is never one
+    /// (SPEC §5.4). The words of a task the model worded are not his
+    /// ([`is_model_worded`](super::is_model_worded)).
+    pub fn wants_download(&self) -> bool {
+        todo!("whether his words ask for a download")
+    }
+
+    /// What his words allow without another question.
+    pub fn consent(&self) -> Consent {
+        Consent {
+            download: self.wants_download(),
+        }
+    }
+
     /// He named a time or asked to schedule, and did not say "now" since: it
     /// is not for this moment.
     pub fn names_a_time(&self) -> bool {
@@ -175,5 +192,7 @@ pub(super) fn opens_with_a_time(body: &str) -> bool {
         && time::names_a_time(&w[..w.len().min(4)].join(" "))
 }
 
+#[cfg(test)]
+mod download_tests;
 #[cfg(test)]
 mod tests;

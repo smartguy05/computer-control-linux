@@ -7,6 +7,7 @@ use crate::background::Hub;
 use crate::voice::Voice;
 use crate::{Notifier, UiEvent};
 use async_trait::async_trait;
+use cc_core::action::risk::Consent;
 use cc_core::config::ScheduleConfig;
 use cc_core::schedule::{Job, JobKind, NewJob, Schedule};
 use cc_core::spoken::{MAX_WORDS, lower_first, naming};
@@ -152,6 +153,7 @@ impl Reminders {
             title: String::new(),
             at: now.timestamp().checked_add(wait).ok(),
             repeat: None,
+            downloads: false,
         };
         self.say(match self.schedule.add(new, &now) {
             Ok(_) if minutes == 1 => "Okay, again in a minute.".into(),
@@ -242,7 +244,10 @@ impl Deliver for Reminders {
     }
 
     async fn start(&self, job: &Job) {
-        match self.coordinator.submit_scheduled(&job.text) {
+        let consent = Consent {
+            download: job.downloads,
+        };
+        match self.coordinator.submit_scheduled(&job.text, consent) {
             Some(_) => {
                 if let Some(hub) = &self.hub {
                     hub.refresh_count(Duration::from_millis(50));
@@ -284,6 +289,7 @@ mod tests {
                 .into(),
             title: "download FreeBSD".into(),
             next: jiff::Timestamp::UNIX_EPOCH,
+            downloads: false,
             repeat: None,
         };
         assert_eq!(

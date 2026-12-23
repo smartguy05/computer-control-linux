@@ -15,6 +15,8 @@ mod about_tests;
 mod content;
 mod describe;
 #[cfg(test)]
+mod download_tests;
+#[cfg(test)]
 mod tests;
 
 use describe::describe;

@@ -172,8 +172,8 @@ async fn session(
             Arc::downgrade(&coordinator),
             hub.as_ref().map(Arc::downgrade),
         );
-        Arc::new(move |request: &str| {
-            let handed = coordinator.upgrade()?.start_background(request);
+        Arc::new(move |request: &str, consent| {
+            let handed = coordinator.upgrade()?.start_background(request, consent);
             // One that waits its turn counts on the pill's chip already.
             if let Some(hub) = hub.as_ref().and_then(|h| h.upgrade()) {
                 hub.refresh_count(std::time::Duration::from_millis(50));

@@ -38,6 +38,8 @@ pub struct NewJob {
     /// The first time. `None` works it out from `repeat`.
     pub at: Option<Timestamp>,
     pub repeat: Option<Repeat>,
+    /// See [`Job::downloads`].
+    pub downloads: bool,
 }
 
 /// A job whose time has come.
@@ -114,6 +116,7 @@ impl Schedule {
                 title,
                 next,
                 repeat: new.repeat,
+                downloads: new.downloads,
             };
             doc.jobs.push(job.clone());
             Ok(job)
@@ -182,6 +185,7 @@ mod tests {
             kind: JobKind::Reminder,
             text: text.into(),
             title: String::new(),
+            downloads: false,
             at: Some(at(t).timestamp()),
             repeat: None,
         }
@@ -216,6 +220,7 @@ mod tests {
             kind: JobKind::Task,
             text: "news".into(),
             title: String::new(),
+            downloads: false,
             at: None,
             repeat: Some(Repeat::Weekly {
                 days: Weekday::ALL[..5].to_vec(),
@@ -256,6 +261,25 @@ mod tests {
     }
 
     #[test]
+    fn a_download_he_asked_for_is_kept_and_never_assumed() {
+        let (dir, s) = schedule();
+        let now = at("2026-12-17T14:00");
+        let mut new = once("download the news", "2026-12-17T15:00");
+        s.add(new.clone(), &now).unwrap();
+        new.downloads = true;
+        s.add(new, &now).unwrap();
+        let again = Schedule::open(dir.path().join("schedule.json"));
+        let kept: Vec<bool> = again.jobs().iter().map(|j| j.downloads).collect();
+        assert_eq!(kept, [false, true]);
+        // One written before the rule says nothing: it asks.
+        let old: Job = serde_json::from_str(
+            r#"{"id":1,"kind":"task","text":"download it","next":"2026-12-17T15:00:00Z"}"#,
+        )
+        .unwrap();
+        assert!(!old.downloads);
+    }
+
+    #[test]
     fn refuses_the_past_and_floods() {
         let (_dir, s) = schedule();
         let now = at("2026-12-17T14:00");
@@ -265,6 +289,7 @@ mod tests {
             kind,
             text: "x".into(),
             title: String::new(),
+            downloads: false,
             at: None,
             repeat: Some(Repeat::Minutes(m)),
         };

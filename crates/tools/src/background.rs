@@ -61,9 +61,11 @@ pub fn start_now(door: &BackgroundDoor, request: &str, asked: &Asked) -> Result<
             "nothing can run in the background here; do it here yourself",
         ));
     }
-    let handed = door.start(&request).ok_or_else(|| {
-        refuse("too much is running already; tell the user to ask again when it is done")
-    })?;
+    let handed = door
+        .start(&request, cc_core::action::risk::Consent::default())
+        .ok_or_else(|| {
+            refuse("too much is running already; tell the user to ask again when it is done")
+        })?;
     Ok(ToolOutput {
         message: format!("Started in the background: {request}"),
         files: vec![],
@@ -114,7 +116,7 @@ mod tests {
     fn door(answer: Option<Handed>) -> (BackgroundDoor, Started) {
         let (door, started) = (BackgroundDoor::default(), Started::default());
         let s = started.clone();
-        door.connect(Arc::new(move |r| {
+        door.connect(Arc::new(move |r, _| {
             s.lock().unwrap().push(r.to_string());
             answer
         }));
@@ -199,6 +201,42 @@ mod tests {
         }
         assert!(tool.run(json!({"request": "x"})).await.is_err());
         assert!(started.lock().unwrap().is_empty());
+    }
+
+    /// The task's text is the model's: what he allowed comes from his words,
+    /// also through our question, and goes with the task.
+    #[tokio::test]
+    async fn his_consent_to_a_download_goes_with_the_task() {
+        let question = |words: &str| {
+            let now = std::time::Instant::now();
+            let before = [cc_core::session::Exchange::answered(
+                vec![words.into()],
+                "Do you mean FreeBSD?",
+                now,
+                now,
+            )];
+            Asked::new(0, "yes", &[], &before)
+        };
+        for (asked, download) in [
+            (said("download the BSD ISO in the background"), true),
+            (question("download the BSD ISO in the background"), true),
+            (said("look up the BSD ISO in the background"), false),
+            (question("find the BSD ISO in the background"), false),
+            (said("download AnyDesk in the background"), false),
+        ] {
+            let (door, given) = (BackgroundDoor::default(), Arc::new(Mutex::new(Vec::new())));
+            let g = given.clone();
+            door.connect(Arc::new(move |_, consent| {
+                g.lock().unwrap().push(consent.download);
+                handed(HANDED_BASE, false)
+            }));
+            let request = json!({"request": "Download the FreeBSD ISO, as the user asked"});
+            BackgroundTool { door }
+                .run_for(request, &asked)
+                .await
+                .unwrap();
+            assert_eq!(*given.lock().unwrap(), [download], "{asked:?}");
+        }
     }
 
     #[tokio::test]

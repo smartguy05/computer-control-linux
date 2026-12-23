@@ -11,6 +11,9 @@ mod commit_tests;
 mod context;
 #[cfg(test)]
 mod context_tests;
+mod download;
+#[cfg(test)]
+mod download_tests;
 mod fetching;
 #[cfg(test)]
 mod fetching_doubt_tests;
@@ -29,6 +32,9 @@ mod level_tests;
 mod money;
 mod words;
 
+pub use download::{
+    Consent, DOWNLOAD_CAUSE, DOWNLOAD_REASON, SAVE_REASON, downloads, with_consent,
+};
 pub use harmless::{Step, risky_review_after, risky_review_in};
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
 

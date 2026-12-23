@@ -103,3 +103,26 @@ fn the_actions_document_says_the_same() {
     let paragraph = doc[at..].split("\n\n").next().unwrap().replace('\n', " ");
     says_both("ACTIONS.md", &paragraph);
 }
+
+/// The app asks about a download he did not ask for, from his own words
+/// (`risk::with_consent`). A flag always asks, so the model must not add one.
+#[test]
+fn a_download_is_left_to_the_app_everywhere() {
+    let act = &declarations(&[])[1]["parameters"]["properties"]["review"];
+    let schema = format!("review: {}", act["description"].as_str().unwrap());
+    for (place, text) in [
+        ("control", prompt(false)),
+        ("background", include_str!("templates/background.md").into()),
+        ("live", live_instructions(true, &[], "now", "", false)),
+        ("live schema", schema),
+    ] {
+        let lower = text.to_lowercase();
+        let rule = lower
+            .lines()
+            .find(|l| l.contains("review") && l.contains("overwrite"))
+            .unwrap_or_else(|| panic!("{place}: no rule for review"));
+        let (flag, never) = rule.split_once("never ").expect("what not to flag");
+        assert!(never.contains("download"), "{place}: {rule}");
+        assert!(!flag.contains("download"), "{place}: {rule}");
+    }
+}

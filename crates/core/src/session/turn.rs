@@ -12,6 +12,7 @@ use super::input;
 use super::recovery;
 use super::timing::StepTiming;
 use super::{CancelFlag, Confirmer, Exchange, History, ToolBox};
+use crate::action::risk::Consent;
 use crate::action::{Action, ActionKind, Pace, notes, parse_action};
 use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
@@ -227,6 +228,21 @@ impl Agent {
         }
         turn.emit(AgentEvent::Finished { worker });
         result
+    }
+
+    /// [`run_turn`](Self::run_turn) for a task handed over by another turn or by
+    /// the schedule: `request` may be the model's words, so what he allowed
+    /// comes with it as `consent`.
+    pub async fn run_task(
+        &mut self,
+        worker: WorkerId,
+        request: &str,
+        consent: Consent,
+        events: &UnboundedSender<AgentEvent>,
+        cancel: &CancelFlag,
+    ) -> Result<String> {
+        let _ = (worker, request, consent, events, cancel);
+        todo!("a task that inherits the consent of the request that started it")
     }
 
     /// Run a single action outside the planning loop (used by live voice tool calls).

@@ -1,5 +1,6 @@
 //! The coordinator's background queue (tasks on the back desk).
 
+use cc_core::action::risk::Consent;
 use cc_core::config::ConfirmPolicy;
 use cc_core::event::WorkerId;
 use cc_core::session::{Agent, AgentSettings, Confirmer, Decision, ToolBox};
@@ -224,7 +225,9 @@ async fn scheduled_tasks_share_the_queue_under_their_own_ids() {
         tx.clone(),
     );
     let asked = c.submit("in the background, find a page");
-    let scheduled = c.submit_scheduled("summarize the news").unwrap();
+    let scheduled = c
+        .submit_scheduled("summarize the news", Consent::default())
+        .unwrap();
     assert_eq!((asked, scheduled), (BACKGROUND_BASE, SCHEDULED_BASE));
     assert!(is_scheduled(scheduled) && is_background(scheduled));
     assert!(!is_scheduled(asked));
@@ -236,7 +239,7 @@ async fn scheduled_tasks_share_the_queue_under_their_own_ids() {
             if *worker == scheduled && prompt == "summarize the news"
     )));
     let without = Coordinator::new(factory(CLICK_THEN_DONE), tx);
-    assert!(without.submit_scheduled("x").is_none());
+    assert!(without.submit_scheduled("x", Consent::default()).is_none());
 }
 
 #[tokio::test]
@@ -246,7 +249,9 @@ async fn a_task_handed_over_by_a_turn_runs_where_his_own_do() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let coord = Coordinator::with_background(done(), Some(factory(CLICK_THEN_DONE)), tx);
     let his = coord.submit("in the background, find a flight");
-    let first = coord.start_background("Find a hotel").unwrap();
+    let first = coord
+        .start_background("Find a hotel", Consent::default())
+        .unwrap();
     assert_eq!(first.worker, HANDED_BASE);
     assert!(first.waits, "his own task still runs");
     assert!(is_background(first.worker) && !is_scheduled(first.worker));
@@ -256,9 +261,19 @@ async fn a_task_handed_over_by_a_turn_runs_where_his_own_do() {
     // Without a back desk: beside him, as many as there is room for.
     let (tx, _rx) = mpsc::unbounded_channel();
     let coord = Coordinator::new(factory(CLICK_THEN_DONE), tx);
-    let one = coord.start_background("Find a hotel").unwrap();
+    let one = coord
+        .start_background("Find a hotel", Consent::default())
+        .unwrap();
     assert_eq!(one.worker, HANDED_EXTRA_BASE);
     assert!(is_model_worded(one.worker) && !is_background(one.worker));
-    assert!(coord.start_background("Find a car").is_some());
-    assert_eq!(coord.start_background("Find a boat"), None, "no room");
+    assert!(
+        coord
+            .start_background("Find a car", Consent::default())
+            .is_some()
+    );
+    assert_eq!(
+        coord.start_background("Find a boat", Consent::default()),
+        None,
+        "no room"
+    );
 }

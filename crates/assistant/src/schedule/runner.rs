@@ -129,6 +129,7 @@ mod tests {
             kind,
             text: text.into(),
             title: String::new(),
+            downloads: false,
             at: Some(at(when).timestamp()),
             repeat: None,
         };
@@ -162,6 +163,7 @@ mod tests {
             kind: JobKind::Task,
             text: "news".into(),
             title: String::new(),
+            downloads: false,
             at: None,
             repeat: Some(Repeat::Weekly {
                 days: vec![],

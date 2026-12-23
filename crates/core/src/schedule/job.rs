@@ -122,6 +122,10 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     pub next: Timestamp,
+    /// His own words asked for a download when he scheduled it. The text is the
+    /// model's, so it never says so itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub downloads: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
 }

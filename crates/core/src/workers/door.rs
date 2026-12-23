@@ -5,6 +5,7 @@
 //! The tools are built before the coordinator, so the session connects it
 //! later; until then (one request in a terminal) nothing can start.
 
+use crate::action::risk::Consent;
 use crate::event::WorkerId;
 use std::sync::{Arc, Mutex};
 
@@ -19,7 +20,7 @@ pub struct Handed {
     pub waits: bool,
 }
 
-type Start = Arc<dyn Fn(&str) -> Option<Handed> + Send + Sync>;
+type Start = Arc<dyn Fn(&str, Consent) -> Option<Handed> + Send + Sync>;
 
 /// See the module docs. Clones share the connection.
 #[derive(Clone, Default)]
@@ -36,9 +37,10 @@ impl BackgroundDoor {
         self.0.lock().unwrap().is_some()
     }
 
-    /// Start `request` in the background now. `None`: nothing was started.
-    pub fn start(&self, request: &str) -> Option<Handed> {
+    /// Start `request` in the background now, with what his words allowed the
+    /// turn that hands it over. `None`: nothing was started.
+    pub fn start(&self, request: &str, consent: Consent) -> Option<Handed> {
         let start = self.0.lock().unwrap().clone()?;
-        start(request)
+        start(request, consent)
     }
 }

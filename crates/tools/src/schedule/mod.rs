@@ -203,6 +203,7 @@ impl ScheduleTool {
                         title: a.title,
                         at,
                         repeat,
+                        downloads: false,
                     },
                     now,
                 )?;

@@ -28,11 +28,11 @@ fn history(exchanges: &[(&str, &str)], now: Instant) -> Vec<Exchange> {
 }
 
 /// A moment with room before it, whenever the computer started.
-fn now() -> Instant {
+pub(super) fn now() -> Instant {
     Instant::now() + Duration::from_secs(3600)
 }
 
-fn asked(request: &str, before: &[(&str, &str)]) -> Asked {
+pub(super) fn asked(request: &str, before: &[(&str, &str)]) -> Asked {
     let now = now();
     Asked::at(0, request, &[], &history(before, now), now)
 }
