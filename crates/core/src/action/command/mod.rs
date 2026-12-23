@@ -3,7 +3,9 @@
 //! file from fedoraproject.org"), never its flags or paths, and the fixed
 //! warnings ([`Warning`]) that the WHOLE command earns, whatever any wording
 //! says: every part of a chain, a pipeline or a substitution, `sudo`, what
-//! output is written to, and parts too many to be said.
+//! output is written to (his startup files and SSH keys above all), and parts
+//! too many to be said. A part it cannot describe earns [`Warning::Unknown`],
+//! so a plain yes never runs it.
 //!
 //! Pure and deterministic: a table of the common programs ([`programs`]). A
 //! command it does not know is never described from anyone's words (not the
@@ -15,11 +17,16 @@ mod download;
 mod files;
 mod paths;
 mod programs;
+#[cfg(test)]
+mod review_tests;
+mod shells;
 mod software;
 mod split;
 mod system;
 #[cfg(test)]
 mod tests;
+mod wrappers;
+mod writes;
 
 use crate::action::risk::Danger;
 use paths::Cwd;
@@ -42,6 +49,9 @@ pub enum Warning {
     ErasesDisk,
     /// `rm`, `del`, `shred`, `find -delete`, `git clean`, `rsync --delete`.
     Deletes,
+    /// A write into his SSH keys (`~/.ssh/authorized_keys`): someone else
+    /// may then log in.
+    GivesAccess,
     /// Something downloaded and run in the same command (`curl … | sh`).
     RunsDownload,
     /// `sudo`, `doas`, `pkexec`, `su`, `runas`.
@@ -50,16 +60,26 @@ pub enum Warning {
     Software,
     /// A script or a program file is started (`./x`, `bash x.sh`, `eval`).
     RunsProgram,
+    /// A write into what runs by itself when a terminal opens or he logs in
+    /// (`~/.bashrc`, `~/.profile`, `~/.config/autostart`, `~/.local/bin`).
+    Startup,
     /// A change to a file or folder outside his own folders.
     OutsideHome,
     /// `chmod`, `chown`, `icacls`.
     Permissions,
-    /// Output written over a file (`> file`, `tee file`).
+    /// A link whose site's name has letters outside plain ASCII or is in
+    /// punycode (`xn--`): it may only look like the site he knows.
+    UnusualSite,
+    /// Output written over a file (`> file`, `tee file`, `cp a b.txt`).
     Overwrites,
+    /// Output added to the end of a file (`>> file`, `tee -a file`).
+    AddsTo,
     /// `shutdown`, `reboot`, `poweroff`.
     Restarts,
     /// `kill`, `pkill`, `taskkill`.
     StopsPrograms,
+    /// A part it cannot describe: what it does is not known.
+    Unknown,
 }
 
 impl Warning {
@@ -68,15 +88,22 @@ impl Warning {
         match self {
             Self::ErasesDisk => "It can erase a whole disk.",
             Self::Deletes => "It deletes files.",
+            Self::GivesAccess => "It can let someone else into this computer.",
             Self::RunsDownload => "It runs a program it has just downloaded.",
             Self::Admin => "It needs administrator rights.",
             Self::Software => "It installs or removes software.",
             Self::RunsProgram => "It starts a program.",
+            Self::Startup => "It changes what starts by itself on this computer.",
             Self::OutsideHome => "It changes files outside your own folders.",
             Self::Permissions => "It changes who may use files.",
+            Self::UnusualSite => {
+                "The site's name has unusual letters: it may not be the site it looks like."
+            }
             Self::Overwrites => "It replaces what is in a file.",
+            Self::AddsTo => "It adds to a file.",
             Self::Restarts => "It turns off or restarts the computer.",
             Self::StopsPrograms => "It closes running programs.",
+            Self::Unknown => "I can't tell what this command does.",
         }
     }
 
@@ -84,13 +111,20 @@ impl Warning {
     pub fn danger(self) -> Option<Danger> {
         match self {
             Self::ErasesDisk | Self::Deletes => Some(Danger::Deletion),
-            Self::RunsDownload | Self::Software | Self::RunsProgram => Some(Danger::Software),
-            Self::Admin
+            Self::GivesAccess => Some(Danger::RemoteAccess),
+            Self::Software => Some(Danger::Software),
+            // Running is not installing: "Should I run it?".
+            Self::RunsDownload
+            | Self::RunsProgram
+            | Self::Startup
+            | Self::Admin
             | Self::OutsideHome
             | Self::Permissions
+            | Self::UnusualSite
             | Self::Restarts
-            | Self::StopsPrograms => Some(Danger::Command),
-            Self::Overwrites => None,
+            | Self::StopsPrograms
+            | Self::Unknown => Some(Danger::Command),
+            Self::Overwrites | Self::AddsTo => None,
         }
     }
 }
@@ -117,10 +151,33 @@ pub fn describe(command: &str) -> Plain {
     describe_in(command, home.as_deref())
 }
 
-/// The highest risk `command`'s warnings raise a step to (the order of
-/// [`Warning`]: a deletion before software before other changes).
+/// The highest risk `command`'s warnings raise a step to: the most severe
+/// ([`Danger::severity`]: a deletion before letting someone in, software, and
+/// other changes).
 pub fn danger_of(command: &str) -> Option<Danger> {
-    describe(command).warnings.iter().find_map(|w| w.danger())
+    let home = crate::home::home_dir().map(|h| h.to_string_lossy().into_owned());
+    danger_in(command, home.as_deref())
+}
+
+pub(super) fn danger_in(command: &str, home: Option<&str>) -> Option<Danger> {
+    describe_in(command, home)
+        .warnings
+        .iter()
+        .filter_map(|w| w.danger())
+        .max_by_key(|d| d.severity())
+}
+
+/// Whether `text` is a command line, from the text itself (never from anyone's
+/// wording): it starts with a program in the table (one that is also an
+/// everyday word, such as `find` or `open`, only with an option, a path or an
+/// operator), `sudo`, `VAR=1`, a program by its path or a variable, or an
+/// unknown word followed by options (`frob --all`). Prose ("find cheap flights
+/// to Rome", "Tom & Jerry") is not one.
+pub fn is_command_line(text: &str) -> bool {
+    let split = split::split(text);
+    split.segments.iter().any(|seg| {
+        programs::looks_like_a_command(&seg.words, split.operators || !seg.writes.is_empty())
+    })
 }
 
 /// What one part says: its words, and a little more for "what is it".
@@ -203,6 +260,9 @@ pub(super) fn describe_in(command: &str, home: Option<&str>) -> Plain {
         sum.said.push(Said::same(UNKNOWN));
         sum.known = false;
     }
+    if !sum.known {
+        sum.warnings.insert(Warning::Unknown);
+    }
     let short: Vec<&str> = sum.said.iter().map(|s| s.short.as_str()).collect();
     let detail: Vec<&str> = sum.said.iter().map(|s| s.detail.as_str()).collect();
     Plain {
@@ -244,11 +304,24 @@ fn line(text: &str, home: Option<&str>, cwd: &mut Cwd, depth: u8, say: bool, sum
             piped_in: seg.piped_in,
         };
         for (target, append) in &seg.writes {
-            written(target, *append, &ctx, &mut sum.warnings);
+            writes::written(target, *append, &ctx, &mut sum.warnings);
         }
-        let found = programs::segment(&seg.words, &mut ctx);
+        let mut found = programs::segment(&seg.words, &mut ctx);
         *cwd = ctx.cwd;
+        // What is written where is said: never only the program.
+        let mut then = None;
+        if let (Some(into), Some(said)) = (writes::saved_in(&seg.writes, &ctx), found.said.as_mut())
+        {
+            if said.short == system::SHOW_TEXT {
+                *said = Said::same(into.text);
+            } else {
+                then = Some(Said::same(into.result));
+            }
+        }
         add(found, home, cwd, depth, say, sum);
+        if let Some(t) = then.filter(|_| say) {
+            sum.said.push(t);
+        }
     }
     for sub in &split.subs {
         line(sub, home, cwd, depth + 1, false, sum);
@@ -275,23 +348,5 @@ fn add(found: Found, home: Option<&str>, cwd: &mut Cwd, depth: u8, say: bool, su
         };
         let inner = programs::segment(&words, &mut ctx);
         add(inner, home, cwd, depth + 1, say && says_nested, sum);
-    }
-}
-
-/// The warnings for output written to `target`.
-pub(super) fn written(target: &str, append: bool, ctx: &Ctx, warnings: &mut BTreeSet<Warning>) {
-    if paths::is_disk(target) {
-        warnings.insert(Warning::ErasesDisk);
-        return;
-    }
-    let lower = target.to_lowercase();
-    if lower == "/dev/null" || lower == "nul" || lower == "$null" || lower.starts_with("/dev/std") {
-        return;
-    }
-    if paths::outside(target, ctx.home, ctx.cwd) {
-        warnings.insert(Warning::OutsideHome);
-    }
-    if !append {
-        warnings.insert(Warning::Overwrites);
     }
 }

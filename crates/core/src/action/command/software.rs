@@ -2,11 +2,10 @@
 
 use super::paths;
 use super::programs::operands;
-use super::split::SUBSTITUTED;
 use super::{Ctx, Found, Said, Warning};
 
 /// Package managers, and their subcommands by what they do.
-const MANAGERS: &[&str] = &[
+pub(super) const MANAGERS: &[&str] = &[
     "apt",
     "apt-get",
     "aptitude",
@@ -74,32 +73,8 @@ const LOOKUP: &[&str] = &[
 /// Where a package comes from, not its name (`flatpak install flathub x`).
 const REMOTES: &[&str] = &["flathub", "fedora", "flathub-beta"];
 
-const SHELLS: &[&str] = &[
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "fish",
-    "ksh",
-    "python",
-    "python3",
-    "python2",
-    "py",
-    "perl",
-    "ruby",
-    "node",
-    "nodejs",
-    "deno",
-    "php",
-    "lua",
-    "pwsh",
-    "powershell",
-    "cmd",
-    "osascript",
-    "rscript",
-    "source",
-    ".",
-];
+/// Programs that fetch a package from the internet and run it.
+const FETCH_AND_RUN: &[&str] = &["npx", "bunx", "uvx", "pnpx"];
 
 pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found> {
     Some(match name {
@@ -116,8 +91,9 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
             f.runs = true;
             f
         }
+        n if FETCH_AND_RUN.contains(&n) => fetch_and_run(),
         n if MANAGERS.contains(&n) => manager(n, args, ctx),
-        n if SHELLS.contains(&n) => shell(n, args, ctx),
+        n if super::shells::is_shell(n) => super::shells::shell(n, args, ctx),
         "eval" | "iex" | "invoke-expression" | "invoke-command" | "icm" => {
             let mut f = Found::known("run the commands it is given").warn(Warning::RunsProgram);
             f.runs = true;
@@ -156,9 +132,24 @@ fn is_package_install(name: &str, args: &[String]) -> bool {
     }
 }
 
+/// `npx x`, `pnpm dlx x`: a program fetched from the internet and run.
+fn fetch_and_run() -> Found {
+    let mut f = Found::known("run a program from the internet").warn(Warning::RunsDownload);
+    f.downloads = true;
+    f.runs = true;
+    f
+}
+
 /// `apt install vlc`, `pip install x`, `winget upgrade`.
-fn manager(name: &str, args: &[String], ctx: &Ctx) -> Found {
+pub(super) fn manager(name: &str, args: &[String], ctx: &Ctx) -> Found {
     let ops = operands(args, false);
+    let first = ops.first().map(|s| s.to_lowercase()).unwrap_or_default();
+    if matches!(
+        (name, first.as_str()),
+        ("pnpm" | "yarn", "dlx") | ("npm" | "pnpm", "exec" | "x") | ("pipx", "run")
+    ) {
+        return fetch_and_run();
+    }
     let (sub, rest) = if name == "pacman" || name == "yay" || name == "paru" {
         let flag = args
             .iter()
@@ -225,58 +216,17 @@ fn manager(name: &str, args: &[String], ctx: &Ctx) -> Found {
     f
 }
 
-/// A shell or interpreter: a script, an inline command (looked at as a
-/// command of its own), or what a pipeline gives it.
-fn shell(name: &str, args: &[String], ctx: &Ctx) -> Found {
-    let inline = args.iter().position(|a| {
-        matches!(
-            a.to_lowercase().as_str(),
-            "-c" | "-command" | "/c" | "/k" | "-e" | "-encodedcommand" | "-enc"
-        )
-    });
-    if let Some(at) = inline {
-        let body = args.get(at + 1).cloned().unwrap_or_default();
-        let encoded = args[at].to_lowercase().starts_with("-enc");
-        if body.contains(SUBSTITUTED) || encoded {
-            let mut f = Found::known("run the commands it is given").warn(Warning::RunsProgram);
-            f.runs = true;
-            return f;
-        }
-        return Found {
-            known: true,
-            lines: vec![body],
-            ..Found::default()
-        };
-    }
-    // `python -m pip install x` is pip.
-    if let Some(at) = args.iter().position(|a| a == "-m")
-        && let Some(module) = args.get(at + 1)
-    {
-        if MANAGERS.contains(&module.as_str()) {
-            return manager(module, &args[at + 2..], ctx);
-        }
-        let mut f = Found::known(format!("run the program {}", paths::name(module, ctx.home)))
-            .warn(Warning::RunsProgram);
-        f.runs = true;
-        return f;
-    }
-    let ops = operands(args, name == "cmd");
-    let mut f = match ops.first() {
-        Some(script) => Found::known(format!("run the script {}", paths::name(script, ctx.home))),
-        None if ctx.piped_in => Found::known("run the commands it is given"),
-        None => return Found::known("start a new command shell"),
-    };
-    f.runs = true;
-    f.warn(Warning::RunsProgram)
-}
-
 /// `git clone https://github.com/x/y`: copy a project from github.com.
 fn git(args: &[String]) -> Found {
     let ops = operands(args, false);
     let sub = ops.first().copied().unwrap_or("");
     match sub {
         "clone" => match ops.get(1).and_then(|u| repo_site(u)) {
-            Some(h) => Found::known(format!("copy a project from {h}")),
+            Some(h) => {
+                let mut f = Found::known(format!("copy a project from {h}"));
+                super::download::warn_unusual(Some(&h), &mut f);
+                f
+            }
             None => Found::known("copy a code project"),
         },
         "pull" | "fetch" => Found::known("update a code project"),
@@ -310,11 +260,13 @@ fn open(name: &str, args: &[String], ctx: &Ctx) -> Found {
     let Some(target) = ops.first() else {
         return Found::known("open a window");
     };
-    let what = match super::download::site(target).filter(|_| target.contains("://")) {
+    let host = super::download::site(target).filter(|_| target.contains("://"));
+    let what = match &host {
         Some(h) => format!("a page on {h}"),
         None => paths::name(target, ctx.home),
     };
     let mut f = Found::known(format!("open {what}"));
+    super::download::warn_unusual(host.as_deref(), &mut f);
     if crate::action::risk::names_a_program(target) || name == "start-process" || name == "saps" {
         f.warnings.insert(Warning::RunsProgram);
         f.runs = true;

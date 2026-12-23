@@ -59,6 +59,18 @@ impl Danger {
         }
     }
 
+    /// How severe it is, to choose between two: a deletion, then letting
+    /// someone in, money, software, and other changes a command makes.
+    pub fn severity(self) -> u8 {
+        match self {
+            Self::Deletion => 6,
+            Self::RemoteAccess => 5,
+            Self::Purchase | Self::Payment | Self::Money => 4,
+            Self::Software => 2,
+            Self::Command => 1,
+        }
+    }
+
     /// One short sentence on why it matters, said before the question.
     pub fn warning(self) -> &'static str {
         match self {
@@ -142,16 +154,30 @@ fn danger_in_words(w: &str) -> Option<Danger> {
     None
 }
 
-/// What a typed command does when Enter runs it. Ordinary typed prose ("how do
-/// I install Python") is not a command and stays Normal. After every other
-/// check, [`crate::action::command::danger_of`] adds the whole command's
-/// warnings, so no wording lowers it.
+/// What a typed command does when Enter runs it. Text that is a command line
+/// ([`crate::action::command::is_command_line`], from the text itself) is
+/// judged by its whole command ([`crate::action::command::danger_of`]: an
+/// unknown command is High too), plus a remote-access program it names;
+/// other typed text only by the commands and programs it names. Ordinary
+/// prose ("how do I install Python") stays Normal.
 fn danger_in_command(typed: &str) -> Option<Danger> {
     let listed = listed_command_danger(typed);
-    // A deletion the whole command shows (`dd` onto a disk) is said as one.
-    match crate::action::command::danger_of(typed) {
-        Some(Danger::Deletion) if listed.is_some() => Some(Danger::Deletion),
-        _ => listed,
+    if !crate::action::command::is_command_line(typed) {
+        return listed;
+    }
+    let whole = crate::action::command::danger_of(typed);
+    match listed {
+        Some(Danger::RemoteAccess) => most_severe(whole, listed),
+        _ => whole.or(listed),
+    }
+}
+
+/// The more severe of two ([`Danger::severity`]).
+fn most_severe(a: Option<Danger>, b: Option<Danger>) -> Option<Danger> {
+    match (a, b) {
+        (Some(x), Some(y)) if y.severity() > x.severity() => Some(y),
+        (Some(x), _) => Some(x),
+        (None, y) => y,
     }
 }
 
@@ -209,9 +235,12 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
             return Some(Danger::Deletion);
         }
         enter = has_key("return") || has_key("enter") || has_key("kp_enter");
-        if enter && let Some(d) = typed.and_then(danger_in_command) {
-            return Some(d);
-        }
+    }
+    // The typed command's own danger: no wording changes it ("Press Enter to
+    // install the update" after `find ~ -delete` is a deletion). Wording can
+    // only make a command with none High.
+    if let Some(d) = typed.filter(|_| enter).and_then(danger_in_command) {
+        return Some(d);
     }
     let w = wording(action);
     let moves_on = enter || any(&w, money::MOVE_ON);
@@ -228,11 +257,7 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     if typed.is_some_and(|t| commit::sends_amount(t, &typing_wording, &w, enter)) {
         return Some(Danger::Money);
     }
-    danger_in_words(&w).or_else(|| {
-        typed
-            .filter(|_| enter)
-            .and_then(crate::action::command::danger_of)
-    })
+    danger_in_words(&w)
 }
 
 /// How risky `action` is. `previous` is the step before it (Enter after typing a

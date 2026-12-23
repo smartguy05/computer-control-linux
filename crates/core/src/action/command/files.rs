@@ -3,7 +3,7 @@
 
 use super::paths;
 use super::programs::{check_outside, has_flag, names, operands};
-use super::{Ctx, Found, Warning};
+use super::{Ctx, Found, Said, Warning};
 
 /// Files and folders.
 pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found> {
@@ -52,6 +52,7 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
                 _ => Found::known("move files"),
             };
             check_outside(&ops, ctx, &mut f);
+            overwrites(&ops, &mut f);
             f
         }
         "cp" | "copy" | "xcopy" | "robocopy" | "copy-item" | "rsync" | "scp" | "install" => {
@@ -66,6 +67,7 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
             if let Some(to) = ops.last() {
                 check_outside(&[to], ctx, &mut f);
             }
+            overwrites(&ops, &mut f);
             if args.iter().any(|a| a.starts_with("--delete"))
                 || (name == "robocopy" && has_flag(args, 'x', "/mir"))
             {
@@ -107,7 +109,7 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
             let append = has_flag(args, 'a', "--append");
             let mut f = Found::known(format!("write some text to {}", what(&ops)));
             for t in &ops {
-                super::written(t, append, ctx, &mut f.warnings);
+                super::writes::written(t, append, ctx, &mut f.warnings);
             }
             f
         }
@@ -170,30 +172,92 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
         }
         "sha256sum" | "sha1sum" | "md5sum" | "sha512sum" | "b2sum" | "get-filehash"
         | "certutil" => Found::known(format!("check that {} is complete", what(&ops))),
-        "xargs" => {
-            let mut i = 0;
-            while args.get(i).is_some_and(|a| a.starts_with('-')) {
-                let takes = matches!(
-                    args[i].as_str(),
-                    "-n" | "-I" | "-P" | "-d" | "-L" | "-s" | "-E"
-                );
-                i += 1 + usize::from(takes);
-            }
-            let cmd = args.get(i..).map(<[String]>::to_vec).unwrap_or_default();
-            Found {
-                known: true,
-                runs_words: vec![if cmd.is_empty() {
-                    vec!["echo".into()]
-                } else {
-                    cmd
-                }],
-                ..Found::default()
-            }
-        }
+        "xargs" => return Some(xargs(args)),
         _ => return None,
     };
     f.known = true;
     Some(f)
+}
+
+/// `cp a b.txt`, `mv a b.txt`: onto a file name, which it may replace.
+fn overwrites(ops: &[&str], f: &mut Found) {
+    if ops.len() >= 2 && ops.last().is_some_and(|t| paths::is_file_name(t)) {
+        f.warnings.insert(Warning::Overwrites);
+    }
+}
+
+/// `xargs [options] command`: the command it runs. An option not in its table
+/// leaves the command uncertain: every later word is looked at as one.
+fn xargs(args: &[String]) -> Found {
+    const VALUED: &[&str] = &["-a", "-E", "-I", "-L", "-n", "-P", "-s", "-d"];
+    const LONG_VALUED: &[&str] = &[
+        "--arg-file",
+        "--delimiter",
+        "--eof",
+        "--replace",
+        "--max-lines",
+        "--max-args",
+        "--max-procs",
+        "--max-chars",
+        "--process-slot-var",
+    ];
+    const FLAGS: &[&str] = &[
+        "-0",
+        "-r",
+        "-t",
+        "-p",
+        "-x",
+        "-o",
+        "-e",
+        "-i",
+        "-l",
+        "--null",
+        "--no-run-if-empty",
+        "--verbose",
+        "--interactive",
+        "--exit",
+        "--open-tty",
+        "--show-limits",
+    ];
+    let mut i = 0;
+    let mut uncertain = false;
+    while let Some(a) = args.get(i).filter(|a| a.starts_with('-') && a.len() > 1) {
+        let name = a.split_once('=').map_or(a.as_str(), |(n, _)| n);
+        let attached = !a.starts_with("--") && a.len() > 2;
+        if a == "--" {
+            i += 1;
+            break;
+        } else if (VALUED.contains(&name) || LONG_VALUED.contains(&name)) && !a.contains('=') {
+            i += 2;
+        } else if VALUED.iter().any(|v| a.starts_with(v)) && attached
+            || LONG_VALUED.contains(&name)
+            || FLAGS.contains(&name)
+            || FLAGS
+                .iter()
+                .any(|f| f.len() == 2 && a.starts_with(f) && attached)
+        {
+            i += 1;
+        } else {
+            uncertain = true;
+            i += 1;
+        }
+    }
+    let rest = args.get(i..).unwrap_or_default();
+    let mut runs_words: Vec<Vec<String>> = vec![if rest.is_empty() {
+        vec!["echo".into()]
+    } else {
+        rest.to_vec()
+    }];
+    if uncertain {
+        runs_words.extend((1..rest.len()).map(|at| rest[at..].to_vec()));
+    }
+    Found {
+        // Unsure which word is the command: none of them is said.
+        said: uncertain.then(|| Said::same(super::UNKNOWN)),
+        known: !uncertain,
+        runs_words,
+        ..Found::default()
+    }
 }
 
 /// Packing and unpacking.

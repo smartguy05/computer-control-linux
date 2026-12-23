@@ -31,70 +31,128 @@ const FILTERS: &[&str] = &[
     "tee",
 ];
 
-/// What `words` (one simple command) does.
+/// What `words` (one simple command) does: its wrappers taken off
+/// ([`super::wrappers`]), then its program from the table. When which word is
+/// the program is not certain, every later word is looked at as one too (its
+/// warnings count) and the part is one it cannot describe.
 pub(super) fn segment(words: &[String], ctx: &mut Ctx) -> Found {
-    let mut admin = false;
-    let mut i = 0;
-    while let Some(w) = words.get(i) {
-        let name = program_name(w);
-        match name.as_str() {
-            "sudo" | "doas" | "pkexec" | "run0" | "gsudo" => {
-                admin = true;
-                i += 1;
-                while let Some(o) = words.get(i).filter(|o| o.starts_with('-')) {
-                    // Options that take a value: `-u root`.
-                    let takes = matches!(
-                        o.as_str(),
-                        "-u" | "-g" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U" | "-h"
-                    );
-                    i += 1 + usize::from(takes);
-                }
-            }
-            "env" => {
-                i += 1;
-                while words
-                    .get(i)
-                    .is_some_and(|o| o.starts_with('-') || is_assignment(o))
-                {
-                    i += 1;
-                }
-            }
-            "nohup" | "time" | "command" | "builtin" | "exec" | "stdbuf" | "nice" | "ionice"
-            | "timeout" => {
-                i += 1;
-                while words.get(i).is_some_and(|o| o.starts_with('-')) {
-                    i += 1;
-                }
-                // `nice -n 5`, `timeout 10`: a number before the program.
-                if matches!(name.as_str(), "nice" | "timeout")
-                    && words.get(i).is_some_and(|n| {
-                        n.chars()
-                            .all(|c| c.is_ascii_digit() || c == 's' || c == '.')
-                    })
-                {
-                    i += 1;
-                }
-            }
-            _ if is_assignment(w) => i += 1,
-            _ => break,
-        }
-    }
-    let mut found = match words.get(i) {
-        None if admin => Found::known("become the administrator"),
-        None => Found {
+    let st = super::wrappers::strip(words);
+    let mut found = match (&st.line, st.words.first()) {
+        (Some((line, said)), _) => Found {
+            said: said.map(Said::same),
             known: true,
+            lines: vec![line.clone()],
             ..Found::default()
         },
-        Some(raw) => program(raw, &words[i + 1..], ctx),
+        (None, None) => match st.alone {
+            Some(said) => Found::known(said),
+            None if st.admin => Found::known("become the administrator"),
+            None => Found {
+                known: true,
+                ..Found::default()
+            },
+        },
+        (None, Some(raw)) => program(raw, &st.words[1..], ctx),
     };
-    if admin {
+    if st.uncertain {
+        for at in 1..st.words.len() {
+            let mut scratch = Ctx {
+                home: ctx.home,
+                cwd: ctx.cwd,
+                piped_in: false,
+            };
+            let f = program(&st.words[at], &st.words[at + 1..], &mut scratch);
+            found.warnings.extend(f.warnings);
+            found.downloads |= f.downloads;
+            found.runs |= f.runs;
+            found.lines.extend(f.lines);
+            found.runs_words.extend(f.runs_words);
+        }
+        found.said = Some(Said::same(UNKNOWN));
+        found.known = false;
+    }
+    if st.admin {
         found.warnings.insert(Warning::Admin);
     }
     found
 }
 
+/// Programs in the table that are also everyday words ("find cheap flights",
+/// "open the door"): a command only with an option, a path or an operator.
+const EVERYDAY: &[&str] = &[
+    "find", "open", "start", "time", "make", "kill", "type", "more", "less", "head", "tail",
+    "sort", "copy", "move", "clear", "reset", "date", "file", "help", "man", "free", "ping",
+    "read", "wait", "sleep", "exit", "install", "touch", "cat", "which", "where", "history",
+    "format", "at", "rename", "trash", "fetch", "watch", "script", "true", "false", "port", "snap",
+    "brew", "cargo", "gem", "erase", "tree", "top", "who", "id", "info", "list", "remove", "set",
+    "env", "logout", "ip", "stat", "nice", "command", "exec", "builtin", "alias", "go", "say",
+    "do", "yes", "no",
+];
+
+/// Whether one simple command's `words` look like a command (see
+/// [`super::is_command_line`]); `operators`: the line holds `&&`, `|`, a
+/// redirection or a substitution.
+pub(super) fn looks_like_a_command(words: &[String], operators: bool) -> bool {
+    let st = super::wrappers::strip(words);
+    if st.admin || words.first().is_some_and(|w| is_assignment(w)) {
+        return true;
+    }
+    if let Some((line, _)) = &st.line {
+        return super::is_command_line(line);
+    }
+    let Some(first) = st.words.first() else {
+        return false;
+    };
+    if first.starts_with('$') || looks_like_a_path(first) {
+        return true;
+    }
+    let args = &st.words[1..];
+    let option = args.iter().any(|a| is_option(a));
+    let path = args.iter().any(|a| {
+        a.starts_with("~/")
+            || a.starts_with("./")
+            || a.starts_with("../")
+            || a.contains("://")
+            || (a.starts_with('/') && a.len() > 1 && !a[1..].starts_with(char::is_numeric))
+            || is_drive(a)
+    });
+    let name = program_name(first);
+    let mut scratch = Ctx {
+        home: None,
+        cwd: super::paths::Cwd::Home,
+        piped_in: false,
+    };
+    let f = program(first, args, &mut scratch);
+    let known = f.known && f.said.as_ref().is_some_and(|s| s.short != UNKNOWN);
+    let program_like = first
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'));
+    if known {
+        !EVERYDAY.contains(&name.as_str()) || option || path || operators
+    } else {
+        program_like && option
+    }
+}
+
+/// `-x`, `--all`, `/s` is not one (a path or a date).
+fn is_option(a: &str) -> bool {
+    let body = a.trim_start_matches('-');
+    a.starts_with('-')
+        && a.len() - body.len() <= 2
+        && body.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+/// `D:`, `C:\Windows`.
+fn is_drive(a: &str) -> bool {
+    let b = a.as_bytes();
+    b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b.len() == 2 || matches!(b[2], b'\\' | b'/'))
+}
+
 /// `VAR=value`.
-fn is_assignment(w: &str) -> bool {
+pub(super) fn is_assignment(w: &str) -> bool {
     w.split_once('=').is_some_and(|(k, _)| {
         !k.is_empty()
             && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -177,9 +235,10 @@ pub(super) fn names(paths: &[&str], ctx: &Ctx) -> String {
     paths::listed(&names)
 }
 
-/// Each of `targets` that is outside his folders warns so.
+/// Each of `targets` that is outside his folders, or is one of his startup
+/// files or SSH keys, warns so ([`super::writes::changed`]).
 pub(super) fn check_outside(targets: &[&str], ctx: &Ctx, f: &mut Found) {
-    if targets.iter().any(|t| paths::outside(t, ctx.home, ctx.cwd)) {
-        f.warnings.insert(Warning::OutsideHome);
+    for t in targets {
+        super::writes::changed(t, ctx, &mut f.warnings);
     }
 }

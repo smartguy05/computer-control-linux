@@ -44,6 +44,10 @@ pub const SPOKEN_CHARS: usize = 80;
 /// Said and shown for text typed into a password field.
 const A_PASSWORD: &str = "a password";
 
+/// Said for a site whose name has letters outside plain ASCII, or is in
+/// punycode (`xn--`): read aloud it could sound just like the site he knows.
+pub const UNUSUAL_SITE: &str = "a site with an unusual name";
+
 /// Where a background step happens, as far as the task knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
@@ -57,7 +61,8 @@ pub enum Place {
 impl Place {
     /// The site of `url` ("https://user:pw@www.example.com/a?b" →
     /// `Site("example.com")`); `None` for anything without a web host
-    /// (`about:blank`, `file://`, `chrome://`).
+    /// (`about:blank`, `file://`, `chrome://`). A host with letters outside
+    /// plain ASCII or a punycode label is [`UNUSUAL_SITE`], never its name.
     pub fn site_of(url: &str) -> Option<Place> {
         let (scheme, rest) = url.trim().split_once("://")?;
         if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
@@ -76,7 +81,15 @@ impl Place {
             && host
                 .chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '[' | ']' | ':'));
-        ok.then(|| Place::Site(host.to_string()))
+        if !ok {
+            return None;
+        }
+        let plain = host.is_ascii() && !host.split('.').any(|l| l.starts_with("xn--"));
+        Some(Place::Site(if plain {
+            host.to_string()
+        } else {
+            UNUSUAL_SITE.to_string()
+        }))
     }
 
     /// "on example.com", "in Terminal".
@@ -93,8 +106,10 @@ impl Place {
 pub enum Stake {
     /// Text the step types, or that its Enter submits (redacted).
     Text(String),
-    /// A command its Enter will run (redacted): the type step's wording names a
-    /// command or a terminal, or the place is a terminal app.
+    /// A command its Enter will run (redacted): the text itself is a command
+    /// line ([`crate::action::command::is_command_line`]), whatever the
+    /// wording or the place, or the type step's wording names a command or a
+    /// terminal, or the place is a terminal app.
     Command(String),
     /// Typed into a password field (the type step's wording names a password,
     /// passcode, PIN or a sign-in) or text that looks like a credential: never
@@ -215,14 +230,15 @@ fn click_words(action: &Action) -> String {
 
 /// What the `type` step `typed` puts at stake: a password (never kept: its
 /// wording names a password or a sign-in, or the text looks like a credential,
-/// [`words::looks_like_secret`]), a command, or text; redacted.
+/// [`words::looks_like_secret`]), a command (chosen from the text itself, so
+/// no wording turns one into text read aloud), or text; redacted.
 fn typed_stake(typed: &Action, terminal: bool) -> Stake {
     let raw = typed.text.as_deref().unwrap_or("");
     if words::names_password(typed) || words::looks_like_secret(raw) {
         return Stake::Password;
     }
     let text = redact(raw);
-    if terminal || words::names_command(typed) {
+    if terminal || words::names_command(typed) || crate::action::command::is_command_line(raw) {
         Stake::Command(text)
     } else {
         Stake::Text(text)

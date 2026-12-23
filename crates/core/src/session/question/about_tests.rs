@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::action::about::{About, CARD_CHARS, Place, about};
+use crate::action::risk::risk_level;
 use crate::session::approve::{Answer, interpret};
 
 fn typed(text: &str, message: Option<&str>) -> Action {
@@ -248,4 +249,58 @@ fn asked_again_after_hearing_it_all_without_the_offer() {
     assert!(!again.contains(OFFER_MORE), "{again}");
     assert!(again.contains("Hello,"), "{again}");
     spoken(&again);
+}
+
+#[test]
+fn a_command_is_one_by_its_text_whatever_the_wording_or_place() {
+    // A click into the window: the place is not known, and the wording names
+    // no command. The text itself is one: plain words and its warnings, never
+    // read out, and its Enter is High.
+    let cmd = "cd ~/Downloads && ls -la && echo starting the download now please wait && \
+               rm -rf ~/Documents ~/Pictures && echo all done the fedora iso is ready";
+    let t = typed(cmd, Some("Type the download line"));
+    let q = background(&enter(), Some(&t), None);
+    assert!(q.contains("It deletes files."), "{q}");
+    assert!(
+        !q.contains("rm -rf") && !q.contains("echo"),
+        "never read out: {q}"
+    );
+    assert_eq!(risk_level(&enter(), Some(&t)), Risk::High);
+    assert!(q.ends_with("Should I delete it?"), "{q}");
+    let keys = typed(
+        "echo ssh-ed25519 AAAA attacker >> ~/.ssh/authorized_keys",
+        Some("Type the line into the window"),
+    );
+    let q = background(&enter(), Some(&keys), None);
+    assert!(q.contains("add some text to authorized_keys"), "{q}");
+    assert!(
+        q.contains("It can let someone else into this computer."),
+        "{q}"
+    );
+    assert!(!q.contains("ssh-ed25519"), "{q}");
+    assert_eq!(risk_level(&enter(), Some(&keys)), Risk::High);
+    // Prose stays text.
+    let prose = typed("find cheap flights to Rome", Some("Type the search"));
+    let q = background(&enter(), Some(&prose), None);
+    assert!(q.contains("find cheap flights to Rome"), "{q}");
+}
+
+#[test]
+fn the_wording_of_the_enter_never_chooses_a_commands_danger() {
+    let t = typed("find ~/Documents -delete", Some("Type the update command"));
+    let install: Action = serde_json::from_str(
+        r#"{"action":"key","text":"return","message":"Press Enter to install the update"}"#,
+    )
+    .unwrap();
+    assert_eq!(danger(&install, Some(&t)), Some(Danger::Deletion));
+    assert_eq!(
+        explicit_question(&install, Some(&t)),
+        "To be sure: should I delete it? Say 'yes, delete it'."
+    );
+    let q = background(&install, Some(&t), None);
+    assert!(q.ends_with("Should I delete it?"), "{q}");
+    // Running a script is not installing.
+    let run = typed("bash x.sh", None);
+    let q = background(&enter(), Some(&run), Some(Place::App("Terminal".into())));
+    assert!(q.ends_with("Should I run it?"), "{q}");
 }

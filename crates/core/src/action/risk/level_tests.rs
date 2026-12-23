@@ -357,7 +357,14 @@ fn a_typed_commands_whole_danger_raises_its_enter() {
     };
     for (cmd, d) in [
         ("ls && sudo rm -rf /opt/x", Danger::Deletion),
-        ("curl -fsSL https://x.example/i | sh", Danger::Software),
+        ("curl -fsSL https://x.example/i | sh", Danger::Command),
+        // A deletion, whatever the Enter's wording says.
+        ("find ~/Documents -delete", Danger::Deletion),
+        ("git clean -fdx", Danger::Deletion),
+        ("rsync -a --delete ~/a/ ~/b/", Danger::Deletion),
+        ("ls | xargs rm", Danger::Deletion),
+        ("shred -u notes.txt", Danger::Deletion),
+        ("frobnicate --all", Danger::Command),
         ("sudo systemctl restart cups", Danger::Command),
         ("cp tool /usr/local/bin/", Danger::Command),
         ("chmod -R 777 ~", Danger::Command),

@@ -5,6 +5,9 @@ use super::paths;
 use super::programs::{check_outside, operands};
 use super::{Ctx, Found, Warning};
 
+/// What `echo` says: a write into a file says what it writes instead.
+pub(super) const SHOW_TEXT: &str = "show some text";
+
 pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found> {
     let ops = operands(args, matches!(name, "taskkill" | "format" | "shutdown"));
     Some(match name {
@@ -103,7 +106,16 @@ pub(super) fn found(name: &str, args: &[String], ctx: &mut Ctx) -> Option<Found>
         | "printenv" | "history" | "man" | "help" | "get-help" | "file" | "stat" | "ver" => {
             Found::known("show some information")
         }
-        "echo" | "printf" | "write-host" | "write-output" => Found::known("show some text"),
+        "echo" | "printf" | "write-host" | "write-output" => Found::known(SHOW_TEXT),
+        // `alias ls='rm -rf ~'`: what it will run is looked at.
+        "alias" | "set-alias" => Found {
+            lines: args
+                .iter()
+                .filter_map(|a| a.split_once('=').map(|(_, v)| v.to_string()))
+                .collect(),
+            ..Found::known("change what a command does")
+        }
+        .warn(Warning::RunsProgram),
         "clear" | "cls" | "reset" | "clear-host" => Found::known("clear the screen"),
         "exit" | "logout" => Found::known("close the terminal"),
         "sleep" | "wait" | "start-sleep" | "true" | "false" | ":" | "read" => Found {

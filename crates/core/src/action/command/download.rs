@@ -5,7 +5,7 @@ use super::paths;
 use super::programs::check_outside;
 use super::split::SUBSTITUTED;
 use super::{Ctx, Found, Warning};
-use crate::action::about::Place;
+use crate::action::about::{Place, UNUSUAL_SITE};
 
 /// `wget`, `curl` and their kin: from which site, saved where.
 pub(super) fn found(args: &[String], ctx: &Ctx) -> Found {
@@ -71,6 +71,7 @@ pub(super) fn found(args: &[String], ctx: &Ctx) -> Found {
         Some(h) => format!("download a file from {h}"),
         None => "download something".to_string(),
     });
+    warn_unusual(host.as_deref(), &mut f);
     f.downloads = true;
     let saved = out.as_deref().filter(|o| *o != "-");
     if let Some(target) = saved.or(dir.as_deref()) {
@@ -105,7 +106,16 @@ fn folder_words(dir: &str, ctx: &Ctx) -> String {
     }
 }
 
-/// The site of a link, with or without its `https://` ("x.example").
+/// A site said as [`UNUSUAL_SITE`] is warned of: it may only look like the
+/// site he knows.
+pub(super) fn warn_unusual(host: Option<&str>, f: &mut Found) {
+    if host == Some(UNUSUAL_SITE) {
+        f.warnings.insert(Warning::UnusualSite);
+    }
+}
+
+/// The site of a link, with or without its `https://` ("x.example"), or
+/// [`UNUSUAL_SITE`].
 pub(super) fn site(url: &str) -> Option<String> {
     let u = url.trim();
     let u = if u.contains("://") {
@@ -114,7 +124,7 @@ pub(super) fn site(url: &str) -> Option<String> {
         format!("https://{u}")
     };
     match Place::site_of(&u)? {
-        Place::Site(h) if h.contains('.') => Some(h),
+        Place::Site(h) if h.contains('.') || h == UNUSUAL_SITE => Some(h),
         _ => None,
     }
 }

@@ -349,3 +349,22 @@ fn text_that_looks_like_a_credential_is_never_read_back() {
         );
     }
 }
+
+#[test]
+fn a_look_alike_site_is_never_said_by_its_name() {
+    // "fedοraproject.org" with a Greek omicron, and a punycode name.
+    for url in [
+        "https://fed\u{3bf}raproject.org/x.iso",
+        "https://xn--fedraproject-abc.org/",
+    ] {
+        assert_eq!(
+            Place::site_of(url),
+            Some(Place::Site(super::UNUSUAL_SITE.into())),
+            "{url}"
+        );
+    }
+    assert_eq!(
+        Place::site_of("https://fedoraproject.org/"),
+        Some(Place::Site("fedoraproject.org".into()))
+    );
+}

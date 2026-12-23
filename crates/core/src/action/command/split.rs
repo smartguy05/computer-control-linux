@@ -1,6 +1,8 @@
 //! A command line split the way a shell would run it: simple commands
 //! (separated by `;`, `&&`, `||`, `&`, `|`, new lines and parentheses), each
-//! as its words (quotes and backslashes removed) and its output redirections,
+//! as its words (quotes removed, and a backslash outside quotes dropped before
+//! the character it escapes, as the shell does: `r\m` is `rm`; only a Windows
+//! path keeps its backslashes) and its output redirections,
 //! plus the text of every substitution (`$(…)`, `` `…` ``, `<(…)`, `>(…)`),
 //! which runs too and is looked at as a command of its own.
 //!
@@ -26,6 +28,9 @@ pub(super) struct Segment {
 pub(super) struct Split {
     pub segments: Vec<Segment>,
     pub subs: Vec<String>,
+    /// It holds an operator that prose seldom does: `&&`, `||`, `|`, a
+    /// redirection or a substitution (not `;`, `&` or parentheses).
+    pub operators: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -120,22 +125,31 @@ pub(super) fn split(line: &str) -> Split {
                     i += 1;
                 }
             }
-            // An escape before a character the shell treats specially; any
-            // other backslash is kept (a Windows path's `C:\\Users`).
+            // The shell drops a backslash and keeps the character after it
+            // (`r\m` runs `rm`); a Windows path keeps its backslashes.
             '\\' => match next {
                 Some('\n') => i += 1,
-                Some(ch) if " \t'\"\\;&|$`()<>#*?{}!".contains(ch) => {
+                // `\\server\share`.
+                Some('\\') if s.word.is_empty() => {
+                    i += 1;
+                    s.push('\\');
+                    s.push('\\');
+                }
+                _ if windows_path(&s.word) => s.push('\\'),
+                Some(ch) => {
                     i += 1;
                     s.push(ch);
                 }
-                _ => s.push('\\'),
+                None => {}
             },
             '$' | '<' | '>' if next == Some('(') => {
+                s.out.operators = true;
                 i = substitution(&chars, i + 2, &mut s.out.subs);
                 s.push_str_placeholder();
                 continue;
             }
             '`' => {
+                s.out.operators = true;
                 i = backticks(&chars, i + 1, &mut s.out.subs);
                 s.push_str_placeholder();
                 continue;
@@ -153,6 +167,7 @@ pub(super) fn split(line: &str) -> Split {
                     s.in_word = false;
                 }
                 s.end_word();
+                s.out.operators = true;
                 let append = next == Some('>');
                 i += 1 + usize::from(append);
                 if chars.get(i) == Some(&'&') {
@@ -172,6 +187,7 @@ pub(super) fn split(line: &str) -> Split {
             }
             '&' if next == Some('>') => {
                 s.end_word();
+                s.out.operators = true;
                 let append = chars.get(i + 2) == Some(&'>');
                 i += 2 + usize::from(append);
                 s.pending = Some(Pending::Out { append });
@@ -181,8 +197,15 @@ pub(super) fn split(line: &str) -> Split {
                 let or = next == Some('|');
                 // `|&` pipes both streams.
                 let both = next == Some('&');
+                s.out.operators = true;
                 s.end_segment(!or);
                 i += 1 + usize::from(or || both);
+                continue;
+            }
+            '&' if next == Some('&') => {
+                s.out.operators = true;
+                s.end_segment(false);
+                i += 2;
                 continue;
             }
             ';' | '\n' | '&' | '(' | ')' => s.end_segment(false),
@@ -193,6 +216,20 @@ pub(super) fn split(line: &str) -> Split {
     }
     s.end_segment(false);
     s.out
+}
+
+/// The word so far is a Windows path, whose backslashes are its own: `C:`,
+/// `\\server`, `.\`, `%USERPROFILE%`, `$env:USERPROFILE`.
+fn windows_path(word: &str) -> bool {
+    let b = word.as_bytes();
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+        || word.starts_with('\\')
+        || word == "."
+        || word == ".."
+        || word.starts_with(".\\")
+        || word.starts_with("..\\")
+        || word.starts_with('%')
+        || word.to_ascii_lowercase().starts_with("$env:")
 }
 
 impl Splitter {
@@ -259,6 +296,13 @@ mod tests {
             [vec!["find", ".", "-exec", "rm", "{}", ";"]]
         );
         assert_eq!(words("ls # rm -rf x"), [vec!["ls"]]);
+        assert_eq!(words("r\\m -rf x"), [vec!["rm", "-rf", "x"]]);
+        assert_eq!(
+            words("del C:\\Users\\ann\\x"),
+            [vec!["del", "C:\\Users\\ann\\x"]]
+        );
+        assert!(split("a && b").operators && split("a | b").operators);
+        assert!(!split("Tom & Jerry; Bread (milk)").operators);
         let s = split("a | b || c");
         assert!(s.segments[1].piped_in && !s.segments[2].piped_in);
     }
