@@ -52,3 +52,17 @@ Done in code and tests (see completed.md); left:
     its plain description; buttons are "Show the file" / "Open the page"; `narrate::BACKGROUND_FAILED`).
   - The viewer/transcript may show `About::warnings()` and the plain words for a command the way
     `confirm::review_text` does (it already uses `review_text`).
+  - (review fixes) `cc_assistant::approve::Question` has a new `command: Option<String>` field:
+    `crates/app/src/setup/practice.rs` builds one and needs `command: None`.
+  - `cc_core::action::command::Warning` has new variants (`GivesAccess`, `Startup`, `UnusualSite`,
+    `AddsTo`, `Unknown`); `RunsProgram` and `RunsDownload` now map to `Danger::Command` ("run");
+    `Danger::severity` is new. Any exhaustive match or exact warning list in a ccwin test changes.
+  - A typed line is a command by its text (`command::is_command_line`), whatever its wording or place:
+    ccwin tests that type a command and read it back as text, or expect its Enter at Normal risk, change
+    (an unknown command line, `$X`, an unknown wrapper option is High now). `cmd /c` and
+    `pwsh -Command` take all the words after them as the line.
+  - `Place::site_of` says a non-ASCII or punycode host as `about::UNUSUAL_SITE`.
+  - `background::Intercepted` has a new `OpenPage(u64)` variant; a hand-off card with a file and a page
+    has an extra `open=Open the page` button; `Hub::on_speak` / `Hub::poll_downloads` are new (ccwin has
+    no back desk, so nothing to wire yet). `background::handoff::end_line` moved to
+    `background::ending::end_line`.

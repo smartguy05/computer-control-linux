@@ -37,3 +37,10 @@
   `cc_tools::handoff::result`) shown selected in Files (`AppLauncher::show_in_folder`, FileManager1
   `ShowItems`), never opened; buttons "Show the file" / "Open the page".
   Tests: `tests/session_background_speech.rs`, `tests/hub.rs`, `action/command/tests.rs`.
+- B2 review fixes (2026-12-22): unknown commands need the explicit yes; wrappers, interpreters, writes
+  into startup files and SSH keys, look-alike sites and long file names are said and warned of plainly;
+  a typed line is a command by its text; a command's own danger beats the Enter's wording; "read the
+  command" works in the foreground; the end line keeps "$212.50" and says the folder once; a task's
+  file is its own (its steps downloaded it), the page stays on the card, a download still going keeps
+  the back desk's browser; "show the file" / "open the folder" / "open the page" by voice; stopping a
+  task by voice says so.

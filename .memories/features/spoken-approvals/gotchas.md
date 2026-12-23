@@ -67,5 +67,16 @@
   answered (only "never started after the answer" is tested: there is no fake speaker).
 - The command table is a table: a program it does not know is "a command I cannot describe simply".
   Add programs in `action/command/{files,software,download,system}.rs` with a row in `tests.rs`.
-- `split.rs` keeps a backslash unless it escapes a shell-special character, so Windows paths
-  (`C:\Users\x`) survive; `\rm` is still seen as `rm` (the program name is the last path part).
+- `split.rs` drops a backslash outside quotes as the shell does (`r\m` is `rm`), except inside a word
+  that is a Windows path so far (`C:`, `\\server`, `.\`, `%USERPROFILE%`, `$env:`), which keeps them.
+- A part it cannot describe earns `Warning::Unknown` ("I can't tell what this command does.", High):
+  never a plain yes. Wrappers (`action/command/wrappers/specs.rs`) list every option that takes a value;
+  an option not in a wrapper's table makes every later word a possible program (warnings of all count,
+  the part is Unknown). Add a wrapper there with a row in `review_tests.rs`.
+- `is_command_line` is a heuristic on the text: a table program (an everyday word such as `find`/`open`
+  only with an option, a path or `&&`/`|`/`>`/`$(`), `sudo`, `VAR=1`, `$X`, a path, or an unknown word
+  with options. Residual: a single unknown word with no options typed into a terminal (`frobnicate`)
+  is not a command line, so under `confirm = "risky"` its Enter runs unasked (as before B2); its card
+  in a terminal still says it cannot be described.
+- An interpreter's `-c`/`-e` code is "run a small program" (RunsProgram, High), never read as a line;
+  only real shells' `-c` lines are looked into (`bash -lc` too).

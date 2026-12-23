@@ -46,7 +46,16 @@
   a renamed downloads folder from `user-dirs.dirs` is not known to it; the hub looks in both).
 - **unverified**: a hushed question stops mid-line on real speakers (`play_lines` clears the speaker
   when its hush is silenced; there is no fake speaker in tests, only the "never started" half is tested).
-- The newest download since the task began is a guess when the model names no `file`: a file the user
-  saved meanwhile into Downloads would be offered. It is only ever shown in its folder, never opened.
+- The newest download since the task began is taken only when the task's OWN steps downloaded
+  something (`background::downloads::downloads_something`: a click/key/tool whose words name a download
+  or a save, a typed command that `command::fetches`, an `open` of a file link). Otherwise a file he
+  saved meanwhile is never its result. Even then it is a guess (his own download in the same minutes
+  could be newer); it is only ever shown in its folder, never opened, and the page stays on the card.
+- A download still being written at hand-off (`.crdownload`, `.part` … newer than the task's start)
+  holds the back desk: no `release_task` (cards, the next task's `begin_task`) and no `finish_task`
+  (so no idle stop) until it is gone; a task begun meanwhile reuses the old browser profile. When the
+  task's own steps downloaded it, its card and the line "Your download is done. It is in …" come after
+  (`Hub::on_speak`); a file that has not grown for 30 minutes is "stopped". **unverified** with
+  Chrome on the back desk (its `Unconfirmed N.crdownload` naming falls back to the newest file).
 - A step whose task is aborted leaves its `Pending` entry in `UiConfirmer` (pre-existing): its speech is
   now silenced (`SilenceOnDrop`), but a spoken "yes" could still be matched to it until the next card.
