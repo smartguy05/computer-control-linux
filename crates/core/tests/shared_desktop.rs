@@ -1,6 +1,9 @@
 //! Without a back desk, assistants share his desktop and keyboard: what one
 //! typed, another one's Enter would send, so no turn that ran beside another
 //! takes a line for empty.
+//!
+//! Unix only: on Windows the rule is off and every Enter after typing asks.
+#![cfg(not(windows))]
 
 use async_trait::async_trait;
 use cc_core::config::ConfirmPolicy;

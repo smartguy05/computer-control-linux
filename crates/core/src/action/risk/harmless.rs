@@ -78,3 +78,38 @@ fn only_looks(steps: &[Step<'_>], local: Local<'_>) -> Option<Place> {
     };
     looks.then_some(place)
 }
+
+/// On Windows the rule is off: every Enter after typing asks as before.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::{Step, risky_review_after};
+    use crate::action::Action;
+
+    fn a(json: &str) -> Action {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn every_enter_after_typing_asks() {
+        let open = a(r#"{"action":"tool","name":"open_app","args":{"name":"Terminal"}}"#);
+        let enter = a(r#"{"action":"key","text":"return"}"#);
+        for text in ["ls", "sha256sum FreeBSD.iso", "cd Downloads"] {
+            let typed = a(&format!(r#"{{"action":"type","text":"{text}"}}"#));
+            let steps = [
+                Step {
+                    action: &open,
+                    outcome: "ok: Launched Terminal",
+                },
+                Step {
+                    action: &typed,
+                    outcome: "ok",
+                },
+            ];
+            assert_eq!(
+                risky_review_after(&enter, &steps).as_deref(),
+                Some(crate::action::risk::SUBMIT_REASON),
+                "{text}"
+            );
+        }
+    }
+}

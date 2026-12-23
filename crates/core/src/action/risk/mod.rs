@@ -12,7 +12,9 @@ mod context;
 #[cfg(test)]
 mod context_tests;
 mod harmless;
-#[cfg(test)]
+// The rule is off on Windows (`harmless::risky_review_in`), where only
+// `harmless::windows_tests` applies.
+#[cfg(all(test, not(windows)))]
 mod harmless_tests;
 mod level;
 #[cfg(test)]

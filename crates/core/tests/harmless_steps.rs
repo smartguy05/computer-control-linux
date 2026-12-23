@@ -1,6 +1,9 @@
 //! `confirm = "risky"` in the agent loop: steps that only look, open a folder
 //! or verify run without asking, in the foreground and in a background task;
 //! everything else is reviewed as before (the owner's report, 2026-12-23).
+//!
+//! Unix only: on Windows the rule is off and every Enter after typing asks.
+#![cfg(not(windows))]
 
 use async_trait::async_trait;
 use cc_core::config::ConfirmPolicy;

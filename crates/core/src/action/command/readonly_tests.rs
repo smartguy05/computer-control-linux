@@ -39,6 +39,7 @@ pub(in crate::action) fn ann() -> Local<'static> {
     }
 }
 
+#[cfg(not(windows))]
 #[test]
 fn commands_that_only_look_are_read_only() {
     let asked: Vec<_> = LOOKS.iter().filter(|l| !is_read_only(l, ann())).collect();
