@@ -40,6 +40,8 @@ pub struct NewJob {
     pub repeat: Option<Repeat>,
     /// See [`Job::downloads`].
     pub downloads: bool,
+    /// See [`Job::programs`].
+    pub programs: bool,
 }
 
 /// A job whose time has come.
@@ -117,6 +119,7 @@ impl Schedule {
                 next,
                 repeat: new.repeat,
                 downloads: new.downloads,
+                programs: new.programs,
             };
             doc.jobs.push(job.clone());
             Ok(job)
@@ -186,6 +189,7 @@ mod tests {
             text: text.into(),
             title: String::new(),
             downloads: false,
+            programs: false,
             at: Some(at(t).timestamp()),
             repeat: None,
         }
@@ -221,6 +225,7 @@ mod tests {
             text: "news".into(),
             title: String::new(),
             downloads: false,
+            programs: false,
             at: None,
             repeat: Some(Repeat::Weekly {
                 days: Weekday::ALL[..5].to_vec(),
@@ -267,16 +272,21 @@ mod tests {
         let mut new = once("download the news", "2026-12-17T15:00");
         s.add(new.clone(), &now).unwrap();
         new.downloads = true;
+        new.programs = true;
         s.add(new, &now).unwrap();
         let again = Schedule::open(dir.path().join("schedule.json"));
-        let kept: Vec<bool> = again.jobs().iter().map(|j| j.downloads).collect();
-        assert_eq!(kept, [false, true]);
+        let kept: Vec<_> = again
+            .jobs()
+            .iter()
+            .map(|j| (j.downloads, j.programs))
+            .collect();
+        assert_eq!(kept, [(false, false), (true, true)]);
         // One written before the rule says nothing: it asks.
         let old: Job = serde_json::from_str(
             r#"{"id":1,"kind":"task","text":"download it","next":"2026-12-17T15:00:00Z"}"#,
         )
         .unwrap();
-        assert!(!old.downloads);
+        assert!(!old.downloads && !old.programs);
     }
 
     #[test]
@@ -290,6 +300,7 @@ mod tests {
             text: "x".into(),
             title: String::new(),
             downloads: false,
+            programs: false,
             at: None,
             repeat: Some(Repeat::Minutes(m)),
         };

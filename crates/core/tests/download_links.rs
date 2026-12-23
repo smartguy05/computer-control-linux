@@ -123,7 +123,7 @@ async fn a_file_s_link_is_asked_unless_he_asked_for_the_download() {
 /// a task's text that names one takes his consent back.
 #[tokio::test]
 async fn a_task_that_names_a_remote_access_tool_has_no_consent() {
-    let yes = Some(Consent { download: true });
+    let yes = Some(Consent::PROGRAM);
     let file = "https://example.com/get/setup.exe";
     let ran = open(file, ConfirmPolicy::Risky, "Download AnyDesk", yes).await;
     assert_eq!(ran.asked, 1);

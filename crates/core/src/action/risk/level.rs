@@ -10,7 +10,7 @@
 //! changes nothing.
 
 use super::words::{self, any, any_act};
-use super::{commit, context, fetching, money};
+use super::{commit, context, download, fetching, money};
 use crate::action::{Action, ActionKind};
 
 /// How careful the user's answer must be before a step runs.
@@ -274,7 +274,12 @@ pub fn danger(action: &Action, previous: Option<&Action>) -> Option<Danger> {
     } else {
         danger_in_words
     };
-    danger_by(action, previous, danger_in_command, by_words)
+    let found = danger_by(action, previous, danger_in_command, by_words);
+    if download::gets_remote_access(action, previous) {
+        return most_severe(found, Some(Danger::RemoteAccess));
+    }
+    // The `open` tool on a program's own link, as a click that names one.
+    found.or_else(|| download::opens_a_program_s_link(action).then_some(Danger::Software))
 }
 
 /// [`danger`] of Enter where the typed line is proven to only look, in a
@@ -340,7 +345,8 @@ fn danger_by(
 }
 
 /// How risky `action` is. `previous` is the step before it (Enter after typing a
-/// command, for example). Steps that send no input are always `Normal`.
+/// command, for example). Steps that send no input are `Normal`, but for the
+/// `open` tool on the link of a program's file.
 pub fn risk_level(action: &Action, previous: Option<&Action>) -> Risk {
     match danger(action, previous) {
         Some(_) => Risk::High,

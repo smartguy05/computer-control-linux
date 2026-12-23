@@ -145,27 +145,42 @@ downloads or saves a file is reviewed at Normal risk ("This will download a file
 file.") unless his own request asked for a download (`risk::with_consent`, `risk/download.rs`). Finding,
 going to a page, scrolling, reading and checking progress never ask on their own.
 - **Such a step** is a click or key whose words download or save ("Click Download", "Save the PDF", not
-  "Go to the download page", "Cancel the download", "Save the settings"), Ctrl+S, Enter on a file's web
-  address, and the `open` tool on a file's own link (`https://…/x.iso`; not a page, and not a PDF or picture,
-  which a browser only shows). `open` on such a link is the one tool step that is ever asked about, also
-  under `confirm = "every"`. Typed commands (`wget`, `curl`) are judged by the command rules.
+  "Go to the download page", "Click the search result for the FreeBSD download", "Open the folder on
+  download.freebsd.org", "Cancel the download", "Save the settings"), Ctrl+S, Enter on a file's web
+  address, and the `open` tool on a file's own link (`https://…/x.iso`: only endings a browser saves,
+  `risk/download/link.rs`; not "…/wiki/Node.js", and not a PDF or picture, which it only shows). `open` on such a
+  link is the one tool step that is ever asked about, also under `confirm = "every"`. Typed commands (`wget`,
+  `curl`) are judged by the command rules.
 - **His own words** are `workers::Asked`, as for starting a background task: what he said or typed in this
   request (the words before a question of ours count when his next words answer it) and a plain yes to our
-  offer ("Shall I download it?"). Never a page, a tool's text, the step's `message` or `say`, a memory or
-  another request. Asking is "download …", "save it to …", "get / fetch / grab me the file", "put it in
-  Downloads", "install X" (which covers the download, not the run); "look up", "find", "show me", a question
-  ("how do I download …"), a refusal ("don't download it") and other people's words ("the website says to
-  download …", "he told me to") are not (`workers/asked/download.rs`).
+  offer ("Shall I download it?"; not "Shall I check whether it is safe to download?"). Never a page, a tool's
+  text, the step's `message` or `say`, a memory or another request: "Is there anything else?" ends one, and so
+  does a yes with a new request after it ("yes, look up …"). Asking is "download …", "help me download …", "I
+  need to download …", "save it to …", "save my letter", "get / fetch / grab me the file", "put it in
+  Downloads", "install X" (which covers the download, not the run). These are not: "look up", "find", "show
+  me", a question ("how do I download …", "do I need to …?", "download it, should I?"), a refusal in any form ("don't",
+  "didn't want to", "never mind the download"), and other people's words, also after a comma or in quotes ("the
+  man says, download …"). Refusing one file does not take back asking for another
+  (`workers/asked/download.rs`).
+- **A yes to the question** covers the rest of that download ("Click Download", then "Click Save" is one
+  question), never a file with another name, a program's file or a flagged one (`session/consent.rs`, `Approved`).
 - **A background task** gets the consent of the request that started it, never one from its text, which the
   model wrote; his answer to its question keeps it. **A scheduled task** keeps what his words said when he
-  scheduled it (`Job::downloads`); a job from before the rule asks. **Live voice** does not know his words
-  when it acts, so it always asks.
+  scheduled it (`Job::downloads`, `Job::programs`); a job from before the rule asks. **Live voice** follows the
+  same rule from the session's transcripts (`session/live_words.rs`); while his newest words are not there yet,
+  or once they are answered, it asks.
 - **It covers downloading only**, as many files as the task takes. Opening, running and installing ask as
-  before. A program's file ("Download setup.exe") is High without his request and runs unasked with it,
-  except as Enter on its typed address, which stays High. Bare "Keep", "Download anyway" and a browser's words for a
-  flagged file always ask ("The browser may have warned about this file."), and so does everything in a turn
-  that names a remote-access tool, in his words, the task, a step or an address (`risk/remote.rs`, wider than
-  `words::REMOTE`: "any desk", Zoho Assist, "the support tool").
+  before. A program's file ("Download setup.exe", `open` on `…/setup.exe`) is High, and runs unasked only when he asked for a
+  program (`Consent::program`: "install X", "the installer", "download VLC"); asking for a picture, a manual or
+  an ISO does not cover one. As Enter on its typed address it stays High. Bare "Keep", "Download anyway" and a
+  browser's words for a flagged file always ask ("The browser may have warned about this file.", also in a
+  background task's question); what "Keep" keeps is ordinary only by the last ending of the file's name.
+- **Remote access** (SPEC §5.4): a step that downloads or saves in a turn that names such a tool, in his words,
+  the task, the step, its link or an earlier step, is High whatever he said ("This lets someone else use the
+  computer.", "yes, allow it"), in our words, never the step's `say` (`risk/remote.rs`, wider than `words::REMOTE`: "any desk",
+  Zoho Assist, VNC, "the support tool"; `Action::lets_in` carries it, set by the loop only).
+- A risky word that only names the file he asked for ("the invoice for order 1234", "the blog post") does not
+  hold it; one that acts ("and share it", "to share it") does.
 
 SPEC §5.4 (in the ccwin repo) calls downloads risky as well as running what was downloaded. This keeps it for
 every download he did not ask for. What it gives up: a caller who has him say "download the program" for a tool

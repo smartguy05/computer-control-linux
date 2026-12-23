@@ -23,6 +23,7 @@ mod time;
 use crate::action::risk::{Consent, names_remote_access};
 use crate::event::WorkerId;
 use crate::session::Exchange;
+use download::Wish;
 use std::time::{Duration, Instant};
 
 /// How many questions back a request still goes on.
@@ -44,6 +45,10 @@ pub struct Asked {
     pub worker: WorkerId,
     /// What he said and agreed to, newest first.
     words: Vec<Words>,
+    /// How many of `words` are about the task now running: the older ones he
+    /// said for one that was finished, or before he asked for something new.
+    /// A download asked for there is not asked for here.
+    this_task: usize,
     /// It answers the question of a task that ran in the background.
     from_background: bool,
     /// What the task whose question he answers was allowed.
@@ -78,6 +83,7 @@ impl Asked {
         let mut from_background = false;
         let mut inherited = Consent::default();
         let mut questions = Vec::new();
+        let mut this_task = None;
         let (mut reply, mut at) = (request, began);
         for before in history.iter().rev().take(MAX_QUESTIONS) {
             let Some(question) = &before.question else {
@@ -88,13 +94,18 @@ impl Asked {
             {
                 break;
             }
+            if answer::closes(&question.text) || answer::asks_anew(reply) {
+                this_task.get_or_insert(words.len());
+            }
             if question.last && answer::is_yes(reply) {
                 words.push(Words::Agreed(question.text.clone()));
             }
             questions.push(question.text.clone());
             if before.background {
                 from_background = true;
-                inherited = before.consent;
+                if this_task.is_none() {
+                    inherited = before.consent;
+                }
                 break;
             }
             words.extend(before.said.iter().rev().cloned().map(Words::His));
@@ -105,6 +116,7 @@ impl Asked {
         }
         Self {
             worker,
+            this_task: this_task.unwrap_or(words.len()),
             words,
             from_background,
             inherited,
@@ -130,38 +142,49 @@ impl Asked {
             .unwrap_or(self.from_background)
     }
 
-    /// He asked for a download in this task, or said a plain yes to our offer
-    /// of one, and did not take it back since. Looking something up is not
-    /// asking for a download; a request for a remote-access tool is never one
-    /// (SPEC §5.4). The words of a task the model worded are not his
-    /// ([`is_model_worded`](super::is_model_worded)).
-    pub fn wants_download(&self) -> bool {
-        if super::is_model_worded(self.worker) {
-            return false;
-        }
+    /// A tool for remote access is named in what he said or answered.
+    pub fn names_remote_access(&self) -> bool {
         let said = self.words.iter().map(|w| {
             let (Words::His(text) | Words::Agreed(text)) = w;
             text
         });
-        if said
-            .chain(&self.questions)
+        said.chain(&self.questions)
             .any(|text| names_remote_access(text))
-        {
-            return false;
-        }
-        self.words
-            .iter()
-            .find_map(|w| match w {
-                Words::His(text) => download::download(text),
-                Words::Agreed(question) => download::offers_download(question).then_some(true),
-            })
-            .unwrap_or(self.inherited.download)
     }
 
-    /// What his words allow without another question.
+    /// He asked for a download in this task ([`consent`](Self::consent)).
+    pub fn wants_download(&self) -> bool {
+        self.consent().download
+    }
+
+    /// What his words allow without another question: a download he asked for
+    /// in this task, or said a plain yes to when we offered it, and did not take
+    /// back since. Looking something up is not asking for a download; a request
+    /// for a remote-access tool is never one (SPEC §5.4). The words of a task
+    /// the model worded are not his ([`is_model_worded`](super::is_model_worded)).
     pub fn consent(&self) -> Consent {
-        Consent {
-            download: self.wants_download(),
+        if super::is_model_worded(self.worker) || self.names_remote_access() {
+            return Consent::NONE;
+        }
+        let words = &self.words[..self.this_task];
+        let around: Vec<&str> = words
+            .iter()
+            .map(|w| {
+                let (Words::His(text) | Words::Agreed(text)) = w;
+                text.as_str()
+            })
+            .collect();
+        let said = words.iter().find_map(|w| match w {
+            Words::His(text) => download::download(text, &around),
+            Words::Agreed(question) => download::offers_download(question, &around),
+        });
+        match said {
+            Some(Wish::Yes { program }) => Consent {
+                download: true,
+                program,
+            },
+            Some(Wish::No) => Consent::NONE,
+            None => self.inherited,
         }
     }
 
@@ -222,6 +245,8 @@ pub(super) fn opens_with_a_time(body: &str) -> bool {
         && time::names_a_time(&w[..w.len().min(4)].join(" "))
 }
 
+#[cfg(test)]
+mod download_doubt_tests;
 #[cfg(test)]
 mod download_tests;
 #[cfg(test)]

@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
-const YES: Consent = Consent { download: true };
-const NO: Consent = Consent { download: false };
+const YES: Consent = Consent::PROGRAM;
+const NO: Consent = Consent::NONE;
 const DOWNLOAD: &str = r#"{"action":"click","x":0.5,"y":0.5,"message":"Click Download"}"#;
 const DONE: &str = r#"{"action":"done","message":"Finished."}"#;
 const WHICH: &str = r#"{"action":"done","message":"Do you mean FreeBSD?"}"#;

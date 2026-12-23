@@ -82,6 +82,22 @@ pub(crate) fn words(action: &Action, previous: Option<&Action>, unnamed: &str) -
         Fetch::Save => "save",
         Fetch::Flagged => "keep",
     };
+    let named = source(action, previous);
+    Some(match (named.file, named.site) {
+        (Some(f), Some(s)) => format!("{verb} {f} from {s}"),
+        (Some(f), None) => format!("{verb} {f}"),
+        (None, Some(s)) => format!("{verb} a file from {s}"),
+        (None, None) => format!("{verb} {unnamed}"),
+    })
+}
+
+/// The name of the file such a step gets, when it names one.
+pub(crate) fn file(action: &Action, previous: Option<&Action>) -> Option<String> {
+    source(action, previous).file
+}
+
+/// What the step's words, its link or the address typed before it name.
+fn source(action: &Action, previous: Option<&Action>) -> Named {
     let source = match action.action {
         ActionKind::Tool => action.args.as_ref().and_then(|a| a["target"].as_str()),
         // What Enter goes to, not what the step calls it.
@@ -90,13 +106,7 @@ pub(crate) fn words(action: &Action, previous: Option<&Action>, unnamed: &str) -
         }
         _ => action.message.as_deref(),
     };
-    let named = named(&crate::memory::guard::redact(source.unwrap_or("")));
-    Some(match (named.file, named.site) {
-        (Some(f), Some(s)) => format!("{verb} {f} from {s}"),
-        (Some(f), None) => format!("{verb} {f}"),
-        (None, Some(s)) => format!("{verb} a file from {s}"),
-        (None, None) => format!("{verb} {unnamed}"),
-    })
+    named(&crate::memory::guard::redact(source.unwrap_or("")))
 }
 
 /// The whole spoken question for such a step on his own screen.

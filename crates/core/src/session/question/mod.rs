@@ -178,6 +178,9 @@ fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: R
     {
         return q;
     }
+    if let Some(q) = lets_in_question(action, previous) {
+        return q;
+    }
     let about = crate::action::about::about(action, previous, None);
     let typed = is_submit_after_typing(action, previous)
         .then(|| content::typed_line(&about))
@@ -229,6 +232,26 @@ fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: R
     parts.extend(more);
     parts.push(closing(action, previous, high, risk));
     parts.join(" ")
+}
+
+/// The question for a high-risk step that gets a tool for remote access, or
+/// opens a program's own link: never in the model's words (SPEC §5.4).
+fn lets_in_question(action: &Action, previous: Option<&Action>) -> Option<String> {
+    let d = danger(action, previous)?;
+    let what = fetched::words(action, previous, "this file")?;
+    let what = match action.action {
+        ActionKind::Tool => what,
+        // The button by its name, but never an address read aloud.
+        _ if d == Danger::RemoteAccess => Some(describe(action))
+            .filter(|w| !w.contains(['/', '\\']))
+            .unwrap_or(what),
+        _ => return None,
+    };
+    Some(format!(
+        "Next I'll {what}. {} Should I {} it?",
+        d.warning(),
+        d.verb()
+    ))
 }
 
 /// The yes/no question that ends a built question.

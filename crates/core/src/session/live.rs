@@ -2,9 +2,9 @@
 //!
 //! Live APIs speak and listen continuously; when they want to act they call one of
 //! three functions declared here. Each call is routed through the same validation,
-//! confirmation and execution path as the chat loop ([`Agent::perform`]).
+//! confirmation and execution path as the chat loop ([`Agent::perform_live`]).
 
-use super::{Agent, CancelFlag};
+use super::{Agent, CancelFlag, LiveWords};
 use crate::action::Action;
 use crate::event::{AgentEvent, WorkerId};
 use serde_json::{Value, json};
@@ -171,15 +171,17 @@ pub fn decode(name: &str, arguments: &str) -> LiveCall {
     }
 }
 
-/// Run an [`LiveCall::Act`] and produce the text result for the model.
+/// Run an [`LiveCall::Act`] and produce the text result for the model; `words`
+/// is what he said in the conversation.
 pub async fn run_action(
     agent: &Agent,
     worker: WorkerId,
     action: Action,
+    words: &mut LiveWords,
     events: &UnboundedSender<AgentEvent>,
 ) -> String {
     match agent
-        .perform(worker, action, events, &CancelFlag::new())
+        .perform_live(worker, action, words, events, &CancelFlag::new())
         .await
     {
         Ok(outcome) => outcome,

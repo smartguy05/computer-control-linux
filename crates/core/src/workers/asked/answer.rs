@@ -141,6 +141,29 @@ pub(super) fn is_yes(text: &str) -> bool {
     interpret(text, Risk::Normal) == Answer::Run
 }
 
+/// Whether our `question` closes a task ("Is there anything else?"): what he
+/// says next begins another.
+pub(super) fn closes(question: &str) -> bool {
+    let w = words(question);
+    w.iter().any(|w| w == "else") && !w.iter().any(|w| w == "or")
+}
+
+/// Whether his yes is followed by a request of its own ("yes, look up …"; not
+/// "yes, and tell me when it's done").
+pub(super) fn asks_anew(text: &str) -> bool {
+    if is_yes(text) {
+        return false;
+    }
+    let w = words(text);
+    let mut rest = w
+        .iter()
+        .map(String::as_str)
+        .skip_while(|w| is_any(w, &YES) || is_any(w, &AROUND) || is_any(w, &["and", "then"]));
+    let (first, second) = (rest.next().unwrap_or(""), rest.next().unwrap_or(""));
+    let tells_me = is_any(first, &["tell", "let"]) && second == "me";
+    !tells_me && (is_any(first, &REQUESTS) || is_any(first, &QUESTIONS))
+}
+
 /// A short choice or correction: "the 64-bit one", "NetBSD", "I meant NetBSD".
 fn is_choice(w: &[String], question: &[String]) -> bool {
     let meant = |w: &[String]| {

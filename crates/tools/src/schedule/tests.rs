@@ -270,11 +270,12 @@ fn the_whole_task_stays_in_the_message_and_the_list() {
 /// whether its download was asked for.
 #[test]
 fn a_scheduled_download_he_asked_for_is_remembered() {
-    for (words, downloads) in [
-        ("tonight at 7 download the FreeBSD ISO", true),
-        ("every morning at 8 download the newspaper PDF", true),
-        ("tonight at 7 look up the FreeBSD ISO", false),
-        ("tonight at 7 install AnyDesk", false),
+    for (words, downloads, programs) in [
+        ("tonight at 7 download the FreeBSD ISO", true, false),
+        ("every morning at 8 download the newspaper PDF", true, false),
+        ("tonight at 7 download the VLC installer", true, true),
+        ("tonight at 7 look up the FreeBSD ISO", false, false),
+        ("tonight at 7 install AnyDesk", false, false),
     ] {
         let (_d, t, now) = tool(true);
         let args = json!({"op":"add","kind":"task","text":"Download it, the user asked for the \
@@ -282,6 +283,7 @@ fn a_scheduled_download_he_asked_for_is_remembered() {
         let asked = Asked::new(0, words, &[], &[]);
         t.run_for_at(args.clone(), &asked, &now).unwrap();
         assert_eq!(t.schedule.jobs()[0].downloads, downloads, "{words}");
+        assert_eq!(t.schedule.jobs()[0].programs, programs, "{words}");
         // Without his words (a live conversation) nothing is assumed.
         t.run_for_at(args, &Asked::default(), &now).unwrap();
         assert!(!t.schedule.jobs()[1].downloads);

@@ -33,7 +33,7 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     of_error/in_message (also the legacy Windows `Desktop` texts `locked:` / `secure desktop:`)
   session/          Agent::run_turn (observe→plan→confirm→act), observe (screenshot; a blocked screen: no picture,
                     one refusal then the end), input (typed-secret block, approval, execute), history, confirm,
-                    cancel, live bridge, hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
+                    cancel, live bridge, live_words (his words in live voice), hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed; strict: all hidden while a report's picture is taken),
                     regions (windows → areas to blur), own (the app's own windows: input refused `own window:`,
                     hidden while a private window is open; ListNeed None/Try/Must)
@@ -141,7 +141,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   the allow-list in `command/readonly/`; anything not recognised asks, wording never makes a step safer).
   A download is held unless HIS words asked for one (`risk/download.rs`, `workers/asked/download.rs`,
   `session/consent.rs`; a task inherits it as a `Consent`, never from its text; it covers no run and no
-  remote-access tool). A `type` of a
+  remote-access tool, and a program's file only when he asked for a program). A `type` of a
   card number, ID number or key (`memory::guard::secret_value`) is refused before anything is asked, under
   every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
   pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole

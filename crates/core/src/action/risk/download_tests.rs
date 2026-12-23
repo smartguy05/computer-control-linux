@@ -7,8 +7,8 @@ use super::{
 };
 use crate::action::{Action, ActionKind};
 
-const ASKED: Consent = Consent { download: true };
-const NOT_ASKED: Consent = Consent { download: false };
+const ASKED: Consent = Consent::PROGRAM;
+const NOT_ASKED: Consent = Consent::NONE;
 
 fn click(message: &str) -> Action {
     Action {

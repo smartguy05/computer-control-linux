@@ -9,6 +9,7 @@
 //! The rules are fixed by `download_tests.rs`.
 
 mod link;
+mod lists;
 mod step;
 
 use super::level::{self, Danger};
@@ -23,6 +24,27 @@ pub(crate) use step::{Fetch, fetch_of};
 pub struct Consent {
     /// He asked for a download.
     pub download: bool,
+    /// What he asked for is a program ("install VLC", "the installer"), so its
+    /// file may be fetched too. Means nothing without `download`.
+    pub program: bool,
+}
+
+impl Consent {
+    /// He asked for a program's file, or for one that may be.
+    pub const PROGRAM: Self = Self {
+        download: true,
+        program: true,
+    };
+    /// He asked for an ordinary file: never a program's.
+    pub const FILE: Self = Self {
+        download: true,
+        program: false,
+    };
+    /// He asked for no download.
+    pub const NONE: Self = Self {
+        download: false,
+        program: false,
+    };
 }
 
 /// Why a step that downloads is held, shown on the card.
@@ -43,6 +65,43 @@ pub fn downloads(action: &Action, previous: Option<&Action>) -> bool {
     fetch_of(action, previous).is_some()
 }
 
+/// Whether `action` gets a tool that lets someone else use the computer: its
+/// own words or link name one, or the loop knows it from his request or a step
+/// before ([`Action::lets_in`]).
+pub(super) fn gets_remote_access(action: &Action, previous: Option<&Action>) -> bool {
+    fetch_of(action, previous).is_some() && (action.lets_in || remote::in_step(action))
+}
+
+/// Whether the step after `steps` gets such a tool, though its own words may
+/// not say so ("Click Download" on the page of one).
+pub fn fetches_remote_access(action: &Action, steps: &[Step<'_>]) -> bool {
+    let previous = steps.last().map(|s| s.action);
+    gets_remote_access(action, previous)
+        || fetch_of(action, previous).is_some() && steps.iter().any(|s| remote::in_step(s.action))
+}
+
+/// Whether `action` is the `open` tool on the link of a program's file.
+pub(super) fn opens_a_program_s_link(action: &Action) -> bool {
+    action.action == ActionKind::Tool
+        && fetch_of(action, None).is_some()
+        && names_a_program(action, None)
+}
+
+/// Whether what `action` fetches is a program's file, by any name in its
+/// words, its link or the address typed before it.
+fn names_a_program(action: &Action, previous: Option<&Action>) -> bool {
+    let target = action.args.as_ref().and_then(|a| a["target"].as_str());
+    let typed = previous
+        .filter(|p| action.action == ActionKind::Key && p.action == ActionKind::Type)
+        .and_then(|p| p.text.as_deref());
+    [target, typed]
+        .into_iter()
+        .flatten()
+        .map(str::to_lowercase)
+        .chain([level::wording(action)])
+        .any(|w| fetching::names_program_anywhere(&w))
+}
+
 /// Why `action` is reviewed under `confirm = "risky"`, all rules counted:
 /// `held` is what the other rules say ([`super::risky_review_after`] or
 /// [`super::risky_review`]), `steps` what the turn did before it, `consent`
@@ -59,12 +118,24 @@ pub fn with_consent(
     };
     // His words never cover a remote-access tool (SPEC §5.4), also when only
     // an earlier step of the turn names it.
+    if fetches_remote_access(action, steps) {
+        let d = Danger::RemoteAccess;
+        let worse = level::danger(action, previous).is_some_and(|o| o.severity() > d.severity());
+        return held
+            .filter(|_| worse)
+            .or_else(|| Some(level::high_reason(action, d)));
+    }
     let covered = consent.download
         && fetch != Fetch::Flagged
-        && !remote::in_step(action)
-        && !steps.iter().any(|s| remote::in_step(s.action));
+        && (consent.program || !names_a_program(action, previous));
     match held {
-        Some(_) if covered && only_the_program_s_name_holds(action, previous) => None,
+        Some(_)
+            if covered
+                && (only_the_program_s_name_holds(action, previous)
+                    || only_a_word_for_the_file_holds(action, previous)) =>
+        {
+            None
+        }
         None if !covered => Some(fetch.reason().into()),
         held => held,
     }
@@ -74,7 +145,17 @@ pub fn with_consent(
 /// of a program's file ("Download setup.exe"): with every such name taken for
 /// "the installer", all of its wording only fetches.
 fn only_the_program_s_name_holds(action: &Action, previous: Option<&Action>) -> bool {
-    let presses_only = match action.action {
+    review_reason(action, previous).is_none()
+        && level::danger(action, previous) == Some(Danger::Software)
+        && match action.action {
+            ActionKind::Tool => true,
+            _ => presses_only(action, previous) && level::only_fetches_a_program(action),
+        }
+}
+
+/// Whether `action` presses what its words say and opens nothing by itself.
+fn presses_only(action: &Action, previous: Option<&Action>) -> bool {
+    match action.action {
         // A double click opens what is under it.
         ActionKind::Click => action.double != Some(true),
         ActionKind::Key => {
@@ -82,11 +163,30 @@ fn only_the_program_s_name_holds(action: &Action, previous: Option<&Action>) -> 
                 && previous.is_none_or(|p| p.action != ActionKind::Type)
         }
         _ => false,
-    };
-    presses_only
-        && review_reason(action, previous).is_none()
-        && level::danger(action, previous) == Some(Danger::Software)
-        && level::only_fetches_a_program(action)
+    }
+}
+
+/// Risky words that are also what a file may be about: "the invoice for order
+/// 1234", "the blog post", "in raw format".
+const ALSO_NOUNS: &[&str] = &["order", "post", "format", "share", "transfer", "checkout"];
+
+/// Whether `action` is held for nothing but a risky word that names the file:
+/// without those words nothing holds it, every clause starts by downloading or
+/// saving, and no such word acts on anything.
+fn only_a_word_for_the_file_holds(action: &Action, previous: Option<&Action>) -> bool {
+    let mut bare = action.clone();
+    for text in [&mut bare.message, &mut bare.say].into_iter().flatten() {
+        *text = text.to_lowercase();
+        for noun in ALSO_NOUNS {
+            *text = super::without_word(text, noun);
+        }
+    }
+    presses_only(action, previous)
+        && review_reason(&bare, previous).is_none()
+        && level::danger(&bare, previous).is_none()
+        && fetching::clauses::clauses(&level::wording(action))
+            .iter()
+            .all(|c| step::only_fetches_what_it_names(&c.words, ALSO_NOUNS))
 }
 
 /// What the log calls the rule that gave `reason`, when it is one of these.

@@ -9,6 +9,7 @@
 //! the message, for the panel and the model.
 
 use async_trait::async_trait;
+use cc_core::action::risk::Consent;
 use cc_core::schedule::{Job, JobKind, NewJob, Repeat, Schedule, Weekday, when};
 use cc_core::spoken::{MAX_WORDS, lower_first, naming};
 use cc_core::traits::{Confirm, Tool, ToolOutput};
@@ -196,6 +197,10 @@ impl ScheduleTool {
                 }
                 let at = first(a.at.as_deref(), a.in_minutes, now)?;
                 let repeat = a.repeat.map(repeat).transpose()?;
+                let consent = match kind {
+                    JobKind::Task => asked.consent(),
+                    JobKind::Reminder => Consent::NONE,
+                };
                 let job = self.schedule.add(
                     NewJob {
                         kind,
@@ -203,7 +208,8 @@ impl ScheduleTool {
                         title: a.title,
                         at,
                         repeat,
-                        downloads: kind == JobKind::Task && asked.consent().download,
+                        downloads: consent.download,
+                        programs: consent.program,
                     },
                     now,
                 )?;

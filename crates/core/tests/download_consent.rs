@@ -6,9 +6,11 @@ use async_trait::async_trait;
 use cc_core::action::risk::{Consent, DOWNLOAD_REASON, Risk};
 use cc_core::config::ConfirmPolicy;
 use cc_core::event::{StepPlan, WorkerId};
-use cc_core::session::{Agent, AgentSettings, Ask, CancelFlag, Confirmer, Decision, ToolBox};
+use cc_core::session::{
+    Agent, AgentSettings, Ask, CancelFlag, Confirmer, Decision, LiveWords, ToolBox,
+};
 use cc_core::testing::{MockDesktop, MockModel};
-use cc_core::traits::{ContextParts, Desktop, Tool, ToolOutput, TurnContext};
+use cc_core::traits::{ContextParts, Desktop, RealtimeEvent, Tool, ToolOutput, TurnContext};
 use cc_core::workers::{BACKGROUND_BASE, HANDED_BASE, SCHEDULED_BASE};
 use cc_core::{Action, AgentEvent};
 use std::sync::{Arc, Mutex};
@@ -16,8 +18,8 @@ use tokio::sync::mpsc;
 
 /// His request, word for word.
 const HIS: &str = "download and install the latest FreeBSD ISO. Do it in the background.";
-const YES: Consent = Consent { download: true };
-const NO: Consent = Consent { download: false };
+const YES: Consent = Consent::PROGRAM;
+const NO: Consent = Consent::NONE;
 
 /// A tool whose answer is a page's text.
 struct Page(&'static str);
@@ -323,7 +325,7 @@ async fn a_shared_desktop_follows_the_same_rule() {
     }
 }
 
-/// A live conversation's words are not known when it acts: it asks.
+/// A step whose request nobody knows asks.
 #[tokio::test]
 async fn a_lone_step_without_his_words_asks() {
     let l = Loop::new(PLAIN, &[]);
@@ -332,6 +334,42 @@ async fn a_lone_step_without_his_words_asks() {
     let out = l.agent.perform(0, step, &tx, &CancelFlag::new()).await;
     assert!(out.unwrap().starts_with("skipped"));
     assert_eq!(l.questions.0.lock().unwrap().len(), 1);
+}
+
+/// A live conversation follows the same rule, from what he said in it.
+#[tokio::test]
+async fn a_live_conversation_knows_what_he_asked_for() {
+    let act = async |l: &Loop, words: &mut LiveWords, step: &str| {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let cancel = CancelFlag::new();
+        let step: Action = serde_json::from_str(step).unwrap();
+        let out = l.agent.perform_live(0, step, words, &tx, &cancel);
+        out.await.unwrap();
+        l.questions.0.lock().unwrap().drain(..).collect::<Vec<_>>()
+    };
+    let l = Loop::new(PLAIN, &[]);
+    let said = |t: &str| {
+        let mut w = LiveWords::default();
+        w.follow(&RealtimeEvent::UserTranscript(t.into()));
+        w
+    };
+    let mut iso = said("Download the FreeBSD ISO.");
+    for step in [
+        click("Click Download"),
+        click(CHECKSUM),
+        click("Click Save"),
+    ] {
+        assert!(act(&l, &mut iso, &step).await.is_empty(), "{step}");
+    }
+    assert_eq!(act(&l, &mut iso, &click("Click Install")).await.len(), 1);
+    let mut look = said("Look up the FreeBSD ISO.");
+    assert_eq!(act(&l, &mut look, &click("Click Download")).await.len(), 1);
+    // The page of a remote-access tool is remembered from call to call.
+    let mut program = said("Download the program.");
+    let page = open("https://anydesk.com/en");
+    assert!(act(&l, &mut program, &page).await.is_empty());
+    let asked = act(&l, &mut program, &click("Click Download")).await;
+    assert_eq!(asked[0].2, Risk::High);
 }
 
 #[tokio::test]

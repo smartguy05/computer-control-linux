@@ -42,7 +42,7 @@ const NOT: [&str; 12] = [
 ];
 
 /// How a question of ours offers to do something.
-pub(super) const OFFERS: [&str; 10] = [
+const OFFERS: [&str; 10] = [
     "shall i",
     "should i",
     "may i",
@@ -57,8 +57,12 @@ pub(super) const OFFERS: [&str; 10] = [
 
 /// The clauses of `text` in words, so a "don't" in one is not read into
 /// another ("don't open it, download it in the background").
-pub(super) fn clauses(text: &str) -> Vec<Vec<String>> {
-    let mut out: Vec<Vec<String>> = Vec::new();
+fn clauses(text: &str) -> Vec<Vec<String>> {
+    sentences(text).into_iter().flatten().collect()
+}
+
+/// The sentences of `text`, each as its clauses in words.
+pub(super) fn sentences(text: &str) -> Vec<Vec<Vec<String>>> {
     // A dot inside a word ends nothing ("freebsd.org", "report.pdf").
     let chars: Vec<char> = text.chars().collect();
     let letter = |i: Option<usize>| {
@@ -73,7 +77,16 @@ pub(super) fn clauses(text: &str) -> Vec<Vec<String>> {
             c => c,
         })
         .collect();
-    for part in text.split([',', ';', '.', '!', '?', '…', '—', '\n']) {
+    text.split(['.', '!', '?', '…', '\n'])
+        .map(clauses_of)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// The clauses of one sentence.
+fn clauses_of(sentence: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for part in sentence.split([',', ';', '—']) {
         let mut clause = Vec::new();
         for word in words(part) {
             if word == "but" {
@@ -89,7 +102,21 @@ pub(super) fn clauses(text: &str) -> Vec<Vec<String>> {
 }
 
 /// Whether the words before the background is named turn it down.
-pub(super) fn turned_down(before: &[String]) -> bool {
+fn turned_down(before: &[String]) -> bool {
+    turned_down_by(before, |w| NOT.contains(&w))
+}
+
+/// A no in any form: [`NOT`], "didn't", "wont", "nobody".
+pub(super) fn denies(word: &str) -> bool {
+    const BARE: [&str; 13] = [
+        "cant", "wont", "didnt", "doesnt", "isnt", "wasnt", "arent", "havent", "hasnt", "wouldnt",
+        "couldnt", "shouldnt", "nobody",
+    ];
+    NOT.contains(&word) || word.ends_with("n't") || BARE.contains(&word)
+}
+
+/// [`turned_down`], with what counts as a no given.
+pub(super) fn turned_down_by(before: &[String], is_no: fn(&str) -> bool) -> bool {
     let near = &before[before.len().saturating_sub(4)..];
     if ["instead of", "rather than"].iter().any(|p| has(near, p)) {
         return true;
@@ -98,8 +125,8 @@ pub(super) fn turned_down(before: &[String]) -> bool {
         // "Don't forget to do it in the background" asks for it.
         let next = before.get(i + 1).map(String::as_str);
         let doubled = matches!(next, Some("forget" | "worry" | "mind" | "stop"));
-        let after_no = i > 0 && NOT.contains(&before[i - 1].as_str());
-        NOT.contains(&w.as_str()) && !doubled && !after_no
+        let after_no = i > 0 && is_no(&before[i - 1]);
+        is_no(w) && !doubled && !after_no
     })
 }
 

@@ -5,7 +5,7 @@
 use super::{OFFER_MORE, closing};
 use crate::action::Action;
 use crate::action::about::{About, Place, Stake, UNUSUAL_SITE, fetched};
-use crate::action::risk::{Risk, danger, risk_level};
+use crate::action::risk::{Fetch, KEEP_REASON, Risk, danger, fetch_of, risk_level};
 use crate::memory::guard;
 use crate::spoken::MAX_WORDS;
 
@@ -67,7 +67,14 @@ pub(super) fn background(
         .then(|| danger(action, previous))
         .flatten();
     let mut parts: Vec<String> = Vec::new();
-    if let Some(plain) = about.plain() {
+    // Past the browser's warning, perhaps: he may not see the screen it is on.
+    let flagged = fetch_of(action, previous) == Some(Fetch::Flagged);
+    if flagged {
+        parts.push(KEEP_REASON.into());
+        let what = fetched::words(action, previous, "it").unwrap_or_else(|| "keep it".into());
+        parts.push(format!("Your background task wants to {what}."));
+        parts.extend(high.map(|d| d.warning().to_string()));
+    } else if let Some(plain) = about.plain() {
         parts.push(format!("Your background task wants to {}.", plain.sentence));
         parts.extend(about.warnings().into_iter().map(String::from));
     } else if about.what.trim().is_empty() {

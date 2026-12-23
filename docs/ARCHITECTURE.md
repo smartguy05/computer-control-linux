@@ -396,8 +396,11 @@ Wording that names an installer is High unless every clause only looks for it, f
 `risk/download.rs` adds the owner's rule for downloads: `Consent` comes from his words
 (`workers::Asked::consent`, `asked/download.rs`), is worked out for each step (`session/consent.rs`) and
 travels with a task the model worded (`Agent::run_task`; `BackgroundDoor::start`,
-`Coordinator::{start_background, submit_scheduled}`, `Job::downloads`). `run_tool` asks about an `open` of a
-file's link through the same path.
+`Coordinator::{start_background, submit_scheduled}`, `Job::{downloads, programs}`). `run_tool` asks about an
+`open` of a file's link through the same path. A yes to such a question is kept for the turn (`Approved`), and
+the loop marks a step that gets a remote-access tool (`Action::lets_in`), so every surface sees it as High.
+In a live session `session/live_words.rs` keeps his words from the transcripts (`LiveWords`,
+`Agent::perform_live`).
 
 Spoken approvals (SPEC §4, `control.approve_by`, default `card`) are split in two. The pure half is
 in cc-core and done: `session::question` builds what is asked ("Next I'll pay £42.50 to Tesco. This

@@ -121,6 +121,26 @@ fn a_background_task_says_the_file_and_the_site() {
     }
 }
 
+/// The browser's warning is said in the background too, where he sees nothing.
+#[test]
+fn a_background_task_says_that_the_browser_may_have_warned() {
+    for m in ["Click Keep", "Click Download anyway", "Keep archive.zip"] {
+        let q = background(&click(m), Some("example.com"));
+        assert!(q.starts_with(KEEP_REASON), "{m}: {q}");
+        assert!(q.contains("keep") && q.ends_with('?'), "{m}: {q}");
+    }
+    assert_eq!(
+        background(&click("Click Keep"), None),
+        "The browser may have warned about this file. Your background task wants to keep it. \
+         Shall I let it?"
+    );
+    let q = background(&click("Click Keep anyway"), None);
+    assert!(
+        q.starts_with(KEEP_REASON) && q.contains("installs or runs"),
+        "{q}"
+    );
+}
+
 /// `open` on a file's link names the file and its site, never the link; one
 /// the browser may have warned about says so.
 #[test]

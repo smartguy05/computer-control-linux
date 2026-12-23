@@ -154,6 +154,7 @@ impl Reminders {
             at: now.timestamp().checked_add(wait).ok(),
             repeat: None,
             downloads: false,
+            programs: false,
         };
         self.say(match self.schedule.add(new, &now) {
             Ok(_) if minutes == 1 => "Okay, again in a minute.".into(),
@@ -246,6 +247,7 @@ impl Deliver for Reminders {
     async fn start(&self, job: &Job) {
         let consent = Consent {
             download: job.downloads,
+            program: job.programs,
         };
         match self.coordinator.submit_scheduled(&job.text, consent) {
             Some(_) => {
@@ -290,6 +292,7 @@ mod tests {
             title: "download FreeBSD".into(),
             next: jiff::Timestamp::UNIX_EPOCH,
             downloads: false,
+            programs: false,
             repeat: None,
         };
         assert_eq!(

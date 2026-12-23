@@ -126,6 +126,10 @@ pub struct Job {
     /// model's, so it never says so itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub downloads: bool,
+    /// The download he asked for is a program's
+    /// ([`Consent::program`](crate::action::risk::Consent)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub programs: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
 }

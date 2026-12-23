@@ -245,3 +245,16 @@ saying what the command does"; "after clicking approve it still continued to rea
   a page that names none; the file is saved silently. "The program HE told me about" is not consent.
 - `confirm = "every"` still shows a consented program download as High (`Ask::new` does not know the consent): stricter.
 - The foreground card counts down like every review (`review_seconds`) and then runs; by voice silence is a no.
+- Review round (tests: `download_doubt_tests.rs` in risk and asked, `core/tests/download_yes.rs`, `live_words.rs`):
+  - Consent is two facts: `download`, and `program` (he asked for a program). Else "save this picture" let a fake
+    "Download PhotoViewerSetup.exe" through. "It" is a program only when his other words name one; "download VLC" (a
+    name, no "the") is taken for one. Not caught: "Download the installer" with an ISO or a picture asked for, since
+    the steps of his own FreeBSD request call the ISO an installer.
+  - His yes to "Should I download this file?" lasts for that download (`Approved`): saves and unnamed steps, no other
+    file name, never a program. The card's countdown running out counts as the yes too: `Decision` cannot tell them apart.
+  - Remote access is `Danger::RemoteAccess` for every step that fetches, by `Action::lets_in` (skipped by serde, set in
+    the loop): the risk is worked out again in five places from the action alone, so the fact must travel on it. The
+    price: saving a letter ABOUT AnyDesk needs "yes, allow it".
+  - `open` on a program's link is High (Software) like a click that names one; it was Normal.
+  - Live voice: `LiveWords` counts nothing he said before from when he starts to speak until the transcript is here,
+    nor after an answer; so a late transcript costs a question, never a wrong download.

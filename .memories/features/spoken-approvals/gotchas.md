@@ -100,5 +100,8 @@
   "Check the installer", "Save the installer to my home folder", "Download the Norton Security installer").
 - (downloads) A step is known as a download only by its wording, Ctrl+S or an address: a click called "Click the green
   button" that downloads is not asked. "Click Save" and Ctrl+S in an editor ask too, unless he said to save.
+- (downloads) "ChatGPT download the ISO" without a comma, and a request with a doubt after it ("…, is it big?"), are not
+  consent: one question.
+- (downloads) **unverified** with a real live session: the order of transcripts, calls and `response.done`.
 - (downloads) His words are read as English. What is not understood ("I need that ISO") is not consent: one question.
 - (downloads) **unverified** on the real desktop: his FreeBSD request from start to end without a question.

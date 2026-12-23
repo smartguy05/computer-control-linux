@@ -13,6 +13,8 @@ mod context;
 mod context_tests;
 mod download;
 #[cfg(test)]
+mod download_doubt_tests;
+#[cfg(test)]
 mod download_tests;
 mod fetching;
 #[cfg(test)]
@@ -35,12 +37,12 @@ mod words;
 
 pub use download::{
     Consent, DOWNLOAD_CAUSE, DOWNLOAD_REASON, KEEP_CAUSE, KEEP_REASON, SAVE_REASON, downloads,
-    is_file_link, with_consent,
+    fetches_remote_access, is_file_link, with_consent,
 };
 pub(crate) use download::{Fetch, fetch_of};
 pub use harmless::{Step, risky_review_after, risky_review_in};
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
-pub(crate) use remote::names_remote_access;
+pub(crate) use remote::{in_step as names_one, names_remote_access};
 
 /// A word of `text` names a program or installer file ("AnyDeskSetup.exe").
 pub(crate) fn names_a_program(text: &str) -> bool {
@@ -95,6 +97,17 @@ fn mentions_risk_of(message: &str, w: &str) -> bool {
             before && after
         })
     }
+}
+
+/// `message` with every whole word `w` left out.
+fn without_word(message: &str, w: &str) -> String {
+    message
+        .split_inclusive(|c: char| !c.is_alphanumeric())
+        .map(|part| {
+            let word = part.trim_end_matches(|c: char| !c.is_alphanumeric());
+            if word == w { &part[word.len()..] } else { part }
+        })
+        .collect()
 }
 
 /// The risky word in `message`, if any.

@@ -224,6 +224,7 @@ impl Agent {
         action: &Action,
     ) -> Result<Option<bool>> {
         let asking = Instant::now();
+        let reason = self.asks(turn, action);
         let approval = self.approval(turn, action).await;
         if approval.is_some() {
             turn.waits.review += asking.elapsed();
@@ -246,6 +247,11 @@ impl Agent {
         if turn.cancel.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
+        self.note_download(
+            turn,
+            action,
+            reason.as_ref().map(|r| r.as_deref().unwrap_or("")),
+        );
         Ok(Some(approval.is_some()))
     }
 

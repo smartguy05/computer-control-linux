@@ -93,6 +93,11 @@ pub(super) struct Turn<'a> {
     /// What he allowed a task whose `request` may not be his words
     /// (`Agent::run_task`); `None`: his own words say (`consent.rs`).
     pub(super) given: Option<Consent>,
+    /// The downloads he said yes to in this turn.
+    pub(super) approved: super::consent::Approved,
+    /// His words, or what was done before, name a tool for remote access that
+    /// `request` and `steps` do not show (a live conversation).
+    pub(super) lets_in: bool,
     /// What the user said while it ran.
     pub(super) heard: Vec<String>,
     /// The monitor `look` chose; `None` shows all of them.
@@ -127,6 +132,8 @@ impl<'a> Turn<'a> {
             steps: Vec::new(),
             began: std::time::Instant::now(),
             given: None,
+            approved: Default::default(),
+            lets_in: false,
             heard: Vec::new(),
             view: None,
             asked: Vec::new(),
@@ -240,7 +247,7 @@ impl Agent {
         result
     }
 
-    /// Run a single action outside the planning loop (used by live voice tool calls).
+    /// Run a single action outside the planning loop, his words unknown.
     /// Returns the outcome text to send back to the model.
     pub async fn perform(
         &self,
@@ -249,33 +256,37 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let (action, refused) = input::screen(action.validated()?, &[]);
-        let at = self.desktop_point(&action).await;
         let mut turn = Turn::new(worker, "", events, cancel, false);
+        self.perform_in(&mut turn, action).await
+    }
+
+    /// The one step of `turn` ([`perform`](Self::perform)).
+    pub(super) async fn perform_in(&self, turn: &mut Turn<'_>, action: Action) -> Result<String> {
+        let (action, refused) = input::screen(action.validated()?, &[]);
+        let action = self.lets_in(turn, action);
+        let at = self.desktop_point(&action).await;
         // Live voice has no capture per step: the desktop says if it is blocked.
-        let unseen = self.unseen_now(&mut turn, &action).await;
-        let plan = self.plan(&turn, &action, refused.is_some() || unseen);
+        let unseen = self.unseen_now(turn, &action).await;
+        let plan = self.plan(turn, &action, refused.is_some() || unseen);
         turn.emit(AgentEvent::Planned {
-            worker,
+            worker: turn.worker,
             action: action.clone(),
             at,
             plan,
         });
-        Ok(
-            match self.apply_screened(&mut turn, action, refused).await? {
-                Some(answer) => {
-                    if answer.is_empty() {
-                        "shown to the user".into()
-                    } else {
-                        answer
-                    }
+        Ok(match self.apply_screened(turn, action, refused).await? {
+            Some(answer) => {
+                if answer.is_empty() {
+                    "shown to the user".into()
+                } else {
+                    answer
                 }
-                None => turn
-                    .steps
-                    .last()
-                    .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
-            },
-        )
+            }
+            None => turn
+                .steps
+                .last()
+                .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
+        })
     }
 
     async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
@@ -385,6 +396,7 @@ impl Agent {
             };
             // Secret values out of the wording before anything logs or shows it.
             let (action, refused) = input::screen(action, &turn.steps);
+            let action = self.lets_in(turn, action);
             // The step's wording can carry his words: never at INFO.
             tracing::debug!("step: {}", action.summary());
             // From here the step may act or answer: a carry-on can no longer

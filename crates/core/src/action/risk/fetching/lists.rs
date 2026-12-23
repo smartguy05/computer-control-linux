@@ -226,7 +226,7 @@ pub(super) const DESCRIPTION: &[&str] = &[
 ];
 
 /// Ends of site names, whose dots end no sentence.
-pub(super) const SITE_ENDS: &[&str] = &[
+pub(in super::super) const SITE_ENDS: &[&str] = &[
     "com", "org", "net", "io", "dev", "edu", "gov", "uk", "de", "eu",
 ];
 
