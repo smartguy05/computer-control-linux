@@ -1,7 +1,8 @@
 //! The back desk's queue: background tasks, one at a time, each on a fresh
 //! agent, numbered by who worded them.
 
-use super::{AgentFactory, BACKGROUND_BASE, HANDED_BASE, SCHEDULED_BASE, is_scheduled};
+use super::{AgentFactory, Asked, BACKGROUND_BASE, HANDED_BASE, SCHEDULED_BASE, is_scheduled};
+use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
 use crate::session::{CancelFlag, Exchange, History};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -25,7 +26,18 @@ pub(super) enum By {
 pub(super) struct Aside {
     request: String,
     question: String,
+    /// What he allowed the task.
+    consent: Consent,
     ended: Instant,
+}
+
+/// A task waiting on the queue.
+struct Task {
+    id: WorkerId,
+    request: String,
+    /// What he allowed it, when `request` is not in his own words.
+    consent: Option<Consent>,
+    generation: u64,
 }
 
 pub(super) type Asides = Arc<Mutex<Vec<Aside>>>;
@@ -38,13 +50,14 @@ const ASIDE_FOR: Duration = Duration::from_secs(30 * 60);
 impl Aside {
     /// What to keep when a background task for `request` ended with `answer`:
     /// only when it asks him something, and only that sentence.
-    fn of(request: &str, answer: &str) -> Option<Self> {
+    fn of(request: &str, consent: Consent, answer: &str) -> Option<Self> {
         let question = crate::spoken::question(answer)?;
         let cut: Vec<&str> = question.split_whitespace().collect();
         let start = cut.len().saturating_sub(ASIDE_WORDS);
         Some(Self {
             request: request.to_string(),
             question: cut[start..].join(" "),
+            consent,
             ended: Instant::now(),
         })
     }
@@ -55,7 +68,7 @@ impl Aside {
             history.push(
                 &format!("In the background: {}", self.request),
                 &self.question,
-                Exchange::from_background(&self.question, self.ended),
+                Exchange::from_background(&self.question, self.consent, self.ended),
             );
         }
     }
@@ -70,7 +83,7 @@ pub(super) fn tell(asides: &Asides, history: &mut History) {
 
 /// The back desk's queue. Tasks run one at a time, each on a fresh agent.
 pub(super) struct Background {
-    queue: UnboundedSender<(WorkerId, String, u64)>,
+    queue: UnboundedSender<Task>,
     pub(super) cancel: CancelFlag,
     /// The task running now (0 = none).
     pub(super) current: Arc<AtomicUsize>,
@@ -89,7 +102,7 @@ impl Background {
         events: UnboundedSender<AgentEvent>,
         asides: Asides,
     ) -> Self {
-        let (tx, mut rx) = mpsc::unbounded_channel::<(WorkerId, String, u64)>();
+        let (tx, mut rx) = mpsc::unbounded_channel::<Task>();
         let cancel = CancelFlag::new();
         let current = Arc::new(AtomicUsize::new(0));
         let pending = Arc::new(AtomicUsize::new(0));
@@ -101,15 +114,23 @@ impl Background {
             generation.clone(),
         );
         tokio::spawn(async move {
-            while let Some((id, request, generation)) = rx.recv().await {
+            while let Some(task) = rx.recv().await {
+                let Task {
+                    id,
+                    request,
+                    consent,
+                    generation,
+                } = task;
                 if generation == gen_now.load(Ordering::SeqCst) {
                     c.reset();
                     cur.store(id, Ordering::SeqCst);
                     let mut agent = factory();
-                    let ended = agent.run_turn(id, &request, &events, &c).await;
+                    let consent =
+                        consent.unwrap_or_else(|| Asked::new(id, &request, &[], &[]).consent());
+                    let ended = agent.run_task(id, &request, consent, &events, &c).await;
                     if !is_scheduled(id)
                         && let Ok(answer) = ended
-                        && let Some(aside) = Aside::of(&request, &answer)
+                        && let Some(aside) = Aside::of(&request, consent, &answer)
                     {
                         // Not when he stopped it as it ended (`stop`).
                         let mut asides = asides.lock().unwrap();
@@ -134,7 +155,8 @@ impl Background {
         }
     }
 
-    pub(super) fn submit(&self, request: String, by: By) -> WorkerId {
+    /// `consent`: what he allowed it, when `request` is not in his own words.
+    pub(super) fn submit(&self, request: String, by: By, consent: Option<Consent>) -> WorkerId {
         let ids = match by {
             By::User => &self.next_id,
             By::Handed => &self.next_handed,
@@ -143,7 +165,12 @@ impl Background {
         let id = ids.fetch_add(1, Ordering::SeqCst);
         self.pending.fetch_add(1, Ordering::SeqCst);
         let generation = self.generation.load(Ordering::SeqCst);
-        let _ = self.queue.send((id, request, generation));
+        let _ = self.queue.send(Task {
+            id,
+            request,
+            consent,
+            generation,
+        });
         id
     }
 }
@@ -151,11 +178,13 @@ impl Background {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workers::Asked;
 
     #[test]
     fn a_task_s_question_is_no_word_of_his_and_expires() {
-        let aside = || Aside::of("find reviews", "I read ten. Do you want more results?").unwrap();
+        let aside = || {
+            let answer = "I read ten. Do you want more results?";
+            Aside::of("find reviews", Consent::default(), answer).unwrap()
+        };
         let mut h = History::default();
         let asked = aside();
         let ended = asked.ended;
@@ -174,6 +203,6 @@ mod tests {
         let mut late = History::default();
         aside().tell(&mut late, ended + ASIDE_FOR * 2);
         assert!(late.turns().is_empty());
-        assert!(Aside::of("x", "I found ten.").is_none());
+        assert!(Aside::of("x", Consent::default(), "I found ten.").is_none());
     }
 }

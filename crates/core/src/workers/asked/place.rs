@@ -41,10 +41,38 @@ const NOT: [&str; 12] = [
     "cannot",
 ];
 
+/// How a question of ours offers to do something.
+pub(super) const OFFERS: [&str; 10] = [
+    "shall i",
+    "should i",
+    "may i",
+    "can i",
+    "do you want",
+    "would you like",
+    "want me",
+    "is it okay if i",
+    "is it ok if i",
+    "is it all right if i",
+];
+
 /// The clauses of `text` in words, so a "don't" in one is not read into
 /// another ("don't open it, download it in the background").
-fn clauses(text: &str) -> Vec<Vec<String>> {
+pub(super) fn clauses(text: &str) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
+    // A dot inside a word ends nothing ("freebsd.org", "report.pdf").
+    let chars: Vec<char> = text.chars().collect();
+    let letter = |i: Option<usize>| {
+        i.and_then(|i| chars.get(i))
+            .is_some_and(|c| c.is_alphanumeric())
+    };
+    let text: String = chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| match c {
+            '.' if letter(i.checked_sub(1)) && letter(Some(i + 1)) => ' ',
+            c => c,
+        })
+        .collect();
     for part in text.split([',', ';', '.', '!', '?', '…', '—', '\n']) {
         let mut clause = Vec::new();
         for word in words(part) {
@@ -61,7 +89,7 @@ fn clauses(text: &str) -> Vec<Vec<String>> {
 }
 
 /// Whether the words before the background is named turn it down.
-fn turned_down(before: &[String]) -> bool {
+pub(super) fn turned_down(before: &[String]) -> bool {
     let near = &before[before.len().saturating_sub(4)..];
     if ["instead of", "rather than"].iter().any(|p| has(near, p)) {
         return true;
@@ -108,18 +136,6 @@ pub(super) fn background(text: &str) -> Option<bool> {
 /// Whether our `question` offers it: a yes to "here or in the background?"
 /// or to a question about something else says nothing.
 pub(super) fn offers_background(question: &str) -> bool {
-    const OFFERS: [&str; 10] = [
-        "shall i",
-        "should i",
-        "may i",
-        "can i",
-        "do you want",
-        "would you like",
-        "want me",
-        "is it okay if i",
-        "is it ok if i",
-        "is it all right if i",
-    ];
     let w = words(question);
     OFFERS.iter().any(|p| has(&w, p))
         && !w.iter().any(|w| w == "or")

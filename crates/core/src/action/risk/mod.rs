@@ -30,13 +30,17 @@ mod level;
 #[cfg(test)]
 mod level_tests;
 mod money;
+mod remote;
 mod words;
 
 pub use download::{
-    Consent, DOWNLOAD_CAUSE, DOWNLOAD_REASON, SAVE_REASON, downloads, with_consent,
+    Consent, DOWNLOAD_CAUSE, DOWNLOAD_REASON, KEEP_CAUSE, KEEP_REASON, SAVE_REASON, downloads,
+    is_file_link, with_consent,
 };
+pub(crate) use download::{Fetch, fetch_of};
 pub use harmless::{Step, risky_review_after, risky_review_in};
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
+pub(crate) use remote::names_remote_access;
 
 /// A word of `text` names a program or installer file ("AnyDeskSetup.exe").
 pub(crate) fn names_a_program(text: &str) -> bool {
@@ -119,8 +123,17 @@ pub fn review_cause(action: &Action, previous: Option<&Action>) -> String {
     }
     match action.message.as_deref().and_then(risky_word) {
         Some(w) => format!("the word \"{w}\" in its explanation"),
-        None => "another rule".into(),
+        None => fetch_of(action, previous)
+            .and_then(|f| download::cause_of(f.reason()))
+            .unwrap_or("another rule")
+            .into(),
     }
+}
+
+/// [`review_cause`] of a step held with `reason`: a download is told from the
+/// other rules by its own reason, whatever key it is.
+pub fn cause_of_review(reason: &str, action: &Action, previous: Option<&Action>) -> String {
+    download::cause_of(reason).map_or_else(|| review_cause(action, previous), Into::into)
 }
 
 fn chord_parts(action: &Action) -> Vec<String> {

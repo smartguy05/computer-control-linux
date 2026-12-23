@@ -6,14 +6,14 @@ use super::lists::{IMAGE_ENDS, SITE_ENDS, is};
 /// A clause's words, and whether it could be the rest of a list (after a comma,
 /// "and", "/"), not a new sentence.
 #[derive(Debug, Default)]
-pub(super) struct Clause {
+pub(in super::super) struct Clause {
     pub words: Vec<String>,
     pub in_list: bool,
 }
 
 /// The clauses of lowercase wording: every mark between words ends one, but not the dots in "15.2" and
 /// "download.freebsd.org".
-pub(super) fn clauses(w: &str) -> Vec<Clause> {
+pub(in super::super) fn clauses(w: &str) -> Vec<Clause> {
     let mut all = vec![Clause::default()];
     for line in w.lines() {
         end(&mut all, false);

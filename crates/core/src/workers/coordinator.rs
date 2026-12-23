@@ -209,12 +209,12 @@ impl Coordinator {
         match route(request) {
             Route::Background(body) if !body.is_empty() && self.background.is_some() => {
                 let b = self.background.as_ref().expect("checked");
-                (b.submit(body, By::User), false)
+                (b.submit(body, By::User, None), false)
             }
             Route::Background(body)
                 if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS =>
             {
-                (self.spawn_extra(body, &self.next_id), false)
+                (self.spawn_extra(body, None, &self.next_id), false)
             }
             Route::Primary(body) if self.primary_cancel.is_running() => {
                 // While the assistant works, what the user says steers it ("no, the
@@ -266,9 +266,8 @@ impl Coordinator {
     /// Queue a scheduled task on the back desk, with what his words allowed
     /// when he scheduled it. `None` without one.
     pub fn submit_scheduled(&self, request: &str, consent: Consent) -> Option<WorkerId> {
-        let _ = consent; // Not passed on yet.
         let b = self.background.as_ref()?;
-        Some(b.submit(request.trim().to_string(), By::Schedule))
+        Some(b.submit(request.trim().to_string(), By::Schedule, Some(consent)))
     }
 
     /// Start `request`, worded by the assistant he talks to, in the background
@@ -277,22 +276,27 @@ impl Coordinator {
     /// assistant beside him. `consent`: what his words allowed the turn that
     /// starts it.
     pub fn start_background(&self, request: &str, consent: Consent) -> Option<Handed> {
-        let _ = consent; // Not passed on yet.
         let request = request.trim().to_string();
         if let Some(b) = &self.background {
             let waits = self.background_pending() > 0;
-            let worker = b.submit(request, By::Handed);
+            let worker = b.submit(request, By::Handed, Some(consent));
             return Some(Handed { worker, waits });
         }
         (self.active_extras() + 1 < MAX_WORKERS).then(|| Handed {
-            worker: self.spawn_extra(request, &self.next_handed),
+            worker: self.spawn_extra(request, Some(consent), &self.next_handed),
             waits: false,
         })
     }
 
     /// An assistant beside the primary one, on the same desktop: neither can
     /// tell from its own steps what waits on a line (`share_desktop`).
-    fn spawn_extra(&self, request: String, ids: &AtomicUsize) -> WorkerId {
+    /// `consent`: what he allowed it, when `request` is not in his own words.
+    fn spawn_extra(
+        &self,
+        request: String,
+        consent: Option<Consent>,
+        ids: &AtomicUsize,
+    ) -> WorkerId {
         let id = ids.fetch_add(1, Ordering::SeqCst);
         let cancel = CancelFlag::new();
         cancel.share_desktop();
@@ -301,7 +305,10 @@ impl Coordinator {
         let mut agent = (self.factory)();
         let (events, extras) = (self.events.clone(), self.extras.clone());
         tokio::spawn(async move {
-            let _ = agent.run_turn(id, &request, &events, &cancel).await;
+            let _ = match consent {
+                Some(c) => agent.run_task(id, &request, c, &events, &cancel).await,
+                None => agent.run_turn(id, &request, &events, &cancel).await,
+            };
             extras.lock().unwrap().retain(|(w, _)| *w != id);
         });
         id

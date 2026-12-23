@@ -4,6 +4,7 @@
 //! downloads are not its result), and a download still being written when it
 //! hands off (the back desk's browser must not be closed under it).
 
+use cc_core::action::risk::is_file_link;
 use cc_core::{Action, ActionKind, AgentEvent};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -19,9 +20,6 @@ pub const STALLED: Duration = Duration::from_secs(30 * 60);
 pub const STILL_GOING: &str = "Your download is still going. I'll tell you when it's done.";
 /// Said when that download stopped before it finished.
 pub const STOPPED: &str = "Your download stopped before it finished.";
-
-/// Pages, not files, at a link's end.
-const PAGES: &[&str] = &["html", "htm", "php", "asp", "aspx", "jsp", "cgi"];
 
 /// The current task's downloads.
 #[derive(Default)]
@@ -122,20 +120,6 @@ pub fn downloads_something(action: &Action) -> bool {
         ActionKind::Click | ActionKind::Key => named,
         _ => false,
     }
-}
-
-/// A web link whose path ends in a file (`…/Fedora-41.iso`), not a page.
-fn is_file_link(url: &str) -> bool {
-    let Some((_, rest)) = url.split_once("://") else {
-        return false;
-    };
-    let path = rest.split(['?', '#']).next().unwrap_or("");
-    let Some((_, last)) = path.rsplit_once('/') else {
-        return false;
-    };
-    last.rsplit_once('.').is_some_and(|(stem, ext)| {
-        !stem.is_empty() && !PAGES.contains(&ext.to_lowercase().as_str())
-    })
 }
 
 #[cfg(test)]

@@ -77,7 +77,7 @@ fn it_is_short_and_reads_out_no_address_or_path() {
         "Download the file from https://xn--pple-43d.com/file.pdf",
         "Download the report to ~/Downloads/2026/report.pdf",
         "Download the very long manual for the washing machine with every language in it and the \
-         warranty and the list of all the spare parts you can order",
+         warranty and the list of all the spare parts you can get",
     ] {
         for q in [
             foreground(&click(message)),
@@ -119,4 +119,27 @@ fn a_background_task_says_the_file_and_the_site() {
     ] {
         assert_eq!(background(&click(message), None), question, "{message}");
     }
+}
+
+/// `open` on a file's link names the file and its site, never the link; one
+/// the browser may have warned about says so.
+#[test]
+fn a_link_and_a_warned_file_have_their_own_question() {
+    let open: Action = serde_json::from_str(
+        r#"{"action":"tool","name":"open","args":{"target":"https://a.example.org/x/photos.zip?k=1"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        foreground(&open),
+        "Should I download photos.zip from a.example.org?"
+    );
+    let q = background(&open, Some("other.org"));
+    assert!(q.contains("download photos.zip from a.example.org"), "{q}");
+    assert!(!q.contains("other.org"), "{q}");
+    short_and_plain(&q);
+    let q = review_question(&click("Click Keep"), None, KEEP_REASON, Risk::Normal);
+    assert_eq!(
+        q,
+        "The browser may have warned about this file. Should I keep this file?"
+    );
 }

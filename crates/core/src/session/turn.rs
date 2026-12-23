@@ -90,6 +90,9 @@ pub(super) struct Turn<'a> {
     pub(super) cancel: &'a CancelFlag,
     pub(super) steps: Vec<StepRecord>,
     pub(super) began: std::time::Instant,
+    /// What he allowed a task whose `request` may not be his words
+    /// (`Agent::run_task`); `None`: his own words say (`consent.rs`).
+    pub(super) given: Option<Consent>,
     /// What the user said while it ran.
     pub(super) heard: Vec<String>,
     /// The monitor `look` chose; `None` shows all of them.
@@ -109,7 +112,7 @@ pub(super) struct Turn<'a> {
 }
 
 impl<'a> Turn<'a> {
-    fn new(
+    pub(super) fn new(
         worker: WorkerId,
         request: &'a str,
         events: &'a UnboundedSender<AgentEvent>,
@@ -123,6 +126,7 @@ impl<'a> Turn<'a> {
             cancel,
             steps: Vec::new(),
             began: std::time::Instant::now(),
+            given: None,
             heard: Vec::new(),
             view: None,
             asked: Vec::new(),
@@ -189,7 +193,13 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let mut turn = Turn::new(worker, request, events, cancel, true);
+        self.run_whole(Turn::new(worker, request, events, cancel, true))
+            .await
+    }
+
+    /// The turn of [`run_turn`](Self::run_turn).
+    pub(super) async fn run_whole(&mut self, mut turn: Turn<'_>) -> Result<String> {
+        let (worker, request, cancel) = (turn.worker, turn.request, turn.cancel);
         turn.emit(AgentEvent::Started {
             worker,
             prompt: request.into(),
@@ -228,21 +238,6 @@ impl Agent {
         }
         turn.emit(AgentEvent::Finished { worker });
         result
-    }
-
-    /// [`run_turn`](Self::run_turn) for a task handed over by another turn or by
-    /// the schedule: `request` may be the model's words, so what he allowed
-    /// comes with it as `consent`.
-    pub async fn run_task(
-        &mut self,
-        worker: WorkerId,
-        request: &str,
-        consent: Consent,
-        events: &UnboundedSender<AgentEvent>,
-        cancel: &CancelFlag,
-    ) -> Result<String> {
-        let _ = (worker, request, consent, events, cancel);
-        todo!("a task that inherits the consent of the request that started it")
     }
 
     /// Run a single action outside the planning loop (used by live voice tool calls).

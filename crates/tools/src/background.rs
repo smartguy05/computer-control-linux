@@ -61,11 +61,9 @@ pub fn start_now(door: &BackgroundDoor, request: &str, asked: &Asked) -> Result<
             "nothing can run in the background here; do it here yourself",
         ));
     }
-    let handed = door
-        .start(&request, cc_core::action::risk::Consent::default())
-        .ok_or_else(|| {
-            refuse("too much is running already; tell the user to ask again when it is done")
-        })?;
+    let handed = door.start(&request, asked.consent()).ok_or_else(|| {
+        refuse("too much is running already; tell the user to ask again when it is done")
+    })?;
     Ok(ToolOutput {
         message: format!("Started in the background: {request}"),
         files: vec![],

@@ -7,7 +7,9 @@
 //! - `risky`: a step goes to `Confirmer::review_step` when `risk::risky_review_after`
 //!   gives a reason: everything `review_reason` flags, plus any `Risk::High` step
 //!   (purchases and payments are always reviewed, whatever the model said), but
-//!   not Enter after typing that provably only looks (`risk/harmless.rs`).
+//!   not Enter after typing that provably only looks (`risk/harmless.rs`), and
+//!   any step that downloads or saves a file unless his own words asked for a
+//!   download (`consent.rs`, `risk/download.rs`).
 //!
 //! Both carry an [`Ask`]: the step before this one, the reason and the risk, so
 //! a spoken question can read typed text back and ask "yes, buy it" at high
@@ -24,7 +26,7 @@
 
 use super::turn::Turn;
 use super::{Agent, Ask, Decision};
-use crate::action::risk::{Step, risky_review, risky_review_after};
+use crate::action::risk::cause_of_review;
 use crate::action::{Action, ActionKind, keys};
 use crate::config::ConfirmPolicy;
 use crate::error::{CoreError, Result};
@@ -134,29 +136,6 @@ fn redact_strings(value: &mut serde_json::Value) {
     }
 }
 
-/// The steps of the turn so far, as the risk rules take them.
-fn taken(steps: &[StepRecord]) -> Vec<Step<'_>> {
-    steps
-        .iter()
-        .map(|s| Step {
-            action: &s.action,
-            outcome: &s.outcome,
-        })
-        .collect()
-}
-
-/// Why `action` is reviewed under `confirm = "risky"`. When somebody else may
-/// have typed too (another assistant on the same desktop, the user taking
-/// over), the turn's steps do not show what Enter submits, so only the step
-/// before counts and every Enter after typing is held.
-fn risky(turn: &Turn<'_>, action: &Action) -> Option<String> {
-    if turn.cancel.keyboard_was_ours() {
-        risky_review_after(action, &taken(&turn.steps))
-    } else {
-        risky_review(action, turn.steps.last().map(|s| &s.action))
-    }
-}
-
 /// Record a `type` step refused by [`screen`], telling the model why.
 fn refuse(turn: &mut Turn<'_>, action: Action, secret: guard::Secret) {
     tracing::warn!("refused to type {}", secret.describe());
@@ -198,29 +177,9 @@ impl Agent {
             );
             return Ok(());
         };
-        let asking = Instant::now();
-        let approval = self.approval(turn, &action).await;
-        let asked = approval.is_some();
-        if asked {
-            turn.waits.review += asking.elapsed();
-        }
-        if let Some(decision) = approval {
-            match decision {
-                Decision::Run => {}
-                Decision::Skip => {
-                    turn.emit(AgentEvent::Skipped {
-                        worker,
-                        action: action.clone(),
-                    });
-                    turn.record(action, "skipped by the user; choose another step or finish");
-                    return Ok(());
-                }
-                Decision::Stop => return Err(CoreError::Cancelled),
-            }
-        }
-        if turn.cancel.is_cancelled() {
-            return Err(CoreError::Cancelled);
-        }
+        let Some(asked) = self.cleared(turn, &action).await? else {
+            return Ok(());
+        };
         let pause = self.settings.pace.before_input();
         let pacing = Instant::now();
         if asked {
@@ -257,6 +216,51 @@ impl Agent {
         Ok(())
     }
 
+    /// Ask about `action` where the policy says so: `Some(asked)` when it may
+    /// run, `None` when he said no (then it is recorded as skipped).
+    pub(super) async fn cleared(
+        &self,
+        turn: &mut Turn<'_>,
+        action: &Action,
+    ) -> Result<Option<bool>> {
+        let asking = Instant::now();
+        let approval = self.approval(turn, action).await;
+        if approval.is_some() {
+            turn.waits.review += asking.elapsed();
+        }
+        match approval {
+            None | Some(Decision::Run) => {}
+            Some(Decision::Skip) => {
+                turn.emit(AgentEvent::Skipped {
+                    worker: turn.worker,
+                    action: action.clone(),
+                });
+                turn.record(
+                    action.clone(),
+                    "skipped by the user; choose another step or finish",
+                );
+                return Ok(None);
+            }
+            Some(Decision::Stop) => return Err(CoreError::Cancelled),
+        }
+        if turn.cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        Ok(Some(approval.is_some()))
+    }
+
+    /// Whether the policy asks about `action` now, and why (`None` inside:
+    /// `confirm = "every"` needs no reason). A tool step is asked about only
+    /// when it downloads a file he did not ask for (`open` on the file's link).
+    fn asks(&self, turn: &Turn<'_>, action: &Action) -> Option<Option<String>> {
+        match self.settings.confirm {
+            ConfirmPolicy::Never => None,
+            ConfirmPolicy::Every if action.action.needs_input() => Some(None),
+            ConfirmPolicy::Every => self.risky(turn, action).map(|_| None),
+            ConfirmPolicy::Risky => self.risky(turn, action).map(Some),
+        }
+    }
+
     /// What will happen to `action` before it runs (`AgentEvent::Planned`):
     /// the same rules as [`run_input`](Self::run_input) and the approval,
     /// after the same steps of `turn`. `refused`: [`screen`]'s verdict, or a step
@@ -271,18 +275,11 @@ impl Agent {
         if refused {
             return StepPlan::Refused;
         }
-        if !action.action.needs_input() {
-            return StepPlan::Runs;
-        }
-        if self.desktop.is_none() || !self.settings.allow_actions {
+        let input = action.action.needs_input();
+        if input && (self.desktop.is_none() || !self.settings.allow_actions) {
             return StepPlan::Refused;
         }
-        let asked = match self.settings.confirm {
-            ConfirmPolicy::Never => false,
-            ConfirmPolicy::Every => true,
-            ConfirmPolicy::Risky => risky(turn, action).is_some(),
-        };
-        if asked {
+        if (input || action.action == ActionKind::Tool) && self.asks(turn, action).is_some() {
             StepPlan::Asked
         } else {
             StepPlan::Runs
@@ -293,19 +290,17 @@ impl Agent {
     /// nothing is asked.
     async fn approval(&self, turn: &Turn<'_>, action: &Action) -> Option<Decision> {
         let previous = turn.steps.last().map(|s| &s.action);
-        match self.settings.confirm {
-            ConfirmPolicy::Never => None,
-            ConfirmPolicy::Every => {
+        match self.asks(turn, action)? {
+            None => {
                 turn.status(&format!("Waiting for approval: {}", action.label()));
                 let ask = Ask::new(turn.worker, action, previous, None);
                 Some(self.confirmer.confirm_step(ask).await)
             }
-            ConfirmPolicy::Risky => {
-                let reason = risky(turn, action)?;
+            Some(reason) => {
                 tracing::info!(
                     "review: a {} step is held by {}",
                     action.label(),
-                    crate::action::risk::review_cause(action, previous)
+                    cause_of_review(&reason, action, previous)
                 );
                 turn.status(&format!("Review: {}", action.label()));
                 let ask = Ask::new(turn.worker, action, previous, Some(&reason));

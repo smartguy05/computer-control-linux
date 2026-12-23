@@ -46,3 +46,6 @@
   Tests: `readonly_tests.rs`, `harmless_tests/`, `prompt/review_tests.rs`, `core/tests/harmless_steps.rs`.
 - 2026-12-23: a click or key that only looks for, downloads or checks on an installer runs without asking
   (`risk/fetching.rs`, tests in `fetching_tests.rs` and `core/tests/approvals.rs`).
+- 2026-12-23: a download he did not ask for is asked, one he asked for is not (`risk/download.rs`,
+  `workers/asked/download.rs`, `session/consent.rs`; tests: `download_tests.rs` in risk, asked and question,
+  `core/tests/download_{consent,links,tasks}.rs`, `assistant/tests/approve_download.rs`).

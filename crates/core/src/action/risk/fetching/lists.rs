@@ -1,7 +1,7 @@
 //! The closed word lists of [`super`]. Adding a word to any but [`super::ACTING`] lets
 //! more steps run unasked: prove it in `fetching_tests.rs` first.
 
-pub(super) fn is(list: &[&str], word: &str) -> bool {
+pub(in super::super) fn is(list: &[&str], word: &str) -> bool {
     list.contains(&word)
 }
 
@@ -34,7 +34,7 @@ pub(super) const LEADING_ING: &[(&str, &str)] = &[
 ];
 
 /// Words after "download" that make it the downloaded file, not the verb.
-pub(super) const DOWNLOADED_THINGS: &[&str] = &[
+pub(in super::super) const DOWNLOADED_THINGS: &[&str] = &[
     "of",
     "notification",
     "entry",
@@ -88,12 +88,12 @@ pub(super) const WIZARD_STEPS: &[&str] = &[
 /// Words that end the name of a place ("the download page | for the installer").
 pub(super) const PREPOSITIONS: &[&str] = &["for", "of", "in", "on", "at", "from", "to", "with"];
 
-pub(super) const DETERMINERS: &[&str] = &[
+pub(in super::super) const DETERMINERS: &[&str] = &[
     "the", "a", "an", "this", "that", "my", "your", "his", "her", "their",
 ];
 
 /// Words that make "download" a place or a control, not the file.
-pub(super) const DOWNLOAD_PLACES: &[&str] = &[
+pub(in super::super) const DOWNLOAD_PLACES: &[&str] = &[
     "page",
     "pages",
     "site",

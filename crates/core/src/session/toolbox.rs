@@ -89,6 +89,10 @@ impl Agent {
             turn.record(action, format!("unknown tool; available: {known}"));
             return Ok(None);
         };
+        // A file's own link downloads it: asked like a click that does.
+        if self.cleared(turn, &action).await?.is_none() {
+            return Ok(None);
+        }
         turn.status(&format!("Using {name}…"));
         let args = action.args.clone().unwrap_or(serde_json::Value::Null);
         let asked = self.asked(turn);

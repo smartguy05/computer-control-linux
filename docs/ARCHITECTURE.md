@@ -373,7 +373,8 @@ type with a card number / ID / key, or completing a card split over typing steps
 confirm = never ──► run
 confirm = every ──► Confirmer::confirm_step(Ask)
 confirm = risky ──► risk::risky_review_after(step, steps) = review_reason  or  a Risk::High reason,
-                    but not Enter after typing that provably only looks
+                    but not Enter after typing that provably only looks,
+                    then risk::with_consent: a download his own words did not ask for
                     Some(reason) ──► Confirmer::review_step(Ask)   None ──► run
 ```
 An `Ask` carries the step, the step before it (typed text is read back before Enter), the reason and
@@ -392,6 +393,11 @@ words, which on the back desk need `BackDesk::opens_new`.
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
 Wording that names an installer is High unless every clause only looks for it, fetches it or checks on it
 (`fetching.rs`, closed lists of words; the rule and its limit are in `docs/ACTIONS.md`).
+`risk/download.rs` adds the owner's rule for downloads: `Consent` comes from his words
+(`workers::Asked::consent`, `asked/download.rs`), is worked out for each step (`session/consent.rs`) and
+travels with a task the model worded (`Agent::run_task`; `BackgroundDoor::start`,
+`Coordinator::{start_background, submit_scheduled}`, `Job::downloads`). `run_tool` asks about an `open` of a
+file's link through the same path.
 
 Spoken approvals (SPEC §4, `control.approve_by`, default `card`) are split in two. The pure half is
 in cc-core and done: `session::question` builds what is asked ("Next I'll pay £42.50 to Tesco. This

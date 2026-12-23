@@ -84,7 +84,7 @@ impl Danger {
 }
 
 /// The lowercase wording of a step: its `message` and `say`.
-fn wording(action: &Action) -> String {
+pub(super) fn wording(action: &Action) -> String {
     let mut w = action.message.clone().unwrap_or_default();
     if let Some(say) = &action.say {
         w.push('\n');
@@ -140,6 +140,15 @@ fn danger_in_fetching_words(w: &str) -> Option<Danger> {
 /// for doing something count.
 fn danger_in_acts_only(w: &str) -> Option<Danger> {
     danger_in_acts(w, false)
+}
+
+/// Whether `action`'s wording does nothing but fetch, whatever program's file
+/// it names ("Download setup.exe"); his own request may then cover it
+/// (`download.rs`).
+pub(super) fn only_fetches_a_program(action: &Action) -> bool {
+    let w = wording(action);
+    danger_in_acts_only(&w).is_none()
+        && fetching::only_fetches(&fetching::with_programs_unnamed(&w))
 }
 
 fn danger_in_acts(w: &str, names_software: bool) -> Option<Danger> {

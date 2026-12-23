@@ -203,7 +203,7 @@ impl ScheduleTool {
                         title: a.title,
                         at,
                         repeat,
-                        downloads: false,
+                        downloads: kind == JobKind::Task && asked.consent().download,
                     },
                     now,
                 )?;

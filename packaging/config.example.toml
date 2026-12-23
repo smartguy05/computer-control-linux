@@ -86,6 +86,7 @@ screen_context = true           # send a screenshot with each request
 # risky: opening a folder or page, looking, listing, reading and checking a checksum run without
 # asking, also as a typed command in a terminal it opened (ls, cd, sha256sum …). Enter after any
 # other typing asks, and so does anything that sends, pays, deletes, overwrites, installs or runs.
+# A download asks only when you did not ask for it yourself ("download the manual" is enough).
 review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
 # Spoken approvals: answer "Should I send it?" by voice (needs voice.mode = "pipeline").
 # voice: asked aloud, shown as a caption, no card, no countdown (risky steps never run on their own).

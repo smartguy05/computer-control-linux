@@ -6,7 +6,8 @@
 //! secret value found by [`crate::memory::guard::secret_value`] (it says "a
 //! payment card number" instead, see [`crate::memory::guard::redact`]).
 
-use crate::action::risk::{Danger, Risk, danger};
+use crate::action::about::fetched;
+use crate::action::risk::{DOWNLOAD_REASON, Danger, KEEP_REASON, Risk, SAVE_REASON, danger};
 use crate::action::{Action, ActionKind};
 use crate::memory::guard;
 
@@ -169,6 +170,14 @@ pub fn read_back(text: &str) -> String {
 /// one) or a description, the reason it was held, the typed text read back for
 /// a submit, and for High risk a warning and "Should I buy it?".
 fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: Risk) -> String {
+    // A download he did not ask for: one plain question, never the model's.
+    let ours = [DOWNLOAD_REASON, SAVE_REASON, KEEP_REASON];
+    if risk == Risk::Normal
+        && (reason.is_some_and(|r| ours.contains(&r)) || action.action == ActionKind::Tool)
+        && let Some(q) = fetched::question(action, previous)
+    {
+        return q;
+    }
     let about = crate::action::about::about(action, previous, None);
     let typed = is_submit_after_typing(action, previous)
         .then(|| content::typed_line(&about))

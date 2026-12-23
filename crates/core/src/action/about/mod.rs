@@ -29,6 +29,7 @@ use crate::memory::guard::redact;
 use crate::session::question::{chord_words, is_submit_after_typing};
 
 mod bounds;
+pub(crate) mod fetched;
 #[cfg(test)]
 mod tests;
 mod words;
@@ -180,6 +181,14 @@ pub fn about(action: &Action, previous: Option<&Action>, place: Option<Place>) -
                 "down"
             };
             (format!("Scroll {way}"), None)
+        }
+        // The place is where the last page was, not where the file is.
+        ActionKind::Tool if let Some(w) = fetched::words(action, previous, "a file") => {
+            return About {
+                what: upper_first(&w),
+                stake: None,
+                place: None,
+            };
         }
         ActionKind::Tool => (
             format!("Use the {} tool", action.name.as_deref().unwrap_or("next")),

@@ -4,6 +4,7 @@ pub mod approve;
 mod ask;
 mod cancel;
 mod confirm;
+mod consent;
 mod exchange;
 mod guide;
 mod hide;

@@ -98,3 +98,7 @@
   "find" or "download". Known false alarms, on purpose: any other clause beside an installer's name asks ("Click the search box" with
   say "I'll look for the installer", "Press Ctrl+J to check the installer download", "Start the installer download",
   "Check the installer", "Save the installer to my home folder", "Download the Norton Security installer").
+- (downloads) A step is known as a download only by its wording, Ctrl+S or an address: a click called "Click the green
+  button" that downloads is not asked. "Click Save" and Ctrl+S in an editor ask too, unless he said to save.
+- (downloads) His words are read as English. What is not understood ("I need that ISO") is not consent: one question.
+- (downloads) **unverified** on the real desktop: his FreeBSD request from start to end without a question.

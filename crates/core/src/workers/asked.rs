@@ -16,10 +16,11 @@
 //! earlier wish for it.
 
 mod answer;
+mod download;
 mod place;
 mod time;
 
-use crate::action::risk::Consent;
+use crate::action::risk::{Consent, names_remote_access};
 use crate::event::WorkerId;
 use crate::session::Exchange;
 use std::time::{Duration, Instant};
@@ -45,6 +46,10 @@ pub struct Asked {
     words: Vec<Words>,
     /// It answers the question of a task that ran in the background.
     from_background: bool,
+    /// What the task whose question he answers was allowed.
+    inherited: Consent,
+    /// Every question of ours he answered, whatever it offered.
+    questions: Vec<String>,
 }
 
 impl Asked {
@@ -71,6 +76,8 @@ impl Asked {
         heard.iter().rev().for_each(|h| add(h));
         add(request);
         let mut from_background = false;
+        let mut inherited = Consent::default();
+        let mut questions = Vec::new();
         let (mut reply, mut at) = (request, began);
         for before in history.iter().rev().take(MAX_QUESTIONS) {
             let Some(question) = &before.question else {
@@ -84,8 +91,10 @@ impl Asked {
             if question.last && answer::is_yes(reply) {
                 words.push(Words::Agreed(question.text.clone()));
             }
+            questions.push(question.text.clone());
             if before.background {
                 from_background = true;
+                inherited = before.consent;
                 break;
             }
             words.extend(before.said.iter().rev().cloned().map(Words::His));
@@ -98,6 +107,8 @@ impl Asked {
             worker,
             words,
             from_background,
+            inherited,
+            questions,
         }
     }
 
@@ -125,7 +136,26 @@ impl Asked {
     /// (SPEC §5.4). The words of a task the model worded are not his
     /// ([`is_model_worded`](super::is_model_worded)).
     pub fn wants_download(&self) -> bool {
-        todo!("whether his words ask for a download")
+        if super::is_model_worded(self.worker) {
+            return false;
+        }
+        let said = self.words.iter().map(|w| {
+            let (Words::His(text) | Words::Agreed(text)) = w;
+            text
+        });
+        if said
+            .chain(&self.questions)
+            .any(|text| names_remote_access(text))
+        {
+            return false;
+        }
+        self.words
+            .iter()
+            .find_map(|w| match w {
+                Words::His(text) => download::download(text),
+                Words::Agreed(question) => download::offers_download(question).then_some(true),
+            })
+            .unwrap_or(self.inherited.download)
     }
 
     /// What his words allow without another question.

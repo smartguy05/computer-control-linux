@@ -222,12 +222,26 @@ saying what the command does"; "after clicking approve it still continued to rea
 - Decision: `words::names_program` (.exe, .msi, .deb, …) is NOT relaxed. it stays High, also inside an
   address (`names_program_anywhere`): such a name is often the label of the file itself. Words for remote access, money and deletion win as
   before; "Download the AnyDesk installer" is now `RemoteAccess` ("yes, allow it"), no longer `Software`.
-- Departs from SPEC §5.4 ("Downloads and running downloaded programs are risky", ccwin repo): downloading alone no
-  longer asks, on the owner's 2026-12-23 report; running is unchanged. The spec line itself still needs the owner's
-  decision. Consequence: a remote-access tool missing from `words::REMOTE` ("Download the Zoho Assist installer") now
-  downloads unasked, and only opening it can ask.
+- Superseded the same day for the download itself: see "Downloads he asked for" below.
 - Second pass (`fetching_doubt_tests.rs`): browsers' words for a flagged download, "go to" only a known place, "save
   to" only a usual folder, "check" only a download or "whether", "download" + "of/notification/…" is the noun, a
   double click is never relaxed; "-ing" openings of `say`, "show … progress", sizes and "its checksum" are let go.
 - Keys: only `QUIET_CHORDS`, and never right after typing (Ctrl+J is Enter to a terminal).
 - New High: "Open the download" (its page or folder is Normal).
+
+## Downloads he asked for (2026-12-23)
+- The owner: "it's fine to ask if it's ok to download a file but if I specifically asked to download a file I have
+  already given implicit consent. I should only be asked if I haven't given that consent". The rule: `docs/ACTIONS.md`.
+- One notion of his words: `workers::Asked`. `wants_download` reads them with `asked/download.rs`, closed in doubt.
+  A model-worded worker (`is_model_worded`) has none; its consent is `Turn::given` (`Agent::run_task`).
+- Scheduled task: consent is what he said when he scheduled it (`Job::downloads`), not the job's text. He asked for
+  that download then, and nobody may be there at night to answer; the text is the model's, so it cannot say so.
+- `open` on a file's link is asked too (else background.md's own advice was a way round the rule).
+- "Any his words" that name a remote-access tool end the consent, also in a question he answered or the task's text.
+- Against SPEC §5.4 (the phone scam). A program's DOWNLOAD unasked with his consent: the caller makes him say it, so
+  his words prove little. Kept because the harm needs the run, which is always High ("yes, install it"), because
+  known tools never pass (`risk/remote.rs`), and because a question he answers with the caller on the line adds
+  little: he has just said the same words. The path left open: "download the program" for a tool no list knows, from
+  a page that names none; the file is saved silently. "The program HE told me about" is not consent.
+- `confirm = "every"` still shows a consented program download as High (`Ask::new` does not know the consent): stricter.
+- The foreground card counts down like every review (`review_seconds`) and then runs; by voice silence is a no.

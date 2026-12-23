@@ -2,6 +2,7 @@
 //! happened: what his next words may continue (`workers::Asked`) is never
 //! guessed from the text kept for the model.
 
+use crate::action::risk::Consent;
 use crate::spoken::sentences;
 use std::time::Instant;
 
@@ -44,6 +45,8 @@ pub struct Exchange {
     pub(crate) question: Option<Question>,
     /// It ran in the background because he had asked for that.
     pub(crate) background: bool,
+    /// What that task was allowed: his answer goes on with it.
+    pub(crate) consent: Consent,
     pub(crate) began: Instant,
     pub(crate) ended: Instant,
 }
@@ -63,16 +66,19 @@ impl Exchange {
             said,
             question: None,
             background: false,
+            consent: Consent::default(),
             began,
             ended,
         }
     }
 
     /// A background task that ended at `ended` by asking him `question`. Its
-    /// request may be the model's words, so none of it counts as his.
-    pub(crate) fn from_background(question: &str, ended: Instant) -> Self {
+    /// request may be the model's words, so none of it counts as his; what he
+    /// allowed it comes as `consent`.
+    pub(crate) fn from_background(question: &str, consent: Consent, ended: Instant) -> Self {
         Self {
             background: true,
+            consent,
             ..Self::answered(Vec::new(), question, ended, ended)
         }
     }

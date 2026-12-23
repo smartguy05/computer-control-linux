@@ -74,13 +74,17 @@ impl Desk {
         }
     }
 
-    /// Who asked, once `worker` is done.
+    /// Its questions, once `worker` is done.
     async fn asked_by(&mut self, worker: WorkerId) -> Vec<WorkerId> {
         loop {
             let e = tokio::time::timeout(Duration::from_secs(5), self.events.recv());
             let e = e.await.expect("timed out").expect("channel open");
             if matches!(e, AgentEvent::Finished { worker: w } if w == worker) {
-                return std::mem::take(&mut *self.asked.lock().unwrap());
+                // The next task may have asked already.
+                let mut asked = self.asked.lock().unwrap();
+                let (his, others) = asked.iter().partition(|w| **w == worker);
+                *asked = others;
+                return his;
             }
         }
     }

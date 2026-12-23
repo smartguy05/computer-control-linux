@@ -4,9 +4,10 @@
 
 use super::{OFFER_MORE, closing};
 use crate::action::Action;
-use crate::action::about::{About, Stake};
+use crate::action::about::{About, Place, Stake, UNUSUAL_SITE, fetched};
 use crate::action::risk::{Risk, danger, risk_level};
 use crate::memory::guard;
+use crate::spoken::MAX_WORDS;
 
 /// The typed content as read back before a submit: "I've typed: “…”.", "I've
 /// typed a command. It will list the files here." with its warnings, "I've
@@ -72,7 +73,8 @@ pub(super) fn background(
     } else if about.what.trim().is_empty() {
         parts.push("Your background task needs your OK for its next step.".into());
     } else {
-        let what = lower_first(&about.title());
+        let what =
+            fetched_plainly(action, previous, about).unwrap_or_else(|| lower_first(&about.title()));
         let content = about
             .gist()
             .filter(|_| about.is_typed())
@@ -94,6 +96,33 @@ pub(super) fn background(
         LET_IT.into()
     });
     parts.join(" ")
+}
+
+/// A download as a background question says it, where the step's own words
+/// hold an address or a path, or are too long to listen to.
+fn fetched_plainly(action: &Action, previous: Option<&Action>, about: &About) -> Option<String> {
+    let title = about.title();
+    let room = MAX_WORDS
+        - "Your background task wants to. Shall I let it?"
+            .split(' ')
+            .count();
+    let spells = title.contains(['/', '\\', '~']) || title.contains("www.");
+    if !spells && title.split_whitespace().count() <= room {
+        return None;
+    }
+    let words = fetched::words(action, previous, "a file")?;
+    let words = match &about.place {
+        Some(Place::Site(site)) if !words.contains(" from ") => format!("{words} from {site}"),
+        _ => words,
+    };
+    if words.split_whitespace().count() <= room {
+        return Some(words);
+    }
+    Some(
+        words
+            .replace(UNUSUAL_SITE, "an unusual site")
+            .replace(" a file from ", " something from "),
+    )
 }
 
 /// `text` in quotes as the end of a sentence: “Sunday.” or “Sunday”.

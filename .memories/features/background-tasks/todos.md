@@ -71,7 +71,7 @@ Done in code and tests (see completed.md); left:
 Done in code and tests; left:
 - [ ] On the desktop: the FreeBSD request end to end; a reminder's and a scheduled task's spoken line; "what is
   it" after one (the history has the whole text).
-- [ ] Live voice: give a live turn his words (`RealtimeEvent::UserTranscript`, which can arrive after the tool call), so
+- [ ] Live voice (it also asks before every download until then): give a live turn his words (`RealtimeEvent::UserTranscript`, which can arrive after the tool call), so
   `background` works there and `schedule` can tell a task for now.
 - [ ] A second background request while one runs is said only when it starts, when he marked it himself
   ("in the background, …"); from the tool he hears "Okay, I'll do that in the background next.".
@@ -108,5 +108,9 @@ Done in code and tests; left:
   background" / "Working on N tasks in the background" while idle or armed with tasks counted (`background_status`'s
   words without the full stop), or "A background task needs your answer" while one waits, with no wake word. The risk rule comes with cc-core on Windows too (it reads wording
   only): a ccwin test that expects "Download the installer" to ask must follow, and "Open the download" is High now.
-- [ ] **ccwin: amend SPEC §5.4** ("Downloads and running downloaded programs are risky"): downloading alone is not asked
-  since 2026-12-23. The owner decides the wording, and whether more remote-access tools belong in `words::REMOTE`.
+- [ ] **ccwin: amend SPEC §5.4** ("Downloads and running downloaded programs are risky"): it becomes "A download he did
+  not ask for is asked; running a downloaded program is always asked." (the owner, 2026-12-23).
+- [ ] **ccwin, when its shared rev moves past "downloads he asked for"**: `BackgroundDoor::start`,
+  `Coordinator::{start_background, submit_scheduled}` take a `risk::Consent`, `Job` and `NewJob` have `downloads`;
+  `ccwin` must pass the closure's consent on. "Click Download" and "Click Save" ask now unless the request asked for
+  it, and so does `open` on a file's link: checks with fixed model replies must follow.

@@ -38,7 +38,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         "control.confirm",
         "When to ask before a step",
         "Whether it asks you before it clicks or types. Steps that only look, open a folder or check \
-         a file are not hard to undo.",
+         a file are not hard to undo. A download you asked for yourself is not asked about again.",
         CONFIRM,
     )
     .safety("\"Never ask\" lets it act without your say: it stops only when you press Stop."),

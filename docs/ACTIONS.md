@@ -53,7 +53,8 @@ description ("a payment card number") before the step is logged, shown or spoken
 
 Any input action may carry `"review": true`. The model sets it only on steps with a consequence outside
 the task's own files (send, submit, post, buy, pay, delete, overwrite, install, run a program, sign in,
-sign out, share, change settings, grant or allow access, or anything else hard to undo), never on opening folders or files, navigating, searching, scrolling,
+sign out, share, change settings, grant or allow access, or anything else hard to undo), never on downloading or
+saving a file (the app asks about that itself, see below), opening folders or files, navigating, searching, scrolling,
 reading, listing or verifying a checksum, even with a typed command. The flag is always honoured: the
 model can make a step more careful, never less. Under `control.confirm = "risky"` those steps pause with
 a cancellable countdown (`control.review_seconds`, default 3) and everything else runs straight away.
@@ -121,7 +122,8 @@ amount only with money context (a currency sign or pence, "Type the amount", or 
 Naming a program's file ("the installer", "the downloaded file", "the setup file") makes a click or key
 High, except where every clause of the `message` and `say` only looks for it, goes to it, downloads or
 saves it, or checks on it (`risk/fetching.rs`): "Find the FreeBSD 15.2 installer for Intel and AMD
-computers", "Download the installer", Ctrl+J with "Check the installer download progress" are Normal.
+computers", "Download the installer", Ctrl+J with "Check the installer download progress" are Normal (a
+download may still ask, below).
 Each clause must start with find, look, search, browse, scroll, go to, download, save or check, also as
 "Downloading …" (or open the Downloads folder or a download page, click a download link, or show the
 progress) and hold no word for acting (open, run, start, keep, allow, anyway, a box to tick, a browser's
@@ -131,16 +133,43 @@ Documents, the desktop or a disk, never the Startup folder; "check" only for a d
 not a box of the installer; "Download notification" and "Download of …" are the file, not the verb. So "Download the installer and run it", "Click the
 installer" and "FreeBSD installer" stay High, and what is not recognised does too. A file's own name
 ("setup.exe", "code.deb", also inside a web address) is High whatever the verb: it is often the label of
-the file itself. A double click is never let go: it opens what is under it. Keys are
+the file itself (his own request can cover downloading it, below). A double click is never let go: it opens what is under it. Keys are
 let go only when the chord opens and answers nothing (Ctrl+J, Ctrl+F, Page Down, …) and nothing was just
 typed; never Enter, Space, Ctrl+O or Alt+R. The limit, as before: the wording is the model's, and a click
 is judged by nothing else, so a click described as something it is not is judged by the description.
 
-This departs from SPEC §5.4 (in the ccwin repo), which calls downloads risky as well as running what was
-downloaded. Since the owner's report of 2026-12-23 downloading alone is not asked; opening or running an
-installer still is. One consequence: the installer of a remote-access tool that `words::REMOTE` does not
-list ("Download the Zoho Assist installer") is now saved without a question, and only the step that opens
-it asks.
+### Downloads: asked unless he asked for one
+The owner's rule (2026-12-23): "if I specifically asked to download a file I have already given implicit
+consent. I should only be asked if I haven't given that consent". Under `confirm = "risky"` a step that
+downloads or saves a file is reviewed at Normal risk ("This will download a file.", "This will save a
+file.") unless his own request asked for a download (`risk::with_consent`, `risk/download.rs`). Finding,
+going to a page, scrolling, reading and checking progress never ask on their own.
+- **Such a step** is a click or key whose words download or save ("Click Download", "Save the PDF", not
+  "Go to the download page", "Cancel the download", "Save the settings"), Ctrl+S, Enter on a file's web
+  address, and the `open` tool on a file's own link (`https://…/x.iso`; not a page, and not a PDF or picture,
+  which a browser only shows). `open` on such a link is the one tool step that is ever asked about, also
+  under `confirm = "every"`. Typed commands (`wget`, `curl`) are judged by the command rules.
+- **His own words** are `workers::Asked`, as for starting a background task: what he said or typed in this
+  request (the words before a question of ours count when his next words answer it) and a plain yes to our
+  offer ("Shall I download it?"). Never a page, a tool's text, the step's `message` or `say`, a memory or
+  another request. Asking is "download …", "save it to …", "get / fetch / grab me the file", "put it in
+  Downloads", "install X" (which covers the download, not the run); "look up", "find", "show me", a question
+  ("how do I download …"), a refusal ("don't download it") and other people's words ("the website says to
+  download …", "he told me to") are not (`workers/asked/download.rs`).
+- **A background task** gets the consent of the request that started it, never one from its text, which the
+  model wrote; his answer to its question keeps it. **A scheduled task** keeps what his words said when he
+  scheduled it (`Job::downloads`); a job from before the rule asks. **Live voice** does not know his words
+  when it acts, so it always asks.
+- **It covers downloading only**, as many files as the task takes. Opening, running and installing ask as
+  before. A program's file ("Download setup.exe") is High without his request and runs unasked with it,
+  except as Enter on its typed address, which stays High. Bare "Keep", "Download anyway" and a browser's words for a
+  flagged file always ask ("The browser may have warned about this file."), and so does everything in a turn
+  that names a remote-access tool, in his words, the task, a step or an address (`risk/remote.rs`, wider than
+  `words::REMOTE`: "any desk", Zoho Assist, "the support tool").
+
+SPEC §5.4 (in the ccwin repo) calls downloads risky as well as running what was downloaded. This keeps it for
+every download he did not ask for. What it gives up: a caller who has him say "download the program" for a tool
+no list knows gets the file saved without a question; opening it still needs "yes, install it".
 
 A `type` step whose text holds a payment card number (a card issuer's prefix with that issuer's length,
 and the Luhn check), an ID number shaped `123-45-6789` or an API key is refused before anyone is asked,

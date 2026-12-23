@@ -19,7 +19,8 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
                     risk/ (review_reason, Risk Normal|High, Danger, risky_review; fetching: wording that
-                    only looks for or downloads an installer is not High), about/ (About: what an approval
+                    only looks for or downloads an installer is not High; download: Consent, a download his own words
+                    did not ask for is asked; remote: names of remote-access tools), about/ (About: what an approval
                     is for, the content at stake bounded and redacted, a password never kept, Place: where a
                     background step happens; one value for the card, the panel's bar and the spoken question),
                     command/ (a typed command in plain words from a fixed table, never the model's; Warning from
@@ -137,7 +138,10 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   plus every `Risk::High` step (purchases, payments, money, permanent or bulk deletion, installing software,
   remote access), whatever the model said. The model can flag steps with `"review": true`.
   Enter after typing is not held when the typed text and the turn's steps prove it only looks (`risk/harmless.rs`,
-  the allow-list in `command/readonly/`; anything not recognised asks, wording never makes a step safer). A `type` of a
+  the allow-list in `command/readonly/`; anything not recognised asks, wording never makes a step safer).
+  A download is held unless HIS words asked for one (`risk/download.rs`, `workers/asked/download.rs`,
+  `session/consent.rs`; a task inherits it as a `Consent`, never from its text; it covers no run and no
+  remote-access tool). A `type` of a
   card number, ID number or key (`memory::guard::secret_value`) is refused before anything is asked, under
   every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
   pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole

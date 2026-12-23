@@ -11,8 +11,8 @@
 //! `fetching_doubt_tests.rs`.
 
 mod acting;
-mod clauses;
-mod lists;
+pub(super) mod clauses;
+pub(super) mod lists;
 
 use super::words::PROGRAMS;
 use acting::ACTING;
@@ -34,7 +34,7 @@ fn describes(word: &str) -> bool {
 }
 
 /// The words after "I'll" and "Click".
-fn act(words: &[String]) -> &[String] {
+pub(super) fn act(words: &[String]) -> &[String] {
     let announced = ANNOUNCING
         .iter()
         .find(|a| words.len() >= a.len() && a.iter().zip(words).all(|(a, w)| a == w))
@@ -44,7 +44,7 @@ fn act(words: &[String]) -> &[String] {
     &words[pointed..]
 }
 
-fn skip_determiner(words: &[String]) -> &[String] {
+pub(super) fn skip_determiner(words: &[String]) -> &[String] {
     match words {
         [d, rest @ ..] if is(DETERMINERS, d) => rest,
         _ => words,
@@ -155,6 +155,38 @@ fn is_a_usual_folder(words: &[String]) -> bool {
         [place, ..] => is(PLACES, place),
         [] => false,
     }
+}
+
+/// `w` with every name of a program's file taken for "installer", so that
+/// [`only_fetches`] judges the words around it ("download setup.exe"). A name
+/// with more after it in the same word is left alone.
+pub(super) fn with_programs_unnamed(w: &str) -> String {
+    let ends_in_one = |t: &str| {
+        PROGRAMS
+            .iter()
+            .chain(OTHER_PROGRAMS)
+            .any(|p| t.len() > p.len() && t.ends_with(p))
+    };
+    let mut out = String::with_capacity(w.len());
+    for line in w.lines() {
+        for token in line.split_whitespace() {
+            let marks = |c: char| !c.is_alphanumeric();
+            let core = token.trim_matches(marks);
+            let address = core.contains("://") && names_program_anywhere(core);
+            // Two names in one word ("a.exe,b.exe") are no name.
+            let plain = !core.contains(|c| ",;:!?".contains(c)) || core.contains("://");
+            if (ends_in_one(core) || address) && plain {
+                let after = &token[token.trim_end_matches(marks).len()..];
+                out.push_str("installer");
+                out.push_str(after);
+            } else {
+                out.push_str(token);
+            }
+            out.push(' ');
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// Whether a program's file ending is anywhere in `w`, also inside an address
