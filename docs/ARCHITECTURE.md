@@ -80,6 +80,16 @@ minutes …", "remind me …") always goes to the primary assistant, the only on
 time, each on a fresh agent (`Coordinator::with_background`). Without one, they run on extra assistants
 that share the screen (at most 3 in total).
 
+"In the background" in the middle of a request, or a request that needed a question first ("Do you mean
+FreeBSD?" / "yes"), reaches the primary assistant. It starts the task itself with the `background` tool, which
+takes the same path (`BackgroundDoor` → `Coordinator::start_background`). `workers::Asked` holds the user's own
+words for the turn, including those before our last (up to 3) questions; the tool starts nothing unless they
+ask for the background, and the step's message reminds the model of the way (`prompt::BACKGROUND_NOTE`).
+`schedule` refuses or redirects there a task for the next 5 minutes when he named no time.
+
+A tool that sets something up says who tells the user (`ToolOutput::confirm`). The line is one sentence of at
+most 15 words that names the thing (`cc_core::spoken`); the whole text goes to the panel and the history.
+
 While the primary assistant is working, a request for it is not queued: it goes into the running turn as a
 note (`CancelFlag::note_if_running`), which the next step shows the model as "The user just said: …"; a stop
 word cancels instead. A turn that repeats the same step three times is told so, its last step asks for an

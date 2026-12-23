@@ -132,11 +132,12 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `generate_image` | `{"prompt","title"?,"shape"?:"square"\|"wide"\|"tall"}` | a picture in `~/Pictures/cclinux`, shown in a floating card (needs an OpenAI or Gemini key; `[image]` in the config; not for background tasks) |
 | `web_search` | `{"query"}` | an answer from the web (needs an OpenAI key) |
 | `recall` | `{"query"}` | what is remembered about the user that fits; an empty query lists what they use most. Read-only: no tool saves memories ([MEMORY.md](MEMORY.md)) |
-| `schedule` | `{"op":"add","kind":"reminder"\|"task","text","at":"2026-01-31T15:00"}`, or `"in_minutes":20`, or `"repeat":{"days":["mon"],"time":"08:00"}` / `{"day_of_month":1,"time"}` / `{"every_minutes":60}`; `{"op":"list"}`; `{"op":"cancel","id":3}` | the time in words, which the app says aloud, so the model ends with an empty `done`. Tasks need the back desk and at least 15 minutes between runs |
+| `schedule` | `{"op":"add","kind":"reminder"\|"task","text","title"?,"at":"2026-01-31T15:00"}`, or `"in_minutes":20`, or `"repeat":{"days":["mon"],"time":"08:00"}` / `{"day_of_month":1,"time"}` / `{"every_minutes":60}`; `{"op":"list"}`; `{"op":"cancel","id":3}` | the time in words, which the app says aloud, so the model ends with an empty `done`. Tasks need the back desk and at least 15 minutes between runs |
+| `background` | `{"request"}` | starts a task in the background **now**, for the assistant the user talks to, only when the user's own words (or the request a question interrupted) ask for the background. Ends the turn; the app says it started |
 | `hand_off` | `{"summary","url"?,"file"?,"title"?,"findings"?:[{"text","url"?}]}` | **background tasks only**: ends the task. The app says the summary's first sentence (at most 20 words) and where its file is, shows a card (Show the file or Open the page / Report / Peek / Dismiss) and writes a report page to `~/Pictures/cclinux/reports/`. A missing `url` is filled in from the back desk's browser; a missing `file` is the newest finished file in the downloads folder since the task began. A `file` is kept only when it exists inside the home folder (never the settings folder), and is only ever shown in its folder, never opened or run. Only http(s) links are kept |
 
 Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
-logged-out profile per task, no `draft_email` or `schedule`, plus `hand_off`. Their prompt adds
+logged-out profile per task, no `draft_email`, `schedule` or `background`, plus `hand_off`. Their prompt adds
 `prompt/templates/background.md`.
 
 A tool that writes a picture (`generate_image`, `chart`, `diagram`) also shows it in a floating card

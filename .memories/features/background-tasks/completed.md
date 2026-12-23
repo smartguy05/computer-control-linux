@@ -44,3 +44,11 @@
   file is its own (its steps downloaded it), the page stays on the card, a download still going keeps
   the back desk's browser; "show the file" / "open the folder" / "open the page" by voice; stopping a
   task by voice says so.
+- 2026-12-22 (B3, owner's third round: "Do you mean FreeBSD?" / "yes" / "I'll do this today at 7:06 PM: …" read
+  in full). Cause: `route` knows "in the background" only at a request's start or end; his was in the middle, so
+  it went to the primary assistant, which asked. Even a marked request would have lost its route there: the
+  "yes" is a new primary turn, and `schedule` was its only way to the background, so the model scheduled the
+  task a minute ahead, and `narrate::scheduled` spoke the tool's whole message. Now: the `background` tool,
+  `workers::Asked`, `BackgroundDoor`, the schedule redirect, `cc_core::spoken` and `ToolOutput::confirm`.
+  Tests: `tests/session_background_question.rs`, `workers/asked/tests.rs`, `spoken/tests.rs`,
+  `cc-tools` `background` and `schedule/tests.rs`.

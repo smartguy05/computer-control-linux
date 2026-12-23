@@ -51,3 +51,18 @@ logged out each task; risky steps wait for approval with **no timeout**.
 
 ## CLI
 `cclinux back shot FILE [--url U] [--app NAME]`, `cclinux ask --background "…"`, `cclinux doctor --background`.
+
+## Background from a turn (B3): judgement calls
+- `route` was NOT widened to "in the background" anywhere in a request: the back desk's agent cannot ask, and
+  "move the chair in the background left" is not a task. Such a request goes to the assistant he talks to,
+  which may ask once and then starts it.
+- Safety, checked in code: the tool's text is written by the model, as a scheduled task's was, and runs the
+  same way (fresh `background_agent`: confirm forced to Risky with no timeout, hidden apps never opened there,
+  no `schedule`/`background`/memory saving). New and stricter than `schedule`: his own words must ask for the
+  background, and only worker 0 may start one. Learning and problem reports skip its words
+  (`is_model_worded`), which a plain background id would have let in as his.
+- Our own question can carry the background or a time ("Shall I do it in the background?") unless his answer
+  is a no or a stop. A question is any answer of ours with a "?"; three back at most.
+- Without a back desk the task runs on an extra assistant, as "in the background, …" does there.
+- A background task that ends asking something: only that one sentence (40 words) enters the primary
+  history. It is model text that may come from a page, like any answer in that history.

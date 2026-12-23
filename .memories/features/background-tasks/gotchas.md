@@ -59,3 +59,8 @@
   Chrome on the back desk (its `Unconfirmed N.crdownload` naming falls back to the newest file).
 - A step whose task is aborted leaves its `Pending` entry in `UiConfirmer` (pre-existing): its speech is
   now silenced (`SilenceOnDrop`), but a spoken "yes" could still be matched to it until the next card.
+
+- (B3) A time is recognised by words (`workers/asked.rs::names_a_time`), in doubt yes: a missed form only
+  matters for a task within 5 minutes of now. Live voice has no words for a turn (`Asked::is_known` false):
+  the `background` tool refuses there and `schedule` works as before.
+- (B3) **unverified** with a real model: that it uses `background` after a question, and asks short ones.

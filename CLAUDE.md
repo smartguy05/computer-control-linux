@@ -40,7 +40,10 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     edit (toml_edit: only what differs, profile first), write (checked atomic save, backups),
                     form/ (Form both windows drive: views, edits, save), keys (Secret, Keys: never a value),
                     apply (restart now / ask / nothing; the question), guard (is_private_path)
-  workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
+  workers/          Coordinator (primary queue, background queue, extras), queue (the back desk's), routing
+                    ("in the background …", requests for later), asked (the user's own words behind a turn, also
+                    before our question), door (how a turn starts a background task now)
+  spoken/           how long a line the app says may be, and what is never read out: title, naming, brief, announcement
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths (<PREFIX>_CONFIG names another file), tuning (model effort,
                     priority), profile (`profile = "eyes_free"`: defaults under the file's own keys; describe)
@@ -77,7 +80,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
-                                schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
+                                schedule/, background (start a task there now), svg → png (resvg). Platform-neutral: the platform comes in as
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
@@ -298,7 +301,20 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`report::outbox`). **The model can never cause, word or answer a report**: no tool, and only submitted
   user text reaches `Reporter::intercept`. GitHub must say a repository is private before anything is
   sent to it. Tests: `assistant/tests/session_report{,_guard}.rs`, `providers/tests/github{,_setup}.rs`.
-- **Schedule**: the `schedule` tool writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
+- **Background from a turn** (B3): a request that said "in the background" but needed a question first goes on in
+  the answer (`workers::Asked`: his words before our questions count). The turn starts it with the `background`
+  tool (`cc_tools::background` → `BackgroundDoor` → `Coordinator::start_background`, connected by the session).
+  Only HIS words open it (never the model's or a page's), only worker 0, and its agent and approvals are those
+  of any background task. Its text is the model's: ids from `HANDED_BASE` / `HANDED_EXTRA_BASE`
+  (`is_model_worded`), never learnt from and never reported as said. A background task that ends with a
+  question leaves it in the primary assistant's history (`workers/queue.rs`).
+- **What the app says** (B3): a tool sets `ToolOutput::confirm` (`Say(line)`, `Elsewhere`, default `Model`); its
+  `message` is for the panel, the card and the model and is NEVER spoken. Build the line with
+  `cc_core::spoken::naming` (at most 15 words; only the name is cut, never the time), and any text someone
+  else wrote with `brief`/`announcement`. No task text, link, path, checksum or list is read out.
+- **Schedule**: the `schedule` tool is for a time the user named (a task within 5 minutes of now that he gave no
+  time for starts in the background, or is refused); `Job::name()` is its short name (a checked title, else the
+  text's first words). It writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
 ## Commands
