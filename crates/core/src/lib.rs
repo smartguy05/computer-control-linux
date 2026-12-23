@@ -22,6 +22,7 @@ pub mod schedule;
 pub mod screen_block;
 pub mod session;
 pub mod settings;
+pub mod spoken;
 pub mod store_file;
 pub mod testing;
 pub mod timing;
