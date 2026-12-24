@@ -31,7 +31,7 @@ use cc_core::testing::{
     BackCall, MockBackDesk, MockDesktop, MockFolders, MockLauncher, MockModel, MockTracker,
 };
 use cc_core::traits::{Desktop, IssueTracker};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -103,6 +103,9 @@ pub type Note = (String, String, Vec<String>);
 pub struct Notes {
     shown: Mutex<Vec<Note>>,
     pub choose: Mutex<Option<String>>,
+    /// Nobody presses a button or closes it.
+    hangs: AtomicBool,
+    waiting: AtomicUsize,
 }
 
 impl Notes {
@@ -110,8 +113,26 @@ impl Notes {
         self.shown.lock().unwrap().clone()
     }
 
+    pub fn hang(&self) {
+        self.hangs.store(true, Ordering::SeqCst);
+    }
+
+    /// Notifications that wait for a button.
+    pub fn waiting(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
+    }
+
     pub fn titles(&self) -> Vec<String> {
         self.all().into_iter().map(|(title, ..)| title).collect()
+    }
+}
+
+/// Counts a notification that waits while it lives.
+struct Waits<'a>(&'a AtomicUsize);
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -120,6 +141,11 @@ impl Notifier for Notes {
     async fn notify(&self, title: &str, summary: &str, buttons: &[String]) -> Option<String> {
         let note = (title.into(), summary.into(), buttons.to_vec());
         self.shown.lock().unwrap().push(note);
+        if self.hangs.load(Ordering::SeqCst) {
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+            let _waits = Waits(&self.waiting);
+            return std::future::pending().await;
+        }
         self.choose.lock().unwrap().clone()
     }
 }

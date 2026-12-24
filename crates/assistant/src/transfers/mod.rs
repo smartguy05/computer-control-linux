@@ -9,11 +9,14 @@
 //! asked and nothing is watched otherwise.
 //!
 //! [`group`]: what one task started. [`place`]: which folder is watched for a
-//! step. [`watch`]: following the agents' events and the files. [`tell`]: the
-//! end.
+//! step. [`watch`]: following the agents' events and the files. [`reply`]: what
+//! of the turn's own words waits for the end. [`tell`]: the end. [`say`]: when
+//! it is said.
 
 mod group;
 mod place;
+mod reply;
+mod say;
 mod tell;
 mod watch;
 pub mod words;
@@ -24,14 +27,18 @@ use crate::{Notifier, Parts, UiEvent};
 use cc_core::config::BackgroundConfig;
 use cc_core::event::WorkerId;
 use cc_core::traits::{AppLauncher, FolderWatcher, Tool};
-use cc_core::transfer::{Rules, Start};
+use cc_core::transfer::Rules;
 use cc_core::workers::is_background;
+use cc_tools::wait::Waits;
 use group::Group;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::task::AbortHandle;
+use watch::Begins;
 
 pub(crate) use tell::AtReply;
 
@@ -97,9 +104,16 @@ pub(crate) struct Transfers {
     aloud: bool,
     ways: Ways,
     hub: OnceLock<Weak<Hub>>,
-    /// The primary assistant waits with the `wait_for` tool.
-    tool_waits: AtomicBool,
+    /// The primary assistant waits with the `wait_for` tool: which wait, 0
+    /// for none.
+    tool_waits: AtomicU64,
+    /// What the steps started, for that tool.
+    waits: Waits,
     now: Mutex<Now>,
+    /// The desktop notifications that wait for their button.
+    notices: Mutex<Vec<AbortHandle>>,
+    /// Something ended, or was answered: a line that waits may be said now.
+    changed: Notify,
     me: Weak<Self>,
 }
 
@@ -109,7 +123,7 @@ struct Now {
     /// What each running turn was asked, in his words when they are.
     turns: HashMap<WorkerId, Asked>,
     /// A command typed and not run yet, by who typed it.
-    typed: HashMap<WorkerId, Start>,
+    typed: HashMap<WorkerId, Begins>,
     next: u64,
 }
 
@@ -120,18 +134,38 @@ struct Asked {
 }
 
 impl Transfers {
-    pub fn new(host: TransferHost, cfg: &BackgroundConfig, ways: Ways) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self {
+    /// `waits`: shared with the `wait_for` tools.
+    pub fn new(host: TransferHost, cfg: &BackgroundConfig, ways: Ways, waits: Waits) -> Arc<Self> {
+        let all = Arc::new_cyclic(|me: &Weak<Self>| Self {
             rules: host.rules(cfg),
             host,
             tells: cfg.tell_when_done,
             aloud: cfg.announce,
             ways,
             hub: OnceLock::new(),
-            tool_waits: AtomicBool::new(false),
+            tool_waits: AtomicU64::new(0),
+            waits: waits.clone(),
             now: Mutex::default(),
+            notices: Mutex::default(),
+            changed: Notify::new(),
             me: me.clone(),
-        })
+        });
+        let me = Arc::downgrade(&all);
+        waits.connect(move |worker| {
+            let me = me.upgrade();
+            me.map_or_else(Vec::new, |t| t.started(worker))
+        });
+        all
+    }
+
+    /// Where `worker`'s steps write.
+    fn started(&self, worker: WorkerId) -> Vec<cc_tools::wait::Started> {
+        let now = self.now();
+        let groups = now.groups.iter();
+        groups
+            .filter(|g| g.worker == worker && !g.silent)
+            .flat_map(|g| g.parts.iter().map(|p| p.started()))
+            .collect()
     }
 
     /// The hub, told when a background task's download is over.
@@ -162,9 +196,12 @@ impl Transfers {
         self.drop_groups(|g| !is_background(g.worker) || g.turn_over);
     }
 
-    /// End everything (quit, restart).
+    /// End everything (quit, restart), also what waits for a notification's
+    /// button.
     pub fn stop_all(&self) {
         self.drop_groups(|_| true);
+        let mut notices = self.notices.lock().unwrap_or_else(|e| e.into_inner());
+        notices.drain(..).for_each(|n| n.abort());
     }
 
     /// End the background tasks' waits; whether there was one.
@@ -183,6 +220,7 @@ impl Transfers {
             let gone = now.groups.extract_if(.., |g| which(g));
             gone.map(|g| g.worker).collect()
         };
+        self.changed.notify_waiters();
         if let Some(hub) = self.hub() {
             for worker in dropped.iter().filter(|w| is_background(**w)) {
                 hub.wait_stopped(*worker);
@@ -195,7 +233,7 @@ impl Transfers {
     /// they were asked.
     pub fn waiting(&self) -> Vec<(WorkerId, String)> {
         let now = self.now();
-        let waits = |g: &&Group| is_background(g.worker) && g.turn_over && !g.silent;
+        let waits = |g: &&Group| is_background(g.worker) && g.turn_over && !g.silent && !g.answered;
         let waits = now.groups.iter().filter(waits);
         waits.map(|g| (g.worker, g.request.clone())).collect()
     }
@@ -228,6 +266,8 @@ impl Parts {
             Arc::new(cc_tools::wait::WaitFor {
                 watcher: host.watcher.clone(),
                 home: host.home.clone(),
+                downloads: host.folders.clone(),
+                waits: self.waits.clone(),
                 rules: host.rules(&self.background),
             }) as Arc<dyn Tool>
         })

@@ -62,6 +62,8 @@ pub struct Parts {
     /// ([`with_transfers`](Self::with_transfers)). `None` (the default): it
     /// does not, and says every end at once.
     pub transfers: Option<crate::TransferHost>,
+    /// What the steps started, for the `wait_for` tools; the session fills it.
+    pub(crate) waits: cc_tools::wait::Waits,
     pub(crate) background: cc_core::config::BackgroundConfig,
     /// Where a turn starts a background task now; the session connects it.
     pub(crate) door: BackgroundDoor,
@@ -216,6 +218,7 @@ impl Parts {
             note: crate::note::RequestNote::default(),
             patience: crate::voice::Patience::default(),
             transfers: None,
+            waits: cc_tools::wait::Waits::default(),
             background: cfg.background.clone(),
             door,
             web_search: search,

@@ -121,6 +121,12 @@ pub(crate) fn saves_when_opened(url: &str) -> bool {
     file_ending(url).is_some_and(|ext| SAVED.contains(&ext.as_str()))
 }
 
+/// Whether `text`, typed in the address bar, is one link and nothing else, to a
+/// file the browser then saves.
+pub(crate) fn is_typed_file_link(text: &str) -> bool {
+    text.split_whitespace().count() == 1 && saves_when_opened(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

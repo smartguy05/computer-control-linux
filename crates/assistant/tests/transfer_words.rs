@@ -227,3 +227,18 @@ fn a_folder_outside_his_home_has_only_its_name() {
     };
     assert_eq!(shown(&e).body, "In the STICK folder: film.mkv");
 }
+
+/// The disk was full as files that look whole were closed: no success, and
+/// nothing to open as if it were one.
+#[test]
+fn files_closed_on_a_full_disk_are_not_said_to_be_copied() {
+    let e = Ended {
+        lost: 0,
+        ..ended(How::DiskFull, Kind::Copy, &["film.mkv"])
+    };
+    let line = "The disk is full. The copy may not be complete.";
+    assert_eq!(spoken(&e, None), line);
+    let n = shown(&e);
+    assert_eq!((n.title.as_str(), n.body.as_str()), ("Copy stopped", line));
+    assert!(n.buttons.is_empty());
+}

@@ -31,6 +31,13 @@ pub fn is_partial(path: &Path) -> bool {
     name.starts_with('.') || PARTIAL.iter().any(|p| name.ends_with(p))
 }
 
+/// Whether `path` is named as only a browser names a file it is fetching.
+pub(super) fn is_browsers(path: &Path) -> bool {
+    let name = name(path);
+    let endings = [".crdownload", ".opdownload"];
+    name.starts_with('.') || endings.iter().any(|e| name.ends_with(e))
+}
+
 /// Whether a file of a `kind` at `path` is unfinished by its name, however
 /// still it is.
 pub(super) fn unfinished(kind: Kind, path: &Path) -> bool {

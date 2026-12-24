@@ -84,7 +84,8 @@ async fn a_file_that_grows_is_told_now_and_then_not_at_every_write() {
     assert!((1..=5).contains(&grew), "{grew} times in 1.5 s");
 }
 
-/// Moved in from another folder it is whole; moved out it is gone.
+/// Moved in from another folder it is whole; moved out it is somewhere else,
+/// which is told from a removal.
 #[tokio::test(flavor = "multi_thread")]
 async fn moving_in_and_out() {
     let (_dir, at) = folder();
@@ -109,7 +110,7 @@ async fn moving_in_and_out() {
     );
     std::fs::rename(&path, elsewhere.join("a.txt")).unwrap();
     let all = events(&mut w, |_| true).await;
-    assert_eq!(all, [FileEvent::Removed { path: path.clone() }]);
+    assert_eq!(all, [FileEvent::Left { path: path.clone() }]);
     std::fs::write(&path, b"x").unwrap();
     events(&mut w, |e| matches!(e, FileEvent::Closed { .. })).await;
     std::fs::remove_file(&path).unwrap();
@@ -200,9 +201,22 @@ async fn a_renamed_folder_takes_its_files_along() {
     // Taken away, all of it is gone.
     let (_other, elsewhere) = folder();
     std::fs::rename(at.join("Trip"), elsewhere.join("Trip")).unwrap();
-    let gone = |e: &FileEvent| matches!(e, FileEvent::Removed { .. });
+    let gone = |e: &FileEvent| matches!(e, FileEvent::Left { .. });
     events(&mut w, gone).await;
     events(&mut w, gone).await;
+}
+
+/// `cp` over a file that was there: no new name, but it is written and closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn writing_over_a_file_is_told() {
+    let (_dir, at) = folder();
+    let path = at.join("film.mkv");
+    std::fs::write(&path, b"old").unwrap();
+    let mut w = watch(&at);
+    assert!(w.there[0].changed.elapsed().unwrap() < Duration::from_secs(60));
+    std::fs::write(&path, b"new").unwrap();
+    let all = events(&mut w, |e| matches!(e, FileEvent::Closed { .. })).await;
+    assert_eq!(all.last(), Some(&FileEvent::Closed { path, size: 3 }));
 }
 
 /// The kernel's events and the rules together, as a browser and `cp` do it.

@@ -3,12 +3,14 @@
 
 use cc_core::testing::MockFolders;
 use cc_core::traits::{FileEvent, Tool};
+use cc_core::transfer::Kind;
 use cc_core::transfer::Rules;
-use cc_tools::wait::{WaitFor, checked_folder};
+use cc_core::workers::Asked;
+use cc_tools::wait::{MAX_WAIT, Started, WaitFor, Waits, checked_folder};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 struct Bed {
     home: tempfile::TempDir,
@@ -24,6 +26,8 @@ impl Bed {
         let tool = Arc::new(WaitFor {
             watcher: folders.clone(),
             home: Some(home.path().to_path_buf()),
+            downloads: vec![home.path().join("Downloads")],
+            waits: Waits::default(),
             rules: Rules::default(),
         });
         Self {
@@ -36,6 +40,23 @@ impl Bed {
     fn at(&self, name: &str) -> PathBuf {
         let real = self.home.path().canonicalize().unwrap();
         real.join("Downloads").join(name)
+    }
+
+    /// The step of worker 0 that writes into `folder`, or only `only` in it.
+    fn started(&self, folder: &str, only: Option<&str>, writing: bool) {
+        let folder = self.home.path().canonicalize().unwrap().join(folder);
+        let step = Started {
+            kind: Kind::Copy,
+            command: true,
+            only: only.map(|o| folder.join(o)),
+            folders: vec![folder],
+            since: SystemTime::now(),
+            writing,
+        };
+        self.tool.waits.connect(move |worker| match worker {
+            0 => vec![step.clone()],
+            _ => vec![],
+        });
     }
 
     /// Run the tool and tell it `events`, a second apart, once it watches.
@@ -191,6 +212,116 @@ async fn it_watches_nothing_it_should_not() {
         assert!(!error.contains("panicked"), "{args}: {error}");
     }
     assert!(bed.folders.watched().is_empty());
+}
+
+/// A page can have the model ask for any file. What is there and what is not
+/// must look the same, whatever is asked and however long it takes.
+#[tokio::test(start_paused = true)]
+async fn it_never_tells_what_files_he_has() {
+    let bed = Bed::new();
+    let home = bed.home.path();
+    for folder in [".ssh", "Documents", "Clients/Acme", "Backup"] {
+        std::fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    for file in [".ssh/id", "Documents/a.pdf", "Backup/old.txt", "a.txt"] {
+        std::fs::write(home.join(file), b"x").unwrap();
+    }
+    let refused = |args: Value| {
+        let bed = &bed;
+        async move {
+            bed.run(args.clone(), vec![])
+                .await
+                .expect_err(&args.to_string())
+        }
+    };
+    let one = refused(json!({"file": "~/.ssh/id"})).await;
+    for args in [
+        json!({"file": "~/.ssh/none"}),
+        json!({"file": "~/Documents/a.pdf"}),
+        json!({"file": "~/Documents/none.pdf"}),
+        json!({"file": "~/a.txt"}),
+        json!({"folder": "~/Clients/Acme"}),
+        json!({"folder": "~/Clients/None"}),
+        json!({"folder": "~/None"}),
+        json!({"folder": "~/Downloads/none"}),
+        json!({"folder": "~/Backup"}),
+    ] {
+        assert_eq!(refused(args.clone()).await, one, "{args}");
+    }
+    // The task's own step writes there: still nothing about older files.
+    std::thread::sleep(Duration::from_millis(60));
+    bed.started("Backup", None, false);
+    let mut answers = Vec::new();
+    for file in ["~/Backup/old.txt", "~/Backup/none.txt"] {
+        let began = tokio::time::Instant::now();
+        let said = bed.run(json!({"file": file}), vec![]).await.unwrap();
+        assert!(!said.contains("finished"), "{said}");
+        answers.push((said, began.elapsed().as_secs()));
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(refused(json!({"file": "~/Documents/a.pdf"})).await, one);
+    assert_eq!(refused(json!({"file": "~/Backup/.x"})).await, one);
+}
+
+/// What the task's own step writes, in any folder of his; another task's not.
+#[tokio::test(start_paused = true)]
+async fn what_a_step_started_is_waited_for() {
+    let bed = Bed::new();
+    std::fs::create_dir(bed.home.path().join("Backup")).unwrap();
+    bed.started("Backup", Some("film.mkv"), true);
+    let path = bed
+        .home
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("Backup/film.mkv");
+    let events = vec![
+        FileEvent::Created {
+            path: path.clone(),
+            size: 0,
+        },
+        FileEvent::Closed { path, size: 5 },
+    ];
+    let args = json!({"file": "~/Backup/film.mkv"});
+    let said = bed.run(args.clone(), events).await.unwrap();
+    assert!(said.contains("finished: ~/Backup/film.mkv"), "{said}");
+    let other = Asked::new(3, "", &[], &[]);
+    assert!(bed.tool.run_for(args, &other).await.is_err());
+}
+
+/// The site gave it another name: not an hour of silence for that.
+#[tokio::test(start_paused = true)]
+async fn what_does_not_come_is_not_waited_for_long() {
+    let bed = Bed::new();
+    let args = json!({"file": "~/Downloads/x.iso", "minutes": 60});
+    let began = tokio::time::Instant::now();
+    let said = bed.run(args.clone(), vec![]).await.unwrap();
+    assert!(!said.contains("finished"), "{said}");
+    assert!(began.elapsed() <= Duration::from_secs(120));
+
+    // Something of the task still comes: that may become it.
+    let bed = Bed::new();
+    bed.started("Downloads", Some("y.part"), true);
+    let began = tokio::time::Instant::now();
+    bed.run(args, vec![]).await.unwrap();
+    assert!(began.elapsed() >= Duration::from_secs(50 * 60));
+}
+
+/// One turn waits an hour at most, however often it calls.
+#[tokio::test(start_paused = true)]
+async fn a_turn_does_not_wait_for_ever() {
+    let bed = Bed::new();
+    bed.started("Downloads", Some("y.part"), true);
+    let args = json!({"file": "~/Downloads/x.iso", "minutes": 40});
+    let began = tokio::time::Instant::now();
+    bed.run(args.clone(), vec![]).await.unwrap();
+    bed.run(args.clone(), vec![]).await.unwrap();
+    let waited = began.elapsed();
+    assert!(waited <= MAX_WAIT + Duration::from_secs(5), "{waited:?}");
+    let refused = bed.run(args.clone(), vec![]).await.unwrap_err();
+    assert!(refused.contains("end your turn"), "{refused}");
+    bed.tool.waits.new_turn(0);
+    assert!(bed.run(args, vec![]).await.is_ok());
 }
 
 #[test]

@@ -56,6 +56,11 @@ fn made(meta: &Metadata) -> SystemTime {
         .unwrap_or_else(|_| SystemTime::now())
 }
 
+/// When it was last written.
+fn changed(meta: &Metadata) -> SystemTime {
+    meta.modified().unwrap_or_else(|_| SystemTime::now())
+}
+
 fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> {
     let all = std::fs::read_dir(folder).into_iter().flatten();
     all.flatten().map(|entry| entry.path())
@@ -96,6 +101,7 @@ impl Teller {
                 there.push(Seen {
                     size: meta.len(),
                     made: made(&meta),
+                    changed: changed(&meta),
                     path,
                 });
             }
@@ -210,11 +216,17 @@ impl Teller {
         let Some(moving) = self.moving.take() else {
             return;
         };
-        if moving.folder {
+        let files = if moving.folder {
             self.kernel.moved(&moving.from, None);
-            self.all_gone(&moving.from, out);
+            self.known_in(&moving.from)
         } else {
-            self.gone(moving.from, out);
+            vec![moving.from]
+        };
+        for path in files {
+            self.growing.remove(&path);
+            if self.known.remove(&path).is_some() {
+                out.push(FileEvent::Left { path });
+            }
         }
     }
 

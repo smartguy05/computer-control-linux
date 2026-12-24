@@ -118,7 +118,8 @@ runtime folder, so it shares your files and apps but never your screen or settin
 Ask for a download or a copy ("download the free BSD ISO", "copy my photos to the backup drive"), on your screen or in the
 background, and go on with something else. When the files are really there you hear one short line, "Your free BSD ISO download
 is ready.", and get a notification with the file's name, its folder and **Open folder** (which never opens the file). If it
-stops partway or the disk is full, you are told that instead, once; nothing is tried again by itself.
+stops partway or the disk is full, you are told that instead, once; nothing is tried again by itself. What else you asked for ("and tell me which version it is") is
+answered right away.
 
 - Juniper hears of the files from the system: it does not look at your screen or ask the model meanwhile, sees only names,
   sizes and times, and watches a folder only while something you asked for is under way.

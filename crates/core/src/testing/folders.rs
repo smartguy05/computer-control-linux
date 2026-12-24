@@ -27,13 +27,7 @@ pub struct MockFolders {
 impl MockFolders {
     /// `event` happened: every watch of a folder it is in hears of it.
     pub fn happen(&self, event: FileEvent) {
-        let at = match &event {
-            FileEvent::Created { path, .. }
-            | FileEvent::Grew { path, .. }
-            | FileEvent::Closed { path, .. }
-            | FileEvent::Removed { path } => path,
-            FileEvent::Renamed { to, .. } => to,
-        };
+        let at = event.path();
         self.keep(&event);
         for w in self.watches.lock().unwrap().iter() {
             if w.held.strong_count() > 0 && w.folders.iter().any(|f| at.starts_with(f)) {
@@ -53,16 +47,19 @@ impl MockFolders {
                 there.retain(|s| s.path != *from);
                 (to, *size)
             }
-            FileEvent::Removed { path } => {
+            FileEvent::Removed { path } | FileEvent::Left { path } => {
                 there.retain(|s| s.path != *path);
                 return;
             }
         };
+        let now = std::time::SystemTime::now();
+        let made = there.iter().find(|s| s.path == *path).map(|s| s.made);
         there.retain(|s| s.path != *path);
         there.push(Seen {
             path: path.clone(),
             size,
-            made: std::time::SystemTime::now(),
+            made: made.unwrap_or(now),
+            changed: now,
         });
     }
 

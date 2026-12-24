@@ -104,7 +104,7 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - "Download the free BSD ISO", then "do that here instead": the end line comes when the file is there, not when the click is
       made, with a notification whose Open folder shows it in Files. Cancel one in the browser: "The download stopped partway."
       Told too early or not at all: `journalctl --user -b -t cclinux | grep "is over"` says how it ended (`Nothing`: no file came
-      within 5 s of the step, or it went to a folder the step did not name). "Stopped partway" while a slow server
+      within 90 s of the step, or it went to a folder the step did not name; `Elsewhere`: the browser moved it to such a folder). "Stopped partway" while a slow server
       only paused: raise `stall_minutes` under `[background]`. "cannot be watched" in the log: the system's limit of
       watches is used up (`sysctl fs.inotify.max_user_watches`, `max_user_instances`).
     - "Find the free BDS ISO and download that in the background for me": at most one short question ("Do you

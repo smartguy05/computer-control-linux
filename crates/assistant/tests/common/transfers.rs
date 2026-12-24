@@ -26,7 +26,8 @@ pub const QUIET: u64 = 600;
 /// The waits of `cc_core::transfer::Rules`, for a test.
 pub fn rules() -> Rules {
     Rules {
-        appear: Duration::from_millis(1500),
+        appear: Duration::from_millis(5000),
+        soon: Duration::from_millis(1500),
         settle: Duration::from_millis(100),
         stall: Duration::from_millis(2500),
         cap: Duration::from_secs(60),
@@ -94,6 +95,12 @@ impl Bed {
         std::fs::rename(&from, &to).unwrap();
         self.folders
             .happen(FileEvent::Renamed { from, to, size: 9 });
+    }
+
+    /// More of `name` is there.
+    pub fn grows(&self, name: &str) {
+        let (path, size) = (self.partial(name), 6);
+        self.folders.happen(FileEvent::Grew { path, size });
     }
 
     /// The browser gave `name` up.

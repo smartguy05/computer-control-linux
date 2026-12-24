@@ -31,7 +31,12 @@ pub(super) fn transfers(
         quiet,
     };
     let host = parts.transfers.clone()?;
-    Some(Transfers::new(host, &cfg.background, ways))
+    Some(Transfers::new(
+        host,
+        &cfg.background,
+        ways,
+        parts.waits.clone(),
+    ))
 }
 
 /// Whether nothing of his runs, is asked, or was asked a moment ago: a line
@@ -50,8 +55,8 @@ pub(super) fn quiet(
         };
         let asking =
             cards.foreground_waiting() || cards.background_waiting() || v.floor().is_asking();
-        // Our question at a turn's end, while an answer needs no wake word.
-        let asked = c.asks_him() && v.in_follow_up();
+        // Our question at a turn's end: while it is said, and while he may answer.
+        let asked = c.asks_him() && v.may_be_answered();
         !(c.foreground_pending() || asking || asked || offer.is_open())
     })
 }

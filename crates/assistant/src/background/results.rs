@@ -43,8 +43,12 @@ impl Hub {
         self.handoffs.handed_off_later();
         match transfers.standing(worker) {
             Some(None) => self.downloads.hold(worker, h, task),
-            Some(Some(ended)) => self.show_ended(h, task, &ended, None),
-            None => {
+            Some(Some(ended))
+                if ended.how != How::Nothing || words::says_unfinished(&h.summary) =>
+            {
+                self.show_ended(h, task, &ended, None);
+            }
+            _ => {
                 // Its browser may write something its steps did not name.
                 let dirs = self.files.lock().unwrap().1.clone();
                 if let Some(since) = self.handoffs.began()

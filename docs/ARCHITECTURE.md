@@ -197,27 +197,39 @@ step ─► cc_core::transfer::starts ─► FolderWatcher (inotify) ─► tran
 ```
 
 - **Which steps** (`core/src/transfer/step.rs`): a click or key that downloads or saves, one on a link named by its file, `open` on a
-  file's link, a typed `wget`, `curl`, `cp`, `mv`, `rsync`, `unzip -d`, `tar -x -C` (from the Enter that runs it), or a step
+  file's link (or one typed in the address bar), a typed `wget`, `curl`, `cp`, `mv`, `rsync`, `unzip -d`, `tar -x -C` (both from the
+  Enter that runs it), or a step
   with `saves_to`. The folder is the one named, else his downloads folder, which the back desk's Chrome uses too (for a command
   that names none, his home folder as well).
 - **`FolderWatcher`** (`core/src/traits/folders.rs`; `desktop/src/folders/`): one inotify instance and one sleeping thread for each
   watch, gone with it. Nothing is watched while nothing is under way. A network drive's changes made elsewhere are not told.
-- **`Tracker`** (`core/src/transfer/tracker.rs`): a file made within 5 s of the step is the step's (while it waits for his yes, until
-  it ran); one there before is not, whatever happens to it. Finished: no unfinished file is left and nothing came for 3 s. A
+- **`Tracker`** (`core/src/transfer/tracker.rs`, `tracker/end.rs`): the first file made within 90 s of the step is the step's (a page
+  counts down, a mirror is slow, a save dialog is open; while it waits for his yes, until it ran), and every one within 5 s of the
+  step or of that file. The files of one copy or typed command (`wget a b`) follow each other: one end. A file there before is not its own, except
+  one that nobody was writing and that a copy or command now writes over. Finished: no unfinished file is left and nothing came for 3 s. A
   partial name (`.crdownload`, `.part` …) or Firefox's empty place holder is never finished. Vanished, no growth for
-  `background.stall_minutes` (5), a full disk and 6 hours are ends too. The files of one copy follow each other: one end.
-- **The files decide, not the model's word.** The held line is dropped for a fixed one ("Your free BSD ISO download is ready.", "The
-  download stopped partway."). Three replies are the model's: one that asks him something (at once), one of a step
-  that started nothing (after 5 s), and one given when all was whole already and that does not say "is downloading".
+  `background.stall_minutes` (5), a full disk (also when the files look whole: `cp` closes half a file too) and 6 hours are ends too. A
+  working file moved to a folder nobody watches did not stop: he hears that it went elsewhere, unless another step's watch saw it come. One
+  that goes with nothing in it was the save dialog's. What a first try lost does not count once a later step brought it.
+- **The files decide, not the model's word.** The sentences of the turn's end about the download (`transfers/reply.rs`) are held and dropped for a
+  fixed line ("Your free BSD ISO download is ready.", "The download stopped partway."); the others are his answer ("It is version 15.2.")
+  and are said at once, as is a question. "It is downloading" is never said as the end: when no file ever came he hears "I didn't see the download
+  start." Other words ("I saved it.") are said after 5 s when no file has shown up, or at the end when all was whole already.
   An answer that may be held is not spoken as it is written.
-- **When it is said**: once no turn of his runs or waits, no card or spoken question is open, and the time to answer a
-  question of ours is over. The notification comes at once, also with the overlay's cards; its "Open folder" shows the file in
+- **When it is said**: once the turn that started it is over, no turn of his runs or waits, no card or spoken question is open, and a
+  question of ours was said and had its time for an answer (the follow-up window, or 6 s without a wake word). While it waits it looks
+  ever more seldom, and at once when something ends. The notification comes as soon as that turn is over, also with the overlay's cards; its "Open folder" shows the file in
   its folder and never opens it. With `background.announce = false` or no voice it is only shown.
-- **A file's name is untrusted** (a page chose it): never spoken, never in a prompt; in the notification escaped, on one line, cut.
+- **A file's name is untrusted** (a page chose it): never spoken, never in a prompt; in the notification escaped, on one line, cut. An unpacked folder's name is as
+  untrusted: aloud only his downloads, home and usual folders are named.
 - **A Stop**, also "stop the background task", ends the wait and nothing more is said of it; the browser's download is its own. A
   background task that still works goes on, and so does its watch. Quitting ends all of them.
 - **A background task's** card waits too (`background/results.rs`), the back desk's browser is not closed meanwhile, and the chip still counts
   the task. A file its browser writes though no step said so holds the browser the same way, with nothing said.
+- **`wait_for`** (`tools/src/wait.rs`) waits only for what the task's own steps began to write (`Transfers` tells it) or in his downloads folders:
+  a page could else have the model find out which files he has. Files from before the step never count and every refusal reads the same.
+  It gives up after 90 s when nothing comes and nothing of the task is being written; a turn waits an hour at most, and after 90 s
+  the one he waits for says once "I'm still waiting for the file."
 - **Programs** are not followed: an app is started through `gio`, whose process is not the app's.
 
 ## The back desk (background tasks)

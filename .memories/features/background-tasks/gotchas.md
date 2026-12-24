@@ -95,6 +95,15 @@
 - (2026-12-24, downloads) `Bed::stays_quiet` reads the UI events not taken yet: take the end's own `Notice` or card first.
 - (2026-12-24, downloads) tokio 1.54 deprecates the safe `AsyncFd::new` as unsound and its successor is `unsafe`, which is forbidden here:
   the inotify watch sleeps in `poll` on a thread of its own and ends when its pipe closes.
-- (2026-12-24, downloads) Known limits: a file he downloads himself into the same folder within 5 s of the step counts as the task's; a tool that
-  reserves the whole size first looks like a stall after `stall_minutes`; files copied into a subfolder that was there already are not seen
-  (the model's own line comes after 5 s); changes another computer makes on a network drive are not told by inotify.
+- (2026-12-24, downloads) Known limits: a file he downloads himself into the same folder within 5 s of the step, or before the step's own first
+  file, counts as the task's; a tool that reserves the whole size first looks like a stall after `stall_minutes`; files copied into a
+  subfolder that was there already are not seen (also the second `cp -r ~/Photos ~/Backup`: he hears the model's own words, or "I didn't see the
+  copy start."); one command's next file that comes more than 3 s after the last is not waited for; changes another computer makes on a
+  network drive are not told by inotify.
+- (2026-12-24, downloads review) inotify tells no `Created` for a file that is written over: `Tracker::resting` holds the files nobody wrote for 2 s
+  before the step (`Seen::changed`), and only a copy or a typed command may take one.
+- (2026-12-24, downloads review) `cp`, `wget` and `unzip` close half a file when the disk is full: closed is not whole then (`How::DiskFull` with none lost).
+- (2026-12-24, downloads review) A group stays until its turn is over, however its watches ended: `may_hold` must not change in the middle of an answer
+  that is being streamed, and `at_reply` must know that nothing came.
+- (2026-12-24, downloads review) `notify-send` takes C's escapes (`\074`) out of the body: escaping `<` is not enough (`app/src/notify.rs`).
+- (2026-12-24, downloads review) One sentence that says both ("It is version 15.2 and is downloading now.") is held whole: he reads it in the panel only.

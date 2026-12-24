@@ -162,20 +162,24 @@ Done in code and tests (see completed.md); left:
     `ReadDirectoryNotifyExtendedInformation` on each folder (`FILE_LIST_DIRECTORY`, all share modes, overlapped), filter
     `FILE_NOTIFY_CHANGE_FILE_NAME | DIR_NAME | SIZE | LAST_WRITE | CREATION`, `bWatchSubtree` TRUE but events below folders that were there at the
     beginning dropped. Begin to watch BEFORE listing `there`. The contract is in `core/src/traits/folders.rs`:
-    - `FILE_ACTION_ADDED` → `Created`; `RENAMED_OLD_NAME` + `RENAMED_NEW_NAME` (one after the other) → `Renamed`; `REMOVED` → `Removed`;
+    - `FILE_ACTION_ADDED` → `Created`; `RENAMED_OLD_NAME` + `RENAMED_NEW_NAME` (one after the other) → `Renamed`; `REMOVED` → `Removed`, or `Left` when the
+      file only moved to another folder: the record's `FileId` still opens (`OpenFileById`, `FILE_READ_ATTRIBUTES`, all share modes).
+      Without that a download saved into another folder would be told as stopped;
       `MODIFIED` → `Grew` when the size differs, at most once a second for each file.
     - Windows has no "closed after writing": after `ADDED` or `MODIFIED` try, once a second while it is quiet, to open the file with
-      `GENERIC_READ` and `FILE_SHARE_READ` only (no write sharing), close it at once and read nothing. `ERROR_SHARING_VIOLATION`: still written; success:
-      `Closed`. A file moved in from elsewhere is `ADDED` alone: the same test gives its `Closed`.
+      `GENERIC_READ` and `FILE_SHARE_READ | FILE_SHARE_DELETE` (no write sharing: a writer is noticed; delete sharing: the browser's rename or removal
+      meanwhile still works), close it at once and read nothing. Never a name for which `transfer::is_partial` holds: that is not finished
+      however still it is. `ERROR_SHARING_VIOLATION`: still written; success: `Closed`, also for a file that was there and was written over. The trait's docs allow this opening. A file moved in from elsewhere is `ADDED` alone: the same test gives its `Closed`.
     - Its size from the directory entry lags while a file is open: ask the file (`GetFileInformationByHandleEx`, a handle with
       `FILE_READ_ATTRIBUTES`). `Seen::made` is the creation time, but a name reused within 15 s inherits the old one (file tunnelling): take the
-      later of creation and last write for a file whose creation is older than its folder entry's change time.
+      later of creation and last write for a file whose creation is older than its folder entry's change time. `Seen::changed` is the last write.
     - Zero bytes returned = overflow: list again, as `Teller::take` does. Skip reparse points. Dropping `keep` cancels the I/O (`CancelIoEx`).
     - `free_space`: `GetDiskFreeSpaceExW`, the bytes free to the caller.
   - Wire it in `crates/app`: `Parts::new(..)?.with_transfers(TransferHost::new(Arc::new(..)))` for `run` only, not for `ask`. Without it nothing
     changes: every end line is said at once, no `wait_for`, and the prompt is as it was.
   - `Shell::notifier` is now also used with cards: ccwin passes `None` or must show a toast with one button (`folder=Open folder`). Its
-    `AppLauncher::show_in_folder` must select the file and open nothing.
+    `AppLauncher::show_in_folder` must select the file and open nothing. The body is plain text with `&lt;` and the like for markup: undo that
+    for a toast. `notify` is dropped at quit and after an hour: let go of the toast's handler then.
   - `checked_folder` (cc-tools `wait.rs`) knows drives as `/media`, `/run/media` and `/mnt`: on Windows only his profile folder is watched until
     it learns drive letters (upstream, with tests; canonical paths there begin with `\\?\`).
   - Compile: `Action` has `saves_to`, `BackgroundConfig` `tell_when_done` and `stall_minutes`, `SystemPrompt` `watched` (full literals);

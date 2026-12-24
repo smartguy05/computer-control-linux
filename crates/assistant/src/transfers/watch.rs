@@ -6,18 +6,22 @@ use super::{Asked, Transfers, words};
 use cc_core::action::keys::{Key, parse_chord};
 use cc_core::event::WorkerId;
 use cc_core::traits::FolderWatch;
-use cc_core::transfer::{Ended, How, Kind, Start, State, Tracker, WAIT_FOR_TOOL, starts};
+use cc_core::transfer::{Ended, How, Kind, Start, State, Tracker, WAIT_FOR_TOOL, is_link, starts};
 use cc_core::workers::{is_background, is_model_worded};
 use cc_core::{Action, ActionKind, AgentEvent, CoreError, StepPlan};
 use std::path::PathBuf;
 use std::sync::Weak;
 use std::sync::atomic::Ordering;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
+
+/// A file that another task writes is never taken for one that rests, nor for
+/// one written since the step.
+const BUSY: Duration = Duration::from_secs(1);
 
 /// A step that starts a transfer.
-struct Begins {
+pub(super) struct Begins {
     start: Start,
-    /// A command does it.
+    /// A typed command does it.
     typed: bool,
 }
 
@@ -39,11 +43,24 @@ impl Transfers {
         if worker == 0 && !matches!(event, AgentEvent::Status { .. } | AgentEvent::Screen { .. }) {
             let waits = matches!(event, AgentEvent::Planned { action, plan, .. }
                 if action.name.as_deref() == Some(WAIT_FOR_TOOL) && *plan != StepPlan::Refused);
-            self.tool_waits.store(waits, Ordering::SeqCst);
+            if waits {
+                let wait = {
+                    let mut now = self.now();
+                    now.next += 1;
+                    now.next
+                };
+                self.tool_waits.store(wait, Ordering::SeqCst);
+                self.tell_of_a_long_wait(wait, stops);
+            } else {
+                self.tool_waits.store(0, Ordering::SeqCst);
+            }
         }
+        // A step ran, a card was answered or a turn ended.
+        self.changed.notify_waiters();
         match event {
             AgentEvent::Started { prompt, .. } => {
                 self.turn_over(worker);
+                self.waits.new_turn(worker);
                 let his =
                     !is_model_worded(worker) || self.hub().is_some_and(|hub| hub.is_chosen(worker));
                 let asked = Asked {
@@ -75,6 +92,7 @@ impl Transfers {
                 self.step(worker, Step::Ran(Instant::now()));
                 self.now().turns.remove(&worker);
                 self.now().typed.remove(&worker);
+                self.waits.new_turn(worker);
                 self.turn_over(worker);
             }
             _ => {}
@@ -83,32 +101,29 @@ impl Transfers {
 
     /// Whether the primary assistant waits for a file with its tool.
     pub fn tool_waits(&self) -> bool {
-        self.tool_waits.load(Ordering::SeqCst)
+        self.tool_waits.load(Ordering::SeqCst) != 0
     }
 
-    /// What `action` starts. A typed command starts it once Enter runs it.
+    /// What `action` starts. A typed command, or a file's link in the address
+    /// bar, starts it once Enter runs it.
     fn begins(&self, worker: WorkerId, action: &Action) -> Option<Begins> {
-        let start = starts(action);
-        if action.action == ActionKind::Type {
+        let types = action.action == ActionKind::Type;
+        let typed = types && !is_link(action);
+        let begins = starts(action).map(|start| Begins { start, typed });
+        if types {
             let runs = action.text.as_deref().is_some_and(|t| t.ends_with('\n'));
             let mut now = self.now();
             now.typed.remove(&worker);
-            let start = start?;
             if !runs {
-                now.typed.insert(worker, start);
+                now.typed.insert(worker, begins?);
                 return None;
             }
-            return Some(Begins { start, typed: true });
+            return begins;
         }
-        if is_enter(action)
-            && let Some(start) = self.now().typed.remove(&worker)
-        {
-            return Some(Begins { start, typed: true });
-        }
-        start.map(|start| Begins {
-            start,
-            typed: false,
-        })
+        let before = is_enter(action)
+            .then(|| self.now().typed.remove(&worker))
+            .flatten();
+        before.or(begins)
     }
 
     /// `worker`'s step that waited to run did, or did not. In live voice that
@@ -137,13 +152,22 @@ impl Transfers {
             return;
         }
         let running = |g: &&mut Group| g.worker == worker && !g.turn_over && !g.silent;
+        let part = |place| Part::new(kind, place, begins.typed, sent);
         if let Some(group) = now.groups.iter_mut().find(running) {
             // Another one of the same task: one end for both.
             group.ended = None;
-            let same = |p: &&mut Part| p.ended.is_none() && p.kind == kind && p.place == place;
-            match group.parts.iter_mut().find(same) {
-                Some(part) => part.step(Step::Another(Instant::now())),
-                None => self.watch(group, Part::new(kind, place), sent),
+            let same = |p: &Part| {
+                p.ended.is_none() && (p.kind, p.command, &p.place) == (kind, begins.typed, &place)
+            };
+            let at = group.parts.iter().position(same);
+            group.try_again(kind);
+            if let Some(at) = at {
+                // It knows by itself what stopped before.
+                let part = &mut group.parts[at];
+                part.given_up = false;
+                part.step(Step::Another(Instant::now()));
+            } else {
+                self.watch(group, part(place), sent);
             }
             return;
         }
@@ -153,7 +177,7 @@ impl Transfers {
         let mut group = Group::new(id, worker, asked.request, asked.thing);
         // Live voice has no turns.
         group.turn_over = !now.turns.contains_key(&worker);
-        self.watch(&mut group, Part::new(kind, place), sent);
+        self.watch(&mut group, part(place), sent);
         now.groups.push(group);
     }
 
@@ -167,7 +191,7 @@ impl Transfers {
         let mut group = Group::new(id, worker, String::new(), None);
         (group.turn_over, group.silent) = (true, true);
         let place = Place::all_of(folders);
-        let mut part = Part::new(Kind::Download, place);
+        let mut part = Part::new(Kind::Download, place, false, since);
         part.step(Step::DidNotRun(Instant::now()));
         self.watch(&mut group, part, since);
         now.groups.push(group);
@@ -198,13 +222,19 @@ impl Transfers {
             .collect();
         for seen in there.iter_mut() {
             if others.iter().any(|t| t.owns(&seen.path)) {
+                // Written now: not one that rests either.
                 seen.made = SystemTime::UNIX_EPOCH;
+                seen.changed = sent.checked_sub(BUSY).unwrap_or(sent);
             }
         }
         let group = now.groups.iter_mut().find(|g| g.id == at.0);
         if let Some(part) = group.and_then(|g| g.parts.get_mut(at.1)) {
             there.retain(|s| part.place.admits(&s.path));
-            part.begin(Tracker::new(part.kind, self.rules, &there, sent, began));
+            let mut tracker = Tracker::new(part.kind, self.rules, &there, sent, began);
+            if part.command {
+                tracker = tracker.by_command(part.place.target().1.is_some());
+            }
+            part.begin(tracker);
         }
     }
 
@@ -221,6 +251,17 @@ impl Transfers {
             let Some(group) = now.groups.iter_mut().find(|g| g.id == at.0) else {
                 return;
             };
+            if ended.how != How::Nothing {
+                // What nothing came of yet does not hold up what is there.
+                let soon = Instant::now() + self.rules.soon;
+                let rest = group.parts.iter_mut().filter(|p| !p.pending);
+                for part in rest.filter(|p| !p.has_seen()) {
+                    if let Some(tracker) = &mut part.tracker {
+                        tracker.hurry(soon);
+                        part.poke.notify_one();
+                    }
+                }
+            }
             if let Some(part) = group.parts.get_mut(at.1) {
                 part.ended = Some(ended);
             }

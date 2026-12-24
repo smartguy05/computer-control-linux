@@ -13,7 +13,7 @@ mod step;
 mod tracker;
 
 pub use names::{PARTIAL, final_of, is_partial};
-pub use step::{Start, starts};
+pub use step::{Start, is_link, starts};
 pub use tracker::Tracker;
 
 use std::path::PathBuf;
@@ -36,9 +36,14 @@ pub enum Kind {
 /// How long the tracker waits for what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rules {
-    /// A file that comes this long after the step is the step's. Without one
-    /// by then nothing was started.
+    /// The first file that comes this long after the step is the step's: a
+    /// page may count down first, a slow server or a save dialog may take its
+    /// time. Without one by then nothing was started.
     pub appear: Duration,
+    /// So soon after the step, or after its first file, every new file is the
+    /// step's. An answer that does not say that something still goes on waits
+    /// no longer than this for a first one.
+    pub soon: Duration,
     /// A finished file must stay as it is this long. The files of one copy
     /// follow each other within it.
     pub settle: Duration,
@@ -51,7 +56,8 @@ pub struct Rules {
 impl Default for Rules {
     fn default() -> Self {
         Self {
-            appear: Duration::from_secs(5),
+            appear: Duration::from_secs(90),
+            soon: Duration::from_secs(5),
             settle: Duration::from_secs(3),
             stall: Duration::from_secs(5 * 60),
             cap: Duration::from_secs(6 * 60 * 60),
@@ -64,16 +70,27 @@ impl Default for Rules {
 pub enum How {
     /// All of it is there.
     Finished,
-    /// The step started nothing.
+    /// The step started nothing that was seen.
     Nothing,
+    /// It was moved out of the watched folders while it was still written
+    /// (saved to another one): nothing more is known of it.
+    Elsewhere,
     /// An unfinished file is gone (cancelled, or the browser gave it up).
     Vanished,
     /// No change for [`Rules::stall`].
     Stalled,
-    /// Stopped with no room left ([`FULL_BELOW`]).
+    /// Stopped with no room left ([`FULL_BELOW`]). With none `lost` its files
+    /// were let go of as whole, which a writer without room does too.
     DiskFull,
     /// Still going after [`Rules::cap`].
     TooLong,
+}
+
+impl How {
+    /// Whether something was lost on the way.
+    pub fn is_loss(self) -> bool {
+        matches!(self, Self::Vanished | Self::Stalled | Self::DiskFull)
+    }
 }
 
 /// The one end of a task's downloads or copies, however many files.

@@ -78,3 +78,8 @@
   a line, a notification with Open folder and the panel or the card; stopped, stalled and full-disk ends; `wait_for`; `saves_to`. The hub's 2 s poll,
   "still going" and "Your download is done." are gone. Tests: core `transfer_*.rs`, cc-tools `wait_for.rs`, cc-desktop `folders.rs` (real inotify),
   cc-assistant `transfer_words.rs`, `session_transfers{,_background,_desk,_copies}.rs`, `session/events_tests.rs`. Tests only, not yet on his desktop.
+- 2026-12-24 (review of that): a first file up to 90 s after the step; a file saved elsewhere, a second try, a full disk behind whole-looking files,
+  `wget a b`, copies over old files and links typed in the address bar are told right; his answer beside the download is said at once; nothing is shown
+  while the turn goes on; the line waits while our question is said and may be answered; no hostile folder name aloud, no escapes in a
+  notification; `wait_for` tells nothing of his other files and does not keep a turn silent for hours; waiting costs nothing. Tests: as
+  above, `session_transfers_ends.rs`, `transfers/{group,reply,say}.rs`, `voice/answer.rs`, `app/src/notify.rs`.

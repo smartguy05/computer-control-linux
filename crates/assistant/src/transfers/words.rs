@@ -9,6 +9,8 @@ use cc_core::transfer::{Ended, How, Kind};
 use cc_tools::handoff::result::folder_words;
 use std::path::Path;
 
+pub(crate) use super::reply::says_unfinished;
+
 /// The key of the notification's one button. It shows the file in its folder
 /// (`AppLauncher::show_in_folder`), never opening the file.
 pub const OPEN_FOLDER: &str = "folder=Open folder";
@@ -107,10 +109,17 @@ pub fn spoken(ended: &Ended, thing: Option<&str>) -> String {
             .unwrap_or_else(|| "Your download is ready.".into()),
         (How::Finished, Kind::Copy) if count > 1 => format!("Your {count} files are copied."),
         (How::Finished, Kind::Copy) => "Your file is copied.".into(),
+        // Its files were let go of as if they were whole.
+        (How::DiskFull, _) if ended.lost == 0 => {
+            format!("The disk is full. The {what} may not be complete.")
+        }
         (How::DiskFull, _) => format!("The {what} stopped: the disk is full."),
         (How::TooLong, _) => format!("The {what} is still not done. I stopped watching it."),
         (How::Vanished | How::Stalled, _) => format!("The {what} stopped partway."),
-        (How::Nothing, _) => String::new(),
+        (How::Elsewhere, _) => {
+            format!("The {what} went to another folder. I can't see when it is done.")
+        }
+        (How::Nothing, _) => format!("I didn't see the {what} start."),
     }
 }
 
@@ -128,6 +137,10 @@ pub fn notice(ended: &Ended, home: Option<&Path>) -> Notice {
         (How::Finished, Kind::Copy) => "Copy finished",
         (How::TooLong, Kind::Download) => "Download not done",
         (How::TooLong, Kind::Copy) => "Copy not done",
+        (How::Elsewhere, Kind::Download) => "Download not followed",
+        (How::Elsewhere, Kind::Copy) => "Copy not followed",
+        (How::Nothing, Kind::Download) => "Download not seen",
+        (How::Nothing, Kind::Copy) => "Copy not seen",
         (_, Kind::Download) => "Download stopped",
         (_, Kind::Copy) => "Copy stopped",
     }
@@ -181,48 +194,4 @@ fn shown(text: &str, max: usize) -> String {
         out.push_str(piece);
     }
     out
-}
-
-/// Whether `reply` says that it still goes on ("is downloading, with about a
-/// minute remaining"): no end line once it is done.
-pub(crate) fn says_unfinished(reply: &str) -> bool {
-    let reply = reply.to_lowercase();
-    [
-        "downloading",
-        "copying",
-        "unpacking",
-        "extracting",
-        "remaining",
-        "in progress",
-        "still ",
-        "under way",
-        "underway",
-        "started",
-        "has begun",
-        "when it's done",
-        "when it is done",
-        "will be ready",
-        "minutes left",
-        "minute left",
-    ]
-    .iter()
-    .any(|w| reply.contains(w))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reply_that_is_out_of_date_is_told_from_an_end() {
-        for old in [
-            "The FreeBSD 15.2 ISO is downloading in Chrome, with about a minute remaining.",
-            "I started the download.",
-        ] {
-            assert!(says_unfinished(old), "{old}");
-        }
-        for end in ["Here it is.", "The checksum matches.", "I downloaded it."] {
-            assert!(!says_unfinished(end), "{end}");
-        }
-    }
 }

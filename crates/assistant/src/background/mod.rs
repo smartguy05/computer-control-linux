@@ -264,11 +264,9 @@ impl Hub {
     /// The one short line said as a background task ends ([`ending::end_line`]):
     /// its summary's first sentence and where its file is.
     pub fn end_line(&self, summary: &str) -> String {
-        let (home, file) = (
-            self.files.lock().unwrap().0.clone(),
-            self.handoffs.own_file(),
-        );
-        ending::end_line(summary, file.as_deref(), home.as_deref())
+        let (home, downloads) = self.files.lock().unwrap().clone();
+        let file = self.handoffs.own_file();
+        ending::end_line(summary, file.as_deref(), home.as_deref(), &downloads)
     }
 
     /// Take `home` as the user's own folders and look for a task's downloads

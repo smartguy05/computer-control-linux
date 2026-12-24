@@ -3,35 +3,47 @@
 //! For telling the user no step has to wait: the app does that by itself.
 //!
 //! It only watches names and sizes (`cc_core::traits::FolderWatcher`), and
-//! only in the user's own folders and on his drives. What is not there yet is
-//! waited for the whole time, not only for a moment. A file's name is
-//! untrusted (it can come from a web page): the answer names only what the
-//! model named itself.
+//! only what the task's own steps started or his downloads folders ([`goal`]).
+//! What does not begin to come is not waited for long, and one turn waits
+//! [`MAX_WAIT`] at most. A file's name is untrusted (it can come from a web
+//! page): the answer names only what the model named itself.
+
+mod goal;
+mod started;
+
+pub use started::{MAX_WAIT, Started, Waits};
 
 use async_trait::async_trait;
-use cc_core::traits::{FileEvent, FolderWatcher, Seen, Tool, ToolOutput};
-use cc_core::transfer::{
-    Ended, How, Kind, Rules, State, Tracker, WAIT_FOR_TOOL, final_of, is_partial,
-};
+use cc_core::event::WorkerId;
+use cc_core::traits::{FolderWatcher, Tool, ToolOutput};
+use cc_core::transfer::{Ended, Rules, State, WAIT_FOR_TOOL};
+use cc_core::workers::Asked;
 use cc_core::{CoreError, Result};
+use goal::Goal;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tokio::time::Instant;
 
 /// Longest wait of one call, in minutes.
 pub const MAX_MINUTES: u64 = 60;
 /// Without `minutes`.
 pub const DEFAULT_MINUTES: u64 = 10;
-/// A file of a folder that changed this shortly before the call is part of
-/// what is waited for: the step before may have started or finished it.
-const RECENT: Duration = Duration::from_secs(120);
+/// How often a wait for something that has not begun looks whether anything of
+/// the task is still being written.
+const LOOK: Duration = Duration::from_secs(10);
 /// Where his drives are, each in a folder of its own.
 const DRIVES: &[&str] = &["/media", "/run/media", "/mnt"];
+/// The one refusal, whether or not something is there.
+const NOT_YOURS: &str = "only what a step of yours began to write (into the folder it named), or the user's downloads folder";
 
 pub struct WaitFor {
     pub watcher: Arc<dyn FolderWatcher>,
     pub home: Option<PathBuf>,
+    /// His downloads folders.
+    pub downloads: Vec<PathBuf>,
+    /// What the tasks' steps started, and how long their turns waited.
+    pub waits: Waits,
     pub rules: Rules,
 }
 
@@ -59,144 +71,57 @@ fn failed(why: impl std::fmt::Display) -> CoreError {
     CoreError::tool(WAIT_FOR_TOOL, why.to_string())
 }
 
-/// What a call waits for.
-struct Goal {
-    folder: PathBuf,
-    /// Only this file of it.
-    file: Option<PathBuf>,
+/// Counts the wait, also one that is dropped (a Stop).
+struct Clock<'a> {
+    waits: &'a Waits,
+    worker: WorkerId,
+    began: Instant,
 }
 
-impl Goal {
-    fn of(args: &serde_json::Value, home: &Path) -> Result<Self> {
-        let named = |key: &str| args[key].as_str().map(str::trim).filter(|s| !s.is_empty());
-        let not_his = "only a folder that exists, in the user's home folder or on a drive";
-        if let Some(raw) = named("folder") {
-            let folder = checked_folder(raw, home).ok_or_else(|| failed(not_his))?;
-            return Ok(Self { folder, file: None });
-        }
-        let raw = named("file").ok_or_else(|| failed("name a \"file\" or a \"folder\""))?;
-        let path = Path::new(raw);
-        let (Some(folder), Some(name)) = (path.parent().and_then(Path::to_str), path.file_name())
-        else {
-            return Err(failed("name the file with its folder"));
-        };
-        let folder = checked_folder(folder, home).ok_or_else(|| failed(not_his))?;
-        let file = Some(folder.join(name));
-        Ok(Self { folder, file })
-    }
-
-    /// Whether `path` is the file, or it while it is written.
-    fn is_about(&self, path: &Path) -> bool {
-        self.file
-            .as_deref()
-            .is_none_or(|f| path == f || final_of(path).as_deref() == Some(f))
-    }
-
-    /// What of the files there is waited for.
-    fn under_way(&self, mut there: Vec<Seen>) -> Vec<Seen> {
-        if let Some(file) = &self.file {
-            there.retain(|s| self.is_about(&s.path));
-            // Also one the watcher does not list.
-            if let Ok(meta) = file.metadata()
-                && meta.is_file()
-                && !there.iter().any(|s| s.path == *file)
-            {
-                there.push(Seen {
-                    path: file.clone(),
-                    size: meta.len(),
-                    made: SystemTime::now(),
-                });
-            }
-            return there;
-        }
-        let recent = |at: SystemTime| at.elapsed().map_or(true, |t| t < RECENT);
-        there.retain(|s| {
-            let changed = s.path.metadata().and_then(|m| m.modified());
-            recent(s.made) || changed.is_ok_and(recent)
-        });
-        there
-    }
-
-    /// `event` for the tracker, which knows the file by its working names only
-    /// once they are like its own.
-    fn told(&self, event: FileEvent, tracker: &Tracker) -> Vec<FileEvent> {
-        match event {
-            FileEvent::Renamed { from, to, size } if !tracker.owns(&from) => {
-                if !self.is_about(&to) {
-                    return vec![];
-                }
-                let whole = !is_partial(&to);
-                let mut told = vec![FileEvent::Created {
-                    path: to.clone(),
-                    size,
-                }];
-                told.extend(whole.then_some(FileEvent::Closed { path: to, size }));
-                told
-            }
-            FileEvent::Created { ref path, .. } if !self.is_about(path) => vec![],
-            event => vec![event],
-        }
-    }
-
-    fn kind(&self, there: &[Seen]) -> Kind {
-        let downloads = self.file.is_some()
-            || self.folder.ends_with("Downloads")
-            || there.iter().any(|s| is_partial(&s.path));
-        if downloads {
-            Kind::Download
-        } else {
-            Kind::Copy
-        }
-    }
-
-    fn answer(&self, args: &serde_json::Value, ended: &Ended, minutes: u64) -> String {
-        let named = args["folder"].as_str().or(args["file"].as_str());
-        let named = named.unwrap_or("it");
-        match (ended.how, &self.file) {
-            (How::Finished, Some(f)) if ended.files.contains(f) => {
-                format!("finished: {named} is completely there.")
-            }
-            (How::Finished, Some(_)) => {
-                "finished, but under another name in the same folder.".into()
-            }
-            (How::Finished, None) => match ended.files.len() {
-                1 => format!("finished: 1 file came into {named}."),
-                n => format!("finished: {n} files came into {named}."),
-            },
-            (How::Vanished | How::Stalled, _) => {
-                "it stopped partway and is not complete.".to_string()
-            }
-            (How::DiskFull, _) => "it stopped: the disk is full.".into(),
-            (How::Nothing | How::TooLong, _) => format!(
-                "not finished after {minutes} minutes. It may still go on: end your turn, \
-                 or do something else."
-            ),
-        }
+impl Drop for Clock<'_> {
+    fn drop(&mut self) {
+        self.waits.spend(self.worker, self.began.elapsed());
     }
 }
 
 impl WaitFor {
-    async fn ended(&self, goal: &Goal, limit: Duration) -> Result<Ended> {
+    async fn ended(&self, goal: &Goal, worker: WorkerId, limit: Duration) -> Result<Ended> {
         let now = || Instant::now().into_std();
         let began = now();
-        let (watcher, folder) = (self.watcher.clone(), goal.folder.clone());
-        let mut watch = tokio::task::spawn_blocking(move || watcher.watch(&[folder]))
+        let (watcher, folders) = (self.watcher.clone(), goal.folders.clone());
+        let mut watch = tokio::task::spawn_blocking(move || watcher.watch(&folders))
             .await
             .map_err(failed)??;
-        let there = goal.under_way(std::mem::take(&mut watch.there));
         let rules = Rules {
             appear: limit,
             cap: limit,
             ..self.rules
         };
-        let kind = goal.kind(&there);
-        let mut tracker = Tracker::new(kind, rules, &there, SystemTime::UNIX_EPOCH, began);
+        let mut tracker = goal.track(std::mem::take(&mut watch.there), rules, began);
+        let patient = began + self.rules.appear.min(limit);
         loop {
-            let free = self.watcher.free_space(&goal.folder);
-            if let State::Over(ended) = tracker.check(now(), free) {
-                return Ok(ended);
+            let free = goal
+                .folders
+                .first()
+                .and_then(|f| self.watcher.free_space(f));
+            let state = tracker.check(now(), free);
+            let mut next = tracker.next_check().unwrap_or(began + limit);
+            match state {
+                State::Over(ended) => return Ok(ended),
+                // It may come under another name, or not at all.
+                State::Waiting if now() < patient => next = next.min(patient),
+                State::Waiting if self.waits.started(worker).iter().any(|s| s.writing) => {
+                    next = next.min(now() + LOOK);
+                }
+                State::Waiting => {
+                    tracker.hurry(now());
+                    let State::Over(ended) = tracker.check(now(), free) else {
+                        continue;
+                    };
+                    return Ok(ended);
+                }
+                State::UnderWay => {}
             }
-            let next = tracker.next_check().unwrap_or(began + limit);
             tokio::select! {
                 event = watch.events.recv() => {
                     let event = event
@@ -217,21 +142,37 @@ impl Tool for WaitFor {
         WAIT_FOR_TOOL
     }
     fn usage(&self) -> &'static str {
-        r#"wait until a file is completely there, or until the download or copy into a folder is over, when your next step needs it (the app itself tells the user when a download or copy is done: never wait only for that). args: {"file":"~/Downloads/x.iso"} or {"folder":"~/Backup"}, optional "minutes":10"#
+        r#"wait until a file is completely there, or until the download or copy into a folder is over, when your next step needs it (the app itself tells the user when a download or copy is done: never wait only for that). Only what a step of yours started, or the downloads folder. args: {"file":"~/Downloads/x.iso"} or {"folder":"~/Backup"}, optional "minutes":10"#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        self.run_for(args, &Asked::default()).await
+    }
+    async fn run_for(&self, args: serde_json::Value, asked: &Asked) -> Result<ToolOutput> {
+        let worker = asked.worker;
         let home = self
             .home
             .as_deref()
             .ok_or_else(|| failed("there is no home folder"))?;
-        let goal = Goal::of(&args, home)?;
+        let goal = Goal::of(&args, home, &self.downloads, self.waits.started(worker))?;
         let minutes = args["minutes"]
             .as_u64()
             .unwrap_or(DEFAULT_MINUTES)
             .clamp(1, MAX_MINUTES);
-        let ended = self.ended(&goal, Duration::from_secs(minutes * 60)).await?;
+        let limit = Duration::from_secs(minutes * 60).min(self.waits.left(worker));
+        if limit.is_zero() {
+            return Err(failed(
+                "you have waited long enough: end your turn, the app tells the user when it is done",
+            ));
+        }
+        let clock = Clock {
+            waits: &self.waits,
+            worker,
+            began: Instant::now(),
+        };
+        let ended = self.ended(&goal, worker, limit).await?;
+        drop(clock);
         Ok(ToolOutput {
-            message: goal.answer(&args, &ended, minutes),
+            message: goal.answer(&args, &ended, limit.as_secs().div_ceil(60)),
             ..ToolOutput::default()
         })
     }

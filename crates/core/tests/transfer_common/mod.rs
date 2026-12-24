@@ -32,13 +32,22 @@ pub fn removed(name: &str) -> FileEvent {
     FileEvent::Removed { path: at(name) }
 }
 
-/// A file there as the watch began, changed `secs` after the step (before it
+pub fn left(name: &str) -> FileEvent {
+    FileEvent::Left { path: at(name) }
+}
+
+/// A file there as the watch began, made and written `secs` after the step (before it
 /// when negative).
 pub fn seen(name: &str, size: u64, secs: i64) -> Seen {
     let by = Duration::from_secs(secs.unsigned_abs());
     let made = if secs < 0 { step() - by } else { step() + by };
     let path = at(name);
-    Seen { path, size, made }
+    Seen {
+        path,
+        size,
+        made,
+        changed: made,
+    }
 }
 
 fn step() -> SystemTime {
@@ -66,6 +75,26 @@ impl Run {
 
     pub fn instant(&self) -> Instant {
         self.start + Duration::from_secs_f64(self.now)
+    }
+
+    /// The step is a typed command; `named`: it names the file it writes.
+    pub fn typed(kind: Kind, named: bool, there: &[Seen]) -> Self {
+        let run = Self::new(kind, there);
+        Self {
+            tracker: run.tracker.by_command(named),
+            ..run
+        }
+    }
+
+    /// A later step of the task, planned and run `secs` after the first.
+    pub fn another(&mut self, secs: f64) -> &mut Self {
+        assert!(secs >= self.now, "the clock only goes on");
+        self.now = secs;
+        let now = self.instant();
+        self.tracker.another(now);
+        self.tracker.hold();
+        self.tracker.ran(now);
+        self
     }
 
     /// `event`, `secs` after the step.

@@ -86,6 +86,7 @@ impl Voice {
             .and_then(|s| s.sounding_until())
             .map_or(now, |u| u.max(now));
         self.own.lock().unwrap().ended(end);
+        self.line_is_over();
     }
 
     /// A cue's sound ends at `until`.

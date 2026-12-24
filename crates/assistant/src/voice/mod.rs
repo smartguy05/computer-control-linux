@@ -4,6 +4,7 @@
 //! is not flipped into call mode and back on every utterance.
 
 pub mod adjust;
+mod answer;
 mod approval;
 mod build;
 mod carry;
@@ -93,6 +94,8 @@ pub struct Voice {
     hands_free: Mutex<Option<JoinHandle<()>>>,
     /// Listen for a follow-up (no wake word) until this time.
     follow_up_until: Mutex<Option<Instant>>,
+    /// When the last line was over (`answer.rs`).
+    line_over: Mutex<Option<Instant>>,
     /// The enrolled wake phrase ("juniper"), when hands-free is on.
     wake_phrase: Option<String>,
     /// The state last shown, so a quiet finish never hides a recording in progress.
@@ -200,6 +203,7 @@ impl Voice {
             hub: Mutex::new(None),
             hands_free: Mutex::new(None),
             follow_up_until: Mutex::new(None),
+            line_over: Mutex::new(None),
             wake_phrase,
             shown: Mutex::new(VoiceState::Idle),
             last_exchange: Mutex::new(Default::default()),

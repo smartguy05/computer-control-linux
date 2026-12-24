@@ -46,9 +46,9 @@ old. It says "still going" in between, a cancelled download counts as finished u
 
 **Decisions**
 - Watch from the step's `Planned` event, not `Executed`: the browser may be quicker. `Tracker::new` takes the step's time and the files there.
-- The files decide, never the model's word. The end line is dropped for the fixed line, except one that asks him something (said at once) and
-  one of a step that started nothing (said after `Rules::appear`).
-- One end per task, also for two downloads; a stopped one is not hidden by a finished one.
+- The files decide, never the model's word. The sentences about the download are dropped for the fixed line; the rest, and one that asks him
+  something, are said at once (since the review; `Rules::soon` and `Rules::appear` for a step that started nothing).
+- One end per task, also for two downloads; a stopped one is not hidden by a finished one, unless a later step tried again.
 - The notification is always shown at the real end, with the overlay's cards too; without cards it is the only one.
 - A plain Stop ends the wait also for the back desk; the browser keeps its download until the back desk is let go.
 - Programs: nothing is watched by pid. The launcher starts apps through `gio`, whose pid is not the app's, and what the back desk

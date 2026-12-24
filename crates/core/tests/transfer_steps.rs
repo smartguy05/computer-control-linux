@@ -2,7 +2,7 @@
 //! third starts one; the fourth, which looks at its progress, does not.
 
 use cc_core::Action;
-use cc_core::transfer::{Kind, Start, starts};
+use cc_core::transfer::{Kind, Start, is_link, starts};
 
 fn step(json: &str) -> Action {
     serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}"))
@@ -97,6 +97,23 @@ fn a_typed_copy_names_its_folder() {
     // Not a folder of this computer, or nothing that takes time to finish.
     for command in ["rsync -a ~/Photos/ ann@nas:/backup", "ls -l ~/Backup", "cp"] {
         assert_eq!(starts(&typed(command)), None, "{command}");
+    }
+}
+
+/// In the address bar, before the Enter that opens it.
+#[test]
+fn a_typed_link_to_a_file_starts_a_download() {
+    for (text, link) in [
+        ("https://download.freebsd.org/x/disc1.iso", true),
+        ("https://download.freebsd.org/x/disc1.iso\n", true),
+        ("https://www.freebsd.org/where/", false),
+        ("look at https://download.freebsd.org/x/disc1.iso", false),
+        ("wget https://download.freebsd.org/x/disc1.iso", false),
+    ] {
+        assert_eq!(is_link(&typed(text)), link, "{text}");
+        if link {
+            assert_eq!(starts(&typed(text)), start(Kind::Download, None), "{text}");
+        }
     }
 }
 

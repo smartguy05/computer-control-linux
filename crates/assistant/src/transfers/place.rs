@@ -73,6 +73,11 @@ impl Place {
         })
     }
 
+    /// The folders watched, and the only file or folder in them that counts.
+    pub fn target(&self) -> (&[PathBuf], Option<&Path>) {
+        (&self.folders, self.only.as_deref())
+    }
+
     pub fn admits(&self, path: &Path) -> bool {
         let name = path.file_name().unwrap_or_default();
         let hidden = self.hidden.as_deref().is_some_and(|home| {
@@ -90,7 +95,7 @@ impl Place {
         match event {
             FileEvent::Renamed { from, to, size } => match (self.admits(&from), self.admits(&to)) {
                 (true, true) => vec![FileEvent::Renamed { from, to, size }],
-                (true, false) => vec![FileEvent::Removed { path: from }],
+                (true, false) => vec![FileEvent::Left { path: from }],
                 (false, true) => {
                     let whole = !is_partial(&to);
                     let path = to.clone();
@@ -100,16 +105,8 @@ impl Place {
                 }
                 (false, false) => vec![],
             },
-            FileEvent::Created { ref path, .. }
-            | FileEvent::Grew { ref path, .. }
-            | FileEvent::Closed { ref path, .. }
-            | FileEvent::Removed { ref path } => {
-                if self.admits(path) {
-                    vec![event]
-                } else {
-                    vec![]
-                }
-            }
+            event if self.admits(event.path()) => vec![event],
+            _ => vec![],
         }
     }
 }

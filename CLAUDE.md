@@ -86,7 +86,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
-                                schedule/, background (start a task there now), background_tasks (list them, stop one at his word), wait (wait_for a file or folder), svg → png (resvg). Platform-neutral: the platform comes in as
+                                schedule/, background (start a task there now), background_tasks (list them, stop one at his word), wait (wait_for: only what the task's steps began to write, or his downloads folders), svg → png (resvg). Platform-neutral: the platform comes in as
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
@@ -96,7 +96,7 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
                                 engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold,stopping}, note (later requests' user-message line),
                                 overlay/ (forward, link: one that comes and goes, bridge/ mapping + showing: the whole state, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                transfers/ (told when a download or copy is really done: holds the end line, notification; words),
+                                transfers/ (told when a download or copy is really done: reply (which sentences are held), tell (the end), say (when it is said), notification; words),
                                 background/ (hub, hand-offs, results: the card now or after its download, place: where a task's step happens, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card, PlaceSource, text: review_text, the card's words), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview),

@@ -3,8 +3,13 @@
 //! a copy. Implemented by `cc-desktop` on inotify (ccwin: on
 //! `ReadDirectoryChangesW`) and by [`crate::testing::MockFolders`].
 //!
-//! Names, sizes and times only: a watcher never opens, reads, moves or runs a
-//! file. It runs only while a [`FolderWatch`] is held.
+//! Names, sizes and times only: a watcher never reads, moves or runs a file,
+//! and never opens one where the system tells when a writer lets go of it
+//! (inotify does). Where it does not (Windows), a watcher may open a file for a
+//! moment to see whether somebody still writes it, reading nothing: sharing
+//! reading AND deleting, so that a rename or removal meanwhile still works, and
+//! never one named as unfinished (`crate::transfer::is_partial`). It runs only
+//! while a [`FolderWatch`] is held.
 
 use crate::error::Result;
 use std::path::{Path, PathBuf};
@@ -19,6 +24,8 @@ pub struct Seen {
     /// When it was made; when it last changed, where that is not known. (One
     /// that is only still written was made before.)
     pub made: SystemTime,
+    /// When it was last written.
+    pub changed: SystemTime,
 }
 
 /// What happened to one file. Never about a folder.
@@ -30,7 +37,8 @@ pub enum FileEvent {
     /// Its size changed. At most about once a second for each file, however
     /// often it is written.
     Grew { path: PathBuf, size: u64 },
-    /// Whoever wrote it let go of it.
+    /// Whoever wrote it let go of it. Also a file that was there and was
+    /// written again.
     Closed { path: PathBuf, size: u64 },
     /// It has another name, both in watched folders; also over a file that was
     /// there.
@@ -39,8 +47,25 @@ pub enum FileEvent {
         to: PathBuf,
         size: u64,
     },
-    /// It is gone, or was moved out of what is watched.
+    /// It is gone.
     Removed { path: PathBuf },
+    /// It was moved out of what is watched: it is somewhere else now. (Where
+    /// the system does not tell the two apart: [`Removed`](Self::Removed).)
+    Left { path: PathBuf },
+}
+
+impl FileEvent {
+    /// The file it is about, by its name now.
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Created { path, .. }
+            | Self::Grew { path, .. }
+            | Self::Closed { path, .. }
+            | Self::Removed { path }
+            | Self::Left { path }
+            | Self::Renamed { to: path, .. } => path,
+        }
+    }
 }
 
 /// A watch that runs until it is dropped.

@@ -7,6 +7,7 @@ use cc_audio::Speaker;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::traits::{AudioClip, TextToSpeech};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// What was synthesized, piece by piece, in order.
 #[derive(Default)]
@@ -31,14 +32,37 @@ impl TextToSpeech for Spoken {
 
 /// A pipeline voice on [`Speaker::silent`], and what it says.
 pub(crate) fn aloud() -> (Arc<Voice>, Arc<Spoken>) {
+    let spoken = Arc::new(Spoken::default());
+    (with(spoken.clone()), spoken)
+}
+
+/// Takes its time over every line.
+struct Slow(Duration);
+
+#[async_trait]
+impl TextToSpeech for Slow {
+    async fn synthesize(&self, _text: &str) -> cc_core::Result<AudioClip> {
+        tokio::time::sleep(self.0).await;
+        Ok(AudioClip {
+            samples: Vec::new(),
+            sample_rate: 16_000,
+        })
+    }
+}
+
+/// The same voice, each line taking `time`.
+pub(crate) fn slow(time: Duration) -> Arc<Voice> {
+    with(Arc::new(Slow(time)))
+}
+
+fn with(tts: Arc<dyn TextToSpeech>) -> Arc<Voice> {
     let mut cfg = Config::default();
     cfg.voice.mode = VoiceMode::Pipeline;
     cfg.voice.output_device = "no such speaker (test)".into();
     let ui = async_channel::unbounded().0;
     let mut voice = Voice::new(&cfg, ui, Arc::new(crate::NoSecrets));
-    let spoken = Arc::new(Spoken::default());
     let me = Arc::get_mut(&mut voice).unwrap();
     me.speaker = Some(Speaker::silent());
-    me.tts = spoken.clone();
-    (voice, spoken)
+    me.tts = tts;
+    voice
 }
