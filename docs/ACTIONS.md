@@ -229,8 +229,13 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `hand_off` | `{"summary","url"?,"file"?,"title"?,"findings"?:[{"text","url"?}]}` | **background tasks only**: ends the task. The app says the summary's first sentence (at most 20 words) and where its file is, shows a card (Show the file or Open the page / Report / Peek / Dismiss) and writes a report page to `~/Pictures/cclinux/reports/`. A missing `url` is filled in from the back desk's browser; a missing `file` is the newest finished file in the downloads folder since the task began. A `file` is kept only when it exists inside the home folder (never the settings folder), and is only ever shown in its folder, never opened or run. Only http(s) links are kept |
 
 Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
-logged-out profile per task, no `draft_email`, `schedule` or `background`, plus `hand_off`. Their prompt adds
+logged-out profile per task (whatever browser is asked for, also for a saved web page), no `draft_email`, `schedule` or `background`, plus `hand_off`. Their prompt adds
 `prompt/templates/background.md`.
+
+Apps where he is signed in never open there, whoever chose the background: mail, chat, calendar and most other network
+apps, told by their desktop entry's categories and a list of names (`crates/desktop/src/backdesk/accounts.rs`). They
+would start on his real profile. The task hands off instead. Such an app started from a terminal, or by a link in
+another app, is not caught.
 
 ### Where a request is done
 With a back desk and `background.by_context` on (the default), the assistant chooses between the user's screen
@@ -257,10 +262,20 @@ window list.
   there are those of any background task.
 - **He hears one line**, "I'll <title> and tell you when it's ready." (at most 15 words; "I'll do that and …" when the
   title says something he did not), then nothing until the end line or a question.
-- **"No, do it here"** ("on my screen", "let me watch") until that task ends cancels it alone and runs the
-  request on his screen (`Coordinator::bring_here`). The words must be the whole utterance.
+  "I'll <title> next and …" when another task is still running.
+- **"No, do it here"** ("on my screen", "let me watch", "no, download it here") right after that line, or while a step of
+  that task asks him, cancels it alone and runs the request on his screen (`Coordinator::bring_here`). **"Never mind"**,
+  "no", "stop" or "cancel that" right after the line ends it with "Okay, I stopped that." (`Coordinator::call_off`).
+  Right after: within 60 seconds and before he asks for anything else. Said later, or to a newer question, the words
+  belong to that. They must be the whole utterance. What the task opened is closed, its browser with any download.
+- **Stop** (the key) ends such a task in the same time; later it goes on, and he is told so and how to end it.
+- **An answer goes on with its request**: "yes, and download it" is about what we asked, and a wish for the background
+  holds through "show me when it's done". Only "on my screen", "here" or "not in the background" takes it back.
 - Once the turn has clicked, typed or opened something on his screen it ends there.
 - Without a back desk nothing is chosen, and the model is not told of a choice: the "background" would be his screen.
+  The same when gnome-shell, dbus-run-session or Chrome/Chromium is not installed. A back desk that fails to start
+  hands the request back ("I'll do that on your screen instead."), and nothing more is chosen until it has started.
+- While a background step waits for his answer nothing is chosen either: the new task might never get its turn.
 
 A tool that writes a picture (`generate_image`, `chart`, `diagram`) also shows it in a floating card
 drawn by the overlay (v4): drag it anywhere; Open, Show in Files and Close are on it. It stays until closed.

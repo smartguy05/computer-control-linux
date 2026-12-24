@@ -87,11 +87,13 @@ screen, pointer, keyboard and windows, started on demand (about 2 s) and stopped
 `background.idle_minutes`. Nothing moves on your screen.
 
 - When Juniper chooses the background it says one line, "I'll find the latest FreeBSD ISO and tell you when it's
-  ready." Say "no, do it here" to have it on your screen instead.
+  ready." Say "no, do it here" right away to have it on your screen instead, or "never mind" to end it. Later, "stop the
+  background task" ends it.
 - "Download the correct version from this page", "open …", "show me …" and "on my screen" stay on your screen,
   and so does anything that needs your accounts (email, bank, shopping). Timers and reminders use neither.
 - `by_context = false` under `[background]` turns the choice off: then only your words "in the background" do it.
-- Its Chrome starts with a fresh, logged-out profile each task, deleted afterwards.
+- Its Chrome starts with a fresh, logged-out profile each task, deleted afterwards. Other browsers, mail and chat
+  apps are not opened there, since you are signed in to them: ask for those on your screen.
 - A step that sends, submits, buys or deletes waits for your approval on a card, with no countdown.
   The card says what it is for: the text that Enter will send, or the whole command it will run, the
   button it will press, and where (the app or the website) when Juniper knows it for sure. A password,

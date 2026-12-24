@@ -88,15 +88,20 @@ turn or a new request ends it, and "not in the background" takes it back); unles
 ask for the background the tool starts only what the assistant may choose it for (below), and the step's message reminds the model of the way (`prompt::BACKGROUND_NOTE`).
 `schedule` refuses or redirects there a task for the next 5 minutes when he named no time.
 
-**Background by context** (`background.by_context`, on by default). When the session has a back desk it sets
+**Background by context** (`background.by_context`, on by default). When the session has a back desk that can run
+(`BackDeskLife::ready`) it sets
 `AgentSettings::by_context` (the prompt's "WHERE TO DO IT") and connects `BackgroundDoor::connect_chosen`.
 `Asked::place()` says where his words put the request (`Where::{Background, Here, NoDesktop, Open}`); only `Open` leaves the
 choice to the model, and only before the turn has worked on his screen. A chosen task runs on `Asked::task()`, his own words, through
 `Coordinator::start_chosen` (`workers/chosen.rs`), which is `None` without a back desk: never an assistant beside him.
 "No, do it here" (`Coordinator::bring_here`, tried in the interceptor before a waiting step's answer) cancels that
-task, also while it waits its turn, and queues a primary turn (`Agent::run_moved`) that keeps the consent. The task's text travels
+task, also while it waits its turn, but only while his words can be about it (`Coordinator::chosen_heard`), and queues a primary turn (`Agent::run_moved`) that keeps the consent. The task's text travels
 as `session::Carried` beside its consent, because it may quote a question of ours: neither a place nor a
 consent is ever read out of it. A chosen task that ends with a question goes on the same way after his answer.
+A task he took back ends with `BackDesk::release_task` instead of `finish_task` (`Coordinator::was_withdrawn`), so its browser
+does not go on downloading. When the back desk did not start (`BackDeskLife::could_not_start`) the fan-out queues the task on his screen
+(`Hub::redo_here`). A turn that goes on with such a task emits `AgentEvent::Carried` after `Started`: its prompt is not
+all his words, so nothing is learnt from it, reported as said or sent again.
 The rule itself is in `docs/ACTIONS.md`, "Where a request is done".
 
 A tool that sets something up says who tells the user (`ToolOutput::confirm`). The line is one sentence of at

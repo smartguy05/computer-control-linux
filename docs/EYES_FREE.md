@@ -72,10 +72,10 @@ that long with nothing said or done, the assistant says "Say 'Juniper' when you 
 | It started working | A "working" sound, once (not when it is already talking). |
 | It works for a while with nothing to say | "Still working on it." after about 6 seconds of quiet, then at most every 20 seconds. Never while he is talking or a question is open, and not after Stop. |
 | Each step on screen (the task he is waiting for; never a background task's steps) | A short line before it: "Clicking Reply.", "Typing.", "Scrolling down.", "Opening Mail." The step waits (up to 2 seconds) for the line to start. Never what is typed, and never numbers or positions. |
-| It does something out of sight (find, download, look up) | One line, "I'll download the latest FreeBSD ISO and tell you when it's ready.", then nothing until one line says how it ended or asks him. "No, do it here" brings it to his screen. |
+| It does something out of sight (find, download, look up) | One line, "I'll download the latest FreeBSD ISO and tell you when it's ready.", then nothing until one line says how it ended or asks him. "No, do it here" right after brings it to his screen, "never mind" ends it. |
 | A step needs his OK | The question aloud ("Should I send the email to Sarah?"), then a "waiting" sound: answer yes or no. A purchase needs its own word: "yes, buy it". |
 | Something went wrong | A "failed" sound, then what went wrong in words. |
-| Stop took effect (the Stop key, or "stop" said to a question) | A "stopped" sound, once. |
+| Stop took effect (the Stop key, or "stop" said to a question) | A "stopped" sound, once. When a task it took out of sight by itself some time ago goes on, one line says so and how to end it. |
 | It did not catch what he said | A low note, and "I didn't catch that" in the panel. |
 
 The assistant chooses by itself what it does out of sight (`background.by_context`). The profile leaves that

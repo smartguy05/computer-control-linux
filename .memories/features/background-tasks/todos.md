@@ -129,3 +129,10 @@ Done in code and tests (see completed.md); left:
   Its config may say `by_context = true` (the default): that alone changes nothing. When ccwin gets a back desk
   (`Host::back`), the choice comes on with it, and its docs and settings help must say so. Its settings window shows the
   new switch (shared schema): say there that it needs a back desk, or hide it until then.
+- [ ] **ccwin, for the review fixes**: `AgentEvent` has a new `Carried { worker }` (a match without a wildcard needs an arm;
+  treat the turn's prompt as not his words), `Coordinator::bring_here` takes `asking`, `BackDeskLife` has `ready` and
+  `could_not_start` (with defaults), `traits::is_page_file` is new. A Windows back desk must refuse signed-in apps itself.
+- [ ] A task taken back while its Chrome downloads leaves a `.crdownload` in Downloads. It is not deleted: it cannot be told
+  from a download of his own browser.
+- [ ] The back desk refuses signed-in apps it is asked to open, not ones started from a terminal or by a link in an app there.
+- [ ] The refused apps, a failed start and the closed browser are **unverified** on his desktop (mocks only).

@@ -323,7 +323,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   first (`Asked::place` → `Where`, `workers/asked/{whereabouts,pointing}.rs`); only `Where::Open` lets the model choose the back desk
   (`prompt/templates/place.md`, the `background` tool, `Coordinator::start_chosen` in `workers/chosen.rs`). What runs is
   `Asked::task`, HIS words, never the model's; the choice is no wish or consent of his. "No, do it here" →
-  `Coordinator::bring_here`. A task's text may quote our question: read nothing out of it (`session::Carried`).
+  `Coordinator::bring_here`, "never mind" → `call_off`, both only while the task's line is the last thing said or its step
+  asks (`chosen_heard`); a task taken back is closed (`release_task`). Never chosen where the back desk cannot run
+  (`BackDeskLife::{ready, could_not_start}`). Signed-in apps never open on the back desk (`backdesk/accounts.rs`). A task's text may quote our question: read nothing out of it (`session::Carried`).
 - **What the app says** (B3): a tool sets `ToolOutput::confirm` (`Say(line)`, default `Model`); its
   `message` is for the panel, the card and the model and is NEVER spoken. Build the line with
   `cc_core::spoken::naming` (at most 15 words, nothing in it cut), a reminder's or a memory's words with `fact`, and any text someone

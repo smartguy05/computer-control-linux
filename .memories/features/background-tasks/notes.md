@@ -90,17 +90,26 @@ logged out each task; risky steps wait for approval with **no timeout**.
   they leave it Open. A chosen task runs on HIS words (`Asked::task`), never the model's wording, so a page cannot
   redirect or enlarge it; it can only be chosen before the turn acts on his screen. Choosing is not his asking
   (`wants_background` stays false), and the consent is his request's.
-- How it is built: `asked/whereabouts.rs` (place, task), `asked/pointing.rs` (his screen, `brings_here`),
+- How it is built: `asked/whereabouts.rs` (place, task), `asked/pointing.rs` (his screen), `asked/redirect.rs` (`brings_here`, `calls_off`),
   `workers/chosen.rs` (the open chosen tasks; a taken one that still waits is skipped by the queue),
   `session::Carried` + `Words::Task` (the text beside its consent), `Agent::run_moved`.
 - A chosen task's text can quote a question of ours, which a page may have influenced. So place, time and consent are
-  never read out of it. The memory learner does read the text of a turn brought here (question in quotes, at most
-  40 words).
-- The code decides explicit words only. Accounts (rule D) are the prompt's: a miss ends at the login page of a logged-out
+  never read out of it. A turn brought here says `AgentEvent::Carried`: the learner, the report and the
+  retry offer leave its text alone.
+- The code decides explicit words only. Accounts on websites (rule D) are the prompt's: a miss ends at the login page of a logged-out
   browser, and the task hands off with one line.
-- "Do it here" works until the task ends, not only in the follow-up window (after that by voice he needs the wake word).
+- (review) "Do it here" and "never mind" count for 60 s after the task began and only until the next primary request, or
+  while the task's own step asks. Before, "here" said to any later question cancelled a task 15 minutes old.
 - With `background.announce = false` the first line is still said (it answers him); the end is then only the card.
-- A day in a look-up is its subject ("the weather tomorrow"), in a download it is when ("download it tonight"),
-  except after "for". "At 7:06" and "in 20 minutes" are always when.
+- A day in a look-up or a question is its subject ("the weather tomorrow"). In a download it is when ("download it tonight")
+  only where no noun follows and no "for" or "from" comes before (`time::says_when`: "get the Monday crossword" is now). "At 7:06" and "in 20 minutes" are always when.
 - Eyes-free profile: left on. He sees neither screen, hears the one line and the result either way, and what he had
   open stays as it was.
+- (review) `asked/orders.rs`: after the start of a sentence that looks something up or fetches, "open", "close", "display",
+  "press", "type", "launch" and "tap" are orders only with an object ("open it"). "Download the ISO and open Files" is therefore
+  left to the model, whose prompt says "open …" is for his screen.
+- (review) `Asked` has two cuts: `this_task` for consent, `request` for the task and its place. "Yes, and download it" is new
+  for consent (its own words must ask) but keeps the request it answers.
+- (review) Accounts are code's now, not only the prompt's: the back desk's apps run with his HOME, so Firefox or Thunderbird
+  opened his real profile. An empty HOME was not used: snaps ignore it, and files would be saved out of his reach.
+- (review) Stop after the window does not end a chosen task (a long download he waits for), but says it goes on.
