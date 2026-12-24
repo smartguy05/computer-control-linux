@@ -62,3 +62,6 @@
   (`background.by_context`), one line at the start, "no, do it here". Checked by tests with a scripted model only.
   Tests: core `asked/where{,_doubt}_tests.rs`, `prompt/place_tests.rs`, `tests/background_{choice,by_context}.rs`,
   cc-tools `tests/background_choice.rs`, cc-assistant `tests/session_place.rs`.
+- 2026-12-24: lines about one request in a fixed order (CI failed on Linux and Windows in `session_place_back`): the promise, then
+  anything of its task; nothing of a task he called off; a question after its step's own line; "Okay." before a report is
+  offered; one end for a download. Tests: core `handed_order.rs`, `background_choice.rs`, cc-assistant `session_line_order.rs`, `hub.rs`.

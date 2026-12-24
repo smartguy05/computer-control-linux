@@ -21,7 +21,7 @@ use crate::approve::{Reply, background_reply};
 use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
-use crate::voice::Voice;
+use crate::voice::{Voice, order};
 use crate::{StopSource, UiCommand};
 use cc_core::action::risk::Risk;
 use cc_core::session::{Answer, interpret};
@@ -107,7 +107,7 @@ pub(super) fn interceptor(
             }
             Some(Taken::Declined) => {
                 if let Some(voice) = voice.upgrade() {
-                    tokio::spawn(async move { voice.speak("Okay.").await });
+                    order::begin(async move { voice.speak("Okay.").await });
                 }
                 // The retry goes first; a report may be offered after its no.
                 if let Some(r) = &reporter {
@@ -174,10 +174,9 @@ pub(super) fn interceptor(
             }
             // "Never mind" right after its line. A step that asks him takes a
             // no itself, below.
-            if !asking && c.call_off(text, false) {
+            if !asking && say_if(&voice, CALLED_OFF, || c.call_off(text, false)) {
                 tracing::info!("a background task was called off");
                 hub.refresh_count(std::time::Duration::from_millis(100));
-                say(&voice, CALLED_OFF);
                 return true;
             }
         }
@@ -204,11 +203,18 @@ pub(super) fn interceptor(
             }
             match reply {
                 Reply::Answer(decision) => {
-                    let _ = cmds.send(UiCommand::Confirm { id, decision });
                     // A stop ends its task: heard, as by "stop the
-                    // background task" (the answer silences the question).
+                    // background task", with the question silent.
                     if decision == cc_core::session::Decision::Stop {
-                        say(&voice, STOPPED_BACKGROUND);
+                        say_if(&voice, STOPPED_BACKGROUND, || {
+                            if let Some(c) = retries.coordinator.upgrade() {
+                                c.call_off_running();
+                            }
+                            confirm.answer(id, decision);
+                            true
+                        });
+                    } else {
+                        let _ = cmds.send(UiCommand::Confirm { id, decision });
                     }
                     return true;
                 }
@@ -217,7 +223,7 @@ pub(super) fn interceptor(
                         voice.notice(line.clone());
                         // The question's own hush: an answer stops it too.
                         let hush = confirm.background_hush(id).unwrap_or_default();
-                        tokio::spawn(async move { voice.ask_until(&line, &hush).await });
+                        order::begin(async move { voice.ask_until(&line, &hush).await });
                     }
                     return true;
                 }
@@ -240,10 +246,16 @@ pub(super) fn interceptor(
                 true
             }
             Intercepted::StopBackground => {
+                // Heard: one short line once its tasks and their question are
+                // silent, never the panel's notice alone (the command's).
+                say_if(&voice, STOPPED_BACKGROUND, || {
+                    if let Some(c) = retries.coordinator.upgrade() {
+                        c.cancel_background();
+                    }
+                    confirm.stop_background();
+                    true
+                });
                 let _ = cmds.send(UiCommand::StopBackground);
-                // Heard: one short line once the question's hush is silenced
-                // (the stop answers it), never the panel's notice alone.
-                say(&voice, STOPPED_BACKGROUND);
                 true
             }
             Intercepted::No => stops(),
@@ -251,9 +263,17 @@ pub(super) fn interceptor(
     })
 }
 
-/// Say `line` once.
-fn say(voice: &std::sync::Weak<Voice>, line: &'static str) {
-    if let Some(voice) = voice.upgrade() {
-        tokio::spawn(async move { voice.speak(line).await });
+/// Do `stop` and, if it did anything, say `line`: nothing the stopped task
+/// still had to say comes after it. Whether it did.
+fn say_if(voice: &std::sync::Weak<Voice>, line: &'static str, stop: impl FnOnce() -> bool) -> bool {
+    let Some(voice) = voice.upgrade() else {
+        return stop();
+    };
+    let _deciding = voice.deciding();
+    let stopped = stop();
+    if stopped {
+        let voice = voice.clone();
+        order::begin(async move { voice.speak(line).await });
     }
+    stopped
 }

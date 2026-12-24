@@ -1,14 +1,15 @@
 //! The fan-out of agent events: to the background hub, the narrator, the turn
 //! log (and from it the learner), the voice and the UI.
 
-use super::begun::{Begun, Decided};
+use super::begun::{Begun, Decided, Promised};
 use crate::UiEvent;
+use crate::approve::Told;
 use crate::background::Hub;
 use crate::memory::{Learner, TurnLog};
 use crate::narrate::ANOTHER_WAY;
 use crate::narrate::cue::{Cue, StepCues};
 use crate::schedule::Reminders;
-use crate::voice::{Patience, Tone, Voice};
+use crate::voice::{Patience, Tone, Voice, order};
 use cc_core::AgentEvent;
 use cc_core::StepPlan;
 use cc_core::event::WorkerId;
@@ -40,6 +41,7 @@ pub(super) async fn fan_out(
         cues,
         patience,
         reminders,
+        told,
     } = after;
     // The primary assistant's step announcements (the only ones, `Narrator`)
     // that would pile up are dropped.
@@ -50,20 +52,27 @@ pub(super) async fn fan_out(
     // The foreground request now running, for the retry offer.
     let mut request = String::new();
     let mut begun = Begun::default();
+    let mut promised = Promised::default();
     while let Some(mut event) = events_rx.recv().await {
         // The back desk did not start: the request runs on his screen, which he
         // was told otherwise. The task ends as one that was stopped.
+        let stops = voice.stops();
         if hub.as_ref().is_some_and(|h| h.redo_here(&event)) {
             tracing::warn!("the back desk did not start; the request runs on the user's screen");
             event = AgentEvent::Error {
                 worker: event.worker(),
                 message: cc_core::CoreError::Cancelled.to_string(),
             };
-            let decided = Decided::now(&event, voice.stops());
-            say(&voice, decided, |voice| async move {
+            let decided = Decided::on_his_screen(stops);
+            say(&voice, None, decided, |voice| async move {
                 voice.speak(HERE_INSTEAD).await
-            })
-            .await;
+            });
+        } else if matches!(event, AgentEvent::Error { .. }) && is_called_off(&hub, event.worker()) {
+            // It failed just before he stopped it: he heard that it is over.
+            event = AgentEvent::Error {
+                worker: event.worker(),
+                message: cc_core::CoreError::Cancelled.to_string(),
+            };
         }
         super::timing::on_event(&voice, &event);
         // The turn acting or answering ends the carry-on window.
@@ -91,6 +100,7 @@ pub(super) async fn fan_out(
         }
         let stops = voice.stops();
         let decided = Decided::now(&event, stops);
+        let promise = promised.by(&event).map(|task| (&hub, task));
         if begun.is_stopped(&event, stops) {
             // Only what keeps count of the turns, and the panel's history.
             if let Some(r) = &reporter {
@@ -101,6 +111,7 @@ pub(super) async fn fan_out(
             if matches!(event, AgentEvent::Finished { worker: 0 }) {
                 voice.end_stream();
             }
+            told.note(&event);
             if ui.send(UiEvent::Agent(event)).await.is_err() {
                 break;
             }
@@ -127,10 +138,9 @@ pub(super) async fn fan_out(
         if let Some(line) = crate::narrate::failure::line(&event, offered) {
             // The tone first, then the words (never in place of them).
             voice.chime(Tone::Failed);
-            say(&voice, decided, move |voice| async move {
+            say(&voice, None, decided, move |voice| async move {
                 voice.finish(&line).await
-            })
-            .await;
+            });
         }
         // After the retry offer above, so a report is never offered with it.
         if let Some(r) = &reporter {
@@ -138,13 +148,15 @@ pub(super) async fn fan_out(
         }
         if let Some(hub) = &hub {
             hub.on_event(&event).await;
+            hub.told_end(&event);
         }
+        // Nothing is said of a background task he called off, however late.
+        let task = Some((&hub, event.worker()));
         let quiet = cc_core::workers::is_background(event.worker()) && !announce;
         if let Some(line) = crate::narrate::confirmation(&event) {
-            say(&voice, decided, move |voice| async move {
+            say(&voice, promise, decided, move |voice| async move {
                 voice.speak(&line).await
-            })
-            .await;
+            });
         }
         if let Some(reminders) = &reminders
             && let AgentEvent::ToolOutput { name, message, .. } = &event
@@ -172,10 +184,9 @@ pub(super) async fn fan_out(
                 learner.note(&turn).await;
             });
         } else if wordless {
-            say(&voice, decided, move |voice| async move {
+            say(&voice, None, decided, move |voice| async move {
                 voice.narrate(ANOTHER_WAY).await
-            })
-            .await;
+            });
         }
         let line = narrator.line(&event);
         if line.as_deref() == Some(ANOTHER_WAY) && learner.is_some() {
@@ -186,16 +197,14 @@ pub(super) async fn fan_out(
         {
             if !narrator.was_step() {
                 let started = cued();
-                say(&voice, decided, move |voice| async move {
+                say(&voice, task, decided, move |voice| async move {
                     voice.narrate_cued(&line, started).await
-                })
-                .await;
+                });
             } else if pacer.admit(std::time::Instant::now(), voice.is_busy()) {
                 let started = cued();
-                say(&voice, decided, move |voice| async move {
+                say(&voice, task, decided, move |voice| async move {
                     voice.announce(&line, started).await
-                })
-                .await;
+                });
             }
         }
         if wants_cue && let Some(cues) = &cues {
@@ -226,49 +235,47 @@ pub(super) async fn fan_out(
             let background = cc_core::workers::is_background(event.worker());
             // A background task ends in one short line (and where its file
             // is); the whole summary is on its card.
-            let text = match &hub {
-                Some(hub) if background => hub.end_line(text),
-                _ => text.clone(),
-            };
-            say(&voice, decided, move |voice| async move {
-                if background {
-                    voice.speak(&text).await;
-                } else {
-                    voice.finish(&text).await;
+            let (text, ends) = (text.clone(), hub.clone().filter(|_| background));
+            say(&voice, task, decided, move |voice| {
+                // Read as it is handed over: its download may end meanwhile.
+                let text = ends.map_or_else(|| text.clone(), |hub| hub.end_line(&text));
+                async move {
+                    if background {
+                        voice.speak(&text).await;
+                    } else {
+                        voice.finish(&text).await;
+                    }
                 }
-            })
-            .await;
+            });
         }
+        told.note(&event);
         if ui.send(UiEvent::Agent(event)).await.is_err() {
             break;
         }
     }
 }
 
-/// Say something `decided` just now, unless he stops before it is begun. It is
-/// handed to the voice before this returns (it does not wait for it), so lines keep their events' order.
-async fn say<F>(
+/// Say something `decided` just now, unless he stopped since, or called off the
+/// background task it is about (`task`, with the hub that knows). It is handed
+/// to the voice before this returns (it does not wait for it), so lines keep
+/// their events' order (`voice::order`).
+fn say<F>(
     voice: &Arc<Voice>,
+    task: Option<(&Option<Arc<Hub>>, WorkerId)>,
     decided: Decided,
-    line: impl FnOnce(Arc<Voice>) -> F + Send + 'static,
+    line: impl FnOnce(Arc<Voice>) -> F,
 ) where
-    F: Future<Output = ()> + Send,
+    F: Future<Output = ()> + Send + 'static,
 {
-    let voice = voice.clone();
-    let mut said = Box::pin(async move {
-        if decided.holds(&voice) {
-            line(voice).await;
-        }
-    });
-    // Begun here, finished in a task of its own.
-    let over = tokio::select! {
-        biased;
-        () = said.as_mut() => true,
-        () = std::future::ready(()) => false,
-    };
-    if !over {
-        tokio::spawn(said);
+    let _deciding = voice.deciding();
+    let gone = task.is_some_and(|(hub, task)| is_called_off(hub, task));
+    if !gone && decided.holds(voice) {
+        order::begin(line(voice.clone()));
     }
+}
+
+fn is_called_off(hub: &Option<Arc<Hub>>, task: WorkerId) -> bool {
+    hub.as_ref().is_some_and(|h| h.was_called_off(task))
 }
 
 /// What follows a turn's end (the retry offer, then the problem reporter), and
@@ -287,6 +294,8 @@ pub(super) struct After {
     /// Shows a scheduled task's whole text on a card. Weak: it holds the
     /// coordinator, whose end ends the fan-out.
     pub reminders: Option<Weak<Reminders>>,
+    /// Told each step once its lines are said: its question comes after them.
+    pub told: Told,
 }
 
 /// An input step the agent runs without asking: it goes through

@@ -69,6 +69,9 @@ pub enum AgentEvent {
         shapes: Vec<Shape>,
         message: String,
     },
+    /// The tool now running handed `task` to another assistant. Its
+    /// `ToolOutput`, which tells the user, comes next, and only then anything of `task`.
+    Handed { worker: WorkerId, task: WorkerId },
     /// A tool produced output (message plus any files written). `confirm` says
     /// who tells the user what it set up; the message itself is never spoken.
     ToolOutput {
@@ -104,6 +107,7 @@ impl AgentEvent {
             | Self::Skipped { worker, .. }
             | Self::Highlight { worker, .. }
             | Self::Annotate { worker, .. }
+            | Self::Handed { worker, .. }
             | Self::ToolOutput { worker, .. }
             | Self::ReplyDelta { worker, .. }
             | Self::ReplyAbandoned { worker }

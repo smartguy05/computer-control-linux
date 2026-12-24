@@ -4,7 +4,7 @@
 //! words only, never his words or anything on the screen.
 
 use crate::confirm::UiConfirmer;
-use crate::voice::Voice;
+use crate::voice::{Voice, order};
 use crate::{StopSource, UiEvent};
 use cc_core::workers::Coordinator;
 use std::sync::Arc;
@@ -101,13 +101,11 @@ impl Stopper<'_> {
             let _ = ui.send(UiEvent::Notice(STILL_RUNNING.into())).await;
             // Said once per task, so a second Stop is silent, and without the
             // follow-up window: after a Stop only the wake word is listened for.
+            // Decided with the line: never after the task's own end was said.
+            let _deciding = voice.deciding();
             if coordinator.tell_of_chosen() {
-                let (voice, stops) = ((*voice).clone(), voice.stops());
-                tokio::spawn(async move {
-                    if voice.stops() == stops {
-                        voice.inform(STILL_RUNNING).await;
-                    }
-                });
+                let voice = (*voice).clone();
+                order::begin(async move { voice.inform(STILL_RUNNING).await });
             }
         }
         let ended = Ended {

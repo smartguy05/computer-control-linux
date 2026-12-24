@@ -335,6 +335,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   `message` is for the panel, the card and the model and is NEVER spoken. Build the line with
   `cc_core::spoken::naming` (at most 15 words, nothing in it cut), a reminder's or a memory's words with `fact`, and any text someone
   else wrote with `brief`/`announcement`. No task text, link, path, checksum or list is read out.
+- **Order of spoken lines** (ARCHITECTURE "The order of what he hears"): a line about work that may be stopped is decided and
+  handed over under `Voice::deciding` with `voice::order::begin`, never by spawning `voice.speak`; a handed task begins after its
+  turn told it (`workers/telling.rs`); nothing is said of a task `was_called_off`.
 - **Schedule**: the `schedule` tool is for a time the user named (a task within 5 minutes of now that he gave no
   time for starts in the background, or is refused); `Job::name()` is its short name (a checked title, else the
   text's first words, or the act they leave out, "and more"). A task's whole text is shown on a card when it is

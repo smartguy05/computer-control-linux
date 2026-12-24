@@ -140,7 +140,7 @@ as `session::Carried` beside its consent, because it may quote a question of our
 consent is ever read out of it. A chosen task that ends with a question goes on the same way after his answer.
 A task he took back ends with `BackDesk::release_task` instead of `finish_task` (`Coordinator::was_withdrawn`), so its browser
 does not go on downloading. When the back desk did not start (`BackDeskLife::could_not_start`) the fan-out queues the task on his screen
-(`Hub::redo_here`). A turn that goes on with such a task emits `AgentEvent::Carried` after `Started`: its prompt is not
+(`Hub::redo_here`), unless he pressed Stop since (`Coordinator::keep_off_screen`). A turn that goes on with such a task emits `AgentEvent::Carried` after `Started`: its prompt is not
 all his words, so nothing is learnt from it, reported as said or sent again.
 The rule itself is in `docs/ACTIONS.md`, "Where a request is done".
 
@@ -154,6 +154,20 @@ answer, and a turn that fails is kept in the history (`session/recovery.rs`). A 
 (`narrate/failure.rs`); after a step limit it offers a retry on `model.escalate_model`
 (`session/retry.rs`, answered in the interceptor after the spoken-approval check), which
 `Coordinator::submit_strong` runs once on the primary assistant with its model swapped.
+
+### The order of what he hears
+Several tasks speak about one request. Their lines keep an order that makes sense by construction, not by timing:
+- **The promise first.** `Agent::run_tool` holds a `workers::telling::Telling` around the tool. A task the tool hands over
+  (and only that one) begins after the turn sent `AgentEvent::Handed` and the `ToolOutput` with the promise, so all its events follow.
+- **One lock per line** (`voice/order.rs`): whoever says a line about work that may be stopped decides and hands it over under
+  `Voice::deciding`, with `order::begin`, which gives it its place in the voice's queue before it returns. Never spawn
+  `voice.speak` for such a line: the task spawned last can run first.
+- **Nothing after "Okay, I stopped that."**: the fan-out may lag (it waits for the back desk to begin a task). It asks
+  `Coordinator::was_called_off` before each line of a background task, its promise too.
+- **Questions after their step's lines**: a spoken question goes to the voice from the agent's own task, so it waits until the
+  fan-out has told that step (`approve::Told`; 2 s at most in the foreground, 30 s for a background step).
+- **One end**: "still running" is not said of a task whose end was told (`Coordinator::told_end`), and a download that
+  ended before its task is the only end said (`TaskFiles::end_told`).
 
 ## The back desk (background tasks)
 ```text

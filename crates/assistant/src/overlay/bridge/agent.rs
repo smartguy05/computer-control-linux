@@ -57,7 +57,7 @@ impl Bridge {
             };
         }
         match e {
-            AgentEvent::Carried { .. } => vec![],
+            AgentEvent::Carried { .. } | AgentEvent::Handed { .. } => vec![],
             AgentEvent::Started { worker, .. } => {
                 self.showing.stopped.remove(worker);
                 self.showing.running.insert(*worker);

@@ -7,7 +7,7 @@ use crate::error::Result;
 use crate::event::AgentEvent;
 use crate::prompt::ToolDoc;
 use crate::traits::{Confirm, Tool};
-use crate::workers::{Asked, BACKGROUND_TOOL};
+use crate::workers::{Asked, BACKGROUND_TOOL, Telling};
 use std::sync::Arc;
 
 /// Registered tools, looked up by name.
@@ -109,8 +109,17 @@ impl Agent {
         let args = action.args.clone().unwrap_or(serde_json::Value::Null);
         let asked = self.asked(turn);
         // A Stop does not wait for the tool, and what it finds is not said.
-        match turn.unless_stopped(tool.run_for(args, &asked)).await? {
+        // What it hands to the background begins after its output is sent.
+        let telling = Telling::begin();
+        let run = telling.during(tool.run_for(args, &asked));
+        match turn.unless_stopped(run).await? {
             Ok(out) => {
+                for task in telling.tasks() {
+                    turn.emit(AgentEvent::Handed {
+                        worker: turn.worker,
+                        task,
+                    });
+                }
                 turn.emit(AgentEvent::ToolOutput {
                     worker: turn.worker,
                     name: name.clone(),
@@ -118,6 +127,7 @@ impl Agent {
                     files: out.files.clone(),
                     confirm: out.confirm.clone(),
                 });
+                drop(telling);
                 turn.record(action, format!("ok: {}", out.message));
                 Ok(out.finish.then_some(match out.confirm {
                     Confirm::Model => out.message,

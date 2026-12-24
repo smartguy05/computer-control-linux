@@ -391,5 +391,7 @@ async fn a_download_that_beat_its_tasks_end_is_told_once() {
     until("the end said", || !said.lock().unwrap().is_empty()).await;
     assert_eq!(hub.end_line("I downloaded the Fedora ISO."), "");
     begin(&hub, home.path(), &downloads).await;
+    // Its own hand-off, as before every end, with no file.
+    (hub.sink())(flights());
     assert_eq!(hub.end_line("Cheapest is $212.50."), "Cheapest is $212.50.");
 }

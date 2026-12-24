@@ -35,6 +35,7 @@ pub(super) fn confirmer(
     parts: &Parts,
     cards: &Arc<UiConfirmer>,
     voice: &Arc<Voice>,
+    told: &approve::Told,
     ui: &async_channel::Sender<UiEvent>,
     cmds: &mpsc::UnboundedSender<UiCommand>,
 ) -> Arc<dyn Confirmer> {
@@ -68,6 +69,7 @@ pub(super) fn confirmer(
                 rules,
                 voice.floor(),
             ));
+            confirmer.after(told.clone());
             let cmds = cmds.clone();
             confirmer.on_stop(Arc::new(move || {
                 let _ = cmds.send(UiCommand::StopFrom(StopSource::Voice));

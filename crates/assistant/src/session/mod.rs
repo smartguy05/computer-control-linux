@@ -129,8 +129,10 @@ async fn session(
     // One `turn timing:` line per foreground turn; connections warmed early.
     let openai_key = timing::has_openai_key(parts.secrets.as_ref());
     timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);
+    // A step's question comes after what is said of it before.
+    let told = crate::approve::Told::default();
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
-    let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &ui, &cmd_tx);
+    let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &told, &ui, &cmd_tx);
     let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();
     let factory: AgentFactory = {
         let (parts, asker) = (parts.clone(), asker.clone());
@@ -189,7 +191,9 @@ async fn session(
         let v = Arc::downgrade(&voice);
         hub.on_speak(Arc::new(move |line: String| {
             if let Some(v) = v.upgrade() {
-                tokio::spawn(async move { v.speak(&line).await });
+                let _deciding = v.deciding();
+                let voice = v.clone();
+                crate::voice::order::begin(async move { voice.speak(&line).await });
             }
         }));
         hub.back.life.reap_leftovers().await;
@@ -259,7 +263,7 @@ async fn session(
     // A background step waiting for approval is asked aloud as well as on its card,
     // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
     if hub.is_some() && cfg.background.announce {
-        let voice = voice.clone();
+        let (voice, told) = (voice.clone(), told.clone());
         confirmer.on_background_review(Arc::new(
             move |action: &cc_core::Action,
                   previous: Option<&cc_core::Action>,
@@ -269,7 +273,11 @@ async fn session(
                     cc_core::session::question::background_review_question(action, previous, about);
                 let (voice, hush) = (voice.clone(), hush.clone());
                 // Falls silent the moment it is answered, by any route.
-                tokio::spawn(async move { voice.ask_until(&question, &hush).await });
+                let (told, action) = (told.clone(), action.clone());
+                tokio::spawn(async move {
+                    told.step(cc_core::workers::BACKGROUND_BASE, &action).await;
+                    voice.ask_until(&question, &hush).await;
+                });
             },
         ));
     }
@@ -329,6 +337,7 @@ async fn session(
             narrator: narrator(&cfg),
             cues,
             patience: parts.patience,
+            told,
             reminders: reminders.as_ref().map(Arc::downgrade),
             waiting: {
                 let cards = Arc::downgrade(&confirmer);

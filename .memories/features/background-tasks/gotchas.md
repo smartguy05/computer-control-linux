@@ -67,3 +67,6 @@
 - (B3 review) `answer.rs`'s list of request verbs cannot be complete: an unknown one-word order after a yes-or-no
   question reads as a choice. It then only lets the model start what he had asked for minutes before.
 - (B3) **unverified** with a real model: that it uses `background` after a question, and asks short ones.
+- (2026-12-24) The event fan-out waits in `Hub::on_event` while the back desk begins or releases a task (300 ms or more). Anything
+  said past it (the interceptor, a question, a Stop) can overtake what it still has to say: use `Voice::deciding`,
+  `was_called_off` and `approve::Told`. Tests force this with `tests/common/gate.rs`.

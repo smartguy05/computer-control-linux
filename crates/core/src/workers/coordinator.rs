@@ -3,6 +3,7 @@
 
 use super::chosen::Talk;
 use super::queue::{Asides, Background, By};
+use super::telling::Told;
 use super::{HANDED_EXTRA_BASE, Handed, MAX_WORKERS, Route, route};
 use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
@@ -231,6 +232,7 @@ impl Coordinator {
     /// for one the assistant just chose the background for by itself.
     pub fn stop_foreground(&self) {
         self.stop_chosen(false);
+        self.keep_off_screen();
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
@@ -356,7 +358,9 @@ impl Coordinator {
         self.primary_cancel.share_desktop();
         let mut agent = (self.factory)();
         let (events, extras) = (self.events.clone(), self.extras.clone());
+        let told = Told::of(id);
         tokio::spawn(async move {
+            told.wait().await;
             let _ = match consent {
                 Some(c) => agent.run_task(id, &request, c, &events, &cancel).await,
                 None => agent.run_turn(id, &request, &events, &cancel).await,
@@ -377,6 +381,7 @@ impl Coordinator {
     pub fn cancel_background(&self) {
         if let Some(b) = &self.background {
             b.generation.fetch_add(1, Ordering::SeqCst);
+            b.call_off_all();
             b.forget_chosen();
             b.cancel.cancel();
         }
@@ -423,6 +428,7 @@ impl Coordinator {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
+        self.keep_off_screen();
         self.asides.lock().unwrap().clear();
         for (_, flag) in self.extras.lock().unwrap().iter() {
             flag.cancel();

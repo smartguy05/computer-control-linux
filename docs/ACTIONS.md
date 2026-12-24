@@ -275,7 +275,8 @@ window list.
 - Once the turn has clicked, typed or opened something on his screen it ends there.
 - Without a back desk nothing is chosen, and the model is not told of a choice: the "background" would be his screen.
   The same when gnome-shell, dbus-run-session or Chrome/Chromium is not installed. A back desk that fails to start
-  hands the request back ("I'll do that on your screen instead."), and nothing more is chosen until it has started.
+  hands the request back ("I'll do that on your screen instead."), and nothing more is chosen until it has started. That line always comes after
+  the promise it corrects. After a Stop the request does not come to his screen: he hears that the task couldn't finish.
 - While a background step waits for his answer nothing is chosen either: the new task might never get its turn.
 
 A tool that writes a picture (`generate_image`, `chart`, `diagram`) also shows it in a floating card

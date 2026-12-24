@@ -165,7 +165,8 @@ impl Panel {
             AgentEvent::Status { worker, text } => {
                 self.status.set_label(&format!("{}{text}", tag(worker)))
             }
-            AgentEvent::Carried { .. } | AgentEvent::Planned { .. } => {}
+            AgentEvent::Carried { .. } | AgentEvent::Handed { .. } | AgentEvent::Planned { .. } => {
+            }
             AgentEvent::Executed { worker, action } => self
                 .transcript
                 .add(Kind::Step, &format!("{}✓ {}", tag(worker), action.label())),

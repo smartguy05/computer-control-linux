@@ -212,6 +212,7 @@ pub fn closes(event: &AgentEvent) -> Option<Closed> {
         AgentEvent::Planned { .. }
         | AgentEvent::Executed { .. }
         | AgentEvent::Skipped { .. }
+        | AgentEvent::Handed { .. }
         | AgentEvent::ToolOutput { .. } => Some(Closed::Acted),
         AgentEvent::Highlight { .. }
         | AgentEvent::Annotate { .. }

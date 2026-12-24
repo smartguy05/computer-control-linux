@@ -2,6 +2,7 @@
 //! agent, numbered by who worded them.
 
 use super::chosen::Chosen;
+use super::telling::Told;
 use super::{AgentFactory, Asked, BACKGROUND_BASE, HANDED_BASE, SCHEDULED_BASE, is_scheduled};
 use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
@@ -41,6 +42,8 @@ struct Task {
     /// What he allowed it, when `request` is not in his own words.
     consent: Option<Consent>,
     generation: u64,
+    /// The turn that handed it over has said so.
+    told: Told,
 }
 
 pub(super) type Asides = Arc<Mutex<Vec<Aside>>>;
@@ -134,7 +137,10 @@ impl Background {
                     request,
                     consent,
                     generation,
+                    told,
                 } = task;
+                // Before the checks: it may be taken back meanwhile.
+                told.wait().await;
                 {
                     // With the list, so `take` either finds it waiting or stops it.
                     let mut picked = picked.lock().unwrap();
@@ -184,6 +190,11 @@ impl Background {
         }
     }
 
+    /// The next id of each kind of task ([`Chosen::call_off_below`]).
+    pub(super) fn next_ids(&self) -> [WorkerId; 3] {
+        [&self.next_id, &self.next_handed, &self.next_scheduled].map(|n| n.load(Ordering::SeqCst))
+    }
+
     /// `consent`: what he allowed it, when `request` is not in his own words.
     pub(super) fn submit(&self, request: String, by: By, consent: Option<Consent>) -> WorkerId {
         let ids = match by {
@@ -217,6 +228,7 @@ impl Background {
             request,
             consent,
             generation,
+            told: Told::of(id),
         });
     }
 }

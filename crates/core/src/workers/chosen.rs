@@ -9,7 +9,7 @@
 //! else is an answer to that, and a task runs on.
 
 use super::queue::Background;
-use super::{Coordinator, Handed};
+use super::{Coordinator, Handed, is_background, is_handed, is_scheduled};
 use crate::action::risk::Consent;
 use crate::event::WorkerId;
 use crate::session::Carried;
@@ -55,6 +55,10 @@ struct Open {
     requests: u64,
     /// He was told after a Stop that it still runs.
     told: bool,
+    /// He was told how it ended ([`Coordinator::told_end`]).
+    over: bool,
+    /// He pressed Stop since: it never comes to his screen by itself.
+    stays: bool,
 }
 
 /// The chosen tasks that have not ended, oldest first.
@@ -66,8 +70,12 @@ pub(super) struct Chosen {
     /// Taken back while they ran: what they opened is of no use to him.
     withdrawn: Vec<WorkerId>,
     on_withdrawn: Option<Withdrawn>,
-    /// The last one that ended without a result.
-    failed: Option<(WorkerId, Carried)>,
+    /// Ended without a result, and he was not told so yet.
+    failed: Vec<Open>,
+    /// Taken back, however far they were: nothing more is said of them.
+    called_off: Vec<WorkerId>,
+    /// Every task with an id below these ([`Background::next_ids`]) too.
+    called_off_below: [WorkerId; 3],
 }
 
 impl Chosen {
@@ -78,12 +86,34 @@ impl Chosen {
             began: Instant::now(),
             requests,
             told: false,
+            over: false,
+            stays: false,
         });
     }
 
-    fn remove(&mut self, id: WorkerId) -> Option<Carried> {
+    fn remove(&mut self, id: WorkerId) -> Option<Open> {
         let at = self.open.iter().position(|o| o.id == id)?;
-        Some(self.open.remove(at).task)
+        Some(self.open.remove(at))
+    }
+
+    fn remove_failed(&mut self, id: WorkerId) -> Option<Open> {
+        let at = self.failed.iter().position(|o| o.id == id)?;
+        Some(self.failed.remove(at))
+    }
+
+    /// The newest one he was not told the end of.
+    fn newest(&self) -> Option<&Open> {
+        let open = self.open.iter().chain(&self.failed);
+        open.filter(|o| !o.over).max_by_key(|o| o.id)
+    }
+
+    fn is_called_off(&self, id: WorkerId) -> bool {
+        let kind = match id {
+            _ if is_scheduled(id) => 2,
+            _ if is_handed(id) => 1,
+            _ => 0,
+        };
+        self.called_off.contains(&id) || is_background(id) && id < self.called_off_below[kind]
     }
 
     /// `id` has ended, with a result or not; whether it was a chosen one.
@@ -91,7 +121,7 @@ impl Chosen {
         let ended = self.remove(id);
         let chosen = ended.is_some();
         if !ok {
-            self.failed = ended.map(|task| (id, task));
+            self.failed.extend(ended.filter(|o| !o.over));
         }
         chosen
     }
@@ -121,7 +151,12 @@ impl Background {
     /// Take `id` off the back desk: stopped when it runs, dropped when it waits.
     fn take(&self, id: WorkerId) -> Option<Carried> {
         let mut chosen = self.chosen.lock().unwrap();
-        let task = chosen.remove(id)?;
+        if let Some(failed) = chosen.remove_failed(id) {
+            chosen.called_off.push(id);
+            return Some(failed.task);
+        }
+        let task = chosen.remove(id)?.task;
+        chosen.called_off.push(id);
         if self.current.load(Ordering::SeqCst) == id {
             chosen.withdrawn.push(id);
             self.cancel.cancel();
@@ -139,7 +174,15 @@ impl Background {
 
     /// Every task was stopped: none can be brought to his screen any more.
     pub(super) fn forget_chosen(&self) {
-        self.chosen.lock().unwrap().open.clear();
+        let mut chosen = self.chosen.lock().unwrap();
+        chosen.open.clear();
+        chosen.failed.clear();
+    }
+
+    /// Nothing more is said of any task there is now.
+    pub(super) fn call_off_all(&self) {
+        let below = self.next_ids();
+        self.chosen.lock().unwrap().called_off_below = below;
     }
 }
 
@@ -166,7 +209,7 @@ impl Coordinator {
     /// Whether a task the assistant chose the background for has not ended.
     pub fn has_chosen(&self) -> bool {
         let b = self.background.as_ref();
-        b.is_some_and(|b| !b.chosen.lock().unwrap().open.is_empty())
+        b.is_some_and(|b| b.chosen.lock().unwrap().open.iter().any(|o| !o.over))
     }
 
     /// Whether a chosen task runs on that he was not told of here yet: true
@@ -177,7 +220,8 @@ impl Coordinator {
         };
         let mut new = false;
         // All of them: one line tells of every task that runs.
-        for open in &mut b.chosen.lock().unwrap().open {
+        let mut chosen = b.chosen.lock().unwrap();
+        for open in chosen.open.iter_mut().filter(|o| !o.over) {
             new |= !std::mem::replace(&mut open.told, true);
         }
         new
@@ -194,7 +238,7 @@ impl Coordinator {
             let current = b.current.load(Ordering::SeqCst);
             chosen.open.iter().find(|o| o.id == current)?
         } else {
-            chosen.open.last()?
+            chosen.newest()?
         };
         let newest = open.requests == self.talk.requests();
         let about_it = if asking {
@@ -254,10 +298,53 @@ impl Coordinator {
         };
         let task = {
             let mut chosen = b.chosen.lock().unwrap();
+            let left = |o: &Open| o.id == id && o.stays;
+            if chosen.open.iter().chain(&chosen.failed).any(left) {
+                return false;
+            }
             // Its error is told a moment before it has ended.
-            let failed = chosen.failed.take_if(|(w, _)| *w == id).map(|(_, t)| t);
-            failed.or_else(|| chosen.remove(id))
+            chosen.remove_failed(id).or_else(|| chosen.remove(id))
         };
-        task.map(|task| self.queue_moved(task, "")).is_some()
+        task.map(|open| self.queue_moved(open.task, "")).is_some()
+    }
+
+    /// He pressed Stop: a chosen task that goes on, or whose failure he does not
+    /// know of yet, is not done on his screen when it cannot run
+    /// ([`redo_here`](Self::redo_here)).
+    pub(super) fn keep_off_screen(&self) {
+        if let Some(b) = &self.background {
+            let mut chosen = b.chosen.lock().unwrap();
+            let Chosen { open, failed, .. } = &mut *chosen;
+            open.iter_mut().chain(failed).for_each(|o| o.stays = true);
+        }
+    }
+
+    /// He is being told how `id` ended, a moment before or after it has: it
+    /// does not run on any more, and is not to be taken back.
+    pub fn told_end(&self, id: WorkerId) {
+        if let Some(b) = &self.background {
+            let mut chosen = b.chosen.lock().unwrap();
+            chosen.remove_failed(id);
+            if let Some(open) = chosen.open.iter_mut().find(|o| o.id == id) {
+                open.over = true;
+            }
+        }
+    }
+
+    /// Whether he took the background task `id` back or stopped it: then
+    /// nothing more is said of it, not even what was on its way.
+    pub fn was_called_off(&self, id: WorkerId) -> bool {
+        let b = self.background.as_ref();
+        b.is_some_and(|b| b.chosen.lock().unwrap().is_called_off(id))
+    }
+
+    /// The running task ends by his answer to its question: as called off.
+    pub fn call_off_running(&self) {
+        if let Some(b) = &self.background {
+            let current = b.current.load(Ordering::SeqCst);
+            if current != 0 {
+                b.chosen.lock().unwrap().called_off.push(current);
+            }
+        }
     }
 }

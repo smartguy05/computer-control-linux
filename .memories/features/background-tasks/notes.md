@@ -113,3 +113,7 @@ logged out each task; risky steps wait for approval with **no timeout**.
 - (review) Accounts are code's now, not only the prompt's: the back desk's apps run with his HOME, so Firefox or Thunderbird
   opened his real profile. An empty HOME was not used: snaps ignore it, and files would be saved out of his reach.
 - (review) Stop after the window does not end a chosen task (a long download he waits for), but says it goes on.
+- (2026-12-24) Order of the lines: a chosen task began while its turn was still between `start_chosen` and sending the promise, so
+  its failure ("I'll do that on your screen instead.") or end could come first. Fixed in core (`workers/telling.rs`), see
+  ARCHITECTURE "The order of what he hears". Decision: always the promise, then the correction. A failure known when the task
+  is chosen never promises (`session/door.rs`, `could_not_start`); waiting longer to find out would delay every promise.

@@ -22,6 +22,7 @@ pub mod idle;
 mod intent;
 mod listen;
 mod live;
+pub(crate) mod order;
 mod own;
 pub mod pace;
 mod paced;
@@ -102,6 +103,8 @@ pub struct Voice {
     talking: AtomicBool,
     /// Spoken lines wait here for the one before to finish.
     queue: tokio::sync::Mutex<()>,
+    /// Held while a line is decided on and handed over (`order.rs`).
+    order: Mutex<()>,
     /// Feeds the reply being spoken while the model writes it (see `stream.rs`).
     streaming: Mutex<Option<UnboundedSender<String>>>,
     /// Told what the user says in a live session (other requests show up as turns).
@@ -199,6 +202,7 @@ impl Voice {
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
             queue: tokio::sync::Mutex::new(()),
+            order: Mutex::default(),
             streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
             on_not_caught: OnceLock::new(),

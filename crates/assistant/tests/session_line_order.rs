@@ -10,7 +10,7 @@ use cc_assistant::approve::{Heard, Hearing, Played};
 use cc_assistant::voice::{RecordingSounds, Sound, Sounds};
 use cc_assistant::{UiCommand, UiEvent};
 use cc_core::AgentEvent;
-use cc_core::config::{ConfirmPolicy, ProviderKind, VoiceMode};
+use cc_core::config::{ApproveBy, ConfirmPolicy, ProviderKind, VoiceMode};
 use cc_core::testing::MockTracker;
 use cc_core::workers::BACKGROUND_BASE;
 use common::approve::eventually;
@@ -177,6 +177,87 @@ async fn a_task_asks_nothing_before_he_knows_of_it() {
     .await;
     assert!(
         at(&sounds, promises) < at(&sounds, asks),
+        "{:?}",
+        sounds.lines()
+    );
+    s.quit().await;
+}
+
+/// He presses Stop when the back desk has failed and he does not know yet:
+/// nothing runs on his screen after the Stop, and nothing says it will.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_before_he_hears_of_the_failure_leaves_nothing_to_run() {
+    for (case, stop, heard) in [
+        ("the Stop key", UiCommand::StopAll, None),
+        (
+            "never mind",
+            UiCommand::Submit("never mind".into()),
+            Some("Okay, I stopped that."),
+        ),
+    ] {
+        let (sounds, gate) = (Arc::new(RecordingSounds::default()), Gate::closed(false));
+        let setup = Setup {
+            replies: vec![START, DONE],
+            back_broken: true,
+            gate: Some(gate.clone()),
+            ..Setup::default()
+        };
+        let s = session(setup, &sounds);
+        s.send(UiCommand::Submit(FIND.into()));
+        // The events wait where the task began; it has failed meanwhile.
+        eventually(case, || gate.reached() && gate.looked()).await;
+        s.send(stop);
+        match heard {
+            Some(line) => eventually(case, || at(&sounds, |l| l == line).is_some()).await,
+            None => {
+                s.until(case, |e| matches!(e, UiEvent::Stopped(_))).await;
+            }
+        }
+        gate.open();
+        s.agent(
+            "the task's end",
+            |e| matches!(e, AgentEvent::Finished { worker } if *worker != 0),
+        )
+        .await;
+        let mut want = vec![LINE];
+        want.extend(heard);
+        assert_eq!(sounds.lines(), want, "{case}");
+        assert_eq!(s.model.calls(), 1, "{case}: nothing ran on his screen");
+        s.quit().await;
+    }
+}
+
+/// The step's own line comes before the question about it, also while the
+/// events wait behind the back desk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_is_asked_about_after_what_it_says() {
+    const SEND: &str = r#"{"action":"click","x":0.5,"y":0.5,"message":"Click Send","say":"Sending your letter.","review":true}"#;
+    let (sounds, gate) = (Arc::new(RecordingSounds::default()), Gate::closed(true));
+    let setup = Setup {
+        replies: vec![SEND, DONE],
+        confirm: Some(ConfirmPolicy::Risky),
+        approve_by: ApproveBy::Voice,
+        own_hearing: Some(Arc::new(Heeding(sounds.clone()))),
+        gate: Some(gate.clone()),
+        ..Setup::default()
+    };
+    let s = session(setup, &sounds);
+    s.send(UiCommand::Submit(FERRIES.into()));
+    eventually("the background task", || gate.reached()).await;
+    s.send(UiCommand::Submit("send my letter".into()));
+    let asks = |l: &str| l.contains('?');
+    // The question is captioned as the step is asked about.
+    s.until(
+        "the caption",
+        |e| matches!(e, UiEvent::Notice(n) if n.contains('?')),
+    )
+    .await;
+    give_it_time(|| at(&sounds, asks).is_some()).await;
+    gate.open();
+    eventually("the question", || at(&sounds, asks).is_some()).await;
+    let says = at(&sounds, |l| l == "Sending your letter.");
+    assert!(
+        says.is_some() && says < at(&sounds, asks),
         "{:?}",
         sounds.lines()
     );

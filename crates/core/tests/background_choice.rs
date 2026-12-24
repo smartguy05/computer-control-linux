@@ -297,3 +297,44 @@ async fn a_task_that_could_not_run_is_done_here() {
     assert!(events.contains(&AgentEvent::Carried { worker: 0 }));
     assert!(noted.0.lock().unwrap()[0].wants_download());
 }
+
+/// Told how it ended, he is not told that it still runs, and "never mind" is
+/// not about it any more, though the queue has not let go of it yet.
+#[tokio::test]
+async fn a_task_he_heard_the_end_of_does_not_run_on() {
+    let (coord, _rx, _) = desk();
+    let worker = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    assert!(coord.has_chosen());
+    coord.told_end(worker);
+    assert!(!coord.has_chosen() && !coord.tell_of_chosen());
+    assert!(!coord.call_off("never mind", false));
+}
+
+/// A Stop leaves a task running that he has moved on from: should the back
+/// desk fail it, it does not come to his screen by itself after that Stop.
+#[tokio::test]
+async fn after_a_stop_nothing_comes_to_his_screen() {
+    let (coord, _rx, _) = desk();
+    let worker = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    coord.cancel_all();
+    assert!(coord.has_chosen(), "it goes on");
+    assert!(!coord.redo_here(worker));
+    // One begun since does.
+    let next = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    assert!(coord.redo_here(next));
+}
+
+/// Nothing more is said of what he called off or stopped; the rest is told.
+#[tokio::test]
+async fn what_he_called_off_is_known() {
+    let (coord, _rx, _) = desk();
+    let his = coord.submit("in the background, find a flight");
+    let chosen = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    assert!(coord.call_off("never mind", false));
+    assert!(coord.was_called_off(chosen) && !coord.was_called_off(his));
+    let scheduled = coord.submit_scheduled("water", Consent::NONE).unwrap();
+    coord.cancel_background();
+    assert!(coord.was_called_off(his) && coord.was_called_off(scheduled));
+    let later = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    assert!(!coord.was_called_off(later) && !coord.was_called_off(0));
+}

@@ -280,6 +280,22 @@ impl Hub {
             && self.coordinator().is_some_and(|c| c.redo_here(*worker))
     }
 
+    /// He is being told how a background task ended, when `e` is its end.
+    pub(crate) fn told_end(&self, e: &AgentEvent) {
+        if let AgentEvent::Reply { worker, .. } | AgentEvent::Error { worker, .. } = e
+            && is_background(*worker)
+            && let Some(c) = self.coordinator()
+        {
+            c.told_end(*worker);
+        }
+    }
+
+    /// Whether he called the background task `worker` off
+    /// (`Coordinator::was_called_off`).
+    pub(crate) fn was_called_off(&self, worker: cc_core::event::WorkerId) -> bool {
+        is_background(worker) && self.coordinator().is_some_and(|c| c.was_called_off(worker))
+    }
+
     /// Update the pill's chip after `delay`.
     pub fn refresh_count(self: &Arc<Self>, delay: Duration) {
         let hub = self.clone();
@@ -352,10 +368,14 @@ impl Hub {
 
     /// The one short line said as a background task ends ([`ending::end_line`]):
     /// its summary's first sentence and where its file is.
-    /// While its download is still going it says so instead.
+    /// While its download is still going it says so instead; empty when that
+    /// download's own end was said already.
     pub fn end_line(&self, summary: &str) -> String {
         if self.downloads.card_waits() {
             return downloads::STILL_GOING.into();
+        }
+        if self.downloads.end_told() {
+            return String::new();
         }
         self.end_line_for(summary, self.handoffs.last_file().as_deref())
     }

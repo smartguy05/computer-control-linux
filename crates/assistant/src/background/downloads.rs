@@ -32,6 +32,10 @@ pub struct TaskFiles {
     card_waits: AtomicBool,
     /// The task ended while the download went on.
     finished: AtomicBool,
+    /// The file waited for is the current task's (none has begun since).
+    ours: AtomicBool,
+    /// That download's end was said in place of the current task's.
+    end_told: AtomicBool,
 }
 
 impl TaskFiles {
@@ -42,6 +46,8 @@ impl TaskFiles {
                 self.downloaded.store(false, Ordering::SeqCst);
                 // A new task runs on the back desk: not ended.
                 self.finished.store(false, Ordering::SeqCst);
+                self.ours.store(false, Ordering::SeqCst);
+                self.end_told.store(false, Ordering::SeqCst);
             }
             AgentEvent::Executed { action, .. } if downloads_something(action) => {
                 self.downloaded.store(true, Ordering::SeqCst);
@@ -60,6 +66,7 @@ impl TaskFiles {
     pub fn hold(&self, files: Vec<PathBuf>, card_waits: bool) {
         *self.pending.lock().unwrap() = Some(files);
         self.card_waits.store(card_waits, Ordering::SeqCst);
+        self.ours.store(true, Ordering::SeqCst);
         self.finished.store(false, Ordering::SeqCst);
     }
 
@@ -67,6 +74,10 @@ impl TaskFiles {
     /// on the back desk (its own, or one begun since) has ended meanwhile.
     pub fn release(&self) -> bool {
         *self.pending.lock().unwrap() = None;
+        // Before the card stops waiting: its end is one or the other.
+        if self.card_waits() && self.ours.load(Ordering::SeqCst) {
+            self.end_told.store(true, Ordering::SeqCst);
+        }
         self.card_waits.store(false, Ordering::SeqCst);
         self.finished.swap(false, Ordering::SeqCst)
     }
@@ -84,6 +95,12 @@ impl TaskFiles {
     /// Whether the task's card waits for its download.
     pub fn card_waits(&self) -> bool {
         self.card_waits.load(Ordering::SeqCst)
+    }
+
+    /// Whether the current task's download ended first and its end is the one
+    /// said.
+    pub fn end_told(&self) -> bool {
+        self.end_told.load(Ordering::SeqCst)
     }
 
     /// Whether a download is still being waited for: the back desk's browser

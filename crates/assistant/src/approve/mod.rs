@@ -62,6 +62,7 @@ mod hearing;
 mod listen;
 pub(crate) mod record;
 mod scripted;
+mod told;
 mod voice_hearing;
 pub mod window;
 
@@ -76,6 +77,7 @@ pub use floor::{Asking, Floor, Open, Stops};
 pub use hearing::{Heard, Hearing, Played};
 pub use listen::listen_on;
 pub use scripted::ScriptedHearing;
+pub use told::Told;
 pub use voice_hearing::VoiceHearing;
 
 use cc_core::config::{ApproveBy, Config, VoiceMode};

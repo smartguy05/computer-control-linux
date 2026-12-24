@@ -34,6 +34,7 @@ pub async fn give_it_time(seen: impl Fn() -> bool) {
 pub struct Gate {
     open: watch::Sender<bool>,
     reached: AtomicBool,
+    looked: AtomicBool,
     /// Its screen waits too, so the task gets nowhere meanwhile.
     screen: bool,
 }
@@ -43,6 +44,7 @@ impl Gate {
         Arc::new(Self {
             open: watch::channel(false).0,
             reached: AtomicBool::new(false),
+            looked: AtomicBool::new(false),
             screen,
         })
     }
@@ -54,6 +56,11 @@ impl Gate {
     /// Whether a task has begun, so the fan-out waits here.
     pub fn reached(&self) -> bool {
         self.reached.load(Ordering::SeqCst)
+    }
+
+    /// Whether a task got as far as its first look at the back desk.
+    pub fn looked(&self) -> bool {
+        self.looked.load(Ordering::SeqCst)
     }
 
     async fn pass(&self) {
@@ -80,7 +87,9 @@ impl Desktop for Gated {
         if self.gate.screen {
             self.gate.pass().await;
         }
-        self.back.screenshot().await
+        let shot = self.back.screenshot().await;
+        self.gate.looked.store(true, Ordering::SeqCst);
+        shot
     }
     async fn monitors(&self) -> Vec<MonitorInfo> {
         self.back.monitors().await
