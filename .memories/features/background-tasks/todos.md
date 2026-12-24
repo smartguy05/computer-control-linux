@@ -147,7 +147,7 @@ Done in code and tests (see completed.md); left:
 - [ ] Until then the model can press Run on a background step's card. A stopgap in the app (ignore an approval that arrives from the
   overlay while the model's own click is under way) was not built: ask the owner.
 - [ ] **ccwin, when its shared rev moves past these**: `Voice::recognise_controls` is wired by the shared session; nothing to do.
-  `workers::{stops_the_background, is_plain_answer, BackgroundTask}`, `BackgroundDoor::connect_tasks` and `privacy::OVERLAY_NAME` are new. The
+  `workers::{stops_the_background (text and the tasks' requests), is_plain_answer, BackgroundTask}`, `BackgroundDoor::connect_tasks` and `privacy::OVERLAY_NAME` are new. The
   `background_tasks` tool comes only with a back desk, which ccwin has not. Its guard already refuses input on its overlay
   (`overlay:`). The prompt has a new line about the assistant's own controls (`templates/own_controls.md`). Its checks that expect "Open the installer
   downloads" or "Show the installer" to ask must follow.

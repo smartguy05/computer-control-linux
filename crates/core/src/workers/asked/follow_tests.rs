@@ -135,3 +135,32 @@ fn a_task_brought_here_and_a_question_left_open_go_on_too() {
     let closing = "It is downloading. Is there anything else?";
     assert_eq!(after(&[(HIS, closing)], "use Chrome"), Consent::NONE);
 }
+
+/// Where, with what and which in one sentence, or with the file's own word.
+#[test]
+fn where_with_what_and_which_may_go_together() {
+    for said in [
+        "Actually do that here in Chrome instead of the background.",
+        "do that in Chrome on my screen",
+        "The 64-bit ISO",
+        "use Chrome for that",
+        "Actually do that here instead of the back ground.",
+        "Stop, do it here.",
+        "Cancel that and do it here instead.",
+        "Stop doing that in the background and do it here.",
+        "use Firefox and get the 64-bit one",
+    ] {
+        assert_eq!(after(&[(HIS, LINE)], said), Consent::FILE, "{said}");
+    }
+    for said in [
+        "never mind the 64-bit one",
+        "forget that one",
+        "the 64-bit manual",
+        "Chrome",
+        "stop using Chrome",
+        "put that on my calendar",
+        "do it in Chrome tomorrow",
+    ] {
+        assert_eq!(after(&[(HIS, LINE)], said), Consent::NONE, "{said}");
+    }
+}

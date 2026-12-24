@@ -6,125 +6,20 @@
 //!
 //! The nouns are a closed list and the verbs are not: the model finds a new
 //! harmless verb every day, but "the installer" with nothing after it that
-//! makes it a place is the file. Fixed by `fetching_things_tests.rs`.
+//! makes it a place is the file. So is anything else a click is made on that is
+//! no place itself, with the installer named only to say where it is ("Open the
+//! file in the installer folder", "Click Upgrade on the installer page"): what
+//! is clicked must be a place too ([`is_on_a_place`]).
+//! Fixed by `fetching_things_tests.rs` and `fetching_object_tests.rs`.
+
+mod lists;
 
 use super::acting::ACTING;
-use super::clauses::clauses;
+use super::clauses::{Clause, clauses};
 use super::lists::*;
-use super::{act, fetches, opens_a_download, skip_determiner};
+use super::{act, describes as is_a_description, fetches, opens_a_download, skip_determiner};
 use crate::action::risk::words::SOFTWARE_FILES;
-
-/// What an installer's page, list or link is: opening one runs nothing.
-const PLACES_ABOUT: &[&str] = &[
-    "area",
-    "article",
-    "catalog",
-    "changelog",
-    "checksum",
-    "checksums",
-    "column",
-    "details",
-    "directory",
-    "docs",
-    "documentation",
-    "downloads",
-    "editions",
-    "builds",
-    "faq",
-    "folder",
-    "guide",
-    "hash",
-    "hashes",
-    "heading",
-    "help",
-    "history",
-    "images",
-    "index",
-    "info",
-    "information",
-    "instructions",
-    "isos",
-    "link",
-    "links",
-    "list",
-    "manual",
-    "menu",
-    "mirror",
-    "mirrors",
-    "notes",
-    "page",
-    "pages",
-    "progress",
-    "releases",
-    "requirements",
-    "results",
-    "section",
-    "sections",
-    "signature",
-    "signatures",
-    "site",
-    "size",
-    "status",
-    "tab",
-    "table",
-    "variants",
-    "versions",
-    "website",
-];
-
-/// Words between the file's name and such a place ("installer release notes").
-/// The last one named may be the file itself, so only looking at it is let go.
-const BETWEEN: &[&str] = &[
-    "build", "disc", "download", "dvd", "edition", "image", "img", "iso", "release", "variant",
-    "version",
-];
-
-/// What after a place makes it a file again ("the installer downloads file").
-const FILE_AGAIN: &[&str] = &[
-    "app", "file", "files", "icon", "item", "items", "package", "program", "row",
-];
-
-/// Verbs that only look, whatever they look at.
-const LOOKERS: &[&str] = &[
-    "browse", "check", "compare", "find", "locate", "look", "read", "scroll", "search", "see",
-    "show", "view", "visit",
-];
-
-/// Acting words that do nothing to the file as a clause's first verb, when what
-/// follows is a place. "Start" is only for a download ([`STARTING`]).
-const LEADING: &[&str] = &["open", "read", "switch", "use", "view"];
-const STARTING: &[&str] = &["begin", "restart", "start"];
-
-/// Acting words that are harmless later in a clause about a place ("to read
-/// the installer notes", "the installer page to choose the version").
-const LATER: &[&str] = &[
-    "choose", "option", "options", "read", "select", "updates", "use", "view",
-];
-
-/// Verbs as `say` tells them, beside [`LEADING_ING`]. Any other is an act.
-const SAID: &[(&str, &str)] = &[
-    ("beginning", "begin"),
-    ("choosing", "choose"),
-    ("clicking", "click"),
-    ("closing", "close"),
-    ("comparing", "compare"),
-    ("expanding", "expand"),
-    ("going", "go"),
-    ("opening", "open"),
-    ("reading", "read"),
-    ("returning", "return"),
-    ("scrolling", "scroll"),
-    ("selecting", "select"),
-    ("showing", "show"),
-    ("starting", "start"),
-    ("switching", "switch"),
-    ("viewing", "view"),
-    ("visiting", "visit"),
-    ("waiting", "wait"),
-];
-
-/// "-ing" words that describe a page, beside [`HARMLESS_ING`].
-const DESCRIBING: &[&str] = &["containing", "including", "listing", "showing"];
+use lists::*;
 
 /// What one mention of a program's file names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,15 +37,124 @@ enum Names {
 pub(super) fn only_names_places(w: &str) -> bool {
     let all = clauses(w);
     let mentions = |c: &[String]| mentions(c).len();
+    let web = all.iter().any(|c| c.words.iter().any(|w| is(WEB, w)))
+        && !all
+            .iter()
+            .any(|c| c.words.iter().any(|w| is(FILE_LISTS, w)));
     !opens_a_download(w)
+        && !presses_a_link_in_downloads(&all)
         && all.iter().any(|c| mentions(&c.words) > 0)
-        && all.iter().all(|c| {
-            if mentions(&c.words) > 0 {
-                fetches(&c.words) || about_a_place(&c.words)
+        && all.iter().enumerate().all(|(i, c)| {
+            if fetches(&c.words) {
+                true
+            } else if mentions(&c.words) > 0 {
+                about_a_place(&c.words) && is_on_a_place(&c.words, web)
             } else {
-                fetches(&c.words) || touches_no_file(&c.words)
+                // "… for Intel | and AMD computers".
+                i > 0 && c.in_list && c.words.iter().all(|w| is_a_description(w))
+                    || touches_no_file(&c.words) && is_on_a_place(&c.words, web)
             }
         })
+}
+
+/// Whether what a clause opens or clicks is a place itself: its words up to the
+/// first preposition name one. "The file in the installer folder", "Upgrade on
+/// the installer page" and a name this list does not know are not. `web`: the
+/// wording is about a web page, where a version may be picked.
+fn is_on_a_place(words: &[String], web: bool) -> bool {
+    let bare = without_announcing(words);
+    let clause = act(words);
+    let pressed = clause.len() < bare.len();
+    let Some((first, rest)) = clause.split_first() else {
+        return false;
+    };
+    let verb = plain(first);
+    if is(ONLY_LOOK, verb) || is(STARTING, verb) {
+        return true;
+    }
+    // "Click the details on …" has no verb of its own, "Click Upgrade" may
+    // have one or be a label: only opening is known to be a verb.
+    let object = if pressed && !is(LEADING, verb) {
+        clause
+    } else {
+        rest
+    };
+    // "… to choose the version": what is done there is judged the same way.
+    let then = object
+        .windows(2)
+        .position(|p| p[0] == "to" && is(LATER, &p[1]));
+    let later = then.is_none_or(|at| {
+        let on = skip_determiner(&object[at + 2..]);
+        on.is_empty() || names_a_place(&object[at + 2..], web)
+    });
+    let to_nothing = object.first().is_none_or(|w| is(PREPOSITIONS, w));
+    later && (to_nothing && !pressed || names_a_place(object, web))
+}
+
+/// The words after "I'll", with "click" still there.
+fn without_announcing(words: &[String]) -> &[String] {
+    let announced = ANNOUNCING
+        .iter()
+        .find(|a| words.len() >= a.len() && a.iter().zip(words).all(|(a, w)| a == w));
+    &words[announced.map_or(0, |a| a.len())..]
+}
+
+/// Whether `object`, up to its first preposition, is a place or, on a `web`
+/// page, which version is meant.
+fn names_a_place(object: &[String], web: bool) -> bool {
+    let end = object
+        .iter()
+        .position(|w| is(PREPOSITIONS, w) || w == "about");
+    let phrase = &object[..end.unwrap_or(object.len())];
+    let adverbs = phrase.iter().take_while(|w| is(ADVERBS, w)).count();
+    let phrase = skip_determiner(&phrase[adverbs..]);
+    if !mentions(phrase).is_empty() {
+        // What it names of the file is `about_a_place`'s to judge.
+        return true;
+    }
+    let Some(head) = phrase.last() else {
+        // "Go back to the installer page".
+        return adverbs > 0 && end.is_some();
+    };
+    let place = is(PLACES_ABOUT, head) && (web || !is(SEVERAL_FILES, head));
+    let which = |w: &String| is(PICKS, w) || is_a_description(w) && !is(BETWEEN, w);
+    place || web && phrase.iter().all(which)
+}
+
+/// Whether a clause presses a link while the wording says it is in the browser's
+/// downloads: there a file's name is a link, and pressing it runs the file.
+fn presses_a_link_in_downloads(all: &[Clause]) -> bool {
+    all.iter().enumerate().any(|(i, c)| {
+        let words = act(&c.words);
+        let only_looks = words.first().is_some_and(|v| is(ONLY_LOOK, plain(v)));
+        let Some(at) = words.iter().position(|w| is(&["link", "links"], w)) else {
+            return false;
+        };
+        // "The link to the installer downloads" goes to a page.
+        let after = &words[at + 1..];
+        let target = usize::from(after.first().is_some_and(|w| is(&["to", "for"], w)));
+        let next = after[target..].iter().position(|w| is(PREPOSITIONS, w));
+        let place = match (target, next) {
+            (0, _) => after,
+            (_, Some(next)) => &after[target + next..],
+            (_, None) => &[],
+        };
+        let others = all.iter().enumerate().filter(|(o, _)| *o != i);
+        !only_looks
+            && (in_downloads(place)
+                // "From the downloads list, …"; not "the downloads page link".
+                || words[..at].windows(3).any(|p| p[0].starts_with("download") && is(BROWSER_PLACES, &p[1]))
+                || words.iter().any(|w| w == "downloaded")
+                || others.into_iter().any(|(_, c)| in_downloads(&c.words)))
+    })
+}
+
+/// Whether `words` name the browser's downloads: its page, list or panel.
+fn in_downloads(words: &[String]) -> bool {
+    words.iter().any(|w| is(&["downloads", "downloaded"], w))
+        || words
+            .windows(2)
+            .any(|p| p[0] == "download" && is(BROWSER_PLACES, &p[1]))
 }
 
 /// Whether a clause (after "Click") is about the link of a program's file itself
@@ -163,7 +167,7 @@ pub(in super::super) fn presses_its_link(words: &[String]) -> bool {
             Some((last, its)) if last == "link" => (true, its),
             _ => (names_a_link(&words[..start]), run),
         };
-        link && its.iter().all(|w| is(BETWEEN, w))
+        link && !its.iter().any(|w| is(PLACES_ABOUT, w))
     })
 }
 
@@ -173,13 +177,23 @@ fn names_a_link(before: &[String]) -> bool {
     at.is_some_and(|at| at > 0 && before[at - 1] == "link")
 }
 
-/// The words right after a file's name that say what of it is meant.
+/// The words right after a file's name that say what of it is meant, up to the
+/// last that is a place or a download ("AMD64 downloads" of "installer AMD64
+/// downloads for …"). Empty when there is none.
 fn place_words(after: &[String]) -> &[String] {
-    let run = after
-        .iter()
-        .take_while(|w| is(PLACES_ABOUT, w) || is(BETWEEN, w))
-        .count();
-    &after[..run]
+    let between = |w: &String| {
+        is(PLACES_ABOUT, w)
+            || is(BETWEEN, w)
+            || is(BEFORE_A_PLACE, w)
+            || is_a_description(w)
+                && !is(PREPOSITIONS, w)
+                && !is(DETERMINERS, w)
+                && !is(&["is", "its", "about"], w)
+    };
+    let run = after.iter().take_while(|w| between(w)).count();
+    let run = &after[..run];
+    let last = |of: &[&str]| run.iter().rposition(|w| is(of, w)).map_or(0, |at| at + 1);
+    &run[..last(PLACES_ABOUT).max(last(BETWEEN))]
 }
 
 /// Where `words` name a program's file: the start and the end of each.
@@ -208,7 +222,11 @@ fn mentions(words: &[String]) -> Vec<(usize, usize)> {
 fn names(words: &[String], (start, end): (usize, usize)) -> Names {
     let after = &words[end..];
     let run = place_words(after);
-    let file_again = after.get(run.len()).is_some_and(|w| is(FILE_AGAIN, w));
+    // "The installer AMD64 file", "the installer list item".
+    let file_again = after[run.len()..]
+        .iter()
+        .find(|w| !is_a_description(w) || is(PREPOSITIONS, w))
+        .is_some_and(|w| is(FILE_AGAIN, w));
     match run.last().map(String::as_str) {
         _ if file_again => Names::File,
         Some(last) if is(PLACES_ABOUT, last) => Names::Place,
@@ -284,6 +302,9 @@ fn touches_no_file(words: &[String]) -> bool {
 /// a box.
 fn acts(verb: &str, rest: &[String]) -> bool {
     let leads = is(LEADING, verb) || is(STARTING, verb);
+    if is(SETUP, verb) {
+        return true;
+    }
     if is(ACTING, verb) && !leads || is(&["it", "them"], verb) || verb.ends_with("ing") {
         return true;
     }

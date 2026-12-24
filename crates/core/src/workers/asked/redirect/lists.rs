@@ -2,7 +2,7 @@
 //! more sentences by itself: prove it in `redirect_tests.rs` first.
 
 /// Said before or after what he wants, changing nothing.
-pub(super) const LEAD_INS: &[&str] = &[
+pub(in super::super) const LEAD_INS: &[&str] = &[
     "no",
     "nope",
     "please",
@@ -39,8 +39,11 @@ pub(super) const LEAD_INS: &[&str] = &[
     "i would like you to",
 ];
 
+/// Said before "do it here" only: before a stop it may answer something else.
+pub(in super::super) const YES: &[&str] = &["yes", "yeah", "yep"];
+
 /// What he calls the task.
-pub(super) const TASK: &[&str] = &["it", "that", "this", "the", "one", "task", "thing"];
+pub(in super::super) const TASK: &[&str] = &["it", "that", "this", "the", "one", "task", "thing"];
 
 /// Before "here": what is to be done with it, and what he takes back.
 pub(super) const MOVES: &[&str] = &[
@@ -70,8 +73,9 @@ pub(super) const MOVES: &[&str] = &[
     "forget that",
 ];
 
-/// Where he wants it.
-pub(super) const PLACES: &[&str] = &[
+/// Where he wants it. "The" before "background" is dropped before matching
+/// ([`super::said_words`]), here and below.
+pub(in super::super) const HERE: &[&str] = &[
     "here",
     "over here",
     "on my screen",
@@ -91,20 +95,58 @@ pub(super) const PLACES: &[&str] = &[
     "show me that",
     "show me this",
     "i want to watch",
-    "not in the background",
-    "not the background",
-    "instead of the background",
-    "instead of in the background",
-    "instead of doing it in the background",
-    "instead of doing that in the background",
-    "rather than the background",
-    "rather than in the background",
-    "don't do it in the background",
-    "don't do that in the background",
-    "don't do this in the background",
-    "i don't want it in the background",
-    "i don't want that in the background",
-    "i don't want this in the background",
+];
+
+/// Where he does not want it.
+pub(in super::super) const NOT_THERE: &[&str] = &[
+    "not in background",
+    "not background",
+    "instead of background",
+    "instead of in background",
+    "instead of doing it in background",
+    "instead of doing that in background",
+    "rather than background",
+    "rather than in background",
+    "don't do it in background",
+    "don't do that in background",
+    "don't do this in background",
+    "i don't want it in background",
+    "i don't want that in background",
+    "i don't want this in background",
+];
+
+/// Which browser it is to be done in.
+pub(super) const IN_BROWSER: &[&str] = &[
+    "in chrome",
+    "in google chrome",
+    "in firefox",
+    "in edge",
+    "in brave",
+    "in the browser",
+    "in my browser",
+    "in a new tab",
+    "in a new window",
+    "with chrome",
+    "with firefox",
+    "using chrome",
+    "using firefox",
+];
+
+/// How "do it here" begins right after a stop ("stop, do it here"): nothing
+/// that could still be what is stopped ("stop doing it here").
+pub(super) const STARTS: &[&str] = &[
+    "do",
+    "let's",
+    "bring",
+    "put",
+    "show me that",
+    "show me this",
+    "let me watch",
+    "let me see it",
+    "let me see that",
+    "i want",
+    "i'd like",
+    "i'd rather",
 ];
 
 /// What wants none of it, by itself.
@@ -133,6 +175,26 @@ pub(in super::super) const STOPS: &[&str] = &[
     "nevermind",
     "forget",
     "forget about",
+];
+
+/// How a stop may name what runs in the background.
+pub(super) const BACKGROUND: &[&str] = &[
+    "background",
+    "in background",
+    "background task",
+    "background tasks",
+    "background job",
+    "background jobs",
+    "background process",
+    "background processes",
+    "background download",
+    "background downloads",
+    "background work",
+];
+
+/// Said around what a stop ends.
+pub(super) const RUNNING: &[&str] = &[
+    "all", "all of", "anymore", "any more", "that's", "that is", "running",
 ];
 
 /// How a reason begins. What follows it says nothing about what he wants.
@@ -166,7 +228,7 @@ pub(super) const GOES_ON: &[&str] = &["and", "then", "but", "so"];
 pub(super) const MAX_REASON: usize = 12;
 
 /// Words of a task that name nothing in it.
-pub(super) const COMMON: &[&str] = &[
+pub(in super::super) const COMMON: &[&str] = &[
     "a",
     "an",
     "the",

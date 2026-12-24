@@ -8,20 +8,18 @@
 
 mod lists;
 
+use super::naming::{downloads, is_a_download_word, names_it, names_only_a_thing, own_words};
 use super::{find, words};
-pub(super) use lists::STOPS;
 use lists::*;
+pub(super) use lists::{COMMON, HERE, LEAD_INS, NOT_THERE, STOPS, TASK, YES};
 
-/// `word` is one of `task`'s own ("download", "iso"), also when that has it as
-/// two words ("FreeBSD" for "free BSD"), or a form of its verb ("downloading").
-pub(super) fn of_task(word: &str, task: &str) -> bool {
-    let own = words(task);
-    let stem = word.strip_suffix("ing").filter(|s| s.len() > 2);
-    let is = |w: &str| w == word || stem.is_some_and(|s| w == s || w.strip_suffix('e') == Some(s));
-    if COMMON.contains(&word) {
-        return false;
-    }
-    own.iter().any(|w| is(w)) || own.windows(2).any(|p| format!("{}{}", p[0], p[1]) == word)
+/// The words of `text`, with "the background" as "background": he may drop the
+/// article, or speech to text does.
+pub(super) fn said_words(text: &str) -> Vec<String> {
+    let w = words(text);
+    let next_is = |i: usize| w.get(i + 1).is_some_and(|n| n == "background");
+    let kept = |i: &usize| !(w[*i] == "the" && next_is(*i));
+    (0..w.len()).filter(kept).map(|i| w[i].clone()).collect()
 }
 
 /// The longest of `phrases` that `w` begins with, in words.
@@ -34,12 +32,13 @@ fn begins(w: &[String], phrases: &[&str]) -> Option<usize> {
 }
 
 /// Whether `w` is made of `core` phrases and what is said `around` them, with
-/// at least one of `core`.
+/// at least one of `core`. `also`: how many words at the start of the rest are
+/// something else that may be there.
 pub(super) fn made_of(
     w: &[String],
     core: &[&[&str]],
     around: &[&[&str]],
-    also: impl Fn(&str) -> bool,
+    also: impl Fn(&[String]) -> usize,
 ) -> bool {
     let (mut i, mut said) = (0, false);
     while i < w.len() {
@@ -51,8 +50,10 @@ pub(super) fn made_of(
                 i += n;
             }
             (_, Some(n)) => i += n,
-            _ if also(&w[i]) => i += 1,
-            _ => return false,
+            _ => match also(&w[i..]) {
+                0 => return false,
+                n => i += n,
+            },
         }
     }
     said
@@ -90,70 +91,93 @@ pub(super) fn keeps_going(w: &[String]) -> bool {
 }
 
 /// Whether `text` says, and says only, to do `task` on his screen ("no, do it
-/// here", "Actually do that here instead of the background.").
+/// here", "Actually do that here instead of the background."), also after a
+/// stop ("cancel that and do it here").
 pub(in crate::workers) fn brings_here(text: &str, task: &str) -> bool {
-    let w = words(text);
-    let own = |w: &str| of_task(w, task);
-    made_of(without_reason(&w), &[PLACES], &[LEAD_INS, TASK, MOVES], own)
+    let w = said_words(text);
+    let said = without_reason(&w);
+    let around = &[LEAD_INS, YES, TASK, MOVES, IN_BROWSER];
+    let own = |w: &[String]| own_words(w, task);
+    made_of(said, &[HERE, NOT_THERE], around, own) || is_stopped_to_go_on_here(said, task)
+}
+
+/// "Stop, do it here", "stop doing that in the background and do it here".
+fn is_stopped_to_go_on_here(said: &[String], task: &str) -> bool {
+    let own = |w: &[String]| own_words(w, task);
+    (1..said.len()).any(|at| {
+        let (stop, rest) = said.split_at(at);
+        let joined = is(&rest[0], &["and", "then"]);
+        let rest = &rest[usize::from(joined)..];
+        let goes_on = begins(rest, STARTS).is_some()
+            || joined && (begins(rest, MOVES).is_some() || own(rest) > 0);
+        goes_on
+            && ends_it(stop, task)
+            && made_of(
+                rest,
+                &[HERE],
+                &[LEAD_INS, TASK, MOVES, NOT_THERE, IN_BROWSER],
+                own,
+            )
+    })
+}
+
+/// Whether `said` is a stop of `task`, and nothing else.
+fn ends_it(said: &[String], task: &str) -> bool {
+    let around = &[LEAD_INS, TASK, RUNNING, BACKGROUND];
+    let named = |w: &[String]| names_it(w, task);
+    !names_only_a_thing(said, task) && made_of(said, &[STOPS], around, named)
 }
 
 /// Whether `text` says, and says only, not to do `task` at all ("no", "stop",
-/// "never mind", "can you cancel that download please").
+/// "never mind", "can you cancel that download please"). What the task is about
+/// is not the task: "stop the music" may mean what plays.
 pub(in crate::workers) fn calls_off(text: &str, task: &str) -> bool {
-    let w = words(text);
+    let w = said_words(text);
     let said = without_reason(&w);
-    let around = &[
-        LEAD_INS,
-        TASK,
-        &[
-            "download",
-            "downloading",
-            "all",
-            "all of",
-            "anymore",
-            "any more",
-            "job",
-        ][..],
-    ];
-    let own = |w: &str| of_task(w, task);
-    if keeps_going(&w) {
+    if keeps_going(&w) || names_only_a_thing(said, task) || brings_here(text, task) {
         return false;
     }
     // "No, I already have one" may be about which one.
     let whole = said.len() == w.len();
-    made_of(said, &[STOPS], around, own) || whole && made_of(said, &[REFUSALS, STOPS], around, own)
+    let around = &[LEAD_INS, TASK, RUNNING];
+    let named = |w: &[String]| names_it(w, task);
+    ends_it(said, task) || whole && made_of(said, &[REFUSALS, STOPS], around, named)
 }
 
 /// Whether `text` says, and says only, to end what runs in the background,
-/// naming it so ("actually, stop the background task").
-pub fn stops_the_background(text: &str) -> bool {
-    const NAMED: &[&str] = &[
-        "background task",
-        "background tasks",
-        "background job",
-        "background jobs",
-        "background download",
-        "background downloads",
-        "background work",
-        "in the background",
-        "the background",
-    ];
+/// naming it so ("actually, stop the background task"), where `tasks` are the
+/// requests of all that run or wait there: all of them end. So with several only
+/// words for all do ("stop the background tasks"), and "download" only for
+/// tasks that download.
+pub fn stops_the_background(text: &str, tasks: &[&str]) -> bool {
     const AROUND: &[&str] = &[
         "my",
         "your",
-        "all",
         "all the",
         "any",
+        "both",
+        "them",
         "everything",
         "what you're doing",
         "what you are doing",
         "whatever you're doing",
-        "running",
         "working",
         "download",
+        "downloads",
         "downloading",
     ];
-    let w = words(text);
+    const ALL: &[&str] = &[
+        "all",
+        "both",
+        "everything",
+        "what",
+        "whatever",
+        "tasks",
+        "jobs",
+        "processes",
+        "downloads",
+    ];
+    let w = said_words(text);
     let said = without_reason(&w);
     let stops = |w: &String| {
         is(
@@ -161,9 +185,32 @@ pub fn stops_the_background(text: &str) -> bool {
             &["stop", "cancel", "abort", "forget", "nevermind", "never"],
         )
     };
-    said.iter().any(stops)
+    let named = |w: &[String]| match tasks {
+        [only] => names_it(w, only),
+        _ => 0,
+    };
+    let fits = match tasks {
+        [] => true,
+        [only] => !names_only_a_thing(said, only),
+        _ => said.iter().any(|w| is(w, ALL)),
+    };
+    let says_download = said.iter().any(|w| is_a_download_word(w));
+    fits && (!says_download || tasks.iter().all(|t| downloads(t)))
+        && said.iter().any(stops)
         && !keeps_going(&w)
-        && made_of(said, &[NAMED], &[STOPS, LEAD_INS, TASK, AROUND], |_| false)
+        && made_of(
+            said,
+            &[BACKGROUND],
+            &[STOPS, LEAD_INS, TASK, RUNNING, AROUND],
+            named,
+        )
+}
+
+/// Whether `text` is a stop that names the background, for one or all of
+/// `tasks`: never one of what runs in front of him, nor a new task for there.
+pub(in crate::workers) fn names_a_background_stop(text: &str, tasks: &[&str]) -> bool {
+    said_words(text).iter().any(|w| w == "background")
+        && (stops_the_background(text, &[]) || tasks.iter().any(|t| calls_off(text, t)))
 }
 
 #[cfg(test)]

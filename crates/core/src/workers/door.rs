@@ -13,6 +13,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// The name of the tool that starts a background task now.
 pub const BACKGROUND_TOOL: &str = "background";
 
+/// The name of the tool that lists the background tasks and stops one.
+pub const BACKGROUND_TASKS_TOOL: &str = "background_tasks";
+
 /// A task handed to the background.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Handed {

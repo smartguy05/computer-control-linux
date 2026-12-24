@@ -3,8 +3,7 @@
 //! nothing, and keep the download he asked for there. Whole or not at all:
 //! "use Chrome to look up flights" is a request of its own.
 
-use super::redirect::{brings_here, made_of};
-use super::words;
+use super::redirect::{HERE, LEAD_INS, NOT_THERE, TASK, YES, brings_here, made_of, said_words};
 
 /// What a step may be done with.
 const WITH: &[&str] = &[
@@ -34,35 +33,32 @@ const WHICH: &[&str] = &[
     "arm64", "x64", "x86", "i386", "aarch64", "intel", "amd", "arm", "windows", "linux", "mac",
 ];
 const AROUND: &[&str] = &[
-    "no",
-    "yes",
-    "yeah",
-    "okay",
-    "ok",
-    "please",
-    "actually",
-    "wait",
-    "sorry",
-    "just",
-    "instead",
-    "now",
-    "thanks",
-    "i want",
-    "i meant",
-    "i mean",
-    "i'd like",
-    "can you",
-    "could you",
-    "get",
-    "take",
+    "do", "and", "for it", "for that", "for this", "i want", "i meant", "i mean", "i'd like",
+    "get", "take",
 ];
 
-/// Whether `text` says only that.
-pub(super) fn goes_on_with_it(text: &str) -> bool {
-    let w = words(text);
-    let number = |w: &str| w.chars().all(|c| c.is_ascii_digit());
+/// The earlier request's own words for the file, which may pick one too ("the
+/// 64-bit ISO").
+const FILE: &[&str] = &["iso", "image", "img", "file", "installer", "pdf", "zip"];
+
+/// Whether `text` says only that, `earlier` being the words he said before it.
+/// Where, with what and which may come together ("do that here in Chrome").
+pub(super) fn goes_on_with_it(text: &str, earlier: &[String]) -> bool {
+    let w = said_words(text);
+    let number = |w: &[String]| usize::from(w[0].chars().all(|c| c.is_ascii_digit()));
     let names = |of: &[&str]| of.iter().any(|p| super::has(&w, p));
-    brings_here(text, "")
-        || names(USING) && made_of(&w, &[WITH], &[USING, AROUND], |_| false)
-        || made_of(&w, &[ONE], &[WHICH, AROUND], number) && w.len() > 1
+    let file: Vec<&str> = FILE
+        .iter()
+        .copied()
+        .filter(|f| earlier.iter().any(|e| e == f))
+        .collect();
+    let says = made_of(
+        &w,
+        &[HERE, NOT_THERE, WITH, ONE, &file],
+        &[LEAD_INS, YES, TASK, USING, WHICH, AROUND],
+        number,
+    );
+    // "Chrome" alone says nothing to do with it.
+    let whole = w.len() > 1 && (!names(WITH) || names(USING));
+    brings_here(text, "") || says && whole
 }

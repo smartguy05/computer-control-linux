@@ -66,7 +66,13 @@ pub(super) fn interceptor(
     let reminders = reminders.map(Arc::downgrade);
     // The background step that was last asked "to be sure" (asked once).
     let sure_asked = Mutex::new(None);
-    Arc::new(move |text: &str| {
+    Arc::new(move |said: &str| {
+        // "Stop that, Juniper": his name for it, wherever he says it, is no part
+        // of what is taken here. A request keeps it.
+        let text = &match voice.upgrade() {
+            Some(voice) => voice.without_name(said),
+            None => said.to_string(),
+        };
         // A spoken question is being asked: whatever arrives now (the
         // hands-free loop, the panel) is held back, never a new request; a stop
         // stops the turn.
@@ -129,7 +135,7 @@ pub(super) fn interceptor(
         // "Report a problem", or a complaint after trouble: the user's own
         // words only (the model's never come through here).
         if let Some(r) = &reporter
-            && r.intercept(text)
+            && r.intercept(said)
         {
             return true;
         }
@@ -191,7 +197,10 @@ pub(super) fn interceptor(
         };
         if background.is_some()
             && foreground()
-            && !crate::background::is_stop_background(text)
+            && !retries
+                .coordinator
+                .upgrade()
+                .is_some_and(|c| c.names_background_stop(text))
             && stops()
         {
             return true;

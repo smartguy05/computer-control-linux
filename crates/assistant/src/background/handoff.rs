@@ -138,12 +138,6 @@ pub fn wants_page(text: &str) -> bool {
     )
 }
 
-/// "Stop the background task", however he says it, and nothing else
-/// (`cc_core::workers::stops_the_background`).
-pub fn is_stop_background(text: &str) -> bool {
-    cc_core::workers::stops_the_background(text)
-}
-
 impl HandOffs {
     /// A background task started.
     pub fn begin(&self, request: &str) {
@@ -316,9 +310,6 @@ mod tests {
             assert!(is_show_me(said), "{said}");
         }
         assert!(wants_page("Open the page.") && !wants_page("show me the file"));
-        assert!(is_stop_background("Stop the background task"));
-        assert!(is_stop_background("cancel the background task please"));
-        assert!(!is_stop_background("stop the music"));
     }
 
     #[test]

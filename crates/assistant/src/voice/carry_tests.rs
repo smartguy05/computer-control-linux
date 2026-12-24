@@ -397,3 +397,50 @@ async fn his_words_never_reach_the_log_at_info() {
     logs.assert_never("pills");
     logs.assert_never("pharmacy");
 }
+
+/// "Do that here" begun in the window and ended after the turn had handed the
+/// task to the background: acted on, never dropped, joined or a stop.
+#[tokio::test]
+async fn a_control_phrase_as_he_goes_on_is_taken() {
+    for said in [
+        "Actually do that here instead of the background.",
+        "Stop that download.",
+    ] {
+        for over in [true, false] {
+            let mut r = rig(5000, said);
+            r.voice.recognise_controls(Arc::new(move |t| t == said));
+            sent(&mut r, "download the free BSD ISO").await;
+            if over {
+                r.voice.on_turn_event(&planned_click());
+                r.voice.on_turn_event(&AgentEvent::Reply {
+                    worker: 0,
+                    text: "I'll download it.".into(),
+                });
+            }
+            r.voice
+                .carry_on(&mut speech(), Vec::new(), &r.coordinator)
+                .await;
+            let routed = r.routed.lock().unwrap().clone();
+            assert_eq!(routed, ["download the free BSD ISO", said], "{over}");
+        }
+    }
+}
+
+/// He began to speak before our question was asked: that yes is no answer.
+#[tokio::test]
+async fn a_yes_as_he_goes_on_answers_nothing() {
+    for said in ["Yes.", "Yes, click it.", "No."] {
+        let mut r = rig(5000, said);
+        r.voice.recognise_controls(Arc::new(|_| true));
+        sent(&mut r, "open my email").await;
+        r.voice.on_turn_event(&planned_click());
+        r.voice.on_turn_event(&AgentEvent::Reply {
+            worker: 0,
+            text: "Shall I open it?".into(),
+        });
+        r.voice
+            .carry_on(&mut speech(), Vec::new(), &r.coordinator)
+            .await;
+        assert_eq!(*r.routed.lock().unwrap(), ["open my email"], "{said}");
+    }
+}

@@ -128,6 +128,42 @@ async fn brought_here_the_download_he_asked_for_is_not_asked_about() {
     assert_eq!(d.held(), []);
 }
 
+/// The same with a stop before it, or a browser.
+#[tokio::test]
+async fn brought_here_after_a_stop_it_keeps_its_consent() {
+    for said in [
+        "Stop, do it here.",
+        "Cancel that download and do it here instead.",
+        "Stop doing that in the background and do it here.",
+        "Actually do that here in Chrome instead of the back ground.",
+    ] {
+        let mut d = desk(&[ISO, DONE], &[DONE], 500);
+        d.chosen();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(d.coord.would_take(said, false), "{said}");
+        assert!(d.coord.bring_here(said, false), "{said}");
+        d.finished(0).await;
+        assert_eq!(d.held(), [], "{said}");
+    }
+}
+
+/// With several tasks a stop that names one is for the assistant and its tool:
+/// no new background task, and no stop of the turn on his screen.
+#[tokio::test]
+async fn a_stop_of_one_of_several_is_no_new_task() {
+    const FLIGHT: &str = "find a flight to Denver";
+    let d = desk(&[DONE], &[DONE], 500);
+    d.coord.start_chosen(FLIGHT, Consent::NONE).unwrap();
+    d.chosen();
+    d.coord.submit("open my email");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let said = "cancel the flight search in the background";
+    assert!(!d.coord.stops_background(said));
+    assert!(d.coord.names_background_stop(said) && !d.coord.stops_foreground(said));
+    d.coord.submit(said);
+    assert_eq!(d.coord.background_tasks().len(), 2, "no third one");
+}
+
 /// Without such a task the same words are a request like any other.
 #[tokio::test]
 async fn without_a_chosen_task_they_are_a_request() {
@@ -227,10 +263,8 @@ async fn one_task_is_stopped_and_no_other() {
 #[test]
 fn the_door_lists_and_stops_once_connected() {
     let door = BackgroundDoor::default();
-    assert!(
-        door.tasks().is_empty() && !door.stop_task(7),
-        "not connected"
-    );
+    assert!(door.tasks().is_empty() && !door.stop_task(7));
+    assert!(!door.sees_tasks(), "not connected");
     let task = BackgroundTask {
         worker: 7,
         request: HIS.into(),
@@ -241,6 +275,29 @@ fn the_door_lists_and_stops_once_connected() {
         Arc::new(move || vec![listed.clone()]),
         Arc::new(|worker| worker == 7),
     );
+    assert!(door.sees_tasks());
     assert_eq!(door.clone().tasks(), [task]);
     assert!(door.stop_task(7) && !door.stop_task(8));
+}
+
+/// "That download" is the ISO, not the newer flight search: neither is ended
+/// in code, and the tool can end the one he means.
+#[tokio::test]
+async fn a_stop_that_names_an_older_task_leaves_the_newest_alone() {
+    let d = desk(&[DONE], &[DONE], 500);
+    d.chosen();
+    d.coord
+        .start_chosen("find a flight to Denver", Consent::NONE)
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!d.coord.would_take("stop that download", false));
+    assert!(!d.coord.call_off("stop that download", false));
+    assert!(!d.coord.stops_background("stop the background download"));
+    assert_eq!(d.coord.background_tasks().len(), 2, "both go on");
+    assert!(d.coord.stops_background("stop all the background tasks"));
+    assert!(d.coord.call_off("cancel the flight search", false));
+    let left = d.coord.background_tasks();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].request, HIS);
+    assert!(d.coord.stops_background("stop the background download"));
 }

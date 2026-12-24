@@ -265,3 +265,6 @@ saying what the command does"; "after clicking approve it still continued to rea
   (`fetching/about.rs`), and only acting words count against a place. The old rule (`only_fetches`) stays for the file itself.
 - Rows that changed from High to Normal: "Show the installer", "See the installer". No other must-stay-High row changed.
 - "Click the installer link" is a download for `download::fetch_of`, so it asks when he asked for none.
+- (review) The open verbs let "Open the file in the installer folder" and "Click Upgrade on the installer page" through. What is clicked must be a
+  place itself now (`about.rs` `is_on_a_place`; lists in `about/lists.rs`), and a link in the browser's downloads is the file.
+  Not done: "View the installer" or an unknown noun ("the installer foo page") as Normal; they ask.

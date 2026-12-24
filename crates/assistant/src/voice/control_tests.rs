@@ -55,8 +55,11 @@ fn voice(said: &'static str, p: f32) -> (Arc<Voice>, Arc<Check>, async_channel::
     me.judge = Some(check.clone());
     me.wake_phrase = Some("Juniper".into());
     voice.recognise_controls(Arc::new(|t: &str| {
-        let t = t.trim();
-        t.eq_ignore_ascii_case(HERE) || t.eq_ignore_ascii_case("Stop that download.")
+        let words = |t: &str| {
+            let t = t.to_lowercase().replace([',', '.'], " ");
+            t.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        [words(HERE), words("Stop that download.")].contains(&words(t))
     }));
     (voice, check, ui)
 }
@@ -145,4 +148,20 @@ async fn a_control_phrase_waits_for_no_follow_up_check() {
     assert_eq!(follow_up(HERE).await, (Some(HERE.into()), 0));
     let thinking = follow_up("hmm, I will have to think about that").await;
     assert_eq!(thinking, (None, 1), "anything else is still checked");
+}
+
+/// His name at the end or in the middle is no part of the phrase.
+#[tokio::test]
+async fn the_name_may_stand_anywhere() {
+    for said in [
+        "Stop that download, Juniper.",
+        "Juniper, stop that download.",
+        "Stop, Juniper, that download.",
+    ] {
+        let (v, _, _ui) = voice("", 0.40);
+        assert!(v.is_control(said), "{said}");
+        assert!(v.is_order(said), "{said}");
+    }
+    let (v, _, _ui) = voice("", 0.40);
+    assert!(!v.is_control("Stop that download, Jupiter."));
 }

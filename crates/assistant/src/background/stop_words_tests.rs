@@ -1,6 +1,9 @@
-//! What stops the background tasks by name ([`is_stop_background`]).
+//! What stops the background tasks by name
+//! (`cc_core::workers::stops_the_background`).
 
-use super::is_stop_background;
+fn is_stop_background(text: &str) -> bool {
+    cc_core::workers::stops_the_background(text, &["download the free BSD ISO"])
+}
 
 /// His natural sentences (the owner's report, 2026-12-24), at any time while
 /// a task runs; not what only holds such words.
@@ -13,6 +16,8 @@ fn a_stop_that_names_the_background_task_is_heard_however_he_says_it() {
     let missed = wrong(
         &[
             "Actually, stop the background task.",
+            "Stop the background task",
+            "cancel the background task please",
             "no wait, cancel the background task",
             "can you stop the background task please",
             "I want you to stop the background task",
@@ -30,6 +35,7 @@ fn a_stop_that_names_the_background_task_is_heard_however_he_says_it() {
     assert!(missed.is_empty(), "not caught: {missed:#?}");
     let caught = wrong(
         &[
+            "stop the music",
             "stop the music in the background",
             "stop blurring the background",
             "cancel the meeting and start a background task",

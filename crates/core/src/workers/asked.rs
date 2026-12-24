@@ -22,6 +22,7 @@
 mod answer;
 mod download;
 mod follow;
+mod naming;
 mod orders;
 mod place;
 mod pointing;
@@ -36,7 +37,7 @@ use crate::session::{Carried, Exchange};
 use download::Wish;
 use place::sentences;
 pub use redirect::stops_the_background;
-pub(super) use redirect::{brings_here, calls_off};
+pub(super) use redirect::{brings_here, calls_off, names_a_background_stop};
 use std::time::{Duration, Instant};
 pub use whereabouts::Where;
 
@@ -180,7 +181,12 @@ impl Asked {
         let soon = began.saturating_duration_since(before.ended) <= ANSWER_FOR;
         let closed = before.question.as_ref();
         let closed = closed.is_some_and(|q| answer::closes(&q.text));
-        if !before.finished || !soon || closed || !follow::goes_on_with_it(request) {
+        let recent = history.iter().rev().take(MAX_QUESTIONS);
+        let asked_for: Vec<String> = recent
+            .flat_map(|e| e.said.iter().chain(e.task.iter().map(|t| &t.text)))
+            .flat_map(|text| words(text))
+            .collect();
+        if !before.finished || !soon || closed || !follow::goes_on_with_it(request, &asked_for) {
             return Consent::NONE;
         }
         if before.background {
@@ -278,7 +284,13 @@ impl Asked {
             .filter(|w| !matches!(w, Words::Task(_)))
             .map(Words::text)
             .collect();
+        let task = words.iter().find_map(|w| match w {
+            Words::Task(task) => Some(task.as_str()),
+            _ => None,
+        });
         let said = words.iter().find_map(|w| match w {
+            // "Stop, do it here" ends no download: it goes on, here.
+            Words::His(text) if brings_here(text, task.unwrap_or("")) => None,
             Words::His(text) => download::download(text, &around),
             Words::Agreed(question) => download::offers_download(question, &around),
             Words::Task(_) => None,
@@ -313,7 +325,16 @@ impl Asked {
 
 /// Lower-case words; a clock time ("7:06") stays one, a possessive ("today's")
 /// is not the word it is made of.
+/// Speech to text may write "back ground".
 fn words(text: &str) -> Vec<String> {
+    let mut words = split(text);
+    while let Some(at) = find(&words, "back ground") {
+        words.splice(at..at + 2, ["background".to_string()]);
+    }
+    words
+}
+
+fn split(text: &str) -> Vec<String> {
     text.to_lowercase()
         .replace('’', "'")
         .split(|c: char| !(c.is_alphanumeric() || matches!(c, ':' | '\'')))

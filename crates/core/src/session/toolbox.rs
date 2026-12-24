@@ -7,7 +7,7 @@ use crate::error::Result;
 use crate::event::AgentEvent;
 use crate::prompt::ToolDoc;
 use crate::traits::{Confirm, Tool};
-use crate::workers::{Asked, BACKGROUND_TOOL, Telling};
+use crate::workers::{Asked, BACKGROUND_TASKS_TOOL, BACKGROUND_TOOL, Telling};
 use std::sync::Arc;
 
 /// Registered tools, looked up by name.
@@ -37,10 +37,12 @@ impl ToolBox {
     }
 
     /// Without the tools a live voice session cannot use: `background` needs
-    /// the user's own words, which come too late there (after the call).
+    /// the user's own words, which come too late there (after the call), and so
+    /// does stopping a task with `background_tasks`: the live prompt says how
+    /// he can.
     pub fn for_live(&self) -> Self {
         let mut tools = self.tools.clone();
-        tools.retain(|t| t.name() != BACKGROUND_TOOL);
+        tools.retain(|t| ![BACKGROUND_TOOL, BACKGROUND_TASKS_TOOL].contains(&t.name()));
         Self { tools }
     }
 

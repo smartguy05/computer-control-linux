@@ -14,7 +14,7 @@ mod telling;
 
 pub use asked::{Asked, Where, stops_the_background};
 pub use coordinator::{AgentFactory, Coordinator};
-pub use door::{BACKGROUND_TOOL, BackgroundDoor, Handed};
+pub use door::{BACKGROUND_TASKS_TOOL, BACKGROUND_TOOL, BackgroundDoor, Handed};
 pub use routing::{Route, route};
 pub use tasks::{BackgroundTask, is_plain_answer};
 pub(crate) use telling::Telling;

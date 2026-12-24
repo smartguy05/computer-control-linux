@@ -22,6 +22,8 @@ mod fetching_doubt_tests;
 #[cfg(test)]
 mod fetching_edge_tests;
 #[cfg(test)]
+mod fetching_object_tests;
+#[cfg(test)]
 mod fetching_tests;
 #[cfg(test)]
 mod fetching_things_tests;

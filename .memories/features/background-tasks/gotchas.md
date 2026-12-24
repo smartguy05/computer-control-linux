@@ -82,5 +82,9 @@
   count `Coordinator::waiting` too, or a Stop in that moment ends the background task (`session_place_back` failed once in 20 runs).
 - (2026-12-24) A new phrase the interceptor takes must be added to `session/controls.rs` too, or the voice makes him wait for the checks.
 - (2026-12-24) **unverified** by voice: that his sentences are now caught in the running assistant. Scripted tests only.
-- (2026-12-24) Within the carry-on window (`voice.carry_on_ms`, eyes-free) a control phrase said after the turn already answered is still
-  dropped like anything else there (`voice/carry.rs` `not_taken`): he must say the name.
+- (2026-12-24, review) `session::interpret` says Stop for any text with "stop" or "cancel" in it: a control phrase that holds one must be
+  looked for before it (`voice/carry.rs`, `Coordinator::{route, stops_foreground}` with `names_background_stop`), or it ends the turn on his screen.
+- (2026-12-24, review) `route` takes any "… in the background" for a new task: "cancel the flight search in the background" would start one.
+- (2026-12-24, review) `download::download` reads "Stop, do it here" as ending the download: `Asked::consent` skips words that only bring it here.
+- (2026-12-24, review) The word grammar drops "the" before "background" (`redirect::said_words`): phrases in `redirect/lists.rs` are written without it.
+- (2026-12-24, review) A yes or no begun in the carry-on window is still dropped: he began it before our question.

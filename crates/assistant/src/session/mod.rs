@@ -19,6 +19,7 @@ mod intercept;
 pub(crate) mod retry;
 mod shell;
 pub mod stop;
+pub(crate) use stop::is_bare_stop;
 mod timing;
 
 pub use shell::Shell;
@@ -251,11 +252,12 @@ async fn session(
     ));
     // What the interceptor would take at once waits for no check in the voice.
     let (c, cards) = (Arc::downgrade(&coordinator), Arc::downgrade(&confirmer));
+    let retry = offer.clone();
     voice.recognise_controls(Arc::new(move |said: &str| {
         let (Some(c), Some(cards)) = (c.upgrade(), cards.upgrade()) else {
             return false;
         };
-        controls::is_control(said, &c, &cards)
+        controls::is_control(said, &c, &cards, &retry)
     }));
     // "Stop" said to the voice itself (over our line, going on after a
     // command) stops everything the Stop key does.

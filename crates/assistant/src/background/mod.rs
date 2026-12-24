@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
-pub use handoff::{is_show_me, is_stop_background};
+pub use handoff::is_show_me;
 pub use place::TaskPlace;
 pub use terminal::ask;
 
@@ -409,11 +409,8 @@ impl Hub {
             }
             return Intercepted::ShowMe(id);
         }
-        if is_stop_background(text)
-            && self
-                .coordinator()
-                .is_some_and(|c| c.background_pending() > 0)
-        {
+        // Words for all of them: a stop of one of several goes on to the assistant.
+        if self.coordinator().is_some_and(|c| c.stops_background(text)) {
             return Intercepted::StopBackground;
         }
         // A new background request changes the chip once it is queued.

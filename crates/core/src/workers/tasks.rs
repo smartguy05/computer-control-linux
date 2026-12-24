@@ -2,7 +2,7 @@
 //! say what runs and end one at his word, and never needs the pill, a card or
 //! the panel for it. And which words of his the app acts on by itself.
 
-use super::asked::{brings_here, calls_off};
+use super::asked::{brings_here, calls_off, names_a_background_stop, stops_the_background};
 use super::{BackgroundDoor, Coordinator};
 use crate::action::risk::Risk;
 use crate::event::WorkerId;
@@ -31,8 +31,15 @@ impl BackgroundDoor {
         self.ways().tasks = Some((list, stop));
     }
 
-    /// The tasks that have not ended, the running one first. None before
-    /// [`connect_tasks`](Self::connect_tasks).
+    /// Whether the tasks can be seen from here at all: not before
+    /// [`connect_tasks`](Self::connect_tasks), nor for one request in a
+    /// terminal, while the running app may have some.
+    pub fn sees_tasks(&self) -> bool {
+        self.ways().tasks.is_some()
+    }
+
+    /// The tasks that have not ended, the running one first. None unless
+    /// [`sees_tasks`](Self::sees_tasks).
     pub fn tasks(&self) -> Vec<BackgroundTask> {
         let ways = self.ways().tasks.clone();
         ways.map_or_else(Vec::new, |(list, _)| list())
@@ -58,6 +65,24 @@ impl Coordinator {
     /// False, and nothing done, when there is none.
     pub fn stop_background_task(&self, worker: WorkerId) -> bool {
         self.background.as_ref().is_some_and(|b| b.stop_one(worker))
+    }
+
+    /// Whether `said` is, whole, words to end every background task there is, and
+    /// there is one ([`stops_the_background`]).
+    pub fn stops_background(&self, said: &str) -> bool {
+        self.with_requests(|r| !r.is_empty() && stops_the_background(said, r))
+    }
+
+    /// Whether `said` is, whole, a stop that names the background, for one task
+    /// or all: then it is no stop of the turn on his screen, and no new task.
+    pub fn names_background_stop(&self, said: &str) -> bool {
+        self.with_requests(|r| !r.is_empty() && names_a_background_stop(said, r))
+    }
+
+    fn with_requests<T>(&self, f: impl FnOnce(&[&str]) -> T) -> T {
+        let tasks = self.background_tasks();
+        let requests: Vec<&str> = tasks.iter().map(|t| t.request.as_str()).collect();
+        f(&requests)
     }
 
     /// Whether `said` is, whole, words the app acts on by itself right now:

@@ -44,7 +44,7 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     apply (restart now / ask / nothing; the question), guard (is_private_path)
   workers/          Coordinator (primary queue, background queue, extras), queue (the back desk's), routing
                     ("in the background …", requests for later), asked (the user's own words behind a turn, also
-                    before our question; redirect: "do it here" / "stop that", follow: "use Chrome"), door (how a turn starts a background task now),
+                    before our question; redirect: "do it here" / "stop that", naming: which words name a task, stop: for the tool, follow: "use Chrome"), door (how a turn starts a background task now),
                     tasks (list and stop them; would_take: words the app acts on by itself)
   spoken/           how long a line the app says may be, and what is never read out: title, naming,
                     fact (his own facts: whole, "and more", or not at all), brief, announcement

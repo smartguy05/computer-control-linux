@@ -139,10 +139,11 @@ task, also while it waits its turn, but only while his words can be about it (`C
 as `session::Carried` beside its consent, because it may quote a question of ours: neither a place nor a
 consent is ever read out of it. A chosen task that ends with a question goes on the same way after his answer.
 **Words the app acts on by itself.** `session/controls.rs` `is_control` says whether the interceptor would take the words at
-once (a stop alone, one that names the background task, "do that here", a yes or no to our question or to the
-waiting step; `Coordinator::would_take`) and does nothing. The voice asks it (`voice/control.rs`) before the turn check and the
+once (a stop alone, one that ends the background tasks, "do that here", a yes or no to our question, to the
+waiting step or to the offer of a retry; `Coordinator::{would_take, stops_background}`) and does nothing. The voice asks it (`voice/control.rs`) before the turn check and the
 follow-up check, so neither delays such words. The price: an overheard "stop", "no" or "yes" in the follow-up window
-counts, as it does while a spoken approval listens.
+counts, as it does while a spoken approval listens. Said as he goes on after a command (`voice/carry.rs`), such words are submitted
+too, even when the turn has answered; a yes or no is not, since he began it before the question (`Voice::is_order`).
 **The task list.** `Coordinator::{background_tasks, stop_background_task}` reach the `background_tasks` tool through the
 door (`BackgroundDoor::connect_tasks`, `session/door.rs`). A stop there is a call-off: the task's open card goes and
 nothing more is said of it.

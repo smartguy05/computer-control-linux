@@ -109,8 +109,7 @@ async fn the_assistant_he_talks_to_has_the_tool_and_a_task_has_not() {
 }
 
 const PAY: &str = r#"{"action":"click","x":0.5,"y":0.5,"message":"Click Pay now"}"#;
-const STOP: &str =
-    r#"{"action":"tool","name":"background_tasks","args":{"action":"stop","task":1}}"#;
+const STOP: &str = r#"{"action":"tool","name":"background_tasks","args":{"action":"stop"}}"#;
 
 /// Stopped by the tool, the task's open card goes with it, its question falls
 /// silent and nothing more is said of it.

@@ -174,6 +174,7 @@ impl Coordinator {
     /// routing of a request would take it (a stop word in what steers it).
     pub fn stops_foreground(&self, said: &str) -> bool {
         self.primary_cancel.is_running()
+            && !self.names_background_stop(said)
             && matches!(route(said), Route::Primary(body)
                 if crate::session::interpret(&body, crate::action::risk::Risk::Normal)
                     == crate::session::Answer::Stop)
@@ -248,6 +249,16 @@ impl Coordinator {
 
     /// The worker, and whether a new primary turn was queued.
     fn route(&self, request: &str) -> (WorkerId, bool) {
+        // "Cancel the flight search in the background", with several there: for the
+        // assistant and its tool, neither a new task nor a stop of its turn.
+        if self.names_background_stop(request) {
+            let request = request.trim().to_string();
+            let noted = self.primary_cancel.note_if_running(request.clone());
+            if !noted {
+                self.queue_primary(request, false);
+            }
+            return (0, !noted);
+        }
         match route(request) {
             Route::Background(body) if !body.is_empty() && self.background.is_some() => {
                 let b = self.background.as_ref().expect("checked");

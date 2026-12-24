@@ -3,7 +3,7 @@
 //! "I told it to stop the background task but it didn't seem to acknowledge
 //! it"). Whatever is not plainly one of these is a request like any other.
 
-use super::redirect::{brings_here, calls_off};
+use super::redirect::{brings_here, calls_off, stops_the_background};
 
 const TASK: &str = "download the free BSD ISO";
 
@@ -217,4 +217,137 @@ fn more_ways_he_may_say_it() {
     assert_eq!(wrong(&off, calls_off, true), [""; 0]);
     let neither = ["do not stop that", "I said stop", "stop here"];
     assert_eq!(wrong(&neither, calls_off, false), [""; 0]);
+}
+
+/// A stop and a "do it here" in one breath: it goes on, here.
+#[test]
+fn a_stop_before_do_it_here_brings_it_here() {
+    let here = [
+        "Stop, do it here.",
+        "Cancel that and do it here instead.",
+        "Stop doing that in the background and do it here.",
+        "stop that download and do it on my screen",
+        "Yeah, do that here instead.",
+        "yes, do it here",
+        "stop, show me that",
+        "never mind the background, do it here",
+    ];
+    assert_eq!(wrong(&here, brings_here, true), [""; 0]);
+    assert_eq!(wrong(&here, calls_off, false), [""; 0]);
+    let neither = [
+        "stop here",
+        "stop that here",
+        "stop doing it here",
+        "cancel the download here",
+        "stop the music and do it here",
+        "stop, don't do it here",
+        "stop that and do it here tomorrow",
+        "stop and find a hotel near here",
+    ];
+    assert_eq!(wrong(&neither, brings_here, false), [""; 0]);
+}
+
+/// Speech to text splits the word or drops the article.
+#[test]
+fn the_background_is_known_however_it_is_written() {
+    let here = [
+        "Actually do that here instead of the back ground.",
+        "Actually do that here instead of in background.",
+        "Do it here, not in background.",
+        "do that here in Chrome instead of the background",
+        "do that in Chrome on my screen",
+    ];
+    assert_eq!(wrong(&here, brings_here, true), [""; 0]);
+    assert!(stops_the_background("stop the back ground task", &[TASK]));
+}
+
+#[test]
+fn a_stop_may_name_the_task_and_the_background() {
+    let off = [
+        "Stop the FreeBSD download in the background.",
+        "Stop downloading the ISO in the background.",
+        "Cancel the FreeBSD background task.",
+        "stop the free BSD download",
+    ];
+    assert_eq!(wrong(&off, calls_off, true), [""; 0]);
+    for said in [
+        "Stop the task that's running in the background",
+        "stop the background process",
+        "Cancel the FreeBSD background task.",
+        "stop downloading the ISO in the background",
+    ] {
+        assert!(stops_the_background(said, &[TASK]), "{said}");
+    }
+}
+
+/// Speech to text and the model spell a name as one word or two.
+#[test]
+fn a_name_is_the_same_as_one_word_or_two() {
+    let one = "Download the FreeBSD ISO";
+    for said in ["cancel the free BSD download", "stop the FreeBSD download"] {
+        assert!(calls_off(said, one), "{said}");
+        assert!(calls_off(said, TASK), "{said}");
+    }
+}
+
+/// What the task is about may be something else too: the music that plays.
+#[test]
+fn a_thing_the_task_is_about_is_not_the_task() {
+    let music = "download the new Coldplay music";
+    let flight = "find my flight confirmation";
+    for (said, task) in [
+        ("stop the music", music),
+        ("cancel the music", music),
+        ("stop the Coldplay music in the background", music),
+        ("cancel the flight", flight),
+        ("cancel my flight", flight),
+        // Not what this one does.
+        ("stop that download", flight),
+        ("stop downloading", flight),
+        ("cancel the search", music),
+    ] {
+        assert!(!calls_off(said, task), "{said}: {task}");
+        assert!(!stops_the_background(said, &[task]), "{said}: {task}");
+    }
+    for (said, task) in [
+        ("stop the music download", music),
+        ("stop downloading the music", music),
+        ("cancel the flight search", flight),
+        ("stop that", flight),
+        ("cancel the search", flight),
+    ] {
+        assert!(calls_off(said, task), "{said}: {task}");
+    }
+}
+
+/// With several tasks only words for all of them end them all.
+#[test]
+fn one_of_several_background_tasks_is_not_all_of_them() {
+    let flight = "find a flight to Denver";
+    let both = [TASK, flight];
+    for one in [
+        "stop the background download",
+        "stop the background downloads",
+        "stop the background job",
+        "stop the background task",
+        "cancel the FreeBSD background task",
+    ] {
+        assert!(!stops_the_background(one, &both), "{one}");
+    }
+    for all in [
+        "stop the background tasks",
+        "cancel all the background jobs",
+        "stop everything in the background",
+        "stop what you're doing in the background",
+    ] {
+        assert!(stops_the_background(all, &both), "{all}");
+    }
+    assert!(stops_the_background(
+        "stop the background download",
+        &[TASK]
+    ));
+    assert!(!stops_the_background(
+        "stop the background download",
+        &[flight]
+    ));
 }

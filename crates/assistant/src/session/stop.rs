@@ -125,7 +125,7 @@ impl Stopper<'_> {
 /// Whether `said` is nothing but a stop ("stop", "please stop", "stop it"):
 /// then it is one even with nothing running, never a request for the model.
 /// "Stop the music" is a request.
-pub(super) fn is_bare_stop(said: &str) -> bool {
+pub(crate) fn is_bare_stop(said: &str) -> bool {
     let words: Vec<String> = said
         .split_whitespace()
         .map(|w| {

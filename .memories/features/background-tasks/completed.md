@@ -72,3 +72,5 @@
   refused, installer wording judged by what it does, consent kept by a follow-up. Tests: core `asked/{redirect,stop,follow}_tests.rs`,
   `tests/{background_controls,own_overlay}.rs`, `fetching_things_tests.rs`, cc-tools `background_tasks.rs`, cc-assistant
   `voice/control_tests.rs`, `session/controls.rs`, `tests/session_control_words.rs`, `extension/tests/own.test.js`.
+- 2026-12-24 (review of the four reports): a stop never ends another task than the one named, nor all of several; "stop, do it here", split names,
+  "back ground", his name anywhere; the tool's numbers are the tasks' own; control phrases while he goes on; none of it in live voice.
