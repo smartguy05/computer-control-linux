@@ -4,6 +4,7 @@
 //! an extra assistant that shares the screen (up to [`MAX_WORKERS`] in total).
 
 mod asked;
+mod chosen;
 mod coordinator;
 mod door;
 mod queue;

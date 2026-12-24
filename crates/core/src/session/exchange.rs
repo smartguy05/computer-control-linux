@@ -35,6 +35,15 @@ impl Question {
     }
 }
 
+/// His request as it goes from one assistant to another: its text may quote a
+/// question of ours, so what he allowed goes beside it and is never read out
+/// of the text again.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Carried {
+    pub text: String,
+    pub consent: Consent,
+}
+
 /// An earlier request, with what must not be read out of its text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exchange {
@@ -47,6 +56,8 @@ pub struct Exchange {
     pub(crate) background: bool,
     /// What that task was allowed: his answer goes on with it.
     pub(crate) consent: Consent,
+    /// The task it goes on with, which began in an earlier turn.
+    pub(crate) task: Option<Carried>,
     pub(crate) began: Instant,
     pub(crate) ended: Instant,
 }
@@ -67,6 +78,7 @@ impl Exchange {
             question: None,
             background: false,
             consent: Consent::default(),
+            task: None,
             began,
             ended,
         }
@@ -79,6 +91,16 @@ impl Exchange {
         Self {
             background: true,
             consent,
+            ..Self::answered(Vec::new(), question, ended, ended)
+        }
+    }
+
+    /// A task the assistant chose the background for that ended at `ended` by
+    /// asking him `question`. It runs on his own request, and he never asked
+    /// for the background.
+    pub(crate) fn from_chosen(task: Carried, question: &str, ended: Instant) -> Self {
+        Self {
+            task: Some(task),
             ..Self::answered(Vec::new(), question, ended, ended)
         }
     }

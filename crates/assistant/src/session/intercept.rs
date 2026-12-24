@@ -4,7 +4,8 @@
 //! stop" that cut the question off), "snooze" or "done" to the reminder just
 //! heard, an answer to the one background step waiting for approval
 //! (`approve::background_reply`: the same rules as a spoken question, so a
-//! high-risk step needs "yes, pay it", asked once), "show me" and "stop the
+//! high-risk step needs "yes, pay it", asked once), "no, do it here" to a task
+//! the assistant chose the background for (`Coordinator::bring_here`), "show me" and "stop the
 //! background task", and the spoken adjustments ("talk slower", "say that
 //! again", `voice::adjust`), which never fire while a question is open: not
 //! the floor's, a report's, the retry offer's or a background step's. Those
@@ -31,8 +32,8 @@ pub const STOPPED_BACKGROUND: &str = "Okay, I stopped your background task.";
 const WAITING_FOR_ANSWER: &str =
     "I'm waiting for your answer to my question first. Say yes or no, or press Stop.";
 
-/// The stronger-model retry offer and where a yes goes. Weak: the coordinator
-/// holds this interceptor.
+/// The stronger-model retry offer, and the coordinator a yes to it goes to (and
+/// "no, do it here"). Weak: the coordinator holds this interceptor.
 pub(super) struct Retries {
     pub offer: Arc<super::retry::Offer>,
     pub coordinator: std::sync::Weak<cc_core::workers::Coordinator>,
@@ -145,6 +146,20 @@ pub(super) fn interceptor(
         let Some(hub) = weak.as_ref().and_then(|w| w.upgrade()) else {
             return false;
         };
+        // "No, do it here": the task the assistant chose the background for
+        // comes to his screen. Before the answers to a step of it below, where
+        // the "no" would only skip that step.
+        if let Some(c) = retries.coordinator.upgrade() {
+            let runs = c.runs_newest_chosen();
+            if c.bring_here(text) {
+                tracing::info!("a background task was brought to the user's screen");
+                if runs {
+                    confirm.stop_background();
+                }
+                hub.refresh_count(std::time::Duration::from_millis(100));
+                return true;
+            }
+        }
         // An answer to the background step that asked aloud.
         if let Some((id, action, previous, about)) = background {
             let asked = *sure_asked.lock().unwrap() == Some(id);

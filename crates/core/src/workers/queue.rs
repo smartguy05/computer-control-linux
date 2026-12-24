@@ -1,10 +1,11 @@
 //! The back desk's queue: background tasks, one at a time, each on a fresh
 //! agent, numbered by who worded them.
 
+use super::chosen::Chosen;
 use super::{AgentFactory, Asked, BACKGROUND_BASE, HANDED_BASE, SCHEDULED_BASE, is_scheduled};
 use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
-use crate::session::{CancelFlag, Exchange, History};
+use crate::session::{CancelFlag, Carried, Exchange, History};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ pub(super) struct Aside {
     question: String,
     /// What he allowed the task.
     consent: Consent,
+    /// `request` is his own; the assistant chose the background for it.
+    chosen: bool,
     ended: Instant,
 }
 
@@ -50,7 +53,7 @@ const ASIDE_FOR: Duration = Duration::from_secs(30 * 60);
 impl Aside {
     /// What to keep when a background task for `request` ended with `answer`:
     /// only when it asks him something, and only that sentence.
-    fn of(request: &str, consent: Consent, answer: &str) -> Option<Self> {
+    fn of(request: &str, consent: Consent, chosen: bool, answer: &str) -> Option<Self> {
         let question = crate::spoken::question(answer)?;
         let cut: Vec<&str> = question.split_whitespace().collect();
         let start = cut.len().saturating_sub(ASIDE_WORDS);
@@ -58,6 +61,7 @@ impl Aside {
             request: request.to_string(),
             question: cut[start..].join(" "),
             consent,
+            chosen,
             ended: Instant::now(),
         })
     }
@@ -65,11 +69,17 @@ impl Aside {
     /// Put it into `history`, unless it is too old at `now`.
     fn tell(self, history: &mut History, now: Instant) {
         if now.saturating_duration_since(self.ended) <= ASIDE_FOR {
-            history.push(
-                &format!("In the background: {}", self.request),
-                &self.question,
-                Exchange::from_background(&self.question, self.consent, self.ended),
-            );
+            let task = format!("In the background: {}", self.request);
+            let exchange = if self.chosen {
+                let task = Carried {
+                    text: self.request,
+                    consent: self.consent,
+                };
+                Exchange::from_chosen(task, &self.question, self.ended)
+            } else {
+                Exchange::from_background(&self.question, self.consent, self.ended)
+            };
+            history.push(&task, &self.question, exchange);
         }
     }
 }
@@ -92,6 +102,8 @@ pub(super) struct Background {
     next_id: AtomicUsize,
     next_handed: AtomicUsize,
     next_scheduled: AtomicUsize,
+    /// The tasks the assistant chose the background for.
+    pub(super) chosen: Arc<Mutex<Chosen>>,
     /// Bumped by [`Coordinator::cancel_background`] so queued tasks are dropped.
     pub(super) generation: Arc<AtomicU64>,
 }
@@ -107,11 +119,13 @@ impl Background {
         let current = Arc::new(AtomicUsize::new(0));
         let pending = Arc::new(AtomicUsize::new(0));
         let generation = Arc::new(AtomicU64::new(0));
-        let (c, cur, pend, gen_now) = (
+        let chosen = Arc::new(Mutex::new(Chosen::default()));
+        let (c, cur, pend, gen_now, picked) = (
             cancel.clone(),
             current.clone(),
             pending.clone(),
             generation.clone(),
+            chosen.clone(),
         );
         tokio::spawn(async move {
             while let Some(task) = rx.recv().await {
@@ -121,16 +135,30 @@ impl Background {
                     consent,
                     generation,
                 } = task;
-                if generation == gen_now.load(Ordering::SeqCst) {
+                {
+                    // With the list, so `take` either finds it waiting or stops it.
+                    let mut picked = picked.lock().unwrap();
+                    // Brought to his screen while it waited (counted already).
+                    if picked.was_taken(id) {
+                        continue;
+                    }
+                    if generation != gen_now.load(Ordering::SeqCst) {
+                        picked.end(id);
+                        pend.fetch_sub(1, Ordering::SeqCst);
+                        continue;
+                    }
                     c.reset();
                     cur.store(id, Ordering::SeqCst);
+                }
+                {
                     let mut agent = factory();
                     let consent =
                         consent.unwrap_or_else(|| Asked::new(id, &request, &[], &[]).consent());
                     let ended = agent.run_task(id, &request, consent, &events, &c).await;
+                    let chosen = picked.lock().unwrap().end(id);
                     if !is_scheduled(id)
                         && let Ok(answer) = ended
-                        && let Some(aside) = Aside::of(&request, consent, &answer)
+                        && let Some(aside) = Aside::of(&request, consent, chosen, &answer)
                     {
                         // Not when he stopped it as it ended (`stop`).
                         let mut asides = asides.lock().unwrap();
@@ -151,6 +179,7 @@ impl Background {
             next_id: AtomicUsize::new(BACKGROUND_BASE),
             next_handed: AtomicUsize::new(HANDED_BASE),
             next_scheduled: AtomicUsize::new(SCHEDULED_BASE),
+            chosen,
             generation,
         }
     }
@@ -163,6 +192,24 @@ impl Background {
             By::Schedule => &self.next_scheduled,
         };
         let id = ids.fetch_add(1, Ordering::SeqCst);
+        self.send(id, request, consent);
+        id
+    }
+
+    /// Queue his own `request`, for which the assistant chose the background.
+    pub(super) fn submit_chosen(&self, request: String, consent: Consent) -> WorkerId {
+        let id = self.next_handed.fetch_add(1, Ordering::SeqCst);
+        let task = Carried {
+            text: request.clone(),
+            consent,
+        };
+        // Before it is sent: it may end at once.
+        self.chosen.lock().unwrap().add(id, task);
+        self.send(id, request, Some(consent));
+        id
+    }
+
+    fn send(&self, id: WorkerId, request: String, consent: Option<Consent>) {
         self.pending.fetch_add(1, Ordering::SeqCst);
         let generation = self.generation.load(Ordering::SeqCst);
         let _ = self.queue.send(Task {
@@ -171,7 +218,6 @@ impl Background {
             consent,
             generation,
         });
-        id
     }
 }
 
@@ -183,7 +229,7 @@ mod tests {
     fn a_task_s_question_is_no_word_of_his_and_expires() {
         let aside = || {
             let answer = "I read ten. Do you want more results?";
-            Aside::of("find reviews", Consent::default(), answer).unwrap()
+            Aside::of("find reviews", Consent::default(), false, answer).unwrap()
         };
         let mut h = History::default();
         let asked = aside();
@@ -203,6 +249,6 @@ mod tests {
         let mut late = History::default();
         aside().tell(&mut late, ended + ASIDE_FOR * 2);
         assert!(late.turns().is_empty());
-        assert!(Aside::of("x", Consent::default(), "I found ten.").is_none());
+        assert!(Aside::of("x", Consent::default(), false, "I found ten.").is_none());
     }
 }

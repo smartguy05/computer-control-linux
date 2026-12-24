@@ -163,3 +163,16 @@ fn its_usage_says_whether_it_may_choose() {
     assert!(with.usage().contains("in view"), "{}", with.usage());
     assert!(!without.usage().contains("in view"), "{}", without.usage());
 }
+
+/// "A hotel in Denver" would be another one than he asked for.
+#[tokio::test]
+async fn a_name_that_leaves_out_a_not_is_not_said() {
+    let l = line(
+        "find a hotel that is not in Denver",
+        "find a hotel in Denver",
+    )
+    .await;
+    assert_eq!(l, "I'll do that and tell you when it's ready.");
+    let l = line("get my lease and check it", "reviews of my lease").await;
+    assert_eq!(l, "I'll do that and tell you when it's ready.");
+}

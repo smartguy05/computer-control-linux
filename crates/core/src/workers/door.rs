@@ -24,43 +24,50 @@ type Start = Arc<dyn Fn(&str, Consent) -> Option<Handed> + Send + Sync>;
 
 /// See the module docs. Clones share the connection.
 #[derive(Clone, Default)]
-pub struct BackgroundDoor(Arc<Mutex<Option<Start>>>);
+pub struct BackgroundDoor(Arc<Mutex<Ways>>);
+
+#[derive(Default)]
+struct Ways {
+    /// For what he asked for in the background.
+    asked: Option<Start>,
+    /// For what the assistant chose it for.
+    chosen: Option<Start>,
+}
 
 impl BackgroundDoor {
     /// Start tasks with `start` from now on (`None` from it: no room now).
     pub fn connect(&self, start: Start) {
-        *self.0.lock().unwrap() = Some(start);
+        self.0.lock().unwrap().asked = Some(start);
     }
 
     /// Whether tasks can start here at all.
     pub fn is_connected(&self) -> bool {
-        self.0.lock().unwrap().is_some()
+        self.0.lock().unwrap().asked.is_some()
     }
 
     /// Start the tasks the assistant chooses the background for by itself with
     /// `start`. Connected only where there is a back desk and
     /// `background.by_context` is on: without one it would take his screen.
     pub fn connect_chosen(&self, start: Start) {
-        let _ = start;
-        todo!("background by context")
+        self.0.lock().unwrap().chosen = Some(start);
     }
 
     /// Whether the assistant may choose the background by itself here.
     pub fn chooses(&self) -> bool {
-        todo!("background by context")
+        self.0.lock().unwrap().chosen.is_some()
     }
 
     /// Start `request`, his own words ([`Asked::task`](super::Asked::task)), in
     /// the background the assistant chose. `None`: nothing was started.
     pub fn start_chosen(&self, request: &str, consent: Consent) -> Option<Handed> {
-        let _ = (request, consent);
-        todo!("background by context")
+        let start = self.0.lock().unwrap().chosen.clone()?;
+        start(request, consent)
     }
 
     /// Start `request` in the background now, with what his words allowed the
     /// turn that hands it over. `None`: nothing was started.
     pub fn start(&self, request: &str, consent: Consent) -> Option<Handed> {
-        let start = self.0.lock().unwrap().clone()?;
+        let start = self.0.lock().unwrap().asked.clone()?;
         start(request, consent)
     }
 }

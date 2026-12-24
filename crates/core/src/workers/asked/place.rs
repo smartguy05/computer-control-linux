@@ -16,7 +16,8 @@ const BACKGROUND: [&str; 9] = [
 ];
 
 /// Ways to refuse it without a "not".
-const HERE: [&str; 6] = [
+const HERE: [&str; 7] = [
+    "do it on my screen",
     "do it here",
     "do that here",
     "do this here",
@@ -57,7 +58,7 @@ const OFFERS: [&str; 10] = [
 
 /// The clauses of `text` in words, so a "don't" in one is not read into
 /// another ("don't open it, download it in the background").
-fn clauses(text: &str) -> Vec<Vec<String>> {
+pub(super) fn clauses(text: &str) -> Vec<Vec<String>> {
     sentences(text).into_iter().flatten().collect()
 }
 
@@ -160,13 +161,16 @@ pub(super) fn background(text: &str) -> Option<bool> {
         .filter(|wanted| !(asks && *wanted))
 }
 
+/// Whether our `question` offers to do one thing.
+pub(super) fn offers(question: &str) -> bool {
+    let w = words(question);
+    OFFERS.iter().any(|p| has(&w, p)) && !w.iter().any(|w| w == "or")
+}
+
 /// Whether our `question` offers it: a yes to "here or in the background?"
 /// or to a question about something else says nothing.
 pub(super) fn offers_background(question: &str) -> bool {
-    let w = words(question);
-    OFFERS.iter().any(|p| has(&w, p))
-        && !w.iter().any(|w| w == "or")
-        && clauses(question).iter().rev().find_map(|c| clause(c)) == Some(true)
+    offers(question) && clauses(question).iter().rev().find_map(|c| clause(c)) == Some(true)
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 //! held for review under `confirm = "risky"`.
 
 use super::turn::Turn;
-use super::{Agent, CancelFlag, LiveWords};
+use super::{Agent, CancelFlag, Carried, LiveWords};
 use crate::action::Action;
 use crate::action::about::fetched;
 use crate::action::risk::{
@@ -59,6 +59,10 @@ impl Approved {
             self.names.push(name);
         }
     }
+}
+
+fn moved_request(task: &str, said: &str) -> String {
+    format!("{task}\nThe user then said: \"{}\"", said.trim())
 }
 
 impl Agent {
@@ -125,6 +129,22 @@ impl Agent {
     ) -> Result<String> {
         let mut turn = Turn::new(worker, request, events, cancel, true);
         turn.given = Some(consent);
+        self.run_whole(turn).await
+    }
+
+    /// [`run_turn`](Self::run_turn) for a task he brought from the background to
+    /// his screen with `said`: `request` with what he allowed it, then those words.
+    pub(crate) async fn run_moved(
+        &mut self,
+        worker: WorkerId,
+        task: Carried,
+        said: String,
+        events: &UnboundedSender<AgentEvent>,
+        cancel: &CancelFlag,
+    ) -> Result<String> {
+        let request = moved_request(&task.text, &said);
+        let mut turn = Turn::new(worker, &request, events, cancel, true);
+        turn.moved = Some((task, said));
         self.run_whole(turn).await
     }
 

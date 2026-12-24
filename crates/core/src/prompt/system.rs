@@ -6,6 +6,8 @@ const GUIDE: &str = include_str!("templates/guide.md");
 const CONVERSATION: &str = include_str!("templates/conversation.md");
 const TOOLS: &str = include_str!("templates/tools.md");
 const STYLE: &str = include_str!("templates/style.md");
+/// Where a request is done, for the assistant that may choose.
+const PLACE: &str = include_str!("templates/place.md");
 const BACKGROUND: &str = include_str!("templates/background.md");
 /// The rules for a user who listens instead of looks (also in the live voice's
 /// instructions).
@@ -60,6 +62,9 @@ impl SystemPrompt {
             if self.background {
                 out.push('\n');
                 out.push_str(BACKGROUND);
+            } else if self.by_context && self.control {
+                out.push('\n');
+                out.push_str(PLACE);
             }
             if self.listener {
                 out.push('\n');

@@ -244,6 +244,7 @@ impl Parts {
         }
         let mut settings = self.settings.clone();
         settings.background = true;
+        settings.by_context = false;
         settings.screen_context = true;
         settings.confirm = cc_core::config::ConfirmPolicy::Risky;
         settings.max_steps = settings.max_steps.max(40);

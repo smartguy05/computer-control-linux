@@ -42,6 +42,31 @@ pub(super) fn says_now(text: &str) -> bool {
     .any(|p| has(&w, p))
 }
 
+/// Whether `text`, which looks something up, says to do that later. A day in
+/// it is what to look up ("the weather tomorrow"), and so is a bare number.
+pub(super) fn puts_off(text: &str) -> bool {
+    let w = words(text);
+    let at = |i: usize| w.get(i).map_or("", String::as_str);
+    let clock = |i: usize| {
+        is_clock(at(i))
+            && (at(i).ends_with(['m', 'M'])
+                || at(i).contains(':')
+                || matches!(
+                    at(i + 1),
+                    "" | "am" | "pm" | "o'clock" | "today" | "tonight" | "tomorrow"
+                ))
+    };
+    is_for_later(text)
+        || matches!(
+            w.last().map(String::as_str),
+            Some("later" | "shortly" | "soon")
+        )
+        || ["in a bit", "in a while", "in a little while", "in a moment"]
+            .iter()
+            .any(|p| has(&w, p))
+        || (1..w.len()).any(|i| matches!(at(i - 1), "at" | "around" | "by") && clock(i))
+}
+
 /// Whether `text` names a time or a delay, or asks to schedule or remind. In
 /// doubt it does: then a schedule goes on as asked.
 pub(super) fn names_a_time(text: &str) -> bool {

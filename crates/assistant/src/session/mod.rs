@@ -94,7 +94,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
 
 async fn session(
     cfg: Config,
-    parts: Parts,
+    mut parts: Parts,
     shell: Shell,
     channels: Channels,
     restartable: bool,
@@ -129,6 +129,9 @@ async fn session(
         use cc_core::store_file::{Format, StoreFile};
         voice.keep_pace(StoreFile::new(dir.join("pace.json"), Format::Json));
     }
+    // Without a back desk the "background" would take his screen: no choice then.
+    let by_context = cfg.background.by_context && parts.back.is_some();
+    parts.settings.by_context = by_context;
     // One `turn timing:` line per foreground turn; connections warmed early.
     let openai_key = timing::has_openai_key(parts.secrets.as_ref());
     timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);
@@ -167,20 +170,29 @@ async fn session(
         events_tx.clone(),
     ));
     // "Do you mean FreeBSD?" / "yes": the turn starts the task itself.
-    parts.door.connect({
+    let start = |chosen: bool| {
         let (coordinator, hub) = (
             Arc::downgrade(&coordinator),
             hub.as_ref().map(Arc::downgrade),
         );
         Arc::new(move |request: &str, consent| {
-            let handed = coordinator.upgrade()?.start_background(request, consent);
+            let coordinator = coordinator.upgrade()?;
+            let handed = if chosen {
+                coordinator.start_chosen(request, consent)
+            } else {
+                coordinator.start_background(request, consent)
+            };
             // One that waits its turn counts on the pill's chip already.
             if let Some(hub) = hub.as_ref().and_then(|h| h.upgrade()) {
                 hub.refresh_count(std::time::Duration::from_millis(50));
             }
             handed
         })
-    });
+    };
+    parts.door.connect(start(false));
+    if by_context {
+        parts.door.connect_chosen(start(true));
+    }
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,

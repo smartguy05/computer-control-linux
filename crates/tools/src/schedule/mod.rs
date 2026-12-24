@@ -13,7 +13,7 @@ use cc_core::action::risk::Consent;
 use cc_core::schedule::{Job, JobKind, NewJob, Repeat, Schedule, Weekday, when};
 use cc_core::spoken::{MAX_WORDS, lower_first, naming};
 use cc_core::traits::{Confirm, Tool, ToolOutput};
-use cc_core::workers::{Asked, BackgroundDoor};
+use cc_core::workers::{Asked, BackgroundDoor, Where};
 use cc_core::{CoreError, Result};
 use jiff::civil::{DateTime, Time};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -181,8 +181,10 @@ impl ScheduleTool {
                     && !asked.names_a_time()
                     && is_now(&a, now)
                 {
-                    if asked.wants_background() {
-                        return crate::background::start_now(&self.door, &a.text, asked);
+                    if asked.wants_background()
+                        || self.door.chooses() && asked.place() == Where::Open
+                    {
+                        return crate::background::start_now(&self.door, &a.text, &a.title, asked);
                     }
                     return Err(bad(
                         "the user named no time, so nothing is scheduled: do it now yourself, \

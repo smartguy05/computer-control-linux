@@ -11,7 +11,7 @@
 use super::input;
 use super::recovery;
 use super::timing::StepTiming;
-use super::{CancelFlag, Confirmer, Exchange, History, ToolBox};
+use super::{CancelFlag, Carried, Confirmer, Exchange, History, ToolBox};
 use crate::action::risk::Consent;
 use crate::action::{Action, ActionKind, Pace, notes, parse_action};
 use crate::config::{Config, ConfirmPolicy};
@@ -98,6 +98,9 @@ pub(super) struct Turn<'a> {
     /// What he allowed a task whose `request` may not be his words
     /// (`Agent::run_task`); `None`: his own words say (`consent.rs`).
     pub(super) given: Option<Consent>,
+    /// The task he brought to his screen, and the words that did
+    /// (`Agent::run_moved`): `request` is made of both.
+    pub(super) moved: Option<(Carried, String)>,
     /// The downloads he said yes to in this turn.
     pub(super) approved: super::consent::Approved,
     /// His words, or what was done before, name a tool for remote access that
@@ -137,6 +140,7 @@ impl<'a> Turn<'a> {
             steps: Vec::new(),
             began: std::time::Instant::now(),
             given: None,
+            moved: None,
             approved: Default::default(),
             lets_in: false,
             heard: Vec::new(),
@@ -161,13 +165,18 @@ impl<'a> Turn<'a> {
     }
     /// This turn for the history: with `reply` it ended by answering him.
     fn exchange(&self, reply: Option<&str>) -> Exchange {
-        let mut said = vec![self.request.to_string()];
+        let (task, first) = match &self.moved {
+            Some((task, words)) => (Some(task.clone()), words.as_str()),
+            None => (None, self.request),
+        };
+        let mut said = vec![first.to_string()];
         said.extend(self.heard.iter().cloned());
         let now = std::time::Instant::now();
-        match reply {
+        let exchange = match reply {
             Some(reply) => Exchange::answered(said, reply, self.began, now),
             None => Exchange::closed(said, self.began, now),
-        }
+        };
+        Exchange { task, ..exchange }
     }
     pub(super) fn record(&mut self, action: Action, outcome: impl Into<String>) {
         self.steps.push(StepRecord {

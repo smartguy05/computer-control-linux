@@ -27,7 +27,7 @@ const AROUND: [&str; 12] = [
 
 /// Words that begin a new request. A list cannot be complete, so words are an
 /// answer only when they also look like one ([`is_choice`]).
-const REQUESTS: [&str; 85] = [
+pub(super) const REQUESTS: [&str; 85] = [
     "add",
     "answer",
     "ask",

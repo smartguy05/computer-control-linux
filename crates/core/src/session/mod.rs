@@ -22,6 +22,7 @@ mod turn;
 pub use approve::{Answer, interpret, interpret_for, is_silence_artefact, step_verbs};
 pub use cancel::{CancelFlag, Supersede};
 pub use confirm::{Ask, AutoConfirm, Confirmer, Decision};
+pub(crate) use exchange::Carried;
 pub use exchange::Exchange;
 pub use history::History;
 pub use live_words::LiveWords;

@@ -2,12 +2,12 @@
 
 use super::Agent;
 use super::turn::Turn;
-use crate::action::Action;
+use crate::action::{Action, ActionKind};
 use crate::error::Result;
 use crate::event::AgentEvent;
 use crate::prompt::ToolDoc;
 use crate::traits::{Confirm, Tool};
-use crate::workers::{Asked, BACKGROUND_TOOL};
+use crate::workers::{Asked, BACKGROUND_TOOL, Where};
 use std::sync::Arc;
 
 /// Registered tools, looked up by name.
@@ -53,16 +53,28 @@ impl ToolBox {
     }
 }
 
+/// Whether `action` works on the desktop in front of him: input, or opening
+/// something there.
+fn uses_screen(action: &Action) -> bool {
+    action.action.needs_input()
+        || action.action == ActionKind::Tool
+            && matches!(action.name.as_deref(), Some("open" | "open_app"))
+}
+
 impl Agent {
     /// The user's own words for this turn.
     pub(super) fn asked(&self, turn: &Turn<'_>) -> Asked {
-        Asked::at(
-            turn.worker,
-            turn.request,
-            &turn.heard,
-            self.history.exchanges(),
-            turn.began,
-        )
+        let asked = match &turn.moved {
+            Some((task, said)) => Asked::moved(turn.worker, task, said, &turn.heard),
+            None => Asked::at(
+                turn.worker,
+                turn.request,
+                &turn.heard,
+                self.history.exchanges(),
+                turn.began,
+            ),
+        };
+        asked.on_his_screen(turn.steps.iter().any(|s| uses_screen(&s.action)))
     }
 
     /// What the step's message says when he asked for the background and
@@ -73,6 +85,7 @@ impl Agent {
         (turn.worker == 0
             && self.tools.get(BACKGROUND_TOOL).is_some()
             && asked.wants_background()
+            && asked.place() != Where::Here
             && !asked.names_a_time())
         .then_some(crate::prompt::BACKGROUND_NOTE)
     }

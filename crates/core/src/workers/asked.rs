@@ -18,13 +18,15 @@
 mod answer;
 mod download;
 mod place;
+mod pointing;
 mod time;
 mod whereabouts;
 
 use crate::action::risk::{Consent, names_remote_access};
 use crate::event::WorkerId;
-use crate::session::Exchange;
+use crate::session::{Carried, Exchange};
 use download::Wish;
+pub(super) use pointing::brings_here;
 use std::time::{Duration, Instant};
 pub use whereabouts::Where;
 
@@ -38,6 +40,16 @@ enum Words {
     His(String),
     /// Our question, which he answered with a plain yes.
     Agreed(String),
+    /// His request, carried here from another turn: it may quote a question of
+    /// ours, so nothing but the task is read out of it.
+    Task(String),
+}
+
+impl Words {
+    fn text(&self) -> &str {
+        let (Self::His(text) | Self::Agreed(text) | Self::Task(text)) = self;
+        text
+    }
 }
 
 /// A turn's words, for [`Tool::run_for`](crate::traits::Tool::run_for).
@@ -55,8 +67,11 @@ pub struct Asked {
     from_background: bool,
     /// What the task whose question he answers was allowed.
     inherited: Consent,
-    /// Every question of ours he answered, whatever it offered.
-    questions: Vec<String>,
+    /// Every question of ours he answered, whatever it offered, with how many
+    /// of `words` came after it.
+    questions: Vec<(usize, String)>,
+    /// The turn has begun to work on his screen.
+    on_his_screen: bool,
 }
 
 impl Asked {
@@ -99,10 +114,10 @@ impl Asked {
             if answer::closes(&question.text) || answer::asks_anew(reply) {
                 this_task.get_or_insert(words.len());
             }
+            questions.push((words.len(), question.text.clone()));
             if question.last && answer::is_yes(reply) {
                 words.push(Words::Agreed(question.text.clone()));
             }
-            questions.push(question.text.clone());
             if before.background {
                 from_background = true;
                 if this_task.is_none() {
@@ -111,6 +126,13 @@ impl Asked {
                 break;
             }
             words.extend(before.said.iter().rev().cloned().map(Words::His));
+            if let Some(task) = &before.task {
+                words.push(Words::Task(task.text.clone()));
+                if this_task.is_none() {
+                    inherited = task.consent;
+                }
+                break;
+            }
             let Some(first) = before.said.first() else {
                 break;
             };
@@ -123,7 +145,29 @@ impl Asked {
             from_background,
             inherited,
             questions,
+            on_his_screen: false,
         }
+    }
+
+    /// The words of a turn for `task`, which he brought to his screen with
+    /// `said`: they come after the task and win over it.
+    pub(crate) fn moved(worker: WorkerId, task: &Carried, said: &str, heard: &[String]) -> Self {
+        let mut asked = Self::at(worker, said, heard, &[], Instant::now());
+        asked.words.push(Words::Task(task.text.clone()));
+        asked.this_task = asked.words.len();
+        asked.inherited = task.consent;
+        asked
+    }
+
+    /// The same, for a turn that has (or has not) begun to work on his screen.
+    pub(crate) fn on_his_screen(mut self, begun: bool) -> Self {
+        self.on_his_screen = begun;
+        self
+    }
+
+    /// The turn has begun to work on his screen: it ends there too.
+    pub fn is_on_his_screen(&self) -> bool {
+        self.on_his_screen
     }
 
     /// Whether his words are known at all (a lone step of a live voice
@@ -140,18 +184,16 @@ impl Asked {
             .find_map(|w| match w {
                 Words::His(text) => place::background(text),
                 Words::Agreed(question) => place::offers_background(question).then_some(true),
+                Words::Task(_) => None,
             })
             .unwrap_or(self.from_background)
     }
 
     /// A tool for remote access is named in what he said or answered.
     pub fn names_remote_access(&self) -> bool {
-        let said = self.words.iter().map(|w| {
-            let (Words::His(text) | Words::Agreed(text)) = w;
-            text
-        });
-        said.chain(&self.questions)
-            .any(|text| names_remote_access(text))
+        let said = self.words.iter().map(Words::text);
+        said.chain(self.questions.iter().map(|(_, q)| q.as_str()))
+            .any(names_remote_access)
     }
 
     /// He asked for a download in this task ([`consent`](Self::consent)).
@@ -171,14 +213,13 @@ impl Asked {
         let words = &self.words[..self.this_task];
         let around: Vec<&str> = words
             .iter()
-            .map(|w| {
-                let (Words::His(text) | Words::Agreed(text)) = w;
-                text.as_str()
-            })
+            .filter(|w| !matches!(w, Words::Task(_)))
+            .map(Words::text)
             .collect();
         let said = words.iter().find_map(|w| match w {
             Words::His(text) => download::download(text, &around),
             Words::Agreed(question) => download::offers_download(question, &around),
+            Words::Task(_) => None,
         });
         match said {
             Some(Wish::Yes { program }) => Consent {
@@ -195,8 +236,9 @@ impl Asked {
     pub fn names_a_time(&self) -> bool {
         self.words
             .iter()
+            .filter(|w| !matches!(w, Words::Task(_)))
             .find_map(|w| {
-                let (Words::His(text) | Words::Agreed(text)) = w;
+                let text = w.text();
                 if time::names_a_time(text) {
                     Some(true)
                 } else {
@@ -253,5 +295,7 @@ mod download_doubt_tests;
 mod download_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod where_doubt_tests;
 #[cfg(test)]
 mod where_tests;

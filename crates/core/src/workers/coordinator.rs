@@ -5,7 +5,7 @@ use super::queue::{Asides, Background, By};
 use super::{HANDED_EXTRA_BASE, Handed, MAX_WORKERS, Route, route};
 use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
-use crate::session::{Agent, CancelFlag, Supersede};
+use crate::session::{Agent, CancelFlag, Carried, Supersede};
 use crate::traits::ChatModel;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,6 +21,8 @@ pub type Interceptor = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 struct Queued {
     generation: u64,
     request: String,
+    /// A task he brought here with `request` ([`Coordinator::bring_here`]).
+    moved: Option<Carried>,
     /// Run on the stronger model (a retry the user said yes to).
     strong: bool,
 }
@@ -36,7 +38,7 @@ pub struct Coordinator {
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
     next_handed: AtomicUsize,
-    background: Option<Background>,
+    pub(super) background: Option<Background>,
     /// Questions background tasks ended with, for the primary assistant.
     asides: Asides,
     intercept: Mutex<Option<Interceptor>>,
@@ -93,7 +95,10 @@ impl Coordinator {
                 let normal = swap.map(|m| std::mem::replace(&mut agent.model, m));
                 super::queue::tell(&told, &mut agent.history);
                 cancel.start_running();
-                let _ = agent.run_turn(0, &item.request, &ev, &cancel).await;
+                let _ = match item.moved {
+                    Some(task) => agent.run_moved(0, task, item.request, &ev, &cancel).await,
+                    None => agent.run_turn(0, &item.request, &ev, &cancel).await,
+                };
                 let unread = cancel.finish_running();
                 if let Some(m) = normal {
                     agent.model = m;
@@ -103,6 +108,7 @@ impl Coordinator {
                     let _ = requeue.send(Queued {
                         generation: item.generation,
                         request: unread.join(" "),
+                        moved: None,
                         strong: false,
                     });
                 }
@@ -239,10 +245,20 @@ impl Coordinator {
     }
 
     fn queue_primary(&self, request: String, strong: bool) {
+        self.queue(request, strong, None);
+    }
+
+    /// Queue `task` on the primary assistant, brought there with `said`.
+    pub(super) fn queue_moved(&self, task: Carried, said: &str) {
+        self.queue(said.trim().to_string(), false, Some(task));
+    }
+
+    fn queue(&self, request: String, strong: bool, moved: Option<Carried>) {
         let generation = self.generation.load(Ordering::SeqCst);
         let _ = self.primary.send(Queued {
             generation,
             request,
+            moved,
             strong,
         });
     }
@@ -288,24 +304,6 @@ impl Coordinator {
         })
     }
 
-    /// Start `request`, his own words, on the back desk because the assistant
-    /// chose it by context. `None` without a back desk: never an assistant
-    /// beside him, which would take his screen.
-    pub fn start_chosen(&self, request: &str, consent: Consent) -> Option<Handed> {
-        let _ = (request, consent);
-        todo!("background by context")
-    }
-
-    /// "No, do it here" / "on my screen" while the task the assistant chose the
-    /// background for has not ended: that task alone is cancelled (also when it
-    /// still waits its turn) and its request, with `said` after it, runs as a
-    /// new primary turn, never routed again. False, and nothing done, for any
-    /// other words or without such a task.
-    pub fn bring_here(&self, said: &str) -> bool {
-        let _ = said;
-        todo!("background by context")
-    }
-
     /// An assistant beside the primary one, on the same desktop: neither can
     /// tell from its own steps what waits on a line (`share_desktop`).
     /// `consent`: what he allowed it, when `request` is not in his own words.
@@ -343,6 +341,7 @@ impl Coordinator {
     pub fn cancel_background(&self) {
         if let Some(b) = &self.background {
             b.generation.fetch_add(1, Ordering::SeqCst);
+            b.forget_chosen();
             b.cancel.cancel();
         }
         // After the generation, so a task ending just now leaves none either.
