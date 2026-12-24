@@ -7,10 +7,12 @@
 
 mod background;
 mod bridge;
+mod link;
 mod sink;
 
-pub use background::{background_status, background_words};
+pub use background::{background_status, background_words, stopped_status};
 pub use bridge::{Bridge, Call, REVIEW_BUTTONS};
+pub use link::{Connected, OverlayLink, forward_linked};
 pub use sink::{OverlayCaps, OverlaySink};
 
 use crate::UiEvent;

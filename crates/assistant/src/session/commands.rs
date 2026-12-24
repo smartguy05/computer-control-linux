@@ -98,7 +98,7 @@ impl Loop {
                     asker.clone(),
                     events_tx.clone(),
                 ),
-                UiCommand::StopAll => {
+                UiCommand::StopAll | UiCommand::StopFrom(_) => {
                     // Before the rest: what he is told of last is stopped too.
                     coordinator.stop_chosen(confirmer.background_waiting());
                     coordinator.cancel_all();

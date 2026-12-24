@@ -125,6 +125,8 @@ pub struct Setup {
     pub learn: bool,
     /// A schedule in the temporary folder, and only its tool.
     pub schedule: bool,
+    /// An overlay that comes and goes (`Shell::link`).
+    pub link: Option<cc_assistant::OverlayLink>,
     /// The overlay shows cards (`OverlayCaps::cards`).
     pub cards: bool,
     /// The overlay's `show_entry` never returns.
@@ -291,6 +293,7 @@ pub fn start(setup: Setup) -> Running {
             cards: setup.cards,
             ..OverlayCaps::default()
         },
+        link: setup.link.clone(),
         notifier: Some(notes.clone() as Arc<dyn Notifier>),
     };
     let (ui_tx, ui) = async_channel::unbounded();

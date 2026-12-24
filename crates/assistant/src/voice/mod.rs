@@ -70,6 +70,15 @@ enum Task {
     Live(JoinHandle<()>),
 }
 
+/// What [`Voice::stop`] ended.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Silenced {
+    /// A line being said, or waiting to be.
+    pub speech: bool,
+    /// Any listening but for the wake word (`session::stop::Ended::listening`).
+    pub listening: bool,
+}
+
 /// Owns the microphone, speaker and speech engines.
 pub struct Voice {
     cfg: Config,
@@ -106,6 +115,8 @@ pub struct Voice {
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
     /// Told each time speech was not understood ("I didn't catch that").
     on_not_caught: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// Told of a stop he says to the voice itself (`on_spoken_stop`).
+    on_spoken_stop: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     /// Where the live session's key comes from.
     secrets: Arc<dyn Secrets>,
     /// Whether a spoken approval is asking or has the microphone, and its
@@ -196,6 +207,7 @@ impl Voice {
             streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
             on_not_caught: OnceLock::new(),
+            on_spoken_stop: OnceLock::new(),
             secrets,
             floor: Floor::new(),
             sounds: OnceLock::new(),
@@ -352,8 +364,9 @@ impl Voice {
     }
 
     /// Stop listening, speaking, any spoken question, any live session and the
-    /// "still working" timer. Hands-free stays armed.
-    pub fn stop(&self) {
+    /// "still working" timer. Hands-free stays armed. Says what it ended (not
+    /// implemented yet: always nothing).
+    pub fn stop(&self) -> Silenced {
         // First, so a question cut off by the interruption below ends as
         // stopped, not as unheard.
         self.floor.stop();
@@ -372,6 +385,15 @@ impl Voice {
             timer.abort();
         }
         self.state(self.rest_state());
+        Silenced::default()
+    }
+
+    /// Run `f` when he says stop to the voice itself (over our own line, or
+    /// going on after a command), in place of the voice stopping by itself: the
+    /// session then stops everything, as for the Stop key. Without one the
+    /// voice stops itself and the turn, as before. Set once.
+    pub fn on_spoken_stop(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.on_spoken_stop.set(f);
     }
 
     /// Turn everything off, including hands-free listening (quit).
@@ -383,3 +405,6 @@ impl Voice {
         self.hub.lock().unwrap().take();
     }
 }
+
+#[cfg(test)]
+mod stop_tests;

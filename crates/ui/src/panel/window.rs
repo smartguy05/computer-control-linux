@@ -85,6 +85,8 @@ impl Panel {
                 self.input.entry.grab_focus();
             }
             UiEvent::Notice(t) => self.status.set_label(&t),
+            // Not implemented yet (`overlay::stopped_status`).
+            UiEvent::Stopped(_) => {}
             UiEvent::HandOff { title, summary, .. } => self
                 .transcript
                 .add(Kind::Assistant, &format!("[background] {title}: {summary}")),

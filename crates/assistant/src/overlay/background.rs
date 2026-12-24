@@ -30,6 +30,12 @@ pub fn background_status(count: usize, waiting: bool) -> Option<String> {
     })
 }
 
+/// The panel's status line just after a Stop: "Stopped.", then what goes on in
+/// the background ([`background_status`]).
+pub fn stopped_status(count: usize, waiting: bool) -> String {
+    todo!("{count} {waiting}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +49,19 @@ mod tests {
         assert_eq!(
             background_words(2, true),
             "2 background tasks: one needs you"
+        );
+    }
+
+    #[test]
+    fn after_a_stop_the_panel_says_what_still_runs() {
+        assert_eq!(stopped_status(0, false), "Stopped.");
+        assert_eq!(
+            stopped_status(1, false),
+            "Stopped. Working on 1 task in the background."
+        );
+        assert_eq!(
+            stopped_status(2, true),
+            "Stopped. A background task needs your answer."
         );
     }
 

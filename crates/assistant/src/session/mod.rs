@@ -15,6 +15,7 @@ mod door;
 mod events;
 mod intercept;
 pub(crate) mod retry;
+pub mod stop;
 mod timing;
 
 use crate::background::Hub;
@@ -51,6 +52,9 @@ pub struct Shell {
     /// What that overlay can show. Without cards, hand-offs and reminders go
     /// to `notifier`.
     pub caps: OverlayCaps,
+    /// An overlay that may come and go while the session runs. When set, it
+    /// decides instead of `overlay` and `caps`, each time they are needed.
+    pub link: Option<crate::OverlayLink>,
     /// Desktop notifications with buttons, used only when the overlay cannot
     /// show cards.
     pub notifier: Option<Arc<dyn Notifier>>,

@@ -110,6 +110,8 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     let shell = Shell {
         overlay: sink,
         caps,
+        // Not implemented yet: `overlay::keep` connects one as it appears.
+        link: None,
         // The session uses it only when the overlay cannot show cards.
         notifier: Some(Arc::new(crate::notify::NotifySend)),
     };

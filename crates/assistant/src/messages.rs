@@ -23,6 +23,22 @@ pub enum VoiceState {
     Live,
 }
 
+/// Where a Stop came from (the log's one line per Stop says it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopSource {
+    /// A key: the stop shortcut (on Windows also the big key held).
+    Shortcut,
+    /// The pill's or the panel's stop button, or Esc twice.
+    Button,
+    Tray,
+    /// His own words, spoken (or typed where he could have said them).
+    Voice,
+    /// `<app> stop`.
+    Pipe,
+    /// [`UiCommand::StopAll`]: whoever sent it did not say.
+    Unsaid,
+}
+
 /// Sent to the UI.
 #[derive(Debug, Clone)]
 pub enum UiEvent {
@@ -79,6 +95,11 @@ pub enum UiEvent {
     /// Open the settings window (or raise it): only ever after the user's own
     /// [`UiCommand::Settings`] (the tray, the panel's button, `<app> settings`).
     Settings,
+    /// A Stop took effect, with the voice's resting state. The foreground rests
+    /// from here on: the overlay is told its whole resting state again (never a
+    /// difference), and what the stopped turns still send is not shown.
+    /// Followed by `Notice("Stopped.")`.
+    Stopped(VoiceState),
 }
 
 /// Sent from the UI.
@@ -87,7 +108,11 @@ pub enum UiCommand {
     Submit(String),
     /// Start listening once (pipeline) or open/close the live session.
     ToggleVoice,
+    /// [`StopFrom`](Self::StopFrom) with [`StopSource::Unsaid`].
     StopAll,
+    /// Stop everything in the foreground: speech, any listening but for the
+    /// wake word, the turn and its queued steps, its cards.
+    StopFrom(StopSource),
     Confirm {
         id: ConfirmId,
         decision: Decision,

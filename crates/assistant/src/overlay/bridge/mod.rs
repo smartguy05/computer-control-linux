@@ -154,6 +154,8 @@ impl Bridge {
             UiEvent::Privacy(_) => vec![],
             // The settings window is the panel's (GTK), never the overlay's.
             UiEvent::Settings => vec![],
+            // Not implemented yet: `snapshot`, and the stopped turns are ignored.
+            UiEvent::Stopped(_) => vec![],
             UiEvent::Background(n) => {
                 self.background = *n;
                 vec![self.chip()]
@@ -188,6 +190,16 @@ impl Bridge {
             UiEvent::Agent(e) => self.agent(e),
             UiEvent::Toggle | UiEvent::Show => vec![],
         }
+    }
+
+    /// Everything the overlay should show now, for one that shows nothing yet
+    /// or something stale: the drawings cleared and the foreground's cards
+    /// taken down, the pill's state, the background chip (also a count of 0),
+    /// the hidden-apps list, and the cards that still wait for an answer
+    /// (reviews, confirmations and hand-offs, until answered or dismissed).
+    /// Captions are not kept: `user` and `assistant` are cleared.
+    pub fn snapshot(&self) -> Vec<Call> {
+        todo!("the overlay's whole state")
     }
 
     /// A background step's card (review or confirm): v3's card with Approve,

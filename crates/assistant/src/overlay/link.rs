@@ -1,0 +1,58 @@
+//! An overlay that may come and go while the assistant runs (GNOME turns its
+//! extensions off on the lock screen; the shell restarts; at login it is not
+//! there yet). The binary tells an [`OverlayLink`] when its overlay is there;
+//! [`forward_linked`] sends it everything it should show each time.
+
+use super::{OverlayCaps, OverlaySink};
+use crate::UiEvent;
+use std::sync::Arc;
+use tokio::sync::watch;
+
+/// The overlay there is now, and what it can show.
+pub type Connected = (Arc<dyn OverlaySink>, OverlayCaps);
+
+/// Shared between the binary (which connects it), the forwarding and the
+/// session. Clones share the connection.
+#[derive(Clone)]
+pub struct OverlayLink(watch::Sender<Option<Connected>>);
+
+impl Default for OverlayLink {
+    fn default() -> Self {
+        Self(watch::channel(None).0)
+    }
+}
+
+impl OverlayLink {
+    /// An overlay is there (also a new one in place of the last: it shows
+    /// nothing yet).
+    pub fn connect(&self, sink: Arc<dyn OverlaySink>, caps: OverlayCaps) {
+        self.0.send_replace(Some((sink, caps)));
+    }
+
+    /// It went away.
+    pub fn disconnect(&self) {
+        self.0.send_replace(None);
+    }
+
+    pub fn current(&self) -> Option<Connected> {
+        self.0.borrow().clone()
+    }
+
+    /// Told of every connect and disconnect from now on.
+    pub fn changes(&self) -> watch::Receiver<Option<Connected>> {
+        self.0.subscribe()
+    }
+}
+
+/// [`forward`](super::forward) for an overlay that comes and goes. Each time
+/// one connects it gets `Bridge::snapshot` at once, before any later event.
+/// While there is none, everything goes to `panel`, and what the overlay would
+/// show is still followed. Returns as `events` closes, then closes `panel`.
+pub async fn forward_linked(
+    link: OverlayLink,
+    events: async_channel::Receiver<UiEvent>,
+    panel: async_channel::Sender<UiEvent>,
+) {
+    let _ = (link, events, panel);
+    todo!("forward to an overlay that comes and goes")
+}
