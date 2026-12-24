@@ -78,6 +78,17 @@ async fn nothing_the_stopped_turns_still_send_is_shown() {
     assert_eq!(r.pill.state(), "armed");
 }
 
+/// Its card was on its way as he pressed Stop: it never goes up.
+#[tokio::test]
+async fn a_card_of_a_stopped_turn_never_goes_up() {
+    let mut r = Rig::new();
+    r.see([started(0), STOPPED, confirm(3, 0), review(4, 0)])
+        .await;
+    assert!(r.pill.cards().is_empty());
+    r.see([finished(0), started(0), confirm(5, 0)]).await;
+    assert_eq!(r.pill.cards(), [5], "the next request's does");
+}
+
 /// Stop, and at once a new request, before the stopped one has ended.
 #[tokio::test]
 async fn a_request_right_after_a_stop_is_shown() {

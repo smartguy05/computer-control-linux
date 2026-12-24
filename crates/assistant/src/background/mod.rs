@@ -157,6 +157,8 @@ impl Hub {
             let hub = self.clone();
             tokio::spawn(async move {
                 if let Some(key) = notifier.notify(&title, &h.summary, &buttons).await {
+                    // An overlay that came meanwhile shows its card too.
+                    let _ = hub.ui.try_send(UiEvent::DismissCard(id));
                     hub.card(id, &key).await;
                 }
             });

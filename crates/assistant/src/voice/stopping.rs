@@ -157,3 +157,33 @@ impl Voice {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::config::Config;
+
+    fn voice() -> Arc<Voice> {
+        let mut cfg = Config::default();
+        cfg.voice.output_device = "no such speaker (test)".into();
+        let ui = async_channel::unbounded().0;
+        Voice::new(&cfg, ui, Arc::new(crate::NoSecrets))
+    }
+
+    /// The words were ready in the very moment of the Stop: they are sent
+    /// before it (and the turn is then stopped) or never.
+    #[tokio::test]
+    async fn what_was_heard_is_never_submitted_after_the_stop() {
+        let v = voice();
+        let sent = v.until_stopped(async { v.unless_stopped(|| 1) }).await;
+        assert_eq!(sent, Some(Some(1)));
+        let late = v.until_stopped(async {
+            v.stop();
+            v.unless_stopped(|| 1)
+        });
+        assert_eq!(late.await, Some(None));
+        // The next listening is its own.
+        let next = v.until_stopped(async { v.unless_stopped(|| 1) }).await;
+        assert_eq!(next, Some(Some(1)));
+    }
+}

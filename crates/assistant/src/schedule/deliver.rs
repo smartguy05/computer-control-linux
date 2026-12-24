@@ -115,6 +115,8 @@ impl Reminders {
             let (title, text) = (title.to_string(), text.to_string());
             tokio::spawn(async move {
                 if let Some(key) = notifier.notify(&title, &text, &buttons).await {
+                    // An overlay that came meanwhile shows its card too.
+                    let _ = me.ui.try_send(UiEvent::DismissCard(id));
                     me.card(id, &key).await;
                 }
             });

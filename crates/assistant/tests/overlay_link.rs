@@ -141,6 +141,28 @@ async fn what_happens_while_it_is_away_is_shown_when_it_is_back() {
     );
 }
 
+/// The overlay went, most likely with the lock screen: nobody may be looking at
+/// the panel, so no step there runs by itself. Without any overlay the panel
+/// counts down as ever.
+#[tokio::test]
+async fn a_review_counts_down_nowhere_while_the_overlay_is_away() {
+    let r = rig();
+    let counts = |r: &Rig| {
+        let seconds = r.panel().into_iter().filter_map(|e| match e {
+            UiEvent::Review { seconds, .. } => Some(seconds),
+            _ => None,
+        });
+        seconds.collect::<Vec<_>>()
+    };
+    r.see([review(1, 0)]).await;
+    assert_eq!(counts(&r), [5], "there never was one");
+    let _pill = r.connect();
+    r.see([]).await;
+    r.link.disconnect();
+    r.see([review(2, 0)]).await;
+    assert_eq!(counts(&r), [0], "it waits for him");
+}
+
 #[tokio::test]
 async fn it_ends_with_the_events() {
     let r = rig();

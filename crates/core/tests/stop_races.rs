@@ -10,6 +10,7 @@ use cc_core::event::WorkerId;
 use cc_core::session::{Agent, AgentSettings, CancelFlag, Confirmer, Decision, ToolBox};
 use cc_core::testing::{DesktopCall, MockDesktop, MockModel};
 use cc_core::traits::{Desktop, Tool, ToolOutput};
+use cc_core::workers::Coordinator;
 use cc_core::{Action, AgentEvent, CoreError};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -238,4 +239,38 @@ async fn a_late_reply_starts_nothing() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     stopped(&r, out, &events);
     assert_eq!(r.tool.begun.load(Ordering::SeqCst), 0);
+}
+
+/// What a Stop would end, and which words are one, as a turn waits and runs.
+#[tokio::test]
+async fn the_coordinator_knows_what_a_stop_would_end() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::new(
+        Arc::new(|| {
+            let model = MockModel::new([DONE]).delayed(Duration::from_secs(60));
+            rig(
+                model,
+                ConfirmPolicy::Never,
+                Arc::new(cc_core::session::AutoConfirm),
+            )
+            .agent
+        }),
+        tx,
+    );
+    assert!(!coord.foreground_pending());
+    assert!(!coord.stops_foreground("no, stop"), "nothing runs");
+    coord.submit("send it");
+    assert!(coord.foreground_pending(), "queued counts too");
+    while !matches!(rx.recv().await, Some(AgentEvent::Started { .. })) {}
+    assert!(coord.stops_foreground("no, stop"));
+    assert!(!coord.stops_foreground("the other one"));
+    coord.cancel_all();
+    while !matches!(rx.recv().await, Some(AgentEvent::Finished { .. })) {}
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while coord.foreground_pending() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("nothing is left");
 }
