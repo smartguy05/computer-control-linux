@@ -43,8 +43,20 @@ impl Voice {
 
     /// He started talking again just after his command was sent (`prefix`:
     /// the audio since speech began). Records and hears the rest; noise does
-    /// nothing (the window goes on); otherwise as the module says.
+    /// nothing (the window goes on); otherwise as the module says. A Stop ends
+    /// it at once.
     pub(super) async fn carry_on(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        coordinator: &Coordinator,
+    ) {
+        self.until_stopped(self.carry_on_now(rx, prefix, coordinator))
+            .await;
+    }
+
+    /// [`carry_on`](Self::carry_on) without a Stop.
+    async fn carry_on_now(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
         prefix: Vec<i16>,
@@ -102,27 +114,28 @@ impl Voice {
             tracing::info!("hands-free: he said stop as he went on; stopping the turn");
             self.carry.lock().unwrap().close(Closed::Over);
             self.clock.dropped();
-            coordinator.stop_foreground();
-            self.stop();
+            self.said_stop(coordinator);
             return;
         }
         let ending = self.carry.lock().unwrap().end(Instant::now());
         match ending {
             Ending::Join { earlier, ago } => {
-                self.rejoin(&earlier, &heard, ago, coordinator).await;
+                self.unless_stopped(|| self.rejoin(&earlier, &heard, ago, coordinator));
             }
-            Ending::Steer => self.steer(&heard, coordinator).await,
+            Ending::Steer => {
+                self.unless_stopped(|| self.steer(&heard, coordinator));
+            }
             Ending::Drop => self.not_taken(),
         }
     }
 
     /// Send `earlier` + `heard` in place of the turn, if it still did nothing.
-    async fn rejoin(&self, earlier: &str, heard: &str, ago: Duration, coordinator: &Coordinator) {
+    fn rejoin(&self, earlier: &str, heard: &str, ago: Duration, coordinator: &Coordinator) {
         let joined = carry_on::join(earlier, heard);
         match coordinator.restart_foreground(&joined) {
             Supersede::Replaced => {}
             // It planned a step meanwhile (the event had not reached us yet).
-            Supersede::Acted => return self.steer(heard, coordinator).await,
+            Supersede::Acted => return self.steer(heard, coordinator),
             Supersede::Answered => return self.not_taken(),
         }
         tracing::info!(
@@ -132,7 +145,7 @@ impl Voice {
         tracing::debug!("carry-on: {joined:?}");
         self.chime(super::Tone::Heard);
         self.last_exchange.lock().unwrap().0 = joined.clone();
-        let _ = self.ui.send(UiEvent::UserSaid(joined.clone())).await;
+        let _ = self.ui.try_send(UiEvent::UserSaid(joined.clone()));
         self.clock.carried_on(ago);
         let now = Instant::now();
         self.clock.submitted(now);
@@ -142,7 +155,7 @@ impl Voice {
 
     /// The turn acted while he talked: what he said steers it (the usual
     /// mid-task note); nothing when it ended meanwhile.
-    async fn steer(&self, heard: &str, coordinator: &Coordinator) {
+    fn steer(&self, heard: &str, coordinator: &Coordinator) {
         self.clock.dropped();
         if !coordinator.note_foreground(heard) {
             return self.not_taken();
@@ -151,8 +164,7 @@ impl Voice {
         self.chime(super::Tone::Heard);
         let _ = self
             .ui
-            .send(UiEvent::UserSaid(heard.trim().to_string()))
-            .await;
+            .try_send(UiEvent::UserSaid(heard.trim().to_string()));
     }
 
     /// Said without the wake word after the turn answered: dropped.

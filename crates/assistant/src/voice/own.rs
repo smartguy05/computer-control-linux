@@ -122,8 +122,7 @@ impl Voice {
         tracing::debug!("hands-free: over our own line, heard {:?}", said.trim());
         if echo::spoken_stop(&said, &line, &phrase) {
             tracing::info!("hands-free: he said stop over our own line; stopping");
-            coordinator.stop_foreground();
-            self.stop();
+            self.said_stop(coordinator);
         }
     }
 }

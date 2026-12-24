@@ -97,8 +97,23 @@ impl Voice {
     /// (warming the connections), double-check a doubtful detection while
     /// his words queue in `rx`, then record, transcribe and submit the command
     /// (see the module's notes). A rejected detection is dropped silently with
-    /// `rx` untouched.
+    /// `rx` untouched. A Stop ends all of it at once.
     pub(super) async fn wake_command(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        heard: AudioClip,
+        phrase: &str,
+        score: f32,
+        coordinator: &Coordinator,
+    ) -> Woke {
+        self.until_stopped(self.wake_command_now(rx, prefix, heard, phrase, score, coordinator))
+            .await
+            .unwrap_or(Woke::Command { submitted: false })
+    }
+
+    /// [`wake_command`](Self::wake_command) without a Stop.
+    async fn wake_command_now(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
         prefix: Vec<i16>,

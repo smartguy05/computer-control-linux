@@ -67,8 +67,20 @@ impl Voice {
 
     /// Take what the user just started saying in the follow-up window. Submits it
     /// if it was meant for the assistant; otherwise the window stays open (it is
-    /// not extended) and nothing is said or played.
+    /// not extended) and nothing is said or played. A Stop ends it at once.
     pub(super) async fn follow_up(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        coordinator: &Coordinator,
+        model: &dyn ChatModel,
+    ) {
+        self.until_stopped(self.follow_up_now(rx, prefix, coordinator, model))
+            .await;
+    }
+
+    /// [`follow_up`](Self::follow_up) without a Stop.
+    async fn follow_up_now(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
         prefix: Vec<i16>,
@@ -149,13 +161,15 @@ impl Voice {
                 heard.trim().to_string()
             }
         };
-        tracing::info!("hands-free: follow-up");
-        self.chime(super::Tone::Heard);
-        *self.follow_up_until.lock().unwrap() = None;
-        self.state(self.rest_state());
-        self.last_exchange.lock().unwrap().0 = text.clone();
-        let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-        self.submit_timed(&text, coordinator);
+        self.unless_stopped(|| {
+            tracing::info!("hands-free: follow-up");
+            self.chime(super::Tone::Heard);
+            *self.follow_up_until.lock().unwrap() = None;
+            self.state(self.rest_state());
+            self.last_exchange.lock().unwrap().0 = text.clone();
+            let _ = self.ui.try_send(UiEvent::UserSaid(text.clone()));
+            self.submit_timed(&text, coordinator);
+        });
     }
 }
 

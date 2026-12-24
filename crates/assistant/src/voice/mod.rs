@@ -29,6 +29,7 @@ pub mod sound;
 mod speak;
 mod state;
 pub mod still;
+mod stopping;
 mod stream;
 pub mod stt;
 mod tune;
@@ -41,6 +42,7 @@ pub use hush::{Hush, SilenceOnDrop};
 pub use sound::{RecordingSounds, Sound, Sounds, Tone};
 pub(crate) use speak::Started;
 pub use still::{Patience, STILL_WORKING, StillWorking};
+pub use stopping::Silenced;
 pub use working::Waiting;
 
 use crate::Parts;
@@ -68,15 +70,6 @@ enum Task {
     Idle,
     Listening(JoinHandle<()>),
     Live(JoinHandle<()>),
-}
-
-/// What [`Voice::stop`] ended.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Silenced {
-    /// A line being said, or waiting to be.
-    pub speech: bool,
-    /// Any listening but for the wake word (`session::stop::Ended::listening`).
-    pub listening: bool,
 }
 
 /// Owns the microphone, speaker and speech engines.
@@ -117,6 +110,8 @@ pub struct Voice {
     on_not_caught: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     /// Told of a stop he says to the voice itself (`on_spoken_stop`).
     on_spoken_stop: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// The Stops, and the listening they end (`stopping.rs`).
+    stopping: stopping::Stopping,
     /// Where the live session's key comes from.
     secrets: Arc<dyn Secrets>,
     /// Whether a spoken approval is asking or has the microphone, and its
@@ -208,6 +203,7 @@ impl Voice {
             on_live_speech: OnceLock::new(),
             on_not_caught: OnceLock::new(),
             on_spoken_stop: OnceLock::new(),
+            stopping: Default::default(),
             secrets,
             floor: Floor::new(),
             sounds: OnceLock::new(),
@@ -361,39 +357,6 @@ impl Voice {
                 me.state(me.rest_state());
             })),
         };
-    }
-
-    /// Stop listening, speaking, any spoken question, any live session and the
-    /// "still working" timer. Hands-free stays armed. Says what it ended (not
-    /// implemented yet: always nothing).
-    pub fn stop(&self) -> Silenced {
-        // First, so a question cut off by the interruption below ends as
-        // stopped, not as unheard.
-        self.floor.stop();
-        self.interrupt_speech();
-        let mut task = self.task.lock().unwrap();
-        if let Task::Listening(h) | Task::Live(h) = &*task {
-            h.abort();
-        }
-        *task = Task::Idle;
-        *self.follow_up_until.lock().unwrap() = None;
-        // Stopped: what he says next is a new command, never joined to it.
-        self.carry.lock().unwrap().close(carry_on::Closed::Over);
-        // A stopped turn may still wait for its model reply: never "Still
-        // working on it." after the stopped tone.
-        if let Some(timer) = self.working.lock().unwrap().take() {
-            timer.abort();
-        }
-        self.state(self.rest_state());
-        Silenced::default()
-    }
-
-    /// Run `f` when he says stop to the voice itself (over our own line, or
-    /// going on after a command), in place of the voice stopping by itself: the
-    /// session then stops everything, as for the Stop key. Without one the
-    /// voice stops itself and the turn, as before. Set once.
-    pub fn on_spoken_stop(&self, f: Arc<dyn Fn() + Send + Sync>) {
-        let _ = self.on_spoken_stop.set(f);
     }
 
     /// Turn everything off, including hands-free listening (quit).
