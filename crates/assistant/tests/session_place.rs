@@ -203,15 +203,34 @@ async fn approvals_there_are_as_on_his_screen() {
             ..Setup::default()
         });
         s.send(UiCommand::Submit(request.into()));
-        assert_eq!(starts_in_the_background(&s).await, request);
-        let next = s
-            .until("a question or the end", |e| {
-                matches!(e, UiEvent::Review { .. })
-                    || matches!(e, UiEvent::Agent(AgentEvent::Finished { worker })
-                        if is_background(*worker))
-            })
-            .await;
-        assert_eq!(matches!(next, UiEvent::Review { .. }), asks, "{request}");
+        // A background step's card does not wait for the events: it may come
+        // before the task's start.
+        let (mut asked, mut started) = (false, None);
+        while started.is_none() || asked != asks {
+            let e = s
+                .until("the start, and a question if one is asked", |e| {
+                    matches!(e, UiEvent::Review { .. })
+                        || matches!(e, UiEvent::Agent(AgentEvent::Started { worker, .. })
+                            if is_background(*worker))
+                })
+                .await;
+            match e {
+                UiEvent::Agent(AgentEvent::Started { prompt, .. }) => started = Some(prompt),
+                _ => asked = true,
+            }
+            assert!(asks || !asked, "{request}");
+        }
+        assert_eq!(started.as_deref(), Some(request));
+        if !asks {
+            let end = s
+                .until("the end", |e| {
+                    matches!(e, UiEvent::Review { .. })
+                        || matches!(e, UiEvent::Agent(AgentEvent::Finished { worker })
+                            if is_background(*worker))
+                })
+                .await;
+            assert!(!matches!(end, UiEvent::Review { .. }), "{request}");
+        }
         s.quit().await;
     }
 }

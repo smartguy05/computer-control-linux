@@ -37,6 +37,8 @@ pub struct UiConfirmer {
     turn_clock: OnceLock<crate::timing::TurnClock>,
     /// Where a background step happens (the back desk's page or app).
     place: OnceLock<Arc<dyn PlaceSource>>,
+    /// What he was told of the steps (`card.rs`, `after_told`).
+    told: OnceLock<crate::approve::Told>,
 }
 
 /// Where a background task's step happens, as far as the task knows it (the
@@ -72,6 +74,7 @@ impl UiConfirmer {
             step_cues: OnceLock::new(),
             turn_clock: OnceLock::new(),
             place: OnceLock::new(),
+            told: OnceLock::new(),
         }
     }
 
@@ -226,6 +229,7 @@ impl UiConfirmer {
         previous: Option<&Action>,
         reason: Option<&str>,
     ) -> Decision {
+        self.after_told(worker, action).await;
         let background = is_background(worker);
         // Where it happens: only a background task's (the back desk's page is
         // not the user's).

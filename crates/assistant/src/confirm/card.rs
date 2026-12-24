@@ -44,6 +44,22 @@ impl Card {
 /// Cards that can be raced against a spoken answer (`approve::VoiceConfirmer`
 /// under `approve_by = "both"`).
 impl UiConfirmer {
+    /// Put a foreground step's card up only after `told` has the step. Set once.
+    pub fn after(&self, told: crate::approve::Told) {
+        let _ = self.told.set(told);
+    }
+
+    /// Wait until the UI had every event before this step: the end of the turn
+    /// before it, told late, would take this card down. Not for a background
+    /// step, whose card no turn's end takes.
+    pub(super) async fn after_told(&self, worker: WorkerId, action: &Action) {
+        if let Some(told) = self.told.get()
+            && !cc_core::workers::is_background(worker)
+        {
+            told.step(worker, action).await;
+        }
+    }
+
     /// Put up the confirm card for `action` (after `previous`) and return at
     /// once.
     pub async fn show_confirm(
@@ -52,6 +68,7 @@ impl UiConfirmer {
         action: &Action,
         previous: Option<&Action>,
     ) -> Card {
+        self.after_told(worker, action).await;
         let about = cc_core::action::about::about(action, previous, None);
         self.show(worker, None, None, |id| UiEvent::Confirm {
             id,
@@ -73,6 +90,7 @@ impl UiConfirmer {
         reason: &str,
         seconds: u32,
     ) -> Card {
+        self.after_told(worker, action).await;
         let about = cc_core::action::about::about(action, previous, None);
         self.show(worker, None, None, |id| UiEvent::Review {
             id,

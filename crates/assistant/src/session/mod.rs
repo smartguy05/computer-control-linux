@@ -131,6 +131,7 @@ async fn session(
     timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);
     // A step's question comes after what is said of it before.
     let told = crate::approve::Told::default();
+    confirmer.after(told.clone());
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
     let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &told, &ui, &cmd_tx);
     let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();

@@ -72,3 +72,5 @@
   `was_called_off` and `approve::Told`. Tests force this with `tests/common/gate.rs`.
 - (2026-12-24) Lock order: a submission from the voice holds `Stopping::submitting` and its interceptor takes `Voice::deciding`. The
   fan-out reads `Voice::stops()` under `deciding`, so that is an atomic: with the submission's lock both waited for each other for ever.
+- (2026-12-24) Cards go to the UI straight from the confirmer, agent events through the fan-out: a background step's `Review` can
+  come before its task's `Started`. A test must take both in either order (`session_place` lost the card once in 40 runs).

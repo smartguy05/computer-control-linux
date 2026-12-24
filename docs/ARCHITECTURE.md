@@ -165,6 +165,8 @@ Several tasks speak about one request. Their lines keep an order that makes sens
   (`Voice::unless_stopped`) and may then take this lock, so nothing holding it may wait for a submission: never call `Voice::stop` under it.
 - **Nothing after "Okay, I stopped that."**: the fan-out may lag (it waits for the back desk to begin a task). It asks
   `Coordinator::was_called_off` before each line of a background task, its promise too.
+- **A card after the events before it**: a turn's end takes the foreground cards down, so a foreground step's card goes up only once
+  its step was told (`UiConfirmer::after`, 2 s at most); else the late end of the turn before would take it.
 - **Questions after their step's lines**: a spoken question goes to the voice from the agent's own task, so it waits until the
   fan-out has told that step (`approve::Told`; 2 s at most in the foreground, 30 s for a background step).
 - **One end**: "still running" is not said of a task whose end was told (`Coordinator::told_end`), and a download that

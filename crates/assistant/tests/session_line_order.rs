@@ -264,6 +264,35 @@ async fn a_step_is_asked_about_after_what_it_says() {
     s.quit().await;
 }
 
+/// A turn's end takes the cards still up with it: the card of his next request
+/// goes up after that end was told, also while the events wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_goes_up_after_the_turn_before_it_ended() {
+    let (sounds, gate) = (Arc::new(RecordingSounds::default()), Gate::closed(true));
+    let setup = Setup {
+        replies: vec![DONE, common::RISKY, DONE],
+        confirm: Some(ConfirmPolicy::Risky),
+        gate: Some(gate.clone()),
+        ..Setup::default()
+    };
+    let s = session(setup, &sounds);
+    s.send(UiCommand::Submit(FERRIES.into()));
+    eventually("the background task", || gate.reached()).await;
+    s.send(UiCommand::Submit("open my letters".into()));
+    eventually("the first turn", || s.model.calls() == 1).await;
+    s.send(UiCommand::Submit("answer the last one".into()));
+    eventually("the second turn", || s.model.calls() == 2).await;
+    let card = |e: &UiEvent| matches!(e, UiEvent::Review { worker: 0, .. });
+    assert!(s.none_within(500, card).await, "the first end is not told");
+    gate.open();
+    s.agent("the first end", |e| {
+        *e == AgentEvent::Finished { worker: 0 }
+    })
+    .await;
+    s.until("the card", card).await;
+    s.quit().await;
+}
+
 /// Questions in the same record as the other lines; nobody answers them.
 struct Heeding(Arc<RecordingSounds>);
 
