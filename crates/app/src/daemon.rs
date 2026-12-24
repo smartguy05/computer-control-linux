@@ -99,7 +99,7 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     parts.crashed = marker.as_ref().is_some_and(|(_, crashed)| *crashed);
     if cfg.ui.tray {
         // Not awaited: at login the tray host may take a while to appear.
-        rt.spawn(cc_ui::tray::spawn(cmd_tx.clone()));
+        rt.spawn(cc_ui::tray::spawn(cmd_tx.clone(), Arc::default()));
     }
     rt.spawn(hotkeys(
         cfg.ui.hotkey.clone(),
@@ -187,6 +187,15 @@ fn crash_marker() -> Option<(Arc<cc_core::report::RunMarker>, bool)> {
     Some((marker, last == LastRun::Crashed))
 }
 
+/// What the global shortcut `id` asks for.
+fn pressed(id: &str) -> Request {
+    if id == cc_desktop::portal::global_shortcuts::STOP {
+        Request::Command(UiCommand::StopAll)
+    } else {
+        Request::TalkKey
+    }
+}
+
 /// Global shortcut (GNOME 48+); falls back to `cclinux toggle` bound in GNOME settings.
 async fn hotkeys(hotkey: String, stop: String, requests: mpsc::UnboundedSender<Request>) {
     use cc_desktop::portal::global_shortcuts;
@@ -197,15 +206,25 @@ async fn hotkeys(hotkey: String, stop: String, requests: mpsc::UnboundedSender<R
                 global_shortcuts::stop_trigger(&stop)
             );
             while let Some(id) = rx.recv().await {
-                let _ = requests.send(if id == global_shortcuts::STOP {
-                    Request::Command(UiCommand::StopAll)
-                } else {
-                    Request::TalkKey
-                });
+                let _ = requests.send(pressed(&id));
             }
         }
         Err(e) => tracing::info!(
             "global shortcut unavailable ({e}); bind `cclinux toggle` in GNOME Settings › Keyboard"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_desktop::portal::global_shortcuts::{STOP, TOGGLE};
+    use cc_ui::StopSource;
+
+    #[test]
+    fn the_stop_shortcut_says_where_it_came_from() {
+        let stop = UiCommand::StopFrom(StopSource::Shortcut);
+        assert_eq!(pressed(STOP), Request::Command(stop));
+        assert_eq!(pressed(TOGGLE), Request::TalkKey);
     }
 }

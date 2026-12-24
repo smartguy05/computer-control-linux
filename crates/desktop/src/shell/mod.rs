@@ -6,3 +6,4 @@ pub mod focus;
 pub mod overlay;
 pub mod presence;
 pub mod shield;
+pub mod watch;

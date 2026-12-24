@@ -106,6 +106,12 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_from_a_terminal_says_so() {
+        let stop = UiCommand::StopFrom(cc_ui::StopSource::Pipe);
+        assert_eq!(parse("stop"), Some(Request::Command(stop)));
+    }
+
+    #[test]
     fn the_settings_command_asks_for_the_settings_window() {
         assert_eq!(
             parse("settings"),

@@ -7,6 +7,8 @@
 //! cards, and the GTK panel becomes an optional history window. Without the
 //! extension everything goes to the panel.
 
+mod keep;
+
 use async_trait::async_trait;
 use cc_assistant::{OverlayCaps, OverlaySink, UiCommand, UiEvent};
 use cc_core::session::Decision;
@@ -190,7 +192,11 @@ mod tests {
 
     #[test]
     fn signals_become_commands() {
-        assert_eq!(command(OverlaySignal::Stop), Some(UiCommand::StopAll));
+        // The pill's button, and Esc twice.
+        assert_eq!(
+            command(OverlaySignal::Stop),
+            Some(UiCommand::StopFrom(cc_assistant::StopSource::Button))
+        );
         assert_eq!(
             command(OverlaySignal::Decided {
                 id: 3,

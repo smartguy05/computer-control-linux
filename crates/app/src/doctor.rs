@@ -5,6 +5,7 @@ use cc_core::config::{Config, LiveProvider, ProviderKind, VoiceMode, expand_home
 use cc_core::traits::Desktop;
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 
+mod running;
 mod stt;
 pub mod timings;
 

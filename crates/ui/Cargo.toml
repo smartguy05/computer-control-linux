@@ -17,3 +17,8 @@ jiff = "1.1.1"
 ksni = "0.3.9"
 tokio = { version = "1.54.2", features = ["sync", "rt"] }
 tracing = "0.1.45"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["full"] }
+zbus = { version = "6.6.0", default-features = false, features = ["tokio", "service"] }

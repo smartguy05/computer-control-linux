@@ -22,4 +22,5 @@ tracing = "0.1.45"
 zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy"] }
 
 [dev-dependencies]
+tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["full"] }

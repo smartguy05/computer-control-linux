@@ -1,6 +1,8 @@
 //! Tray icon (StatusNotifierItem). Ubuntu shows it via the AppIndicator extension.
 
 use crate::UiCommand;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use tokio::sync::mpsc::UnboundedSender;
 
 struct Tray {
@@ -58,7 +60,9 @@ const TRIES: u32 = 6;
 const PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Start the tray on the current Tokio runtime. Failure (no StatusNotifier host) is not fatal.
-pub async fn spawn(commands: UnboundedSender<UiCommand>) {
+/// `online` says whether a tray host shows it now (not implemented yet).
+pub async fn spawn(commands: UnboundedSender<UiCommand>, online: Arc<AtomicBool>) {
+    let _ = online;
     use ksni::TrayMethods;
     let attempt = || {
         Tray {
@@ -69,5 +73,29 @@ pub async fn spawn(commands: UnboundedSender<UiCommand>) {
     match cc_core::retry::until_ok(TRIES, PAUSE, attempt).await {
         Ok(handle) => std::mem::forget(handle),
         Err(e) => tracing::warn!("tray icon unavailable (enable the AppIndicator extension): {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::StopSource;
+    use ksni::Tray as _;
+
+    #[test]
+    fn its_stop_says_it_came_from_the_tray() {
+        let (commands, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let mut tray = Tray { commands };
+        for item in tray.menu() {
+            if let ksni::MenuItem::Standard(i) = item
+                && i.label == "Stop"
+            {
+                (i.activate)(&mut tray);
+            }
+        }
+        assert_eq!(
+            sent.try_recv().ok(),
+            Some(UiCommand::StopFrom(StopSource::Tray))
+        );
     }
 }

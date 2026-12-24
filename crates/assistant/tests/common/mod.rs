@@ -5,8 +5,10 @@
 #![allow(dead_code)]
 
 pub mod approve;
+pub mod pill;
 mod recorder;
 pub mod report;
+pub mod shown;
 
 pub use recorder::Recorder;
 
