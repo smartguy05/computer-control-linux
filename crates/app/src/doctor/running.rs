@@ -4,7 +4,6 @@
 //!
 //! It is asked over its socket (`status`, one line of JSON). ccwin has a
 //! `status` of its own on its pipe with other facts: neither reads the other's.
-#![cfg_attr(not(test), expect(dead_code, reason = "not implemented yet"))]
 
 use super::stt::Line;
 
@@ -26,10 +25,35 @@ pub(super) struct Wanted {
     pub tray: bool,
 }
 
+const FIX_OVERLAY: &str = "it comes by itself once the extension runs (never on the lock \
+     screen): gnome-extensions enable cclinux-overlay@cclinux.dev, then log out and in";
+const FIX_TRAY: &str = "it comes by itself once the tray host runs: \
+     gnome-extensions enable ubuntu-appindicators@ubuntu.com";
+
 /// The lines for its `reply` to `status`; `None`: no copy is running.
 pub(super) fn lines(reply: Option<&str>, wanted: Wanted) -> Vec<Line> {
-    let _ = (wanted.overlay, wanted.tray);
-    todo!("what {reply:?} means")
+    let Some(reply) = reply else {
+        return vec![Line::Note("not running", "start it with `cclinux`".into())];
+    };
+    let Ok(status) = serde_json::from_str::<Status>(reply.trim()) else {
+        let fix = "it is from an older version: quit it (`cclinux quit`) and start it again";
+        return vec![Line::Note("cannot say what it shows", fix.into())];
+    };
+    let mut lines = Vec::new();
+    if status.overlay {
+        lines.push(Line::Ok("overlay", "connected".into()));
+    } else if wanted.overlay {
+        lines.push(Line::Problem(
+            "overlay not connected (no pill)",
+            FIX_OVERLAY.into(),
+        ));
+    }
+    if status.tray {
+        lines.push(Line::Ok("tray icon", "shown".into()));
+    } else if wanted.tray {
+        lines.push(Line::Problem("tray icon not shown", FIX_TRAY.into()));
+    }
+    lines
 }
 
 #[cfg(test)]

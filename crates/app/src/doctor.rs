@@ -5,7 +5,7 @@ use cc_core::config::{Config, LiveProvider, ProviderKind, VoiceMode, expand_home
 use cc_core::traits::Desktop;
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 
-mod running;
+pub(crate) mod running;
 mod stt;
 pub mod timings;
 
@@ -115,6 +115,14 @@ pub async fn run(
         "",
         "enable the \"Ubuntu AppIndicators\" extension: gnome-extensions enable ubuntu-appindicators@ubuntu.com",
     );
+
+    println!("Running assistant");
+    let wanted = running::Wanted {
+        overlay: cc_desktop::shell::overlay::Overlay::installed(),
+        tray: cfg.ui.tray,
+    };
+    let reply = crate::ipc::status().await;
+    stt::report(&mut r, running::lines(reply.as_deref(), wanted));
 
     println!("Model");
     let key_ok = cfg.model.provider == ProviderKind::Demo

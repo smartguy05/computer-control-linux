@@ -51,11 +51,18 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
   The daemon only connects the platform to it:
   ```text
    tray / panel / overlay signals ──UiCommand──┐
-   IPC socket / GlobalShortcuts ───Request─────┴► session::run ──UiEvent──► overlay::forward ─► overlay, panel
+   IPC socket / GlobalShortcuts ───Request─────┴► session::run ──UiEvent──► overlay::forward_linked ─► overlay, panel
   ```
   `Request` is `Toggle` (IPC `toggle`), `TalkKey` (the talk shortcut: voice on → listen, otherwise the
   overlay's text box or the panel) and `Command(UiCommand)` (`talk`, `stop`, `show`, `quit`, `ask …`, the
-  stop shortcut). `Shell` carries the overlay sink, its caps and the notifier (used only without cards).
+  stop shortcut). `Shell` carries the overlay (`link`, one that comes and goes, or a fixed sink with its caps) and
+  the notifier (used only while no overlay shows cards).
+- **An overlay that comes and goes** (GNOME turns extensions off on the lock screen; at login they load after us; the
+  shell restarts): `cc_desktop::shell::watch::owners` watches its name (`NameOwnerChanged`, no polling) ─►
+  `app/overlay/keep.rs` connects (3 s between tries, only while the name has an owner) and subscribes its signals
+  afresh ─► `OverlayLink` ─► `forward_linked` sends `Bridge::snapshot`: the pill's state, the background chip, the
+  hidden apps and the cards that still wait. While it is away everything goes to the panel; once there was one, a
+  review there has no countdown (the screen is probably locked: no step runs with nobody looking).
 - **Audio threads**: the microphone backend and cpal's output stream run on their own threads and talk
   through channels. `Microphone` runs a `MicSource` (`audio/io/source.rs`) on its thread: cpal on Linux,
   raw WASAPI on Windows (`audio/io/wasapi/`), which opens a Communications-category stream, asks the
@@ -68,8 +75,33 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
   (`audio/io/wasapi/pump.rs`) drains after every wait, so an unplugged mic ends the thread and closes
   the chunk channel. Software echo cancellation would sit in that seam (not built).
 - UI ⇄ runtime: `async_channel` with `UiEvent` (to the UI) and `UiCommand` (from the UI).
-- The tray (ksni) runs on its own D-Bus connection. If no StatusNotifier host exists, the app keeps
-  running without it.
+- The tray (ksni) runs on its own D-Bus connection. With no StatusNotifier host the app runs without the icon;
+  it is registered each time a host's name appears (`ui/tray.rs`).
+- `status` on the socket is answered without the session: one line of JSON, whether the running copy has its overlay
+  and tray icon (`doctor::running::Status`). `cclinux doctor` asks it.
+
+## Stop
+Every Stop is `UiCommand::StopFrom(StopSource)`: the stop shortcut (`Shortcut`), the pill's and the panel's button and
+Esc twice (`Button`), the tray, `cclinux stop` (`Pipe`), and his words (`Voice`): "stop" to a spoken question, to the
+running turn (as `interpret` takes it), over our own line, going on after a command, or alone with nothing running
+(`is_bare_stop`: "stop", "please stop"; "stop the music" is a request). `session/stop.rs` then, in this order:
+
+1. `Voice::stop` (`voice/stopping.rs`): the line being said and those waiting, the Talk key's recording, a live
+   session, any spoken question, and what the hands-free loop listens to besides the wake word. That loop awaits its
+   wake check, command, follow-up and carry-on itself, so each runs in `until_stopped`, which drops it there (a
+   recording, a transcription, the turn check, the 4 s wait, "was that for me?"). Words are submitted in
+   `unless_stopped`, under the lock the Stop counts in: before the Stop (which then ends the turn) or never.
+2. The turn and its queue (`Coordinator::cancel_all`) and a task the assistant chose the background for just now
+   (`stop_chosen`). In the turn, `Turn::unless_stopped` ends the model call, a tool and the pause before a step; no
+   card goes up and no step runs after it, also after a yes or a countdown's end.
+3. The foreground's cards, answered Stop (never approved).
+4. `UiEvent::Stopped(resting state)`: the overlay gets its whole resting state again, not a difference (so a second
+   Stop repairs anything stale), and what the stopped turns still send is ignored until they end (`bridge/showing.rs`).
+   The fan-out says none of it either (`session/begun.rs`). Background cards and the chip stay.
+5. The `stopped` tone (with `voice.state_cues`), "Stopped." and one INFO line in fixed words:
+   `stop (shortcut): ended speech, listening, turn, cards, chosen background task`, or `ended nothing`.
+
+A desktop call already begun (a paste, a few typed characters) finishes: cutting it could leave a key held down.
 
 ## A turn (text or pipeline voice)
 `Coordinator::submit(text)` first asks the interceptor ("snooze" or "done" after a reminder, "show me" after a
@@ -256,7 +288,7 @@ Every other recording of his holds our lines the same way (`Voice::hearing_him`)
 the wake word or the Talk key with its transcription, backlog and graded wait, and a follow-up, up to
 `voice.max_command_secs` + 20 s; a line that begins anyway drops that recording (a command is then
 "didn't catch that"), and "Still working on it." counts him as speaking while his words are
-transcribed. A stop word stops the turn. If the window still holds, `Coordinator::restart_foreground` replaces
+transcribed. A stop word is a Stop (above). If the window still holds, `Coordinator::restart_foreground` replaces
 the turn: `CancelFlag::supersede` refuses, under the same lock the agent takes in `begin_step` before
 every step that acts or answers, once such a step was planned, so a step never runs twice; a replaced
 turn's model call ends at once (`session/ask.rs`) and it ends with `Finished` alone (no error, nothing
@@ -312,7 +344,7 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   `follow_up.rs`), `working` (a foreground `Started`, once, only when no speech is playing: a tone
   still queued, such as `heard`, does not hold it back; it plays after it, `working.rs`), `waiting` (a spoken question listens), `done` (didn't catch that), `failed` (a
   foreground failure, just before its spoken line, `session/events.rs`), `stopped` (once per stop:
-  `StopAll` and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one; the Stop key's
+  the Stop and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one; the Stop key's
   only with `voice.state_cues`, `stop_key_cue`).
 - `still.rs` + `working.rs` (both only with `voice.state_cues`): "Still working on it." after 6 s of silence in a foreground turn, then at
   most every 20 s (`Patience`); never over speech, a spoken question (asked aloud, it counts as a line),
@@ -445,7 +477,7 @@ step needs approval (foreground)          background step: its card, as before
 wait for our turn: one spoken question at a time (another assistant's question goes first;
                    under both this one's card is already up and answerable)
   ▼
-Floor asking ── the interceptor holds back every submit; a "stop" sends StopAll
+Floor asking ── the interceptor holds back every submit; a "stop" sends StopFrom(Voice)
   ▼                (the Stop key ends the question here, at once, with nothing more said)
 dialogue::converse(Hearing, Question, Rules, Floor)
   say(question)                    the speech queue: after narration, never over it.
@@ -461,7 +493,7 @@ dialogue::converse(Hearing, Question, Rules, Floor)
                                    ─► whisper ─► raw transcript
   without_wake ─► interpret_for(raw, risk, step_verbs(step, previous))
      Run ─► Run          Skip / nothing / silence artefact ─► "Okay, I won't do that." Skip
-     Stop ─► StopAll (the Stop key's path) + `stopped` tone, Stop
+     Stop ─► StopFrom(Voice) (the Stop key's path) + `stopped` tone, Stop
      Repeat / Explain ─► ask again (fixed read-only explanation), at most MAX_REPEATS (3)
      Unclear: bare yes at High ─► "To be sure: should I buy it? Say 'yes, buy it'." (once)
               else "Sorry, I didn't catch that…" up to approve_retries, then Skip

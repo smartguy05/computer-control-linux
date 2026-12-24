@@ -7,6 +7,7 @@ use super::transcript::{Kind, Transcript};
 use crate::settings::SettingsHost;
 use crate::{UiCommand, UiEvent, VoiceState};
 use cc_core::AgentEvent;
+use cc_core::workers::is_background;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::cell::Cell;
@@ -26,6 +27,9 @@ struct Panel {
     preview: Preview,
     /// Background tasks counted, and whether one waits for an answer.
     background: Cell<(usize, bool)>,
+    /// He stopped, and no request has begun since: what the stopped turns still
+    /// say about themselves is not shown.
+    stopped: Cell<bool>,
 }
 
 impl Panel {
@@ -34,6 +38,12 @@ impl Panel {
     /// something else by then.
     fn show_background(&self, count: usize, waiting: bool) {
         let before = self.background.replace((count, waiting));
+        // Just after a Stop it says so too.
+        let stopped = cc_assistant::overlay::stopped_status(before.0, before.1);
+        if self.stopped.get() && self.status.label() == stopped {
+            let line = cc_assistant::overlay::stopped_status(count, waiting);
+            return self.status.set_label(&line);
+        }
         let was = cc_assistant::overlay::background_status(before.0, before.1);
         match cc_assistant::overlay::background_status(count, waiting) {
             Some(line) => self.status.set_label(&line),
@@ -84,9 +94,18 @@ impl Panel {
                 self.window.present();
                 self.input.entry.grab_focus();
             }
+            // "Stopped." after a Stop's status line would hide what goes on in
+            // the background.
+            UiEvent::Notice(t)
+                if self.stopped.get() && !t.is_empty() && self.status.label().starts_with(&t) => {}
             UiEvent::Notice(t) => self.status.set_label(&t),
-            // Not implemented yet (`overlay::stopped_status`).
-            UiEvent::Stopped(_) => {}
+            UiEvent::Stopped(v) => {
+                self.stopped.set(true);
+                self.input.set_voice(v);
+                let (count, waiting) = self.background.get();
+                let line = cc_assistant::overlay::stopped_status(count, waiting);
+                self.status.set_label(&line);
+            }
             UiEvent::HandOff { title, summary, .. } => self
                 .transcript
                 .add(Kind::Assistant, &format!("[background] {title}: {summary}")),
@@ -127,6 +146,9 @@ impl Panel {
         };
         match e {
             AgentEvent::Started { worker, prompt } => {
+                if !is_background(worker) {
+                    self.stopped.set(false);
+                }
                 if worker != 0 {
                     self.transcript
                         .add(Kind::Step, &format!("{}started: {prompt}", tag(worker)));
@@ -139,6 +161,7 @@ impl Panel {
                 shown,
                 ..
             } => self.preview.set_image(&jpeg, width, height, shown),
+            AgentEvent::Status { worker, .. } if self.stopped.get() && !is_background(worker) => {}
             AgentEvent::Status { worker, text } => {
                 self.status.set_label(&format!("{}{text}", tag(worker)))
             }
@@ -171,7 +194,12 @@ impl Panel {
                 .add(Kind::Error, &format!("{}{message}", tag(worker))),
             AgentEvent::Finished { .. } => {
                 self.transcript.finish_partial();
-                self.status.set_label("");
+                // Never a background task's words wiped with the request's.
+                if !self.stopped.get() {
+                    let (count, waiting) = self.background.get();
+                    let line = cc_assistant::overlay::background_status(count, waiting);
+                    self.status.set_label(line.as_deref().unwrap_or(""));
+                }
             }
         }
     }
@@ -240,6 +268,7 @@ fn build(
         confirm,
         preview,
         background: Cell::new((0, false)),
+        stopped: Cell::new(false),
     })
 }
 

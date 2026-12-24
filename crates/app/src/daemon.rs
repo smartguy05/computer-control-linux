@@ -11,19 +11,21 @@
 //! (`cc_assistant::session`) makes every decision about turns, approvals, voice,
 //! memory and the schedule.
 
+use crate::doctor::running::Status;
 use crate::ipc::{self, Request};
 use crate::overlay;
-use cc_assistant::Parts;
 use cc_assistant::session::{self, Channels, Shell};
 use cc_assistant::settings::Activity;
+use cc_assistant::{OverlayLink, Parts};
 use cc_core::config::Config;
 use cc_desktop::shell::overlay::Overlay;
-use cc_ui::{UiCommand, UiEvent};
+use cc_ui::{StopSource, UiCommand, UiEvent};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 /// How long to wait at startup for an installed overlay extension.
-const OVERLAY_WAIT_SECS: u64 = 10;
+const OVERLAY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How the assistant ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +51,16 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     let (panel_tx, ui_rx) = async_channel::unbounded::<UiEvent>();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();
     let (req_tx, req_rx) = mpsc::unbounded_channel::<Request>();
-    let socket = rt.block_on(ipc::serve(req_tx.clone()))?;
+    // The overlay comes and goes with the shell's extensions, the tray icon
+    // with its host; both are told by `status` (`cclinux doctor`).
+    let link = OverlayLink::default();
+    let tray_shown: Arc<AtomicBool> = Arc::default();
+    let (seen, shown) = (link.clone(), tray_shown.clone());
+    let status = move || Status {
+        overlay: seen.current().is_some(),
+        tray: shown.load(Ordering::SeqCst),
+    };
+    let socket = rt.block_on(ipc::serve(req_tx.clone(), status))?;
     // Before any portal request (GlobalShortcuts needs an app id). At login the portal
     // may still be starting; the login scope gives the id then anyway.
     rt.block_on(async {
@@ -61,32 +72,21 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
             tracing::info!("portals: app id registration timed out");
         }
     });
-    // At login we start in the same second as the shell, before it has loaded its
-    // extensions, so an installed overlay is given time to appear.
-    let wait = std::time::Duration::from_secs(if Overlay::installed() {
-        OVERLAY_WAIT_SECS
-    } else {
-        0
-    });
     // Before the overlay: the extension clears the pill when this name goes.
     let _presence = rt.block_on(cc_desktop::shell::presence::claim());
-    let overlay = rt.block_on(async {
-        let patience = wait + std::time::Duration::from_millis(1500);
-        tokio::time::timeout(patience, Overlay::connect_within(wait))
-            .await
-            .ok()
-            .flatten()
-    });
-    let active: overlay::Active = Arc::default();
-    rt.spawn(overlay::run(
-        overlay.clone(),
-        active.clone(),
+    rt.spawn(overlay::run(link.clone(), cmd_tx.clone()));
+    rt.spawn(cc_assistant::overlay::forward_linked(
+        link.clone(),
         bridge_rx,
         panel_tx,
-        cmd_tx.clone(),
     ));
+    // At login we start in the same second as the shell, before it has loaded its
+    // extensions, so an installed overlay is given time to appear. One that comes
+    // later (the screen was locked) is used from then on.
+    let overlay_there =
+        Overlay::installed() && rt.block_on(overlay::there_within(&link, OVERLAY_WAIT));
     // With the overlay, the panel is an optional history window (tray › Show).
-    let show = show && overlay.is_none();
+    let show = show && !overlay_there;
     let host = crate::host::build(&cfg)?;
     // The settings window hides the app's own windows from the model while open.
     let settings =
@@ -99,21 +99,18 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     parts.crashed = marker.as_ref().is_some_and(|(_, crashed)| *crashed);
     if cfg.ui.tray {
         // Not awaited: at login the tray host may take a while to appear.
-        rt.spawn(cc_ui::tray::spawn(cmd_tx.clone(), Arc::default()));
+        rt.spawn(cc_ui::tray::spawn(cmd_tx.clone(), tray_shown));
     }
     rt.spawn(hotkeys(
         cfg.ui.hotkey.clone(),
         cfg.ui.stop_hotkey.clone(),
         req_tx,
     ));
-    let (sink, caps) = overlay::sink(overlay.as_ref());
     let shell = Shell {
-        overlay: sink,
-        caps,
-        // Not implemented yet: `overlay::keep` connects one as it appears.
-        link: None,
+        link: Some(link),
         // The session uses it only when the overlay cannot show cards.
         notifier: Some(Arc::new(crate::notify::NotifySend)),
+        ..Shell::default()
     };
     let channels = Channels {
         ui: ui_tx,
@@ -190,7 +187,7 @@ fn crash_marker() -> Option<(Arc<cc_core::report::RunMarker>, bool)> {
 /// What the global shortcut `id` asks for.
 fn pressed(id: &str) -> Request {
     if id == cc_desktop::portal::global_shortcuts::STOP {
-        Request::Command(UiCommand::StopAll)
+        Request::Command(UiCommand::StopFrom(StopSource::Shortcut))
     } else {
         Request::TalkKey
     }
@@ -219,7 +216,6 @@ async fn hotkeys(hotkey: String, stop: String, requests: mpsc::UnboundedSender<R
 mod tests {
     use super::*;
     use cc_desktop::portal::global_shortcuts::{STOP, TOGGLE};
-    use cc_ui::StopSource;
 
     #[test]
     fn the_stop_shortcut_says_where_it_came_from() {

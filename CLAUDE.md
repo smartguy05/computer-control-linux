@@ -87,12 +87,12 @@ crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch,
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
-                                session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, commands),
+                                session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, begun, commands, stop, shell),
                                 wiring (Parts, agents, ask_once), timing (TurnClock: one turn's stamps → TurnTiming),
                                 probe (`doctor --timings`: stt per engine, whisper cold/warm, model, voice, screenshot),
                                 voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
-                                engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold}, note (later requests' user-message line),
-                                overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
+                                engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold,stopping}, note (later requests' user-message line),
+                                overlay/ (forward, link: one that comes and goes, bridge/ mapping + showing: the whole state, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
                                 background/ (hub, hand-offs, place: where a task's step happens, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card, PlaceSource, text: review_text, the card's words), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview),
@@ -103,7 +103,7 @@ crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_con
                                 settings/ (the settings window: window, rows, pages, focus; renders cc_core::settings::Form).
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
 crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
-                                back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
+                                back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals; keep: connected as it appears), notify (notify-send),
                                 wakeword, ipc, secrets (KeyStore, named `github`; store/remove), doctor (+ doctor/timings: `--timings`),
                                 settings (`cclinux settings`, the window's host: keys, cc-audio devices; restart in place),
                                 cli/ (report: `report [--dry-run]`; timings: `timings [FILE]`)
@@ -127,11 +127,16 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   until `Quit`. `app/src/daemon.rs` only makes the runtime and channels, connects the overlay (`Shell`), and starts
   the IPC socket and GlobalShortcuts portal, which send `Request::{Toggle, TalkKey, Command}`, the tray and GTK.
   Tests: `assistant/tests/session*.rs` (mocks, voice off).
-- **UI events**: everything sends `UiEvent`s (`assistant/src/messages.rs`) to one channel. `cc_assistant::overlay::forward`
+- **UI events**: everything sends `UiEvent`s (`assistant/src/messages.rs`) to one channel. `cc_assistant::overlay::forward_linked`
   sends them to the overlay through an `OverlaySink` and to the GTK panel; on Linux the sink is
   `app/src/overlay/mod.rs` (D-Bus `dev.cclinux.Overlay1` v6, XML in `extension/.../dbus.js`), with
   `OverlayCaps` from the extension's version. `Bridge::map` (`assistant/src/overlay/bridge/`) is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
+  The overlay comes and goes (lock screen, login): `desktop/shell/watch.rs` → `app/overlay/keep.rs` → `OverlayLink`,
+  and gets `Bridge::snapshot` each time; the session asks `Shell::link` when it needs it, never once at the start.
+- **Stop** is `UiCommand::StopFrom(StopSource)` from everywhere (docs/ARCHITECTURE.md, Stop): `session/stop.rs` stops
+  the voice (`voice/stopping.rs`: anything new that listens runs in `until_stopped` and submits in `unless_stopped`),
+  the turn, its cards, then `UiEvent::Stopped`. Anything a turn waits for goes in `Turn::unless_stopped` (cc-core).
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
   maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review_after` picks the
   steps that get `Confirmer::review` (countdown card, auto-run unless cancelled): what `review_reason` flags
@@ -153,7 +158,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`approve/window.rs`), interprets the raw transcript with `interpret_for`, and fails safe: silence,
   noise, a timeout, no mic/speaker/STT = Skip, never Run; under `voice` there is no card or countdown,
   under `both` the card (no countdown) races the voice. Spoken questions take turns (one microphone, one
-  answer). A spoken "stop" sends `StopAll`; the Stop key ends an open question (`Floor::stop`). While a
+  answer). A spoken "stop" sends `StopFrom(Voice)`; the Stop key ends an open question (`Floor::stop`). While a
   question is asked the interceptor holds back submits (a "stop" stops); only while it listens does the
   hands-free loop yield (`voice/ears.rs`), so the wake word still cuts the question off. Live voice
   falls back to the card with no review countdown. Tests drive it through `approve::Hearing` (`ScriptedHearing`). Secret values in any step's `message`/`say`/tool `args` are
@@ -208,7 +213,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   recording of his holds them (`Voice::hearing_him`: wake/Talk commands with their transcription and
   graded wait, follow-ups, up to `max_command_secs` + 20 s) and is dropped if a line begins in it
   (`Voice::until_new_line`). A stop word
-  (`session::interpret`) stops the turn (`Coordinator::stop_foreground` + `Voice::stop`). Else, if still
+  (`session::interpret`) stops everything as the Stop key does (`Voice::said_stop`). Else, if still
   open, joined (`carry_on::join`) and sent with `Coordinator::restart_foreground`: `CancelFlag::supersede`
   refuses under one lock with `begin_step` once the turn planned a step that acts or answers (the
   agent calls `begin_step` before every non-Look `Planned`), and a replaced turn ends with only

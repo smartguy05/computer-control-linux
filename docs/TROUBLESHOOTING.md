@@ -13,7 +13,10 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | consent dialog every time | the token file isn't writable, or you chose "don't remember"; check `~/.local/share/cclinux/` |
 | clicks land in the wrong place | scaling or multi-monitor; check the monitor `doctor --input` reports and file a bug in `.memories/bugs/` |
 | typed characters wrong or missing | non-keymap Unicode keysyms may be ignored by Mutter; use plain ASCII or paste |
-| no tray icon | `sudo apt install gnome-shell-extension-appindicator` and enable it in Extensions |
+| no tray icon | `sudo apt install gnome-shell-extension-appindicator` and enable it in Extensions; the icon comes by itself once it runs |
+| no pill or tray icon after starting on the lock screen, at login or after the shell restarted | they come back by themselves after the unlock (GNOME turns extensions off while locked). `cclinux doctor` › "Running assistant" says what the running copy shows; the log says `overlay extension v… connected` each time |
+| did Stop work, and what did it end? | each Stop leaves one line: `journalctl --user -b \| grep "stop ("` shows e.g. `stop (shortcut): ended speech, listening` (or `ended nothing`) |
+| after Stop an opened transcript still shows the last words | the overlay keeps an opened transcript's text until the next words; close it with its button |
 | hotkey does nothing | look for `global shortcut ready` or `portals:` in `journalctl --user -b \| grep cclinux`; accept the GNOME shortcut dialog. "An app id is required" means the app id registration failed (is `dev.cclinux.Assistant.desktop` installed?). Otherwise bind `cclinux talk` as a custom shortcut |
 | `toggle`: "is cclinux running?" | start `cclinux run` (or install with `--autostart`) |
 | no mic or speaker | `pactl list short sources` / `sinks`; check the default device in Settings → Sound |
@@ -67,7 +70,9 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
    screenshot, is still on the clipboard.
 7. Scroll ±400 in Firefox.
 8. Talk key: Super+Alt+Space plays a tock, you speak, the command runs; a second press cancels; the
-   journal says `global shortcut ready`. Panel: Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn.
+   journal says `global shortcut ready`. Panel: Enter = Run and Escape = Skip in the confirm bar; the stop hotkey cancels mid-turn:
+   the pill rests at once. Press it also while it listens for a follow-up: what you said does nothing.
+   Lock the screen with an approval card open and unlock: the pill, the card and the tray icon are back.
 9. Pipeline voice: mic button → speak → the reply is spoken while the pill shows only the dot. The
    transcript button appears and opens what you said and the reply. Stop interrupts the reply.
    Hands-free (`wake = true`):

@@ -9,7 +9,6 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Between tries while the extension's name is there but it does not answer.
-#[cfg_attr(not(test), expect(dead_code, reason = "not implemented yet"))]
 pub(crate) const AGAIN: Duration = Duration::from_secs(3);
 
 /// Connect `link` with `connect` each time the extension's name gets an owner
@@ -17,17 +16,34 @@ pub(crate) const AGAIN: Duration = Duration::from_secs(3);
 /// and let it go as the name does. One that is there but does not answer is
 /// tried again every [`AGAIN`] while its name has an owner; with no owner
 /// nothing is tried at all. Returns as `owners` ends.
-#[cfg_attr(not(test), expect(dead_code, reason = "not implemented yet"))]
 pub(crate) async fn keep_connected<F, Fut>(
-    owners: UnboundedReceiver<bool>,
+    mut owners: UnboundedReceiver<bool>,
     link: OverlayLink,
-    connect: F,
+    mut connect: F,
 ) where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<Connected>>,
 {
-    let _ = (owners, link, connect);
-    todo!("connect as the name appears")
+    // Its name has an owner that did not answer yet.
+    let mut waiting = false;
+    loop {
+        let told = if waiting {
+            match tokio::time::timeout(AGAIN, owners.recv()).await {
+                Ok(told) => told,
+                Err(_) => Some(true),
+            }
+        } else {
+            owners.recv().await
+        };
+        let Some(owned) = told else { return };
+        let there = if owned { connect().await } else { None };
+        waiting = owned && there.is_none();
+        match there {
+            Some((sink, caps)) => link.connect(sink, caps),
+            None if link.current().is_some() => link.disconnect(),
+            None => {}
+        }
+    }
 }
 
 #[cfg(test)]
