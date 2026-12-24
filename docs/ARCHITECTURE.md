@@ -61,8 +61,10 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
   shell restarts): `cc_desktop::shell::watch::owners` watches its name (`NameOwnerChanged`, no polling) ─►
   `app/overlay/keep.rs` connects (3 s between tries, only while the name has an owner) and subscribes its signals
   afresh ─► `OverlayLink` ─► `forward_linked` sends `Bridge::snapshot`: the pill's state, the background chip, the
-  hidden apps and the cards that still wait. While it is away everything goes to the panel; once there was one, a
-  review there has no countdown (the screen is probably locked: no step runs with nobody looking).
+  hidden apps and the cards that still wait. While it is away everything goes to the panel, also the questions it had
+  up as it went. A review counts down only on the overlay it was first shown on, or in the panel where the extension
+  is not installed: in the panel otherwise, and shown again after an unlock, it waits for an answer (an `Ask` card),
+  since the screen was probably locked and no step runs with nobody looking.
 - **Audio threads**: the microphone backend and cpal's output stream run on their own threads and talk
   through channels. `Microphone` runs a `MicSource` (`audio/io/source.rs`) on its thread: cpal on Linux,
   raw WASAPI on Windows (`audio/io/wasapi/`), which opens a Communications-category stream, asks the
@@ -93,13 +95,19 @@ running turn (as `interpret` takes it), over our own line, going on after a comm
    `unless_stopped`, under the lock the Stop counts in: before the Stop (which then ends the turn) or never.
 2. The turn and its queue (`Coordinator::cancel_all`) and a task the assistant chose the background for just now
    (`stop_chosen`). In the turn, `Turn::unless_stopped` ends the model call, a tool and the pause before a step; no
-   card goes up and no step runs after it, also after a yes or a countdown's end.
+   card goes up and no step runs after it, also after a yes or a countdown's end; "show this hidden app?" is not
+   asked any more either. A card that went up at that moment is dropped with the wait for it (`confirm/board.rs`).
 3. The foreground's cards, answered Stop (never approved).
 4. `UiEvent::Stopped(resting state)`: the overlay gets its whole resting state again, not a difference (so a second
    Stop repairs anything stale), and what the stopped turns still send is ignored until they end (`bridge/showing.rs`).
-   The fan-out says none of it either (`session/begun.rs`). Background cards and the chip stay.
+   The fan-out says none of it either (`session/begun.rs`), nor what the memory learnt from it (kept and shown), and
+   offers no report. Background cards and the chip stay, the count as it is now.
 5. The `stopped` tone (with `voice.state_cues`), "Stopped." and one INFO line in fixed words:
    `stop (shortcut): ended speech, listening, turn, cards, chosen background task`, or `ended nothing`.
+
+A chosen background task that goes on is told of aloud once (`Coordinator::tell_of_chosen`; shown each time), without
+the follow-up window: after a Stop only the wake word is listened for. "Stop" said while the foreground is at work and
+a background step asks is a Stop; with the foreground at rest it answers that step and ends its task.
 
 A desktop call already begun (a paste, a few typed characters) finishes: cutting it could leave a key held down.
 

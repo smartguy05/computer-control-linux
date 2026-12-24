@@ -15,4 +15,6 @@
   - `DismissCard` now comes for every answered card, also one its own window already took down: it must be harmless. `Bridge` sends nothing for a stopped turn's `Finished`.
   - Its viewer: on `Stopped` rest the status line and ignore the stopped turns' `Status` until the next `Started`; "Stopped." after it must not hide the background words (as `ui/src/panel/window.rs`).
   - Its `forward` needs no `forward_linked`. If its overlay can restart one day, use `OverlayLink`.
+  - A foreground review of 0 seconds now comes as `ask`, not `review(.., 0)`. Its own overlay must never run a step for 0 seconds either.
+  - Its `updater`, tray and hotkeys need nothing for the 2026-12-23 review fixes: they are in the shared crates. If it ever uses `forward_linked`, the last argument is whether an overlay is expected.
   - The rest (listening, late events, the log line, the steps) comes with the shared crates.

@@ -136,7 +136,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   and gets `Bridge::snapshot` each time; the session asks `Shell::link` when it needs it, never once at the start.
 - **Stop** is `UiCommand::StopFrom(StopSource)` from everywhere (docs/ARCHITECTURE.md, Stop): `session/stop.rs` stops
   the voice (`voice/stopping.rs`: anything new that listens runs in `until_stopped` and submits in `unless_stopped`),
-  the turn, its cards, then `UiEvent::Stopped`. Anything a turn waits for goes in `Turn::unless_stopped` (cc-core).
+  the turn, its cards, then `UiEvent::Stopped`. A line said later from a task of its own checks `Voice::stops` first. Anything a turn waits for goes in `Turn::unless_stopped` (cc-core).
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
   maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review_after` picks the
   steps that get `Confirmer::review` (countdown card, auto-run unless cancelled): what `review_reason` flags

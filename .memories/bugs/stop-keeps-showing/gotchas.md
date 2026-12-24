@@ -10,4 +10,5 @@
 - A desktop call already begun is not cut (a paste, typed characters): a key could stay down. So a Stop during a short typed text lets it finish.
 - The Talk key's task is aborted, not only signalled: a Stop just after the press would come before it listens for the signal.
 - `UiConfirmer::answer` and `stop_all` now send `DismissCard` for each card (one test expected none).
+- "Stop" said over (or cutting off) a foreground *answer* while a background step asks, with no turn running, still answers that step: speech alone cannot tell the two apart (the step's own question is speech too). The Stop key is always the foreground's.
 - **Unverified** on the real desktop.

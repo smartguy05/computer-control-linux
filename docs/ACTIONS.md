@@ -268,7 +268,7 @@ window list.
   "no", "stop" or "cancel that" right after the line ends it with "Okay, I stopped that." (`Coordinator::call_off`).
   Right after: within 60 seconds and before he asks for anything else. Said later, or to a newer question, the words
   belong to that. They must be the whole utterance. What the task opened is closed, its browser with any download.
-- **Stop** (the key) ends such a task in the same time; later it goes on, and he is told so and how to end it. The
+- **Stop** (the key) ends such a task in the same time; later it goes on, and he is told so (aloud once) and how to end it. The
   pill then shows the background task alone, never the stopped request.
 - **An answer goes on with its request**: "yes, and download it" is about what we asked, and a wish for the background
   holds through "show me when it's done". Only "on my screen", "here" or "not in the background" takes it back.

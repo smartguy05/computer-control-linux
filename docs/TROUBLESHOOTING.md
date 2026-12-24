@@ -16,6 +16,7 @@ For logs, run `CCLINUX_LOG=debug cclinux run` (or `-v`).
 | no tray icon | `sudo apt install gnome-shell-extension-appindicator` and enable it in Extensions; the icon comes by itself once it runs |
 | no pill or tray icon after starting on the lock screen, at login or after the shell restarted | they come back by themselves after the unlock (GNOME turns extensions off while locked). `cclinux doctor` › "Running assistant" says what the running copy shows; the log says `overlay extension v… connected` each time |
 | did Stop work, and what did it end? | each Stop leaves one line: `journalctl --user -b \| grep "stop ("` shows e.g. `stop (shortcut): ended speech, listening` (or `ended nothing`) |
+| a risky step waits in the panel with no countdown | the overlay extension is installed but not running (the screen was locked, or it is turned off), so nothing runs by itself: answer it there, or turn the extension on |
 | after Stop an opened transcript still shows the last words | the overlay keeps an opened transcript's text until the next words; close it with its button |
 | hotkey does nothing | look for `global shortcut ready` or `portals:` in `journalctl --user -b \| grep cclinux`; accept the GNOME shortcut dialog. "An app id is required" means the app id registration failed (is `dev.cclinux.Assistant.desktop` installed?). Otherwise bind `cclinux talk` as a custom shortcut |
 | `toggle`: "is cclinux running?" | start `cclinux run` (or install with `--autostart`) |
