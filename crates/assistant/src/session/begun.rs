@@ -2,11 +2,12 @@
 //! it (by another way than the Stop), and none of it is said, learnt or offered
 //! again.
 
-use crate::voice::Voice;
+use crate::voice::{Now, Voice};
 use cc_core::AgentEvent;
 use cc_core::event::WorkerId;
 use cc_core::workers::is_background;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// Follows the agents' events beside the voice's Stops (`Voice::stops`).
 #[derive(Debug, Default)]
@@ -86,8 +87,13 @@ impl Decided {
         }
     }
 
-    pub fn holds(self, voice: &Voice) -> bool {
-        !self.foreground || voice.stops() == self.stops
+    /// The voice to say it with, if it still holds.
+    pub fn still(self, voice: &Arc<Voice>) -> Option<Now> {
+        if self.foreground {
+            voice.unless_stopped_since(self.stops)
+        } else {
+            Some(voice.now())
+        }
     }
 }
 

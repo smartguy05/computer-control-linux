@@ -28,7 +28,7 @@ pub struct TaskFiles {
     downloaded: AtomicBool,
     /// Files still being written when it handed off.
     pending: Mutex<Option<Vec<PathBuf>>>,
-    /// The task's card waits for that download.
+    /// The card of the task that began that download waits for it.
     card_waits: AtomicBool,
     /// The task ended while the download went on.
     finished: AtomicBool,
@@ -75,7 +75,7 @@ impl TaskFiles {
     pub fn release(&self) -> bool {
         *self.pending.lock().unwrap() = None;
         // Before the card stops waiting: its end is one or the other.
-        if self.card_waits() && self.ours.load(Ordering::SeqCst) {
+        if self.still_going() {
             self.end_told.store(true, Ordering::SeqCst);
         }
         self.card_waits.store(false, Ordering::SeqCst);
@@ -92,9 +92,10 @@ impl TaskFiles {
         waiting
     }
 
-    /// Whether the task's card waits for its download.
-    pub fn card_waits(&self) -> bool {
-        self.card_waits.load(Ordering::SeqCst)
+    /// Whether the current task's card waits for its download (not that of a
+    /// task before it, whose download goes on).
+    pub fn still_going(&self) -> bool {
+        self.card_waits.load(Ordering::SeqCst) && self.ours.load(Ordering::SeqCst)
     }
 
     /// Whether the current task's download ended first and its end is the one
@@ -182,10 +183,10 @@ mod tests {
         });
         assert!(!t.downloaded());
         t.hold(vec![PathBuf::from("/x.crdownload")], true);
-        assert!(t.waiting() && t.card_waits());
+        assert!(t.waiting() && t.still_going());
         assert!(t.task_finished(), "the task ends while it waits");
         assert!(t.release(), "its end lets the back desk go");
-        assert!(!t.waiting() && !t.card_waits());
+        assert!(!t.waiting() && !t.still_going());
         assert!(!t.task_finished());
         // A task begun while it waits is not ended by the one before it.
         t.hold(vec![PathBuf::from("/x.crdownload")], false);

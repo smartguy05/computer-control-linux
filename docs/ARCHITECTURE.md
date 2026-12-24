@@ -163,14 +163,20 @@ Several tasks speak about one request. Their lines keep an order that makes sens
   `Voice::deciding`, with `order::begin`, which gives it its place in the voice's queue before it returns. Never spawn
   `voice.speak` for such a line: the task spawned last can run first. What he said is submitted with the Stops held off
   (`Voice::unless_stopped`) and may then take this lock, so nothing holding it may wait for a submission: never call `Voice::stop` under it.
+  An answer spoken as it is written takes its place the same way (`Voice::reply_delta`); only the primary assistant's `Reply` ends that
+  line, a background task's end comes after it.
+- **Nothing decided before a Stop is said after it**: `Voice::unless_stopped_since` gives a `Now`, the voice as it was before the Stops
+  were counted. A Stop that comes between the decision and the hand-over still silences what is said with it.
 - **Nothing after "Okay, I stopped that."**: the fan-out may lag (it waits for the back desk to begin a task). It asks
   `Coordinator::was_called_off` before each line of a background task, its promise too.
 - **A card after the events before it**: a turn's end takes the foreground cards down, so a foreground step's card goes up only once
-  its step was told (`UiConfirmer::after`, 2 s at most); else the late end of the turn before would take it.
+  the fan-out has told every event sent before it (`UiConfirmer::after`, 2 s at most); else the late end of the turn before would take it.
 - **Questions after their step's lines**: a spoken question goes to the voice from the agent's own task, so it waits until the
-  fan-out has told that step (`approve::Told`; 2 s at most in the foreground, 30 s for a background step).
+  fan-out has told every event sent before (`approve::Told::so_far`; 2 s at most in the foreground, 30 s for a background step).
+  Steps are never compared: the model may plan the same one twice.
 - **One end**: "still running" is not said of a task whose end was told (`Coordinator::told_end`), and a download that
-  ended before its task is the only end said (`TaskFiles::end_told`).
+  ended before its task is the only end said (`TaskFiles::end_told`). "Your download is still going" is the end of the task that
+  downloads, never of one after it (`TaskFiles::still_going`), and its late card is its own (`HandOffs::deliver_for`).
 
 ## The back desk (background tasks)
 ```text

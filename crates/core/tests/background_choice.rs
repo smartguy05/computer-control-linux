@@ -260,6 +260,18 @@ async fn words_said_while_it_works_steer_that() {
     assert!(coord.has_chosen());
 }
 
+/// He asked for something else, which is not begun yet (one thread: it cannot
+/// be): what he says now is about that, not about the step that asks.
+#[tokio::test]
+async fn a_request_that_waits_its_turn_is_work_too() {
+    let (coord, _rx) = desk_with(&[DONE]);
+    running(&coord).await;
+    coord.submit("what is two plus two");
+    assert!(!coord.bring_here("do it here", true));
+    assert!(!coord.stop_chosen(true));
+    assert!(coord.has_chosen());
+}
+
 #[tokio::test]
 async fn a_plain_no_calls_the_task_off() {
     for said in ["no, cancel that", "never mind", "stop"] {

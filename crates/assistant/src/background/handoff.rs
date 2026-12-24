@@ -40,10 +40,28 @@ struct Delivered {
     at: Instant,
 }
 
-/// The current task (request and start) and the hand-offs not yet dismissed.
+/// A background task, for its report: also when its card comes after the next
+/// task began (its download took that long).
+#[derive(Debug, Clone)]
+pub struct Task {
+    number: u64,
+    request: String,
+    began: Instant,
+}
+
+/// The task running now.
+#[derive(Debug)]
+struct Current {
+    task: Task,
+    handed_off: bool,
+    /// The file it handed off.
+    file: Option<PathBuf>,
+}
+
+/// The current task and the hand-offs not yet dismissed.
 #[derive(Default)]
 pub struct HandOffs {
-    current: Mutex<Option<(String, Instant, bool)>>,
+    current: Mutex<Option<Current>>,
     /// When the current task began, by the clock files are stamped with.
     began: Mutex<Option<SystemTime>>,
     delivered: Mutex<HashMap<u64, Delivered>>,
@@ -130,7 +148,15 @@ pub fn is_stop_background(text: &str) -> bool {
 impl HandOffs {
     /// A background task started.
     pub fn begin(&self, request: &str) {
-        *self.current.lock().unwrap() = Some((request.to_string(), Instant::now(), false));
+        *self.current.lock().unwrap() = Some(Current {
+            task: Task {
+                number: self.next.fetch_add(1, Ordering::SeqCst),
+                request: request.to_string(),
+                began: Instant::now(),
+            },
+            handed_off: false,
+            file: None,
+        });
         *self.began.lock().unwrap() = Some(SystemTime::now());
     }
 
@@ -139,32 +165,46 @@ impl HandOffs {
         *self.began.lock().unwrap()
     }
 
+    /// The current task.
+    pub fn task(&self) -> Option<Task> {
+        let current = self.current.lock().unwrap();
+        current.as_ref().map(|c| c.task.clone())
+    }
+
     /// The current task has handed off, though its card comes later (its
     /// download is still being written).
     pub fn handed_off_later(&self) {
         if let Some(c) = self.current.lock().unwrap().as_mut() {
-            c.2 = true;
+            c.handed_off = true;
         }
     }
 
     /// Whether the current task has handed off already.
     pub fn handed_off(&self) -> bool {
-        self.current.lock().unwrap().as_ref().is_some_and(|c| c.2)
+        self.current
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|c| c.handed_off)
     }
 
-    /// Record `h`, write its report under `output_dir` and return the card's id
-    /// and buttons.
-    pub fn deliver(&self, h: &HandOff, output_dir: &std::path::Path) -> (u64, Vec<String>) {
-        let (request, seconds) = {
-            let mut cur = self.current.lock().unwrap();
-            match cur.as_mut() {
-                Some(c) => {
-                    c.2 = true;
-                    (c.0.clone(), c.1.elapsed().as_secs())
-                }
-                None => (String::new(), 0),
-            }
-        };
+    /// Record `task`'s `h`, write its report under `output_dir` and return the
+    /// card's id and buttons. A task begun since has not handed off by it.
+    pub fn deliver_for(
+        &self,
+        task: Option<&Task>,
+        h: &HandOff,
+        output_dir: &Path,
+    ) -> (u64, Vec<String>) {
+        if let Some(c) = self.current.lock().unwrap().as_mut()
+            && task.is_some_and(|t| t.number == c.task.number)
+        {
+            c.handed_off = true;
+            c.file = h.file.clone();
+        }
+        let (request, seconds) = task.map_or((String::new(), 0), |t| {
+            (t.request.clone(), t.began.elapsed().as_secs())
+        });
         let report = report::write(output_dir, &request, h, seconds)
             .map_err(|e| tracing::warn!("could not write the report: {e}"))
             .ok();
@@ -226,10 +266,9 @@ impl HandOffs {
             .is_some_and(|d| d.url.is_some())
     }
 
-    /// The file of the last hand-off, if it has one.
-    pub fn last_file(&self) -> Option<PathBuf> {
-        let id = (*self.last.lock().unwrap())?;
-        self.delivered.lock().unwrap().get(&id)?.file.clone()
+    /// The file the current task handed off, if any.
+    pub fn own_file(&self) -> Option<PathBuf> {
+        self.current.lock().unwrap().as_ref()?.file.clone()
     }
 }
 
@@ -253,6 +292,10 @@ mod tests {
             url: url.map(str::to_string),
             ..HandOff::default()
         }
+    }
+
+    fn deliver(all: &HandOffs, h: &HandOff, dir: &Path) -> (u64, Vec<String>) {
+        all.deliver_for(all.task().as_ref(), h, dir)
     }
 
     #[test]
@@ -285,7 +328,7 @@ mod tests {
         let h = HandOffs::default();
         h.begin("find flights");
         assert!(!h.handed_off());
-        let (id, buttons) = h.deliver(&sample(Some("https://x.example/f")), dir.path());
+        let (id, buttons) = deliver(&h, &sample(Some("https://x.example/f")), dir.path());
         assert!(h.handed_off());
         assert!(id >= HANDOFF_BASE);
         assert_eq!(buttons[0], "show=Open the page", "says what it shows");
@@ -316,7 +359,7 @@ mod tests {
             file: Some(file.clone()),
             ..sample(Some("https://fedoraproject.org/workstation/download"))
         };
-        let (id, buttons) = h.deliver(&handoff, dir.path());
+        let (id, buttons) = deliver(&h, &handoff, dir.path());
         assert_eq!(buttons[0], "show=Show the file");
         // The page stays one button away.
         assert_eq!(buttons[1], "open=Open the page");
@@ -326,17 +369,41 @@ mod tests {
                 "https://fedoraproject.org/workstation/download".into()
             ))
         );
-        let (id, _) = h.deliver(&handoff, dir.path());
+        let (id, _) = deliver(&h, &handoff, dir.path());
         assert_eq!(h.recent(), Some(id));
-        assert_eq!(h.last_file(), Some(file.clone()));
+        assert_eq!(h.own_file(), Some(file.clone()));
         assert_eq!(h.choose(id, "show"), Some(Choice::ShowFile(file)));
+    }
+
+    /// The card of a task whose download went on comes while the next task
+    /// runs: that one has not handed off, and has no file.
+    #[test]
+    fn a_late_hand_off_is_its_own_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = HandOffs::default();
+        h.begin("download the latest fedora iso");
+        let first = h.task();
+        h.begin("look up the ferry times");
+        let late = HandOff {
+            file: Some(dir.path().join("fedora.iso")),
+            ..sample(None)
+        };
+        let (id, _) = h.deliver_for(first.as_ref(), &late, dir.path());
+        assert!(!h.handed_off());
+        assert_eq!(h.own_file(), None);
+        match h.choose(id, "report") {
+            Some(Choice::Report(p)) => {
+                assert!(std::fs::read_to_string(p).unwrap().contains("fedora iso"))
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
     fn no_show_button_without_a_page() {
         let dir = tempfile::tempdir().unwrap();
         let h = HandOffs::default();
-        let (id, buttons) = h.deliver(&sample(None), dir.path());
+        let (id, buttons) = deliver(&h, &sample(None), dir.path());
         assert!(!buttons.iter().any(|b| b.starts_with("show=")));
         assert_eq!(h.choose(id, "show"), None);
         assert_eq!(h.recent(), None);

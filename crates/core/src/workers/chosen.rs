@@ -242,7 +242,10 @@ impl Coordinator {
         };
         let newest = open.requests == self.talk.requests();
         let about_it = if asking {
-            newest || !self.primary_cancel.is_running() && !self.talk.asks.load(Ordering::SeqCst)
+            // At work also with a request that has not begun yet.
+            let at_work =
+                self.primary_cancel.is_running() || self.waiting.load(Ordering::SeqCst) > 0;
+            newest || !at_work && !self.talk.asks.load(Ordering::SeqCst)
         } else {
             newest && open.began.elapsed() < HEARD_FOR
         };

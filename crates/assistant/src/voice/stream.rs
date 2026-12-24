@@ -1,6 +1,6 @@
 //! Speaking a reply while the model is still writing it.
 //!
-//! The daemon hands each `ReplyDelta` to [`Voice::reply_delta`]. The first one starts
+//! The daemon hands each `ReplyDelta` to `Voice::reply_delta`. The first one starts
 //! a spoken line fed by a channel; the `Reply` closes it ([`Voice::end_stream`]) and
 //! `ReplyAbandoned` cuts it off. [`synthesize`] decides what goes to the voice when:
 //! the first sentence as soon as it is complete, then everything that came in
@@ -8,29 +8,36 @@
 //! cost (a process for piper, a round trip for the OpenAI voice), so fewer, longer
 //! pieces play sooner and sound more natural than one call per sentence.
 
-use super::Voice;
+use super::{Voice, order};
 use cc_audio::tts::{Sentences, speakable};
 use cc_core::traits::{AudioClip, TextToSpeech};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, error::TryRecvError};
 
 impl Voice {
-    /// More of the reply being written. Starts speaking it if replies are spoken.
-    pub fn reply_delta(self: &Arc<Self>, text: &str) {
+    /// More of the reply being written. Starts speaking it if replies are
+    /// spoken: that line has its place in the queue when this returns
+    /// (`order.rs`). `generation` is the value of `speech` when it was decided
+    /// on, so a Stop since then counts.
+    pub(super) fn reply_delta(self: &Arc<Self>, text: &str, generation: u64) {
         if !self.speaks() || self.live_active() {
             return;
         }
-        let mut open = self.streaming.lock().unwrap();
-        let tx = open.get_or_insert_with(|| {
-            let (tx, rx) = mpsc::unbounded_channel();
-            // Read now, so a Stop pressed before the line starts still counts.
-            let generation = self.speech.load(Ordering::SeqCst);
+        let begins = {
+            let mut open = self.streaming.lock().unwrap();
+            let mut begins = None;
+            let tx = open.get_or_insert_with(|| {
+                let (tx, rx) = mpsc::unbounded_channel();
+                begins = Some(rx);
+                tx
+            });
+            let _ = tx.send(text.to_string());
+            begins
+        };
+        if let Some(rx) = begins {
             let voice = self.clone();
-            tokio::spawn(async move { voice.speak_from(rx, true, generation, None, true).await });
-            tx
-        });
-        let _ = tx.send(text.to_string());
+            order::begin(async move { voice.speak_from(rx, true, generation, None, true).await });
+        }
     }
 
     /// The reply is complete. Returns whether it was being spoken as it streamed

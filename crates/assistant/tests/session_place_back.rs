@@ -129,7 +129,13 @@ async fn the_stop_key_never_leaves_it_running_unsaid() {
     s.until("the question", |e| matches!(e, UiEvent::Review { .. }))
         .await;
     s.send(UiCommand::Submit("what is two plus two".into()));
-    s.agent("the answer", |e| {
+    // Its own: the task's card may come before the end of the turn before.
+    s.agent(
+        "the answer",
+        |e| matches!(e, AgentEvent::Reply { worker: 0, text } if text.contains("Which one")),
+    )
+    .await;
+    s.agent("its end", |e| {
         matches!(e, AgentEvent::Finished { worker: 0 })
     })
     .await;

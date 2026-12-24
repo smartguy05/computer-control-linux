@@ -11,6 +11,7 @@ use cc_assistant::voice::{RecordingSounds, Sound, Sounds};
 use cc_assistant::{UiCommand, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::{ApproveBy, ConfirmPolicy, ProviderKind, VoiceMode};
+use cc_core::session::Decision;
 use cc_core::testing::MockTracker;
 use cc_core::workers::BACKGROUND_BASE;
 use common::approve::eventually;
@@ -283,6 +284,40 @@ async fn a_card_goes_up_after_the_turn_before_it_ended() {
     s.send(UiCommand::Submit("answer the last one".into()));
     eventually("the second turn", || s.model.calls() == 2).await;
     let card = |e: &UiEvent| matches!(e, UiEvent::Review { worker: 0, .. });
+    assert!(s.none_within(500, card).await, "the first end is not told");
+    gate.open();
+    s.agent("the first end", |e| {
+        *e == AgentEvent::Finished { worker: 0 }
+    })
+    .await;
+    s.until("the card", card).await;
+    s.quit().await;
+}
+
+/// He skips a step, asks for the same again, and the model plans the very same
+/// step: its card still waits for the end of the turn before.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_of_the_same_step_again_waits_as_well() {
+    let (sounds, gate) = (Arc::new(RecordingSounds::default()), Gate::closed(true));
+    let setup = Setup {
+        replies: vec![common::RISKY, DONE, common::RISKY, DONE],
+        confirm: Some(ConfirmPolicy::Risky),
+        gate: Some(gate.clone()),
+        ..Setup::default()
+    };
+    let s = session(setup, &sounds);
+    let card = |e: &UiEvent| matches!(e, UiEvent::Review { worker: 0, .. });
+    s.send(UiCommand::Submit("send my letter".into()));
+    let UiEvent::Review { id, .. } = s.until("the first card", card).await else {
+        unreachable!()
+    };
+    s.send(UiCommand::Submit(FERRIES.into()));
+    eventually("the background task", || gate.reached()).await;
+    let decision = Decision::Skip;
+    s.send(UiCommand::Confirm { id, decision });
+    eventually("the first turn", || s.model.calls() == 2).await;
+    s.send(UiCommand::Submit("send my letter".into()));
+    eventually("the second turn", || s.model.calls() == 3).await;
     assert!(s.none_within(500, card).await, "the first end is not told");
     gate.open();
     s.agent("the first end", |e| {

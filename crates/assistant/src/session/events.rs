@@ -3,13 +3,13 @@
 
 use super::begun::{Begun, Decided, Promised};
 use crate::UiEvent;
-use crate::approve::Told;
+use crate::approve::Telling;
 use crate::background::Hub;
 use crate::memory::{Learner, TurnLog};
 use crate::narrate::ANOTHER_WAY;
 use crate::narrate::cue::{Cue, StepCues};
 use crate::schedule::Reminders;
-use crate::voice::{Patience, Tone, Voice, order};
+use crate::voice::{Now, Patience, Tone, Voice, order};
 use cc_core::AgentEvent;
 use cc_core::StepPlan;
 use cc_core::event::WorkerId;
@@ -41,7 +41,7 @@ pub(super) async fn fan_out(
         cues,
         patience,
         reminders,
-        told,
+        mut telling,
     } = after;
     // The primary assistant's step announcements (the only ones, `Narrator`)
     // that would pile up are dropped.
@@ -53,7 +53,7 @@ pub(super) async fn fan_out(
     let mut request = String::new();
     let mut begun = Begun::default();
     let mut promised = Promised::default();
-    while let Some(mut event) = events_rx.recv().await {
+    while let Some(mut event) = telling.next(&mut events_rx).await {
         // The back desk did not start: the request runs on his screen, which he
         // was told otherwise. The task ends as one that was stopped.
         let stops = voice.stops();
@@ -111,7 +111,6 @@ pub(super) async fn fan_out(
             if matches!(event, AgentEvent::Finished { worker: 0 }) {
                 voice.end_stream();
             }
-            told.note(&event);
             if ui.send(UiEvent::Agent(event)).await.is_err() {
                 break;
             }
@@ -178,8 +177,11 @@ pub(super) async fn fan_out(
             tokio::spawn(async move {
                 let (said, opened) = (turn.request.clone(), turn.opened.clone());
                 let told = learn(learner.clone(), ui, voice.clone(), said, opened, stops).await;
-                if wordless && !told && decided.holds(&voice) {
-                    voice.narrate(ANOTHER_WAY).await;
+                if wordless
+                    && !told
+                    && let Some(now) = decided.still(&voice)
+                {
+                    now.narrate(ANOTHER_WAY).await;
                 }
                 learner.note(&turn).await;
             });
@@ -213,7 +215,7 @@ pub(super) async fn fan_out(
         // A foreground answer is spoken as the model writes it; its `Reply`
         // then only ends that line.
         match &event {
-            AgentEvent::ReplyDelta { text, .. } => voice.reply_delta(text),
+            AgentEvent::ReplyDelta { text, .. } => write_on(&voice, decided, text),
             AgentEvent::ReplyAbandoned { .. } => voice.reply_abandoned(),
             // However the turn ended, its line takes no more text.
             AgentEvent::Finished { worker: 0 } => {
@@ -221,8 +223,8 @@ pub(super) async fn fan_out(
             }
             _ => {}
         }
-        if let AgentEvent::Reply { text, .. } = &event
-            && !quiet
+        // Only the primary assistant's answer streams: another's ends no line.
+        if let AgentEvent::Reply { worker: 0, text } = &event
             && voice.end_stream()
         {
             // Spoken as it streamed: it finishes by itself.
@@ -248,7 +250,6 @@ pub(super) async fn fan_out(
                 }
             });
         }
-        told.note(&event);
         if ui.send(UiEvent::Agent(event)).await.is_err() {
             break;
         }
@@ -263,14 +264,22 @@ fn say<F>(
     voice: &Arc<Voice>,
     task: Option<(&Option<Arc<Hub>>, WorkerId)>,
     decided: Decided,
-    line: impl FnOnce(Arc<Voice>) -> F,
+    line: impl FnOnce(Now) -> F,
 ) where
     F: Future<Output = ()> + Send + 'static,
 {
     let _deciding = voice.deciding();
     let gone = task.is_some_and(|(hub, task)| is_called_off(hub, task));
-    if !gone && decided.holds(voice) {
-        order::begin(line(voice.clone()));
+    if !gone && let Some(now) = decided.still(voice) {
+        order::begin(line(now));
+    }
+}
+
+/// More of the answer being written, unless he stopped since.
+fn write_on(voice: &Arc<Voice>, decided: Decided, text: &str) {
+    let _deciding = voice.deciding();
+    if let Some(now) = decided.still(voice) {
+        now.reply_delta(text);
     }
 }
 
@@ -294,8 +303,8 @@ pub(super) struct After {
     /// Shows a scheduled task's whole text on a card. Weak: it holds the
     /// coordinator, whose end ends the fan-out.
     pub reminders: Option<Weak<Reminders>>,
-    /// Told each step once its lines are said: its question comes after them.
-    pub told: Told,
+    /// Knows which events were told: questions and cards come after them.
+    pub telling: Telling,
 }
 
 /// An input step the agent runs without asking: it goes through
@@ -336,9 +345,13 @@ pub(super) async fn learn(
             let _ = ui.send(UiEvent::Notice(learned.detail.clone())).await;
         }
         // Like a reply, so "no, forget that" works right after.
-        if voice.stops() == stops {
-            voice.speak(&learned.line).await;
+        if let Some(now) = voice.unless_stopped_since(stops) {
+            now.speak(&learned.line).await;
         }
     }
     learned.is_some()
 }
+
+#[cfg(test)]
+#[path = "events_tests.rs"]
+mod tests;

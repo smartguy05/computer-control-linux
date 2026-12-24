@@ -38,7 +38,7 @@ pub struct Coordinator {
     /// Bumped by [`Coordinator::cancel_all`] so queued requests are dropped.
     generation: Arc<AtomicU64>,
     /// Requests queued on the primary assistant that it has not begun.
-    waiting: Arc<AtomicUsize>,
+    pub(super) waiting: Arc<AtomicUsize>,
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
     next_handed: AtomicUsize,

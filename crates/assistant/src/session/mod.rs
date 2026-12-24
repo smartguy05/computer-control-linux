@@ -130,7 +130,7 @@ async fn session(
     let openai_key = timing::has_openai_key(parts.secrets.as_ref());
     timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);
     // A step's question comes after what is said of it before.
-    let told = crate::approve::Told::default();
+    let (told, telling) = crate::approve::telling();
     confirmer.after(told.clone());
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
     let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &told, &ui, &cmd_tx);
@@ -274,9 +274,9 @@ async fn session(
                     cc_core::session::question::background_review_question(action, previous, about);
                 let (voice, hush) = (voice.clone(), hush.clone());
                 // Falls silent the moment it is answered, by any route.
-                let (told, action) = (told.clone(), action.clone());
+                let told = told.clone();
                 tokio::spawn(async move {
-                    told.step(cc_core::workers::BACKGROUND_BASE, &action).await;
+                    told.so_far(cc_core::workers::BACKGROUND_BASE).await;
                     voice.ask_until(&question, &hush).await;
                 });
             },
@@ -338,7 +338,7 @@ async fn session(
             narrator: narrator(&cfg),
             cues,
             patience: parts.patience,
-            told,
+            telling,
             reminders: reminders.as_ref().map(Arc::downgrade),
             waiting: {
                 let cards = Arc::downgrade(&confirmer);

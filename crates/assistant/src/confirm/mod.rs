@@ -229,7 +229,7 @@ impl UiConfirmer {
         previous: Option<&Action>,
         reason: Option<&str>,
     ) -> Decision {
-        self.after_told(worker, action).await;
+        self.after_told(worker).await;
         let background = is_background(worker);
         // Where it happens: only a background task's (the back desk's page is
         // not the user's).

@@ -39,22 +39,9 @@ impl Voice {
     /// Say what is happening out of sight ("Searching the web…"). Same voice and
     /// queue as replies, but it does not open the follow-up window.
     pub async fn narrate(&self, text: &str) {
-        self.narrate_cued(text, None).await;
-    }
-
-    /// [`narrate`](Self::narrate), sending on `started` at the line's first
-    /// audio (dropped unsent if it never plays).
-    pub(crate) async fn narrate_cued(&self, text: &str, started: Option<Started>) {
         if self.cfg.voice.narrate {
-            self.say_cued(text, false, started).await;
+            self.say(text, false).await;
         }
-    }
-
-    /// Announce an on-screen step ("Clicking Reply.", `voice.narrate_steps`):
-    /// the same queue as replies, no follow-up window. `started` is sent at
-    /// its first audio, so the step can wait for it (`narrate::cue`).
-    pub(crate) async fn announce(&self, text: &str, started: Option<Started>) {
-        self.say_cued(text, false, started).await;
     }
 
     /// Whether the voice is still saying something (announcements wait).
@@ -75,11 +62,21 @@ impl Voice {
     }
 
     pub(super) async fn say(&self, text: &str, follow_up: bool) {
-        self.say_cued(text, follow_up, None).await;
+        // Read before queueing, so a stop also drops lines still waiting their turn.
+        let generation = self.speech.load(Ordering::SeqCst);
+        self.say_at(text, follow_up, None, generation).await;
     }
 
-    async fn say_cued(&self, text: &str, follow_up: bool, started: Option<Started>) {
-        if text.trim().is_empty() {
+    /// Say `text`, decided on when `speech` was `generation` ([`super::Now`]):
+    /// nothing, when he stopped since.
+    pub(super) async fn say_at(
+        &self,
+        text: &str,
+        follow_up: bool,
+        started: Option<Started>,
+        generation: u64,
+    ) {
+        if text.trim().is_empty() || self.speech.load(Ordering::SeqCst) != generation {
             return;
         }
         self.line_said(text);
@@ -89,8 +86,6 @@ impl Voice {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(text.to_string());
         drop(tx);
-        // Read before queueing, so a stop also drops lines still waiting their turn.
-        let generation = self.speech.load(Ordering::SeqCst);
         // "Still working on it." is no answer: never the turn's first audio.
         let timed = text.trim() != super::STILL_WORKING;
         self.speak_from(rx, follow_up, generation, started, timed)

@@ -50,9 +50,6 @@ use std::sync::{Arc, OnceLock};
 /// Stop key does.
 pub type StopHook = Arc<dyn Fn() + Send + Sync>;
 
-/// The step a question is about, and whose it is.
-type Step<'a> = Option<(WorkerId, &'a Action)>;
-
 /// Shown when a question could not be asked aloud or its answer not heard.
 pub const UNHEARD_NOTICE: &str =
     "I couldn't ask you aloud or hear your answer, so I didn't do that step.";
@@ -66,7 +63,7 @@ pub struct VoiceConfirmer {
     rules: Rules,
     floor: Floor,
     on_stop: OnceLock<StopHook>,
-    /// What he was told of the step a question is about.
+    /// What he was told of the work so far.
     told: OnceLock<Told>,
 }
 
@@ -105,7 +102,7 @@ impl VoiceConfirmer {
         let _ = self.on_stop.set(hook);
     }
 
-    /// Ask about a step only after `told` has it. Set once.
+    /// Ask about a step only once `told` has the events before. Set once.
     pub fn after(&self, told: Told) {
         let _ = self.told.set(told);
     }
@@ -124,7 +121,7 @@ impl VoiceConfirmer {
             };
         }
         let q = Question::step(&ask);
-        let step = Some((ask.worker, ask.action));
+        let step = Some(ask.worker);
         if self.by == ApproveBy::Voice {
             return self.by_voice(&q, step).await;
         }
@@ -144,14 +141,14 @@ impl VoiceConfirmer {
         self.race(card, &q, step).await.0
     }
 
-    /// The spoken question, after what is said of its `step` before, and after
-    /// any other question has been answered. `None`
+    /// The spoken question, for a `step` (its worker's) after what is said of
+    /// it before, and after any other question has been answered. `None`
     /// when the Stop key ended it (or it was waiting its turn then).
-    async fn spoken(&self, q: &Question, step: Step<'_>) -> Option<Spoken> {
+    async fn spoken(&self, q: &Question, step: Option<WorkerId>) -> Option<Spoken> {
         let mut stops = self.floor.stops();
         let asked = async {
-            if let (Some(told), Some((worker, action))) = (self.told.get(), step) {
-                told.step(worker, action).await;
+            if let (Some(told), Some(worker)) = (self.told.get(), step) {
+                told.so_far(worker).await;
             }
             let _turn = self.floor.turn().await;
             let _asking = self.floor.asking();
@@ -169,7 +166,7 @@ impl VoiceConfirmer {
 
     /// `voice`: a caption for a helper, the spoken question, and its answer.
     /// Unheard is Skip.
-    async fn by_voice(&self, q: &Question, step: Step<'_>) -> Decision {
+    async fn by_voice(&self, q: &Question, step: Option<WorkerId>) -> Decision {
         let _ = self.ui.send(UiEvent::Notice(q.text.clone())).await;
         match self.spoken(q, step).await {
             // The Stop key has already stopped the turn.
@@ -188,7 +185,7 @@ impl VoiceConfirmer {
     /// drops the listening; a spoken answer withdraws the card. Unheard leaves
     /// the card to decide. Also says whether the card's button answered (the
     /// card is then still up if its kind stays up after an answer).
-    async fn race(&self, card: Card, q: &Question, step: Step<'_>) -> (Decision, bool) {
+    async fn race(&self, card: Card, q: &Question, step: Option<WorkerId>) -> (Decision, bool) {
         let id = card.id;
         let pressed = card.answer();
         tokio::pin!(pressed);

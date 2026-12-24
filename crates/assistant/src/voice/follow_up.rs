@@ -19,24 +19,32 @@ impl Voice {
     /// follow-up either way. Opening a file or a tab says nothing, but the user is as
     /// likely to go on from there as from an answer.
     pub async fn finish(&self, reply: &str) {
+        let generation = self.speech.load(Ordering::SeqCst);
+        self.finish_at(reply, generation).await;
+    }
+
+    /// [`finish`](Self::finish), decided on when `speech` was `generation`.
+    pub(super) async fn finish_at(&self, reply: &str, generation: u64) {
+        if self.speech.load(Ordering::SeqCst) != generation {
+            return;
+        }
         if self.speaks() && !reply.trim().is_empty() {
-            self.speak(reply).await;
+            self.say_at(reply, true, None, generation).await;
         } else {
             // No speaker: the line is still what would have been said.
             self.line_said(reply);
             if !reply.trim().is_empty() {
                 self.remember_reply(reply);
             }
-            self.finish_quietly(reply).await;
+            self.finish_quietly(reply, generation).await;
         }
     }
 
-    async fn finish_quietly(&self, reply: &str) {
+    async fn finish_quietly(&self, reply: &str, generation: u64) {
         if self.cfg.voice.mode != VoiceMode::Pipeline || self.live_active() {
             return;
         }
         // As in `say`: let a narration end first, and do nothing if the user stopped it.
-        let generation = self.speech.load(Ordering::SeqCst);
         let _turn = self.queue.lock().await;
         if self.speech.load(Ordering::SeqCst) != generation {
             return;

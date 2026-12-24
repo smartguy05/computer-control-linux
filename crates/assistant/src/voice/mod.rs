@@ -40,6 +40,7 @@ mod working;
 
 pub use adjust::{Tuning, VoiceCommand, voice_command};
 pub use hush::{Hush, SilenceOnDrop};
+pub(crate) use order::Now;
 pub use sound::{RecordingSounds, Sound, Sounds, Tone};
 pub(crate) use speak::Started;
 pub use still::{Patience, STILL_WORKING, StillWorking};
@@ -375,3 +376,5 @@ impl Voice {
 
 #[cfg(test)]
 mod stop_tests;
+#[cfg(test)]
+pub(crate) mod testing;

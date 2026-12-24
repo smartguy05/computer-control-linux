@@ -139,7 +139,5 @@ Done in code and tests (see completed.md); left:
 - [ ] **ccwin, when its shared rev moves past the line order fix**: `AgentEvent` has a new `Handed { worker, task }`, sent just
   before the `ToolOutput` of a tool that started a task (a match without a wildcard needs an arm that does nothing:
   `transcript.rs`). `Coordinator::{told_end, was_called_off, call_off_running, keep_off_screen}` are new; the shared session calls them.
-- [ ] A second background task that ends while an earlier one's download still goes on is said to end with "Your download is
-  still going" (`Hub::end_line` reads `card_waits`, which is the earlier task's). Seen in the code, not fixed.
 - [ ] The "show this hidden app?" card (`UiConfirmer::show_reveal`) does not wait for the events before it, as step cards do: a late end of
   the turn before could take it down. Seen in the code, not fixed.

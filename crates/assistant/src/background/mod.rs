@@ -15,10 +15,10 @@ use cc_core::workers::{Coordinator, is_background};
 use cc_tools::handoff::result;
 use cc_tools::handoff::{HandOff, HandOffSink};
 use downloads::TaskFiles;
-use handoff::{Choice, HANDOFF_BASE, HandOffs};
+use handoff::{Choice, HANDOFF_BASE, HandOffs, Task};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub use handoff::{is_show_me, is_stop_background};
 pub use place::TaskPlace;
@@ -114,7 +114,7 @@ impl Hub {
 
     fn deliver(self: &Arc<Self>, mut h: HandOff) {
         let (home, dirs) = self.files.lock().unwrap().clone();
-        let since = self.handoffs.began();
+        let (task, since) = (self.handoffs.task(), self.handoffs.began());
         // Its own steps downloaded something: a file in his downloads folder
         // may be its result (else it is his own, never the task's).
         let ours = self.downloads.downloaded();
@@ -124,7 +124,8 @@ impl Hub {
             self.downloads
                 .hold(partial.clone(), ours && h.file.is_none());
             let later = (ours && h.file.is_none()).then(|| h.clone());
-            self.clone().await_download(later, partial);
+            self.clone()
+                .await_download(later, partial, task.clone(), since);
             if ours && h.file.is_none() {
                 // Its card and its end come once the file is there.
                 self.handoffs.handed_off_later();
@@ -140,12 +141,14 @@ impl Hub {
         {
             h.file = result::newest_since(&dirs, since, home);
         }
-        self.show_card(h);
+        self.show_card(h, task);
     }
 
-    /// The hand-off's card (or notification).
-    fn show_card(self: &Arc<Self>, h: HandOff) {
-        let (id, buttons) = self.handoffs.deliver(&h, &self.output_dir);
+    /// The card (or notification) of `task`'s hand-off.
+    fn show_card(self: &Arc<Self>, h: HandOff, task: Option<Task>) {
+        let (id, buttons) = self
+            .handoffs
+            .deliver_for(task.as_ref(), &h, &self.output_dir);
         let title = format!("Done: {}", h.title);
         let _ = self.ui.try_send(UiEvent::HandOff {
             id,
@@ -167,8 +170,15 @@ impl Hub {
 
     /// Wait for `partial` (being written when the task handed off) to be
     /// done, then let the back desk go; `later`: the hand-off whose card
-    /// waits for it, shown with the finished file and said in one line.
-    fn await_download(self: Arc<Self>, later: Option<HandOff>, partial: Vec<PathBuf>) {
+    /// waits for it, shown with the finished file and said in one line. It is
+    /// `task`'s, begun at `since`: another may have begun when it comes.
+    fn await_download(
+        self: Arc<Self>,
+        later: Option<HandOff>,
+        partial: Vec<PathBuf>,
+        task: Option<Task>,
+        since: Option<SystemTime>,
+    ) {
         tokio::spawn(async move {
             let poll = *self.poll.lock().unwrap();
             let finished = loop {
@@ -192,18 +202,14 @@ impl Hub {
                     h.file = partial
                         .iter()
                         .find_map(|p| result::finished_from(p, home))
-                        .or_else(|| {
-                            self.handoffs
-                                .began()
-                                .and_then(|s| result::newest_since(&dirs, s, home))
-                        });
+                        .or_else(|| since.and_then(|s| result::newest_since(&dirs, s, home)));
                 }
                 let line = if h.file.is_some() {
                     self.end_line_for("Your download is done.", h.file.as_deref())
                 } else {
                     downloads::STOPPED.to_string()
                 };
-                self.show_card(h);
+                self.show_card(h, task);
                 if let Some(say) = self.speaker.get() {
                     say(line);
                 }
@@ -371,13 +377,13 @@ impl Hub {
     /// While its download is still going it says so instead; empty when that
     /// download's own end was said already.
     pub fn end_line(&self, summary: &str) -> String {
-        if self.downloads.card_waits() {
+        if self.downloads.still_going() {
             return downloads::STILL_GOING.into();
         }
         if self.downloads.end_told() {
             return String::new();
         }
-        self.end_line_for(summary, self.handoffs.last_file().as_deref())
+        self.end_line_for(summary, self.handoffs.own_file().as_deref())
     }
 
     fn end_line_for(&self, summary: &str, file: Option<&Path>) -> String {

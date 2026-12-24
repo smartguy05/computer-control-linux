@@ -65,3 +65,6 @@
 - 2026-12-24: lines about one request in a fixed order (CI failed on Linux and Windows in `session_place_back`): the promise, then
   anything of its task; nothing of a task he called off; a question after its step's own line; "Okay." before a report is
   offered; one end for a download. Tests: core `handed_order.rs`, `background_choice.rs`, cc-assistant `session_line_order.rs`, `hub.rs`.
+- 2026-12-24 (review of the line order fix): a background end no longer cuts the answer being spoken as it is written, that answer has
+  its place in the queue, the same step planned twice waits both times, a Stop between deciding and saying silences, and a second
+  task has its own end and card while an earlier one's download goes on. Tests: `session/events_tests.rs`, `approve/told.rs`, `hub.rs`.

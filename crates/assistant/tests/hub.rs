@@ -395,3 +395,30 @@ async fn a_download_that_beat_its_tasks_end_is_told_once() {
     (hub.sink())(flights());
     assert_eq!(hub.end_line("Cheapest is $212.50."), "Cheapest is $212.50.");
 }
+
+/// A second task that ends while the first one's download goes on has its own
+/// end; the download's comes when it is done.
+#[tokio::test]
+async fn a_second_tasks_end_is_not_the_first_ones_download() {
+    let (out, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let (hub, _ui, _) = hub_with(Arc::new(MockLauncher::default()), out.path());
+    let said = Arc::new(Mutex::new(Vec::<String>::new()));
+    let lines = said.clone();
+    hub.on_speak(Arc::new(move |l: String| lines.lock().unwrap().push(l)));
+    begin(&hub, home.path(), &downloads).await;
+    hub.on_event(&download_click()).await;
+    let partial = downloads.join("Fedora-41.iso.crdownload");
+    std::fs::write(&partial, b"half").unwrap();
+    (hub.sink())(flights());
+    assert!(hub.end_line("It is downloading.").contains("still going"));
+    begin(&hub, home.path(), &downloads).await;
+    (hub.sink())(flights());
+    let ferry = "The next ferry is at 14:10.";
+    assert_eq!(hub.end_line(ferry), ferry);
+    std::fs::rename(&partial, downloads.join("Fedora-41.iso")).unwrap();
+    until("the download's end", || !said.lock().unwrap().is_empty()).await;
+    assert!(said.lock().unwrap()[0].starts_with("Your download is done."));
+    assert_eq!(hub.end_line(ferry), ferry);
+}

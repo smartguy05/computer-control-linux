@@ -74,3 +74,9 @@
   fan-out reads `Voice::stops()` under `deciding`, so that is an atomic: with the submission's lock both waited for each other for ever.
 - (2026-12-24) Cards go to the UI straight from the confirmer, agent events through the fan-out: a background step's `Review` can
   come before its task's `Started`. A test must take both in either order (`session_place` lost the card once in 40 runs).
+- (2026-12-24) A step is not known by its content: he skips it, asks again and the model plans the identical one, so waiting for "that
+  step was told" matched the old one. `Told::so_far` waits for the events sent before instead (`UnboundedReceiver::len`).
+- (2026-12-24) Session tests have no speaker, so nothing streams in them. `voice::testing::aloud` (unit tests) has a silent one
+  (`Speaker::silent`, no device) and records what is synthesized, in order.
+- (2026-12-24) A request is queued a moment before its turn runs (`primary_cancel.is_running`): "is he waiting for something else" must
+  count `Coordinator::waiting` too, or a Stop in that moment ends the background task (`session_place_back` failed once in 20 runs).
