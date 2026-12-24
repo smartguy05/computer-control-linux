@@ -1,0 +1,175 @@
+//! `background_tasks`: list the tasks that run in the background, and stop one
+//! when the user asked for that. So the assistant he talks to never needs the
+//! app's own pill, cards or panel for it (the owner's report, 2026-12-24).
+//!
+//! Stopping is only ever at HIS word ([`Asked::asks_to_stop`]): a page, a tool
+//! or the model's own idea ends nothing. A task cannot stop another.
+
+use async_trait::async_trait;
+use cc_core::Result;
+use cc_core::traits::{Tool, ToolOutput};
+use cc_core::workers::{Asked, BackgroundDoor};
+
+/// The tool's name.
+pub const BACKGROUND_TASKS_TOOL: &str = "background_tasks";
+
+/// The tool. Registered for the assistant he talks to, never for a background
+/// task's agent.
+///
+/// Args: `{"action":"list"}` numbers the tasks from 1, the running one first;
+/// `{"action":"stop","task":1}` ends that one (`task` may be left out when
+/// there is only one). Neither ends the turn.
+pub struct BackgroundTasksTool {
+    pub door: BackgroundDoor,
+}
+
+#[async_trait]
+impl Tool for BackgroundTasksTool {
+    fn name(&self) -> &'static str {
+        BACKGROUND_TASKS_TOOL
+    }
+    fn usage(&self) -> &'static str {
+        todo!("how to list and stop")
+    }
+    async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        self.run_for(args, &Asked::default()).await
+    }
+    async fn run_for(&self, _args: serde_json::Value, _asked: &Asked) -> Result<ToolOutput> {
+        todo!("list or stop")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc_core::event::WorkerId;
+    use cc_core::workers::{BackgroundTask, HANDED_BASE};
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    const ISO: &str = "download the free BSD ISO";
+    const FLIGHT: &str = "find a flight to Denver";
+
+    type Stopped = Arc<Mutex<Vec<WorkerId>>>;
+
+    /// The tool with `requests` as the tasks (the first one runs), numbered
+    /// from [`HANDED_BASE`], and what it stopped.
+    fn tool(requests: &[&str]) -> (BackgroundTasksTool, Stopped) {
+        let (door, stopped) = (BackgroundDoor::default(), Stopped::default());
+        let tasks: Vec<BackgroundTask> = requests
+            .iter()
+            .enumerate()
+            .map(|(i, request)| BackgroundTask {
+                worker: HANDED_BASE + i,
+                request: request.to_string(),
+                waits: i > 0,
+            })
+            .collect();
+        let s = stopped.clone();
+        door.connect_tasks(
+            Arc::new(move || tasks.clone()),
+            Arc::new(move |worker| {
+                s.lock().unwrap().push(worker);
+                true
+            }),
+        );
+        (BackgroundTasksTool { door }, stopped)
+    }
+
+    fn said(words: &str) -> Asked {
+        Asked::new(0, words, &[], &[])
+    }
+
+    #[tokio::test]
+    async fn anyone_he_talks_to_may_list_them() {
+        let (t, stopped) = tool(&[ISO, FLIGHT]);
+        let asked = said("what are you doing in the background?");
+        let out = t.run_for(json!({"action": "list"}), &asked).await.unwrap();
+        let lines: Vec<&str> = out.message.lines().collect();
+        let line = |n: &str, request: &str, state: &str| {
+            let of = |l: &&&str| l.contains(n) && l.contains(request) && l.contains(state);
+            assert!(lines.iter().find(of).is_some(), "{n} {request}: {lines:?}");
+        };
+        line("1", ISO, "running");
+        line("2", FLIGHT, "waiting");
+        assert!(!out.finish);
+        assert!(stopped.lock().unwrap().is_empty());
+        let (none, _) = tool(&[]);
+        let out = none.run_for(json!({"action": "list"}), &asked).await;
+        assert!(
+            out.unwrap()
+                .message
+                .to_lowercase()
+                .contains("no background task")
+        );
+    }
+
+    #[tokio::test]
+    async fn his_word_stops_the_one_named() {
+        let (t, stopped) = tool(&[ISO, FLIGHT]);
+        let asked = said("cancel the flight search in the background");
+        let args = json!({"action": "stop", "task": 2});
+        let out = t.run_for(args, &asked).await.unwrap();
+        assert_eq!(*stopped.lock().unwrap(), [HANDED_BASE + 1]);
+        assert!(out.message.contains(FLIGHT), "{}", out.message);
+        assert!(!out.finish, "he may have asked for more");
+        // The only one needs no number.
+        let (t, stopped) = tool(&[ISO]);
+        let asked = said("stop the background task");
+        t.run_for(json!({"action": "stop"}), &asked).await.unwrap();
+        assert_eq!(*stopped.lock().unwrap(), [HANDED_BASE]);
+    }
+
+    #[tokio::test]
+    async fn without_his_word_nothing_is_stopped() {
+        let (t, stopped) = tool(&[ISO]);
+        for asked in [
+            Asked::default(),
+            said("open my email"),
+            said("what is the background task doing?"),
+            said("stop the music"),
+            said("don't stop the download"),
+            Asked::new(1, "stop the background task", &[], &[]),
+            Asked::new(HANDED_BASE, "stop the background task", &[], &[]),
+        ] {
+            let args = json!({"action": "stop", "task": 1});
+            assert!(t.run_for(args, &asked).await.is_err(), "{asked:?}");
+        }
+        assert!(t.run(json!({"action": "stop", "task": 1})).await.is_err());
+        assert!(stopped.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_task_it_cannot_tell_is_not_guessed() {
+        let (t, stopped) = tool(&[ISO, FLIGHT]);
+        let asked = said("stop the background task");
+        for args in [
+            json!({"action": "stop"}),
+            json!({"action": "stop", "task": 0}),
+            json!({"action": "stop", "task": 3}),
+            json!({"action": "stop", "task": "the first"}),
+            json!({"action": "pause", "task": 1}),
+            json!({}),
+        ] {
+            assert!(t.run_for(args.clone(), &asked).await.is_err(), "{args}");
+        }
+        assert!(stopped.lock().unwrap().is_empty());
+        let (none, _) = tool(&[]);
+        let e = none.run_for(json!({"action": "stop"}), &asked).await;
+        assert!(e.is_err(), "there is none to stop");
+    }
+
+    #[test]
+    fn the_model_is_told_that_only_he_stops_one() {
+        let (t, _) = tool(&[]);
+        assert_eq!(t.name(), "background_tasks");
+        let usage = t.usage().to_lowercase();
+        for part in [
+            r#""action":"list""#,
+            r#""action":"stop""#,
+            "only when the user",
+        ] {
+            assert!(usage.contains(part), "no {part}: {usage}");
+        }
+    }
+}

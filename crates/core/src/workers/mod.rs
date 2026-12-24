@@ -9,12 +9,14 @@ mod coordinator;
 mod door;
 mod queue;
 mod routing;
+mod tasks;
 mod telling;
 
 pub use asked::{Asked, Where};
 pub use coordinator::{AgentFactory, Coordinator};
 pub use door::{BACKGROUND_TOOL, BackgroundDoor, Handed};
 pub use routing::{Route, route};
+pub use tasks::BackgroundTask;
 pub(crate) use telling::Telling;
 
 /// Most assistants running at the same time, including the primary one.

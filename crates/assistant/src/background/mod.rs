@@ -6,6 +6,8 @@ mod downloads;
 pub mod ending;
 pub mod handoff;
 mod place;
+#[cfg(test)]
+mod stop_words_tests;
 mod terminal;
 
 use crate::{BackHost, Notifier, UiEvent};

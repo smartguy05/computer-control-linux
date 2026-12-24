@@ -8,6 +8,7 @@ mod approval;
 mod build;
 mod carry;
 pub mod carry_on;
+mod control;
 mod cue;
 mod ears;
 pub mod echo;
@@ -374,6 +375,8 @@ impl Voice {
     }
 }
 
+#[cfg(test)]
+mod control_tests;
 #[cfg(test)]
 mod stop_tests;
 #[cfg(test)]

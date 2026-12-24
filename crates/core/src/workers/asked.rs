@@ -21,6 +21,7 @@ mod orders;
 mod place;
 mod pointing;
 mod redirect;
+mod stop;
 mod time;
 mod whereabouts;
 
@@ -318,6 +319,12 @@ pub(super) fn opens_with_a_time(body: &str) -> bool {
 mod download_doubt_tests;
 #[cfg(test)]
 mod download_tests;
+#[cfg(test)]
+mod follow_tests;
+#[cfg(test)]
+mod redirect_tests;
+#[cfg(test)]
+mod stop_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

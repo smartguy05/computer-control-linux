@@ -6,6 +6,8 @@ mod user;
 #[cfg(test)]
 mod listener_tests;
 #[cfg(test)]
+mod own_controls_tests;
+#[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod review_tests;

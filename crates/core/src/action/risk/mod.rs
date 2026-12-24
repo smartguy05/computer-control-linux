@@ -23,6 +23,8 @@ mod fetching_doubt_tests;
 mod fetching_edge_tests;
 #[cfg(test)]
 mod fetching_tests;
+#[cfg(test)]
+mod fetching_things_tests;
 mod harmless;
 // The rule is off on Windows (`harmless::risky_review_in`), where only
 // `harmless::windows_tests` applies.

@@ -225,14 +225,13 @@ fn close_variants_of_his_steps_are_normal() {
             "Download the FreeBSD installer and its checksum.",
             "Check that the installer finished downloading and is in Downloads.",
             "Check whether the installer is still downloading",
+            // Showing it runs nothing: these were High only for their verb.
+            "Show the installer",
+            "See the installer",
         ],
     );
     all_are(
         Risk::High,
-        &[
-            "Show the installer",
-            "See the installer",
-            "Download the installer (about 1.2 GB) and run it",
-        ],
+        &["Download the installer (about 1.2 GB) and run it"],
     );
 }

@@ -12,6 +12,7 @@
 mod approvals;
 mod begun;
 mod commands;
+mod controls;
 mod door;
 mod events;
 mod intercept;

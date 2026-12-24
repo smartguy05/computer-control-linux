@@ -9,4 +9,5 @@ cargo test --workspace
 if command -v gjs >/dev/null; then
   gjs -m extension/tests/geometry.test.js
   gjs -m extension/tests/look.test.js
+  gjs -m extension/tests/own.test.js
 fi
