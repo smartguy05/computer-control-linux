@@ -51,7 +51,7 @@ pub fn line(from: StopSource, ended: Ended) -> String {
 }
 
 /// Said after Stop while a task goes on that the assistant took to the
-/// background by itself.
+/// background by itself (aloud once per task; shown each time).
 pub const STILL_RUNNING: &str =
     "Your background task is still running. To end it, say: stop the background task.";
 
@@ -85,6 +85,12 @@ impl Stopper<'_> {
         let turn = turn || coordinator.foreground_pending();
         coordinator.cancel_all();
         confirmer.stop_all();
+        if background {
+            // One that waited its turn is gone without an event: the resting
+            // state sent next shows the count as it is now.
+            let left = coordinator.background_pending();
+            let _ = ui.send(UiEvent::Background(left)).await;
+        }
         // Before the cue and the words: what he sees rests at once.
         let _ = ui.send(UiEvent::Stopped(voice.resting())).await;
         // After the stop has cleared the speaker; once per stop.
@@ -93,8 +99,16 @@ impl Stopper<'_> {
         // One he never asked to have out of sight goes on there.
         if coordinator.has_chosen() {
             let _ = ui.send(UiEvent::Notice(STILL_RUNNING.into())).await;
-            let voice = (*voice).clone();
-            tokio::spawn(async move { voice.speak(STILL_RUNNING).await });
+            // Said once per task, so a second Stop is silent, and without the
+            // follow-up window: after a Stop only the wake word is listened for.
+            if coordinator.tell_of_chosen() {
+                let (voice, stops) = ((*voice).clone(), voice.stops());
+                tokio::spawn(async move {
+                    if voice.stops() == stops {
+                        voice.inform(STILL_RUNNING).await;
+                    }
+                });
+            }
         }
         let ended = Ended {
             speech: silenced.speech,

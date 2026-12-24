@@ -230,3 +230,37 @@ fn background_questions_come_from_the_shared_builder() {
         cc_core::session::question::background_question(&a)
     );
 }
+
+/// The turn was stopped, or its question ended another way: the card goes with
+/// the one who asked, and never waits for an answer nobody reads.
+#[tokio::test]
+async fn a_question_nobody_waits_for_takes_its_card_down() {
+    let (tx, rx) = async_channel::unbounded();
+    let c = Arc::new(UiConfirmer::new(tx, 3));
+    let hidden = {
+        let c = c.clone();
+        tokio::spawn(async move { c.reveal(0, "Signal").await })
+    };
+    let UiEvent::HandOff { id, .. } = rx.recv().await.unwrap() else {
+        panic!("expected a card");
+    };
+    assert!(c.foreground_waiting());
+    hidden.abort();
+    let _ = hidden.await;
+    assert!(!c.foreground_waiting());
+    assert!(matches!(rx.recv().await.unwrap(), UiEvent::DismissCard(i) if i == id));
+
+    let step = review(&c, BACKGROUND_BASE).await;
+    let UiEvent::Review { id, .. } = card(&rx).await else {
+        panic!("expected a card");
+    };
+    step.abort();
+    let _ = step.await;
+    assert!(!c.background_waiting());
+    assert!(matches!(rx.recv().await.unwrap(), UiEvent::DismissCard(i) if i == id));
+    assert!(matches!(
+        rx.recv().await.unwrap(),
+        UiEvent::BackgroundWaiting(false)
+    ));
+    assert!(rx.try_recv().is_err());
+}

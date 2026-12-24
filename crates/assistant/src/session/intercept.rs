@@ -4,7 +4,8 @@
 //! stop" that cut the question off), "snooze" or "done" to the reminder just
 //! heard, an answer to the one background step waiting for approval
 //! (`approve::background_reply`: the same rules as a spoken question, so a
-//! high-risk step needs "yes, pay it", asked once), "no, do it here" to a task
+//! high-risk step needs "yes, pay it", asked once; a stop said while a
+//! foreground turn runs is that turn's, not the step's), "no, do it here" to a task
 //! the assistant chose the background for (`Coordinator::bring_here`) and "never
 //! mind" (`Coordinator::call_off`), "show me" and "stop the background task", and the spoken adjustments ("talk slower", "say that
 //! again", `voice::adjust`), which never fire while a question is open: not
@@ -179,6 +180,20 @@ pub(super) fn interceptor(
                 say(&voice, CALLED_OFF);
                 return true;
             }
+        }
+        // "Stop" while the foreground is at work is about that, as the Stop key,
+        // never the answer that ends the background step's task (unless he
+        // names it). With the foreground at rest it is that answer, below.
+        let foreground = || {
+            let running = retries.coordinator.upgrade();
+            running.is_some_and(|c| c.foreground_pending()) || confirm.foreground_waiting()
+        };
+        if background.is_some()
+            && foreground()
+            && !crate::background::is_stop_background(text)
+            && stops()
+        {
+            return true;
         }
         // An answer to the background step that asked aloud.
         if let Some((id, action, previous, about)) = background {

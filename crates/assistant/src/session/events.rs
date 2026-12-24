@@ -94,7 +94,7 @@ pub(super) async fn fan_out(
         if begun.is_stopped(&event, stops) {
             // Only what keeps count of the turns, and the panel's history.
             if let Some(r) = &reporter {
-                r.on_event(&event);
+                r.on_stopped_event(&event);
             }
             turns.on_event(&event);
             unanswered.remove(&event.worker());
@@ -165,8 +165,8 @@ pub(super) async fn fan_out(
             let (learner, ui, voice) = (learner.clone(), ui.clone(), voice.clone());
             tokio::spawn(async move {
                 let (said, opened) = (turn.request.clone(), turn.opened.clone());
-                let told = learn(learner.clone(), ui, voice.clone(), said, opened).await;
-                if wordless && !told {
+                let told = learn(learner.clone(), ui, voice.clone(), said, opened, stops).await;
+                if wordless && !told && decided.holds(&voice) {
                     voice.narrate(ANOTHER_WAY).await;
                 }
                 learner.note(&turn).await;
@@ -310,13 +310,16 @@ fn error_text(event: &AgentEvent) -> String {
 }
 
 /// Learn from something the user said, and tell them what was kept. Whether
-/// they were told anything.
+/// they were told anything. `stops`: the Stops (`Voice::stops`) when they said
+/// it; after another one it is kept and shown, but not said (a line would also
+/// open the follow-up window).
 pub(super) async fn learn(
     learner: Arc<Learner>,
     ui: async_channel::Sender<UiEvent>,
     voice: Arc<Voice>,
     said: String,
     opened: Vec<String>,
+    stops: u64,
 ) -> bool {
     let learned = learner.heard(&said, &opened).await;
     if let Some(learned) = &learned {
@@ -324,7 +327,9 @@ pub(super) async fn learn(
             let _ = ui.send(UiEvent::Notice(learned.detail.clone())).await;
         }
         // Like a reply, so "no, forget that" works right after.
-        voice.speak(&learned.line).await;
+        if voice.stops() == stops {
+            voice.speak(&learned.line).await;
+        }
     }
     learned.is_some()
 }

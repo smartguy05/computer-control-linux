@@ -174,12 +174,18 @@ impl Reporter {
 
     /// Follow an agent event; a finished turn may lead to an offer.
     pub fn on_event(&self, e: &AgentEvent) {
+        self.on_stopped_event(e);
+        if matches!(e, AgentEvent::Finished { .. }) {
+            self.maybe_offer();
+        }
+    }
+
+    /// Follow an event of a turn he stopped: nothing is offered at its end. An
+    /// offer that is due comes after a later turn.
+    pub fn on_stopped_event(&self, e: &AgentEvent) {
         let signal = self.state.lock().unwrap().follow(e);
         if let Some(signal) = signal {
             self.observe(signal);
-        }
-        if matches!(e, AgentEvent::Finished { .. }) {
-            self.maybe_offer();
         }
     }
 

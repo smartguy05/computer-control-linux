@@ -30,6 +30,12 @@ impl Voice {
         self.say(text, true).await;
     }
 
+    /// Say something he must hear that is no reply: it opens no follow-up
+    /// window and "say that again" does not repeat it.
+    pub(crate) async fn inform(&self, text: &str) {
+        self.say(text, false).await;
+    }
+
     /// Say what is happening out of sight ("Searching the web…"). Same voice and
     /// queue as replies, but it does not open the follow-up window.
     pub async fn narrate(&self, text: &str) {

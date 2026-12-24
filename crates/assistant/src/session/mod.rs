@@ -304,7 +304,8 @@ async fn session(
     if let Some(learner) = &learner {
         let (learner, ui, v) = (learner.clone(), ui.clone(), voice.clone());
         voice.on_live_speech(Arc::new(move |said: String| {
-            let heard = events::learn(learner.clone(), ui.clone(), v.clone(), said, vec![]);
+            let stops = v.stops();
+            let heard = events::learn(learner.clone(), ui.clone(), v.clone(), said, vec![], stops);
             tokio::spawn(async move {
                 heard.await;
             });
