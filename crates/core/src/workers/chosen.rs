@@ -257,6 +257,13 @@ impl Coordinator {
         }
     }
 
+    /// Whether `id` is a task the assistant chose the background for, which runs
+    /// on his own words ([`Asked::task`](super::Asked::task)), and has not ended.
+    pub fn is_chosen(&self, id: WorkerId) -> bool {
+        let b = self.background.as_ref();
+        b.is_some_and(|b| b.chosen.lock().unwrap().open.iter().any(|o| o.id == id))
+    }
+
     /// Whether a task the assistant chose the background for has not ended.
     pub fn has_chosen(&self) -> bool {
         let b = self.background.as_ref();

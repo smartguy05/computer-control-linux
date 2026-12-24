@@ -38,19 +38,24 @@ pub(super) fn connect(
         return;
     };
     let (c, listed) = (Arc::downgrade(coordinator), Arc::downgrade(coordinator));
+    let (desk, waits) = (Arc::downgrade(hub), Arc::downgrade(hub));
     let (v, left) = (Arc::downgrade(voice), count(Some(hub), 100));
     door.connect_tasks(
         Arc::new(move || {
-            listed
+            let mut all = listed
                 .upgrade()
-                .map_or_else(Vec::new, |c| c.background_tasks())
+                .map_or_else(Vec::new, |c| c.background_tasks());
+            // One that only waits for its download goes on too.
+            all.extend(waits.upgrade().map_or_else(Vec::new, |hub| hub.waits()));
+            all
         }),
         Arc::new(move |worker| {
             // As the interceptor's stops: a line of the task is said before
             // this, or not at all.
             let voice = v.upgrade();
             let _deciding = voice.as_ref().map(|v| v.deciding());
-            let stopped = c.upgrade().is_some_and(|c| c.stop_background_task(worker));
+            let stopped = c.upgrade().is_some_and(|c| c.stop_background_task(worker))
+                || desk.upgrade().is_some_and(|hub| hub.stop_wait(worker));
             left();
             stopped
         }),

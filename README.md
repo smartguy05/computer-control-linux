@@ -104,6 +104,7 @@ screen, pointer, keyboard and windows, started on demand (about 2 s) and stopped
 - When it is done, Juniper says the result, and a card offers **Show me** (opens the page in your own
   browser; saying "show me" works too), **Report** (a self-contained page in
   `~/Pictures/cclinux/reports/` with the findings, links and a final screenshot), **Peek** and **Dismiss**.
+- A download or copy is told when it is really done, not when it starts: see below.
 - **Peek** opens "Juniper's desk", a live view of the back desk. Click it, or press **Take over**, to use it
   yourself; the task waits until you **Hand back**.
 - "Stop the background task" stops it. `Esc` twice only stops work on your own screen.
@@ -112,6 +113,18 @@ It needs `screen_context` and `allow_actions` on. Try it with `cclinux doctor --
 `cclinux back shot /tmp/desk.jpg --url https://example.com`, or `cclinux ask --background "…"`.
 No VM is involved: it is a second `gnome-shell --headless` under your user, on its own D-Bus session and
 runtime folder, so it shares your files and apps but never your screen or settings.
+
+### Told when it is done
+Ask for a download or a copy ("download the free BSD ISO", "copy my photos to the backup drive"), on your screen or in the
+background, and go on with something else. When the files are really there you hear one short line, "Your free BSD ISO download
+is ready.", and get a notification with the file's name, its folder and **Open folder** (which never opens the file). If it
+stops partway or the disk is full, you are told that instead, once; nothing is tried again by itself.
+
+- Juniper hears of the files from the system: it does not look at your screen or ask the model meanwhile, sees only names,
+  sizes and times, and watches a folder only while something you asked for is under way.
+- It never talks into your question or its own. "Stop" ends the wait; the browser's download goes on.
+- Under `[background]`: `tell_when_done = false` turns it off, `stall_minutes` (5) is how long nothing may come before it
+  counts as stopped, and `announce = false` keeps only the notification.
 
 ### Memory
 With `learn = true` under `[memory]`, Juniper remembers lasting things you say and tells you when it does:

@@ -1,7 +1,8 @@
 //! Which steps start a download or a copy.
 
 use super::Kind;
-use crate::action::Action;
+use crate::action::risk::begins_download;
+use crate::action::{Action, ActionKind, command};
 
 /// What a step starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,20 @@ pub struct Start {
 /// link, a typed command that fetches, copies or unpacks, or a step that says so
 /// (`Action::saves_to`). Not one that only looks at a download, its page, its
 /// folder or its progress, or ends it. Only ever watches a folder.
-pub fn starts(_action: &Action) -> Option<Start> {
-    todo!("which steps start a download or a copy")
+pub fn starts(action: &Action) -> Option<Start> {
+    let begins = match action.action {
+        ActionKind::Click | ActionKind::Key | ActionKind::Tool => {
+            begins_download(action).then_some((Kind::Download, None))
+        }
+        ActionKind::Type => command::transfer(action.text.as_deref().unwrap_or("")),
+        _ => return None,
+    };
+    let said = action.saves_to.as_deref().map(str::trim);
+    match said.filter(|f| !f.is_empty()) {
+        Some(folder) => Some(Start {
+            kind: begins.map_or(Kind::Copy, |(kind, _)| kind),
+            folder: Some(folder.to_string()),
+        }),
+        None => begins.map(|(kind, folder)| Start { kind, folder }),
+    }
 }

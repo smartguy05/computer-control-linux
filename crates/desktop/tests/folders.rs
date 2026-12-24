@@ -162,7 +162,7 @@ async fn what_was_there_is_listed_and_links_are_not_followed() {
     assert_eq!(w.there.len(), 1, "{:?}", w.there);
     let seen = &w.there[0];
     assert_eq!((&seen.path, seen.size), (&at.join("old.iso.crdownload"), 4));
-    assert!(seen.modified.elapsed().unwrap() < Duration::from_secs(60));
+    assert!(seen.made.elapsed().unwrap() < Duration::from_secs(60));
     std::os::unix::fs::symlink(&elsewhere, at.join("link")).unwrap();
     std::fs::write(elsewhere.join("his.txt"), b"x").unwrap();
     std::fs::write(at.join("last.txt"), b"x").unwrap();
@@ -173,6 +173,79 @@ async fn what_was_there_is_listed_and_links_are_not_followed() {
     )
     .await;
     assert!(!format!("{all:?}").contains("his.txt"), "{all:?}");
+}
+
+/// A folder that is unpacked under a working name and then given its own: its
+/// files go along, and later ones are heard of there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_folder_takes_its_files_along() {
+    let (_dir, at) = folder();
+    let mut w = watch(&at);
+    std::fs::create_dir(at.join(".work")).unwrap();
+    std::fs::write(at.join(".work/a.txt"), b"abc").unwrap();
+    let whole = |e: &FileEvent| matches!(e, FileEvent::Closed { size: 3, .. });
+    events(&mut w, whole).await;
+    std::fs::rename(at.join(".work"), at.join("Trip")).unwrap();
+    let all = events(&mut w, |e| matches!(e, FileEvent::Renamed { .. })).await;
+    let renamed = FileEvent::Renamed {
+        from: at.join(".work/a.txt"),
+        to: at.join("Trip/a.txt"),
+        size: 3,
+    };
+    assert_eq!(all.last(), Some(&renamed));
+    std::fs::write(at.join("Trip/b.txt"), b"abc").unwrap();
+    let all = events(&mut w, whole).await;
+    let path = at.join("Trip/b.txt");
+    assert_eq!(all.last(), Some(&FileEvent::Closed { path, size: 3 }));
+    // Taken away, all of it is gone.
+    let (_other, elsewhere) = folder();
+    std::fs::rename(at.join("Trip"), elsewhere.join("Trip")).unwrap();
+    let gone = |e: &FileEvent| matches!(e, FileEvent::Removed { .. });
+    events(&mut w, gone).await;
+    events(&mut w, gone).await;
+}
+
+/// The kernel's events and the rules together, as a browser and `cp` do it.
+#[tokio::test(flavor = "multi_thread")]
+async fn real_files_come_to_one_end() {
+    use cc_core::transfer::{How, Kind, Rules, State, Tracker};
+    use std::time::{Instant, SystemTime};
+    for kind in [Kind::Download, Kind::Copy] {
+        let (_dir, at) = folder();
+        std::fs::write(at.join("old.iso.crdownload"), b"half").unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let step = SystemTime::now();
+        let writing = at.clone();
+        // It begins before the watch does.
+        let mut part = std::fs::File::create(writing.join("x.iso.crdownload")).unwrap();
+        let mut w = watch(&at);
+        let rules = Rules {
+            settle: Duration::from_millis(400),
+            ..Rules::default()
+        };
+        let mut tracker = Tracker::new(kind, rules, &w.there, step, Instant::now());
+        let writer = tokio::task::spawn_blocking(move || {
+            for _ in 0..8 {
+                part.write_all(&[0; 4096]).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            drop(part);
+            std::fs::rename(writing.join("x.iso.crdownload"), writing.join("x.iso")).unwrap();
+        });
+        let ended = loop {
+            if let State::Over(ended) = tracker.check(Instant::now(), Folders.free_space(&at)) {
+                break ended;
+            }
+            let next = tokio::time::Instant::from_std(tracker.next_check().unwrap());
+            tokio::select! {
+                Some(e) = w.events.recv() => tracker.on(&e, Instant::now()),
+                () = tokio::time::sleep_until(next) => {}
+            }
+        };
+        writer.await.unwrap();
+        assert_eq!((ended.how, ended.lost), (How::Finished, 0), "{kind:?}");
+        assert_eq!(ended.files, [at.join("x.iso")]);
+    }
 }
 
 /// How many inotify instances this process holds.

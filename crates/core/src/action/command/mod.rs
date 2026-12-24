@@ -30,12 +30,14 @@ mod split;
 mod system;
 #[cfg(test)]
 mod tests;
+mod transfers;
 mod wrappers;
 mod writes;
 
 use crate::action::risk::Danger;
 use paths::Cwd;
 use std::collections::BTreeSet;
+pub use transfers::transfer;
 
 /// Said for a command, or a part of one, that is not in the table.
 pub const UNKNOWN: &str = "run a command I cannot describe simply";

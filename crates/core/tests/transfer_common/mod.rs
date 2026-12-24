@@ -36,13 +36,9 @@ pub fn removed(name: &str) -> FileEvent {
 /// when negative).
 pub fn seen(name: &str, size: u64, secs: i64) -> Seen {
     let by = Duration::from_secs(secs.unsigned_abs());
-    let modified = if secs < 0 { step() - by } else { step() + by };
+    let made = if secs < 0 { step() - by } else { step() + by };
     let path = at(name);
-    Seen {
-        path,
-        size,
-        modified,
-    }
+    Seen { path, size, made }
 }
 
 fn step() -> SystemTime {

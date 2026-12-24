@@ -62,7 +62,7 @@ impl MockFolders {
         there.push(Seen {
             path: path.clone(),
             size,
-            modified: std::time::SystemTime::now(),
+            made: std::time::SystemTime::now(),
         });
     }
 

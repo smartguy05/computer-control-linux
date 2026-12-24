@@ -24,6 +24,7 @@ async fn heard(events: Vec<AgentEvent>, lines: usize) -> Vec<String> {
         patience: Patience::default(),
         reminders: None,
         telling: crate::approve::telling().1,
+        transfers: None,
     };
     let (ui, _shown) = async_channel::unbounded();
     fan_out(rx, ui, voice, None, None, true, after).await;
@@ -137,4 +138,78 @@ async fn a_stop_as_the_answer_begins_silences_it() {
     voice.speak("All done.").await;
     assert_eq!(said(&spoken, 1).await, ["All done."]);
     assert!(voice.unless_stopped_since(0).is_none());
+}
+
+/// An answer that may be out of date before it is said is not spoken as it is
+/// written: "It is downloading." never, and what he asked for once it is there.
+#[tokio::test]
+async fn the_answer_of_a_download_is_not_spoken_as_it_is_written() {
+    use crate::transfers::{TransferHost, Transfers, Ways};
+    use cc_core::testing::{MockFolders, MockLauncher};
+    use cc_core::traits::FileEvent;
+    use cc_core::transfer::Rules;
+
+    let (voice, spoken) = aloud();
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("Downloads");
+    std::fs::create_dir(&folder).unwrap();
+    let folders = Arc::new(MockFolders::default());
+    let host = TransferHost {
+        watcher: folders.clone(),
+        folders: vec![folder.clone()],
+        home: Some(home.path().to_path_buf()),
+        rules: Some(Rules {
+            settle: Duration::from_millis(50),
+            ..Rules::default()
+        }),
+    };
+    let (ui, _shown) = async_channel::unbounded();
+    let (told, telling) = crate::approve::telling();
+    let ways = Ways {
+        voice: voice.clone(),
+        ui: ui.clone(),
+        launcher: Arc::new(MockLauncher::default()),
+        notifier: None,
+        told,
+        quiet: Arc::new(|| true),
+    };
+    let transfers = Transfers::new(host, &Default::default(), ways);
+    let after = After {
+        retry: None,
+        reporter: None,
+        narrator: Default::default(),
+        waiting: Arc::new(|| false),
+        cues: None,
+        patience: Patience::default(),
+        reminders: None,
+        telling,
+        transfers: Some(transfers),
+    };
+    let (tx, rx) = mpsc::unbounded_channel();
+    let step = r#"{"action":"click","x":0.5,"y":0.5,"message":"Download the ISO"}"#;
+    for event in [
+        started("download the ISO"),
+        AgentEvent::Planned {
+            worker: 0,
+            action: serde_json::from_str(step).unwrap(),
+            at: None,
+            plan: StepPlan::Runs,
+        },
+        delta("It is downloading."),
+        reply(0, "It is downloading."),
+        AgentEvent::Finished { worker: 0 },
+    ] {
+        tx.send(event).unwrap();
+    }
+    let _fan = tokio::spawn(fan_out(rx, ui, voice, None, None, true, after));
+    while folders.watching() == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (path, size) = (folder.join("x.iso"), 5);
+    folders.happen(FileEvent::Created {
+        path: path.clone(),
+        size,
+    });
+    folders.happen(FileEvent::Closed { path, size });
+    assert_eq!(said(&spoken, 1).await, ["Your ISO download is ready."]);
 }

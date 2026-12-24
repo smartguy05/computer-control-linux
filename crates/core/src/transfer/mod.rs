@@ -8,9 +8,11 @@
 //! A file's name can come from a web page: it is untrusted, and nothing here
 //! puts one into a prompt or a spoken line.
 
+mod names;
 mod step;
 mod tracker;
 
+pub use names::{PARTIAL, final_of, is_partial};
 pub use step::{Start, starts};
 pub use tracker::Tracker;
 
@@ -23,7 +25,7 @@ pub const WAIT_FOR_TOOL: &str = "wait_for";
 /// Less room than this where the files go: the disk is full.
 pub const FULL_BELOW: u64 = 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// Something a browser or a download command fetches.
     Download,

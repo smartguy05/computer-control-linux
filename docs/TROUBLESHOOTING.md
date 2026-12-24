@@ -101,6 +101,12 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
       background." and nothing more until it is done (or needs you); it uses the browser, not a terminal.
       At the end you hear one sentence and "It is in your Downloads folder."; Show the file opens Files
       with the file selected (it never opens or runs the file).
+    - "Download the free BSD ISO", then "do that here instead": the end line comes when the file is there, not when the click is
+      made, with a notification whose Open folder shows it in Files. Cancel one in the browser: "The download stopped partway."
+      Told too early or not at all: `journalctl --user -b -t cclinux | grep "is over"` says how it ended (`Nothing`: no file came
+      within 5 s of the step, or it went to a folder the step did not name). "Stopped partway" while a slow server
+      only paused: raise `stall_minutes` under `[background]`. "cannot be watched" in the log: the system's limit of
+      watches is used up (`sysctl fs.inotify.max_user_watches`, `max_user_instances`).
     - "Find the free BDS ISO and download that in the background for me": at most one short question ("Do you
       mean FreeBSD?"); after "yes" you hear "Okay, I'm working on that in the background." and it starts at
       once. Nothing is scheduled (`cclinux schedule list`), and the task's full text is only in the panel.

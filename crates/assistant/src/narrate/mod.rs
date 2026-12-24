@@ -193,7 +193,8 @@ fn confirms_itself(tool: &str, args: Option<&serde_json::Value>) -> bool {
 /// screen at once, or that finish too fast to need it.
 fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     Some(match tool {
-        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" | "background" => {
+        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" | "background"
+        | "wait_for" => {
             return None;
         }
         "web_search" => match args

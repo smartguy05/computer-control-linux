@@ -145,6 +145,19 @@ pub(super) const BACKGROUND: &[Entry] = &[
         "Say when a background task is done",
         "Say the result aloud when a background task finishes.",
     ),
+    switch(
+        "background.tell_when_done",
+        "Tell me when a download is done",
+        "Say and show when a download or copy you asked for is really done, or stopped partway.",
+    ),
+    whole(
+        "background.stall_minutes",
+        "A download has stopped after",
+        "Say a download or copy stopped when nothing more of it came for this many minutes.",
+        (1, 240, 1),
+        Unit::Minutes,
+    )
+    .advanced(),
     whole(
         "background.idle_minutes",
         "Close the hidden screen after",

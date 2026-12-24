@@ -23,7 +23,7 @@ take the shell out of everyday downloads altogether:
 - Needs an HTTP client in cc-tools (reqwest is already in cc-providers) and a fake server in tests
   (wiremock). Not built in B2: doing redirects, address checks and the approval well is a phase of its own.
 
-## Told when a download or copy is really done (2026-12-24; tests written, not implemented yet)
+## Told when a download or copy is really done (2026-12-24; built)
 The owner: "the goal is to get better notifications when done". In his run the end line was "The FreeBSD 15.2 ISO is downloading in
 Chrome, with about a minute remaining." at 09:14:49; the file was whole at 09:15:07 and nothing was said.
 

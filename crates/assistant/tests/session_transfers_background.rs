@@ -64,6 +64,12 @@ async fn a_background_download_that_stopped_is_told_once() {
     b.begins(NAME).await;
     b.turn_ends(is_background).await;
     b.gives_up(NAME);
+    // Its card says so too, in place of the task's own words.
+    let card = |e: &UiEvent| {
+        matches!(e, UiEvent::HandOff { title, summary, .. }
+            if title == "Download stopped" && summary == STOPPED)
+    };
+    b.s.until("the card", card).await;
     b.says(&[WORKING, STOPPED]).await;
     b.notifies(&["Download stopped"]).await;
     b.rests().await;

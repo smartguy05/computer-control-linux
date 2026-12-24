@@ -76,6 +76,50 @@ async fn it_waits_until_the_file_is_there() {
     assert!(said.contains("~/Downloads/x.iso"), "{said}");
 }
 
+/// Chrome begins it under a name of its own; other files there are not it.
+#[tokio::test(start_paused = true)]
+async fn it_knows_the_file_by_the_names_it_goes_through() {
+    let bed = Bed::new();
+    let (first, second) = (
+        bed.at("Unconfirmed 7.crdownload"),
+        bed.at("x.iso.crdownload"),
+    );
+    let (path, other) = (first.clone(), bed.at("other.pdf"));
+    let events = vec![
+        FileEvent::Created { path, size: 0 },
+        FileEvent::Created {
+            path: other.clone(),
+            size: 9,
+        },
+        FileEvent::Closed {
+            path: other,
+            size: 9,
+        },
+        FileEvent::Renamed {
+            from: first,
+            to: second.clone(),
+            size: 1,
+        },
+        FileEvent::Grew {
+            path: second.clone(),
+            size: 9,
+        },
+        FileEvent::Renamed {
+            from: second,
+            to: bed.at("x.iso"),
+            size: 9,
+        },
+    ];
+    let began = tokio::time::Instant::now();
+    let said = bed.run(json!({"file": "~/Downloads/x.iso"}), events).await;
+    let said = said.unwrap();
+    assert!(said.contains("finished: ~/Downloads/x.iso"), "{said}");
+    assert!(
+        began.elapsed() >= Duration::from_secs(6),
+        "not at the other file"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_file_that_is_whole_already_needs_no_wait() {
     let bed = Bed::new();

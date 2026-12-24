@@ -74,3 +74,7 @@
   `voice/control_tests.rs`, `session/controls.rs`, `tests/session_control_words.rs`, `extension/tests/own.test.js`.
 - 2026-12-24 (review of the four reports): a stop never ends another task than the one named, nor all of several; "stop, do it here", split names,
   "back ground", his name anywhere; the tool's numbers are the tasks' own; control phrases while he goes on; none of it in live voice.
+- 2026-12-24 (owner: "get better notifications when done"): a download or copy is told when its files are whole, on his own screen too, once, by
+  a line, a notification with Open folder and the panel or the card; stopped, stalled and full-disk ends; `wait_for`; `saves_to`. The hub's 2 s poll,
+  "still going" and "Your download is done." are gone. Tests: core `transfer_*.rs`, cc-tools `wait_for.rs`, cc-desktop `folders.rs` (real inotify),
+  cc-assistant `transfer_words.rs`, `session_transfers{,_background,_desk,_copies}.rs`, `session/events_tests.rs`. Tests only, not yet on his desktop.

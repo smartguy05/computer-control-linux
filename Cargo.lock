@@ -824,6 +824,7 @@ dependencies = [
  "futures-util",
  "image",
  "pipewire",
+ "rustix",
  "serde_json",
  "tempfile",
  "tokio",

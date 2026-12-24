@@ -6,6 +6,7 @@ use super::{Channels, Ended, Request, Shell};
 use crate::background::Hub;
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
+use crate::transfers::Transfers;
 use crate::voice::Voice;
 use crate::{Parts, StopSource, UiCommand, UiEvent};
 use cc_core::AgentEvent;
@@ -29,6 +30,7 @@ pub(super) struct Loop {
     pub coordinator: Arc<Coordinator>,
     pub voice: Arc<Voice>,
     pub hub: Option<Arc<Hub>>,
+    pub transfers: Option<Arc<Transfers>>,
     pub reminders: Option<Arc<Reminders>>,
     pub reporter: Option<Arc<crate::report::Reporter>>,
     /// [`UiCommand::Restart`] ends the loop (`run_restartable`).
@@ -66,6 +68,7 @@ impl Loop {
             coordinator,
             voice,
             hub,
+            transfers,
             reminders,
             reporter,
             restartable,
@@ -96,12 +99,12 @@ impl Loop {
                     events_tx.clone(),
                 ),
                 UiCommand::StopAll => {
-                    stopper(&coordinator, &confirmer, &voice, &ui)
+                    stopper(&coordinator, &confirmer, &voice, &ui, transfers.as_deref())
                         .stop(StopSource::Unsaid)
                         .await
                 }
                 UiCommand::StopFrom(from) => {
-                    stopper(&coordinator, &confirmer, &voice, &ui)
+                    stopper(&coordinator, &confirmer, &voice, &ui, transfers.as_deref())
                         .stop(from)
                         .await;
                 }
@@ -149,6 +152,9 @@ impl Loop {
                 UiCommand::StopBackground => {
                     coordinator.cancel_background();
                     confirmer.stop_background();
+                    if let Some(hub) = &hub {
+                        hub.stop_waits();
+                    }
                     let _ = ui
                         .send(UiEvent::Notice("Stopped the background task.".into()))
                         .await;
@@ -187,6 +193,9 @@ impl Loop {
                 }
                 UiCommand::Restart => {
                     // Every turn stops; a waiting step is answered Stop: never run.
+                    if let Some(t) = &transfers {
+                        t.stop_all();
+                    }
                     coordinator.cancel_all();
                     coordinator.cancel_background();
                     confirmer.stop_all();
@@ -207,6 +216,9 @@ impl Loop {
                     });
                 }
                 UiCommand::Quit => {
+                    if let Some(t) = &transfers {
+                        t.stop_all();
+                    }
                     coordinator.cancel_all();
                     coordinator.cancel_background();
                     if let Some(hub) = &hub {
@@ -227,12 +239,14 @@ fn stopper<'a>(
     confirmer: &'a UiConfirmer,
     voice: &'a Arc<Voice>,
     ui: &'a async_channel::Sender<UiEvent>,
+    transfers: Option<&'a Transfers>,
 ) -> Stopper<'a> {
     Stopper {
         coordinator,
         confirmer,
         voice,
         ui,
+        transfers,
     }
 }
 

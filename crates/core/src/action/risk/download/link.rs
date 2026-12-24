@@ -109,6 +109,12 @@ pub fn is_file_link(url: &str) -> bool {
     file_ending(url).is_some()
 }
 
+/// Whether `name` is that of a file a browser saves ("disc1.iso"), in lower case.
+pub(super) fn is_saved_name(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && SAVED.contains(&ext))
+}
+
 /// Whether a browser sent to `url` saves a file, as far as the address tells:
 /// a PDF or a picture is only shown.
 pub(crate) fn saves_when_opened(url: &str) -> bool {

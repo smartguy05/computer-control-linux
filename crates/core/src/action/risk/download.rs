@@ -10,12 +10,14 @@
 
 mod link;
 mod lists;
+mod starts;
 mod step;
 
 use super::level::{self, Danger};
 use super::{Step, fetching, remote, review_reason};
 use crate::action::{Action, ActionKind};
 pub use link::is_file_link;
+pub(crate) use starts::begins_download;
 pub(crate) use step::{Fetch, fetch_of};
 
 /// What his own words for this task allow without another question. The

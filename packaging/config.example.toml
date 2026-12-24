@@ -130,6 +130,9 @@ width = 1920                    # the hidden desktop's virtual monitor
 height = 1080
 idle_minutes = 10               # stop the hidden desktop after this long without a task
 announce = true                 # say the result aloud when a background task finishes
+tell_when_done = true           # say and show when a download or copy you asked for is really done (or stopped),
+                                # also one on your own screen; false: the answer comes at once, as the model gives it
+stall_minutes = 5               # one that has not grown for this many minutes has stopped
 
 [memory]
 # Kept in ~/.local/share/cclinux/memory. What goes into a prompt reaches your model provider.

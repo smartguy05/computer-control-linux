@@ -92,7 +92,9 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
     // The settings window hides the app's own windows from the model while open.
     let settings =
         crate::settings::host(Some(host.privacy.clone()), Some(cmd_tx.clone()), activity)?;
-    let mut parts = Parts::new(&cfg, host)?;
+    // He is told when a download or copy is really done.
+    let folders = cc_assistant::TransferHost::new(Arc::new(cc_desktop::folders::Folders));
+    let mut parts = Parts::new(&cfg, host)?.with_transfers(folders);
     tracing::info!("model: {}", parts.model.name());
     parts.about = crate::cli::report::about();
     // Only with problem reports on: did the last run crash?

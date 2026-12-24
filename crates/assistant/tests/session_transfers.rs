@@ -83,6 +83,8 @@ async fn he_hears_that_it_stopped() {
         if vanishes {
             b.gives_up(NAME);
         }
+        let shown = |e: &UiEvent| matches!(e, UiEvent::Notice(n) if n == STOPPED);
+        b.s.until("the panel's line", shown).await;
         b.says(&[STOPPED]).await;
         b.notifies(&["Download stopped"]).await;
         assert!(b.s.notes.all()[0].2.is_empty(), "{case}: nothing to open");
@@ -268,15 +270,15 @@ async fn the_model_can_wait_for_the_file_itself() {
     let b = his_run(Setup {
         replies: vec![ISO, WAIT, CHECKED],
         patience: Some(cc_assistant::voice::Patience {
-            first: Duration::from_millis(200),
-            every: Duration::from_millis(200),
+            first: Duration::from_millis(1000),
+            every: Duration::from_millis(1000),
         }),
         tweak: Some(|c| c.voice.state_cues = true),
         ..Setup::default()
     });
     b.ask("download the free BSD ISO and check its checksum");
     b.begins(NAME).await;
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    tokio::time::sleep(Duration::from_millis(2000)).await;
     assert_eq!(b.s.model.calls(), 2, "not asked while it waits");
     assert_eq!(b.sounds.lines(), Vec::<String>::new(), "nothing in between");
     b.finishes(NAME);

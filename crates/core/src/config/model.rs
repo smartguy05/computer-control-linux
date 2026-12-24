@@ -249,6 +249,11 @@ pub struct BackgroundConfig {
     pub idle_minutes: u32,
     /// Say the result aloud when a background task finishes.
     pub announce: bool,
+    /// Tell him when a download or copy he asked for is really done, on his
+    /// own screen too: aloud (with `announce`) and in a notification.
+    pub tell_when_done: bool,
+    /// A download or copy that has not grown for this many minutes stopped.
+    pub stall_minutes: u32,
 }
 
 impl Default for BackgroundConfig {
@@ -260,6 +265,8 @@ impl Default for BackgroundConfig {
             height: 1080,
             idle_minutes: 10,
             announce: true,
+            tell_when_done: true,
+            stall_minutes: 5,
         }
     }
 }

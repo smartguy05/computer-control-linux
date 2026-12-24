@@ -3,7 +3,7 @@
 - [ ] On the desktop after a daemon restart and log out/in (overlay v3): chip, review card waits, hand-off card buttons,
       "show me" by voice, Peek and take-over, idle stop after 10 min.
 - [ ] Without the overlay: the notify-send action buttons.
-- [ ] Race: `Hub::on_event` calls `handoffs.begin` when the fan-out sees `Started`, but the `hand_off` tool runs in
+- [ ] (Only where no `FolderWatcher` is wired since 2026-12-24.) Race: `Hub::on_event` calls `handoffs.begin` when the fan-out sees `Started`, but the `hand_off` tool runs in
   the agent. If the hand-off arrives first (an instant model, as in `tests/session.rs`
   `hand_offs_become_notifications_only_when_the_overlay_has_no_cards`), `begin` clears the flag and the task's
   `Reply` is handed off a second time (two cards). Not seen with real models (seconds before the first step).
@@ -63,8 +63,7 @@ Done in code and tests (see completed.md); left:
     `pwsh -Command` take all the words after them as the line.
   - `Place::site_of` says a non-ASCII or punycode host as `about::UNUSUAL_SITE`.
   - `background::Intercepted` has a new `OpenPage(u64)` variant; a hand-off card with a file and a page
-    has an extra `open=Open the page` button; `Hub::on_speak` / `Hub::poll_downloads` are new (ccwin has
-    no back desk, so nothing to wire yet). `background::handoff::end_line` moved to
+    has an extra `open=Open the page` button; (ccwin has no back desk, so nothing to wire yet). `background::handoff::end_line` moved to
     `background::ending::end_line`.
 
 ## B3 (owner's feedback 2026-12-22, third round)
@@ -151,3 +150,34 @@ Done in code and tests (see completed.md); left:
   `background_tasks` tool comes only with a back desk, which ccwin has not. Its guard already refuses input on its overlay
   (`overlay:`). The prompt has a new line about the assistant's own controls (`templates/own_controls.md`). Its checks that expect "Open the installer
   downloads" or "Show the installer" to ask must follow.
+
+## Told when a download is really done (2026-12-24)
+- [ ] **On his desktop (unverified)**: Chrome and Firefox, on his screen and on the back desk; a copy in Files (the model must give `saves_to`); Cancel in
+  the browser; the notification's Open folder; with a real model, that it ends its turn without looking at the progress.
+- [ ] Ask the owner: a plain Stop also ends the wait for a background task's download (it is then never told), while a
+  background task that still works goes on.
+- [ ] A program the task started finishing is not told: nothing holds its process (`gio launch`; `Tool`s return no pid).
+- [ ] **ccwin, when its shared rev moves past this** (exact):
+  - Implement `cc_core::traits::FolderWatcher` in cc-desktop-win (FFI in `sys/`): `ReadDirectoryChangesExW` with
+    `ReadDirectoryNotifyExtendedInformation` on each folder (`FILE_LIST_DIRECTORY`, all share modes, overlapped), filter
+    `FILE_NOTIFY_CHANGE_FILE_NAME | DIR_NAME | SIZE | LAST_WRITE | CREATION`, `bWatchSubtree` TRUE but events below folders that were there at the
+    beginning dropped. Begin to watch BEFORE listing `there`. The contract is in `core/src/traits/folders.rs`:
+    - `FILE_ACTION_ADDED` → `Created`; `RENAMED_OLD_NAME` + `RENAMED_NEW_NAME` (one after the other) → `Renamed`; `REMOVED` → `Removed`;
+      `MODIFIED` → `Grew` when the size differs, at most once a second for each file.
+    - Windows has no "closed after writing": after `ADDED` or `MODIFIED` try, once a second while it is quiet, to open the file with
+      `GENERIC_READ` and `FILE_SHARE_READ` only (no write sharing), close it at once and read nothing. `ERROR_SHARING_VIOLATION`: still written; success:
+      `Closed`. A file moved in from elsewhere is `ADDED` alone: the same test gives its `Closed`.
+    - Its size from the directory entry lags while a file is open: ask the file (`GetFileInformationByHandleEx`, a handle with
+      `FILE_READ_ATTRIBUTES`). `Seen::made` is the creation time, but a name reused within 15 s inherits the old one (file tunnelling): take the
+      later of creation and last write for a file whose creation is older than its folder entry's change time.
+    - Zero bytes returned = overflow: list again, as `Teller::take` does. Skip reparse points. Dropping `keep` cancels the I/O (`CancelIoEx`).
+    - `free_space`: `GetDiskFreeSpaceExW`, the bytes free to the caller.
+  - Wire it in `crates/app`: `Parts::new(..)?.with_transfers(TransferHost::new(Arc::new(..)))` for `run` only, not for `ask`. Without it nothing
+    changes: every end line is said at once, no `wait_for`, and the prompt is as it was.
+  - `Shell::notifier` is now also used with cards: ccwin passes `None` or must show a toast with one button (`folder=Open folder`). Its
+    `AppLauncher::show_in_folder` must select the file and open nothing.
+  - `checked_folder` (cc-tools `wait.rs`) knows drives as `/media`, `/run/media` and `/mnt`: on Windows only his profile folder is watched until
+    it learns drive letters (upstream, with tests; canonical paths there begin with `\\?\`).
+  - Compile: `Action` has `saves_to`, `BackgroundConfig` `tell_when_done` and `stall_minutes`, `SystemPrompt` `watched` (full literals);
+    `Hub::{on_speak, poll_downloads}` are gone. Its settings window gets both entries from the shared schema: say there that they do nothing until wired.
+  - `ccwin`'s hidden-window and lock rules are not touched: the watcher sees no window and no content.

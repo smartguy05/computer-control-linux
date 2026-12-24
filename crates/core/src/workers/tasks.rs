@@ -98,7 +98,7 @@ impl Coordinator {
     }
 
     /// The assistant he talks to is at rest, and asked him something last.
-    fn asks_him(&self) -> bool {
+    pub fn asks_him(&self) -> bool {
         self.talk.asks()
             && !self.primary_cancel.is_running()
             && self.waiting.load(Ordering::SeqCst) == 0

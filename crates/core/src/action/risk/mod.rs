@@ -43,7 +43,7 @@ pub use download::{
     Consent, DOWNLOAD_CAUSE, DOWNLOAD_REASON, KEEP_CAUSE, KEEP_REASON, SAVE_REASON, downloads,
     fetches_remote_access, is_file_link, with_consent,
 };
-pub(crate) use download::{Fetch, fetch_of};
+pub(crate) use download::{Fetch, begins_download, fetch_of};
 pub use harmless::{Step, risky_review_after, risky_review_in};
 pub use level::{Danger, Risk, danger, risk_level, risky_review};
 pub(crate) use remote::{in_step as names_one, names_remote_access};

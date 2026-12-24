@@ -16,7 +16,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 pub struct Seen {
     pub path: PathBuf,
     pub size: u64,
-    pub modified: SystemTime,
+    /// When it was made; when it last changed, where that is not known. (One
+    /// that is only still written was made before.)
+    pub made: SystemTime,
 }
 
 /// What happened to one file. Never about a folder.

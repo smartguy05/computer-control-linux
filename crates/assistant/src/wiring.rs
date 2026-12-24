@@ -62,6 +62,7 @@ pub struct Parts {
     /// ([`with_transfers`](Self::with_transfers)). `None` (the default): it
     /// does not, and says every end at once.
     pub transfers: Option<crate::TransferHost>,
+    pub(crate) background: cc_core::config::BackgroundConfig,
     /// Where a turn starts a background task now; the session connects it.
     pub(crate) door: BackgroundDoor,
     web_search: Option<Arc<dyn Tool>>,
@@ -215,17 +216,11 @@ impl Parts {
             note: crate::note::RequestNote::default(),
             patience: crate::voice::Patience::default(),
             transfers: None,
+            background: cfg.background.clone(),
             door,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })
-    }
-
-    /// Tell him when a download or copy is done, by what `host` hears of its
-    /// files, and let the assistants wait for one (`wait_for`).
-    pub fn with_transfers(mut self, host: crate::TransferHost) -> Self {
-        self.transfers = Some(host);
-        self
     }
 
     fn context(&self) -> Option<Arc<dyn TurnContext>> {
@@ -255,6 +250,7 @@ impl Parts {
             Some(self.privacy.clone()),
         );
         tools.extend(self.web_search.clone());
+        tools.extend(self.wait_for());
         // It may look things up, but not save, schedule or count anything.
         if let Some(m) = &self.memory {
             tools.push(Arc::new(cc_tools::memory::Recall(m.clone())));

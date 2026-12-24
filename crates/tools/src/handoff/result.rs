@@ -5,18 +5,9 @@
 //! its folder, never opened or run.
 
 use cc_core::settings::guard::is_private_path;
+use cc_core::transfer::{PARTIAL, is_partial};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-
-/// Names of files a browser or a download tool is still writing.
-const PARTIAL: &[&str] = &[
-    ".part",
-    ".crdownload",
-    ".download",
-    ".partial",
-    ".tmp",
-    ".opdownload",
-];
 
 /// `raw` (from the hand-off: absolute, `~/…`, or relative to the home folder)
 /// as a file that exists inside `home` and is not private; `None` otherwise.
@@ -41,14 +32,6 @@ pub fn checked_file(raw: &str, home: &Path) -> Option<PathBuf> {
     ok.then_some(real)
 }
 
-fn is_partial(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    name.starts_with('.') || PARTIAL.iter().any(|p| name.ends_with(p))
-}
-
 /// The newest finished file directly in one of `dirs`, changed at or after
 /// `since` (a task's start), checked with [`checked_file`].
 pub fn newest_since(dirs: &[PathBuf], since: SystemTime, home: &Path) -> Option<PathBuf> {
@@ -66,6 +49,10 @@ pub fn newest_since(dirs: &[PathBuf], since: SystemTime, home: &Path) -> Option<
         .and_then(|(_, p)| checked_file(&p.to_string_lossy(), home))
 }
 
+/// Files are stamped with a coarser clock than the task's start: one made just
+/// after it can look a little older.
+const CLOCK: std::time::Duration = std::time::Duration::from_millis(20);
+
 /// Files directly in `dirs` that a browser or download tool is still writing
 /// (`.crdownload`, `.part` …), changed at or after `since`.
 pub fn partial_since(dirs: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
@@ -78,20 +65,10 @@ pub fn partial_since(dirs: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
             PARTIAL.iter().any(|p| name.ends_with(p))
                 && e.metadata()
                     .and_then(|m| m.modified())
-                    .is_ok_and(|changed| changed >= since)
+                    .is_ok_and(|changed| changed + CLOCK >= since)
         })
         .map(|e| e.path())
         .collect()
-}
-
-/// The finished file `partial` becomes (`x.iso.crdownload` → `x.iso`), if it
-/// is there, checked with [`checked_file`].
-pub fn finished_from(partial: &Path, home: &Path) -> Option<PathBuf> {
-    let name = partial.file_name()?.to_string_lossy().into_owned();
-    let lower = name.to_lowercase();
-    let suffix = PARTIAL.iter().find(|p| lower.ends_with(*p))?;
-    let done = partial.with_file_name(&name[..name.len() - suffix.len()]);
-    checked_file(&done.to_string_lossy(), home)
 }
 
 /// Where `file` is, as said: "your Downloads folder", "your home folder",
@@ -195,12 +172,6 @@ mod tests {
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
         let partial = partial_since(std::slice::from_ref(&dir), since);
         assert_eq!(partial, [dir.join("fedora.iso.crdownload")]);
-        assert_eq!(finished_from(&partial[0], h.path()), None, "not done yet");
-        std::fs::rename(&partial[0], dir.join("fedora.iso")).unwrap();
-        assert_eq!(
-            finished_from(&partial[0], h.path()),
-            Some(dir.join("fedora.iso").canonicalize().unwrap())
-        );
         let later = SystemTime::now() + Duration::from_secs(60);
         assert!(partial_since(&[dir], later).is_empty());
     }

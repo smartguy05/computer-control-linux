@@ -234,9 +234,10 @@ mod tests {
             std::sync::Arc::new(EchoTool),
             std::sync::Arc::new(Named(crate::workers::BACKGROUND_TOOL)),
             std::sync::Arc::new(Named(crate::workers::BACKGROUND_TASKS_TOOL)),
+            std::sync::Arc::new(Named(crate::transfer::WAIT_FOR_TOOL)),
         ]);
         assert_eq!(tools.for_live().names(), ["echo"]);
-        assert_eq!(tools.names().len(), 3);
+        assert_eq!(tools.names().len(), 4);
         let text = live_instructions(true, &["schedule: x".into()], "now", "", false);
         assert!(text.contains("cannot start a background task"), "{text}");
         assert!(text.contains("cannot list or stop one here"), "{text}");

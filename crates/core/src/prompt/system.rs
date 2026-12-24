@@ -9,6 +9,10 @@ const STYLE: &str = include_str!("templates/style.md");
 /// Where a request is done, for the assistant that may choose.
 const PLACE: &str = include_str!("templates/place.md");
 const BACKGROUND: &str = include_str!("templates/background.md");
+/// Who tells him that a download or copy is done, where the app hears of it.
+const WATCHED: &str = include_str!("templates/watched.md");
+/// The rule [`WATCHED`] takes the place of.
+const WAIT_FIRST: &str = " Wait until the download has finished before you hand off.";
 /// The rules for a user who listens instead of looks (also in the live voice's
 /// instructions).
 pub(crate) const LISTENER: &str = include_str!("templates/listener.md");
@@ -71,10 +75,18 @@ impl SystemPrompt {
             }
             if self.background {
                 out.push('\n');
-                out.push_str(BACKGROUND);
+                if self.watched {
+                    out.push_str(&BACKGROUND.replace(WAIT_FIRST, ""));
+                } else {
+                    out.push_str(BACKGROUND);
+                }
             } else if self.by_context && self.control {
                 out.push('\n');
                 out.push_str(PLACE);
+            }
+            if self.watched && self.control {
+                out.push('\n');
+                out.push_str(WATCHED);
             }
             if self.listener {
                 out.push('\n');

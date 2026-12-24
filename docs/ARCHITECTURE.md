@@ -88,6 +88,7 @@ Esc twice (`Button`), the tray, `cclinux stop` (`Pipe`), and his words (`Voice`)
 running turn (as `interpret` takes it), over our own line, going on after a command, or alone with nothing running
 (`is_bare_stop`: "stop", "please stop"; "stop the music" is a request). `session/stop.rs` then, in this order:
 
+0. The waits for downloads and copies (`Transfers::stop`; once more after the voice, for a step that was just beginning one).
 1. `Voice::stop` (`voice/stopping.rs`): the line being said and those waiting, the Talk key's recording, a live
    session, any spoken question, and what the hands-free loop listens to besides the wake word. That loop awaits its
    wake check, command, follow-up and carry-on itself, so each runs in `until_stopped`, which drops it there (a
@@ -183,9 +184,41 @@ Several tasks speak about one request. Their lines keep an order that makes sens
 - **Questions after their step's lines**: a spoken question goes to the voice from the agent's own task, so it waits until the
   fan-out has told every event sent before (`approve::Told::so_far`; 2 s at most in the foreground, 30 s for a background step).
   Steps are never compared: the model may plan the same one twice.
-- **One end**: "still running" is not said of a task whose end was told (`Coordinator::told_end`), and a download that
-  ended before its task is the only end said (`TaskFiles::end_told`). "Your download is still going" is the end of the task that
-  downloads, never of one after it (`TaskFiles::still_going`), and its late card is its own (`HandOffs::deliver_for`).
+- **One end**: "still running" is not said of a task whose end was told (`Coordinator::told_end`). A task that started a download
+  or a copy has its end when that is over (below), and its late card is its own (`HandOffs::deliver_for`).
+
+### When a download is really done
+The turn ends while the browser still downloads. What he hears then is held until the files are whole, and said once
+(`background.tell_when_done`, on by default; the owner, 2026-12-24). No model is asked meanwhile and no screenshot is taken.
+
+```text
+step ─► cc_core::transfer::starts ─► FolderWatcher (inotify) ─► transfer::Tracker ─► cc_assistant::transfers ─► one line,
+        (which step, which folder)   names, sizes, times         (pure: events + clock)   (holds the end line)      notification, panel
+```
+
+- **Which steps** (`core/src/transfer/step.rs`): a click or key that downloads or saves, one on a link named by its file, `open` on a
+  file's link, a typed `wget`, `curl`, `cp`, `mv`, `rsync`, `unzip -d`, `tar -x -C` (from the Enter that runs it), or a step
+  with `saves_to`. The folder is the one named, else his downloads folder, which the back desk's Chrome uses too (for a command
+  that names none, his home folder as well).
+- **`FolderWatcher`** (`core/src/traits/folders.rs`; `desktop/src/folders/`): one inotify instance and one sleeping thread for each
+  watch, gone with it. Nothing is watched while nothing is under way. A network drive's changes made elsewhere are not told.
+- **`Tracker`** (`core/src/transfer/tracker.rs`): a file made within 5 s of the step is the step's (while it waits for his yes, until
+  it ran); one there before is not, whatever happens to it. Finished: no unfinished file is left and nothing came for 3 s. A
+  partial name (`.crdownload`, `.part` …) or Firefox's empty place holder is never finished. Vanished, no growth for
+  `background.stall_minutes` (5), a full disk and 6 hours are ends too. The files of one copy follow each other: one end.
+- **The files decide, not the model's word.** The held line is dropped for a fixed one ("Your free BSD ISO download is ready.", "The
+  download stopped partway."). Three replies are the model's: one that asks him something (at once), one of a step
+  that started nothing (after 5 s), and one given when all was whole already and that does not say "is downloading".
+  An answer that may be held is not spoken as it is written.
+- **When it is said**: once no turn of his runs or waits, no card or spoken question is open, and the time to answer a
+  question of ours is over. The notification comes at once, also with the overlay's cards; its "Open folder" shows the file in
+  its folder and never opens it. With `background.announce = false` or no voice it is only shown.
+- **A file's name is untrusted** (a page chose it): never spoken, never in a prompt; in the notification escaped, on one line, cut.
+- **A Stop**, also "stop the background task", ends the wait and nothing more is said of it; the browser's download is its own. A
+  background task that still works goes on, and so does its watch. Quitting ends all of them.
+- **A background task's** card waits too (`background/results.rs`), the back desk's browser is not closed meanwhile, and the chip still counts
+  the task. A file its browser writes though no step said so holds the browser the same way, with nothing said.
+- **Programs** are not followed: an app is started through `gio`, whose process is not the app's.
 
 ## The back desk (background tasks)
 ```text

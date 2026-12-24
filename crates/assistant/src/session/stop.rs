@@ -4,6 +4,7 @@
 //! words only, never his words or anything on the screen.
 
 use crate::confirm::UiConfirmer;
+use crate::transfers::Transfers;
 use crate::voice::{Voice, order};
 use crate::{StopSource, UiEvent};
 use cc_core::workers::Coordinator;
@@ -61,6 +62,7 @@ pub(super) struct Stopper<'a> {
     pub confirmer: &'a UiConfirmer,
     pub voice: &'a Arc<Voice>,
     pub ui: &'a async_channel::Sender<UiEvent>,
+    pub transfers: Option<&'a Transfers>,
 }
 
 impl Stopper<'_> {
@@ -73,15 +75,24 @@ impl Stopper<'_> {
             confirmer,
             voice,
             ui,
+            transfers,
         } = self;
         let turn = coordinator.foreground_pending();
         let cards = confirmer.foreground_waiting();
         // Before the voice counts this Stop: a request the back desk failed is
         // either on his screen by now, which the rest stops, or never comes.
         coordinator.keep_off_screen();
+        // Its line is either on its way, which the voice then ends, or never said.
+        if let Some(t) = transfers {
+            t.stop();
+        }
         // The voice first: what it was submitting at this moment is a turn
         // by now, which the rest stops, or never becomes one.
         let silenced = voice.stop();
+        // One that a step of a stopped turn began just before.
+        if let Some(t) = transfers {
+            t.stop();
+        }
         // What he is told of last is stopped too.
         let background = coordinator.stop_chosen(confirmer.background_waiting());
         // Submitted just before the voice stopped: a turn by now.

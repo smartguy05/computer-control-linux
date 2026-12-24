@@ -250,7 +250,7 @@ impl Voice {
             Task::Listening(h) | Task::Live(h) if !h.is_finished())
     }
 
-    pub(super) fn in_follow_up(&self) -> bool {
+    pub(crate) fn in_follow_up(&self) -> bool {
         let mut until = self.follow_up_until.lock().unwrap();
         match *until {
             Some(t) if t > Instant::now() => true,

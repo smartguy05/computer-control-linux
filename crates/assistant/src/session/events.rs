@@ -9,6 +9,7 @@ use crate::memory::{Learner, TurnLog};
 use crate::narrate::ANOTHER_WAY;
 use crate::narrate::cue::{Cue, StepCues};
 use crate::schedule::Reminders;
+use crate::transfers::{AtReply, Transfers};
 use crate::voice::{Now, Patience, Tone, Voice, order};
 use cc_core::AgentEvent;
 use cc_core::StepPlan;
@@ -21,6 +22,9 @@ use tokio::sync::mpsc;
 /// Said when a task he was told would run out of sight cannot: the back desk
 /// did not start.
 pub const HERE_INSTEAD: &str = "I'll do that on your screen instead.";
+
+/// The longest this task takes to notice an event, on a busy computer.
+const WAKES: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Carry every agent event to the panel and the speaker, until the UI channel
 /// closes or the agents are gone.
@@ -42,6 +46,7 @@ pub(super) async fn fan_out(
         patience,
         reminders,
         mut telling,
+        transfers,
     } = after;
     // The primary assistant's step announcements (the only ones, `Narrator`)
     // that would pile up are dropped.
@@ -53,7 +58,17 @@ pub(super) async fn fan_out(
     let mut request = String::new();
     let mut begun = Begun::default();
     let mut promised = Promised::default();
-    while let Some(mut event) = telling.next(&mut events_rx).await {
+    // No later than when the event was sent: when the one before it that was
+    // waited for came. What a download writes is told from older files by it.
+    let mut sent = std::time::SystemTime::now();
+    loop {
+        let (waits, asked) = (events_rx.is_empty(), std::time::SystemTime::now());
+        let Some(mut event) = telling.next(&mut events_rx).await else {
+            break;
+        };
+        if waits {
+            sent = asked.max(std::time::SystemTime::now() - WAKES);
+        }
         // The back desk did not start: the request runs on his screen, which he
         // was told otherwise. The task ends as one that was stopped.
         let stops = voice.stops();
@@ -115,6 +130,9 @@ pub(super) async fn fan_out(
                 break;
             }
             continue;
+        }
+        if let Some(t) = &transfers {
+            t.on_event(&event, sent, stops);
         }
         let wants_cue = cues.is_some() && runs_unasked(&event);
         // Sent at the announcement's first audio, when one is spoken.
@@ -190,7 +208,12 @@ pub(super) async fn fan_out(
                 voice.narrate(ANOTHER_WAY).await
             });
         }
-        let line = narrator.line(&event);
+        // How a turn that started a download ends is said at the download's end.
+        let at_reply = match (&event, &transfers) {
+            (AgentEvent::Reply { worker, text }, Some(t)) => t.at_reply(*worker, text),
+            _ => AtReply::Say,
+        };
+        let line = narrator.line(&event).filter(|_| at_reply == AtReply::Say);
         if line.as_deref() == Some(ANOTHER_WAY) && learner.is_some() {
             // "Remember that …" is answered by the memory, after the turn.
             unanswered.insert(event.worker());
@@ -215,6 +238,9 @@ pub(super) async fn fan_out(
         // A foreground answer is spoken as the model writes it; its `Reply`
         // then only ends that line.
         match &event {
+            // Not known yet whether it is to be said.
+            AgentEvent::ReplyDelta { worker, .. }
+                if transfers.as_ref().is_some_and(|t| t.may_hold(*worker)) => {}
             AgentEvent::ReplyDelta { text, .. } => write_on(&voice, decided, text),
             AgentEvent::ReplyAbandoned { .. } => voice.reply_abandoned(),
             // However the turn ended, its line takes no more text.
@@ -237,16 +263,18 @@ pub(super) async fn fan_out(
             let background = cc_core::workers::is_background(event.worker());
             // A background task ends in one short line (and where its file
             // is); the whole summary is on its card.
-            let (text, ends) = (text.clone(), hub.clone().filter(|_| background));
-            say(&voice, task, decided, move |voice| {
-                // Read as it is handed over: its download may end meanwhile.
-                let text = ends.map_or_else(|| text.clone(), |hub| hub.end_line(&text));
-                async move {
-                    if background {
-                        voice.speak(&text).await;
-                    } else {
-                        voice.finish(&text).await;
-                    }
+            let text = match (at_reply, hub.as_ref().filter(|_| background)) {
+                // Done working all the same: he may go on.
+                (AtReply::Hold, _) => String::new(),
+                (AtReply::Instead(line), _) => line,
+                (AtReply::Say, Some(hub)) => hub.end_line(text),
+                (AtReply::Say, None) => text.clone(),
+            };
+            say(&voice, task, decided, move |voice| async move {
+                if background {
+                    voice.speak(&text).await;
+                } else {
+                    voice.finish(&text).await;
                 }
             });
         }
@@ -303,6 +331,8 @@ pub(super) struct After {
     /// Shows a scheduled task's whole text on a card. Weak: it holds the
     /// coordinator, whose end ends the fan-out.
     pub reminders: Option<Weak<Reminders>>,
+    /// The downloads and copies under way (`Parts::transfers`).
+    pub transfers: Option<Arc<Transfers>>,
     /// Knows which events were told: questions and cards come after them.
     pub telling: Telling,
 }

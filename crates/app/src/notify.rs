@@ -1,5 +1,6 @@
 //! Desktop notifications with buttons (`notify-send --wait`): how a finished
-//! background task reaches the user when the overlay cannot show cards.
+//! background task reaches the user when the overlay cannot show cards, and
+//! the end of a download always.
 
 use async_trait::async_trait;
 use cc_assistant::Notifier;
@@ -15,7 +16,8 @@ impl Notifier for NotifySend {
         for b in buttons {
             cmd.arg(format!("--action={b}"));
         }
-        cmd.arg(title).arg(summary);
+        // Whatever a title begins with, it is no option.
+        cmd.arg("--").arg(title).arg(summary);
         let out = cmd.output().await.ok()?;
         let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
         (!key.is_empty()).then_some(key)

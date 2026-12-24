@@ -14,6 +14,7 @@ mod begun;
 mod commands;
 mod controls;
 mod door;
+mod downloads;
 mod events;
 mod intercept;
 pub(crate) mod retry;
@@ -166,6 +167,11 @@ async fn session(
         background_factory,
         events_tx.clone(),
     ));
+    // After a request runs out of steps: offer it once more on a stronger model.
+    let offer = Arc::new(retry::Offer::default());
+    // He is told when a download or copy is really done.
+    let quiet = downloads::quiet(&coordinator, &confirmer, &voice, &offer);
+    let transfers = downloads::transfers(&cfg, &parts, &shell, &voice, &ui, &told, quiet);
     // "Do you mean FreeBSD?" / "yes": the turn starts the task itself.
     door::connect(
         &parts.door,
@@ -191,20 +197,12 @@ async fn session(
         confirmer.with_place(hub.place.clone());
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
-        // A download that ends after its task says so in one line.
-        let v = Arc::downgrade(&voice);
-        hub.on_speak(Arc::new(move |line: String| {
-            if let Some(v) = v.upgrade() {
-                let _deciding = v.deciding();
-                let voice = v.clone();
-                crate::voice::order::begin(async move { voice.speak(&line).await });
-            }
-        }));
+        if let Some(t) = &transfers {
+            hub.follow_downloads(t.clone());
+        }
         hub.back.life.reap_leftovers().await;
         hub.back.life.watch_idle();
     }
-    // After a request runs out of steps: offer it once more on a stronger model.
-    let offer = Arc::new(retry::Offer::default());
     if let Some(strong) = cfg.model.escalation() {
         match cc_providers::chat_model(&strong, parts.secrets.get(strong.provider)) {
             Ok(model) => coordinator.set_strong_model(model),
@@ -252,12 +250,14 @@ async fn session(
     ));
     // What the interceptor would take at once waits for no check in the voice.
     let (c, cards) = (Arc::downgrade(&coordinator), Arc::downgrade(&confirmer));
-    let retry = offer.clone();
+    let (retry, desk) = (offer.clone(), hub.as_ref().map(Arc::downgrade));
     voice.recognise_controls(Arc::new(move |said: &str| {
         let (Some(c), Some(cards)) = (c.upgrade(), cards.upgrade()) else {
             return false;
         };
+        let desk = desk.as_ref().and_then(|d| d.upgrade());
         controls::is_control(said, &c, &cards, &retry)
+            || desk.is_some_and(|d| d.stops_background(said))
     }));
     // "Stop" said to the voice itself (over our line, going on after a
     // command) stops everything the Stop key does.
@@ -354,8 +354,13 @@ async fn session(
             reminders: reminders.as_ref().map(Arc::downgrade),
             waiting: {
                 let cards = Arc::downgrade(&confirmer);
-                Arc::new(move || cards.upgrade().is_some_and(|c| c.foreground_waiting()))
+                let files = transfers.clone();
+                Arc::new(move || {
+                    cards.upgrade().is_some_and(|c| c.foreground_waiting())
+                        || files.as_ref().is_some_and(|t| t.tool_waits())
+                })
             },
+            transfers: transfers.clone(),
         },
     ));
     tasks.push(fan_out.abort_handle());
@@ -372,6 +377,7 @@ async fn session(
         coordinator,
         voice,
         hub,
+        transfers,
         reminders,
         reporter,
         restartable,

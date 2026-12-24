@@ -264,6 +264,7 @@ pub(super) fn interceptor(
                         c.cancel_background();
                     }
                     confirm.stop_background();
+                    hub.stop_waits();
                     true
                 });
                 let _ = cmds.send(UiCommand::StopBackground);

@@ -46,6 +46,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     ("in the background …", requests for later), asked (the user's own words behind a turn, also
                     before our question; redirect: "do it here" / "stop that", naming: which words name a task, stop: for the tool, follow: "use Chrome"), door (how a turn starts a background task now),
                     tasks (list and stop them; would_take: words the app acts on by itself)
+  transfer/         when a download or copy is over, from file events and a clock: starts (which step, which folder),
+                    Tracker, names (partial files); traits/folders.rs: FolderWatcher
   spoken/           how long a line the app says may be, and what is never read out: title, naming,
                     fact (his own facts: whole, "and more", or not at all), brief, announcement
   prompt/           system/user prompt rendering, templates/*.md
@@ -72,7 +74,7 @@ crates/capture    cc-capture    platform-neutral screen/input helpers shared by 
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
                                 shell/overlay (D-Bus client for the extension), shell/clipboard (paste), display (Mutter),
                                 input/ (keysym, chords), apps/ (Launcher: AppLauncher via .desktop, gio, shell/focus),
-                                files.rs (LocalSearch: FileIndex via localsearch), backdesk/ (hidden headless desktop for
+                                files.rs (LocalSearch: FileIndex via localsearch), folders/ (FolderWatcher on inotify), backdesk/ (hidden headless desktop for
                                 background tasks; backdesk/tools.rs implements cc_core's BackDesk for BackDesktop).
                                 Re-exports cc-capture at the old paths (geometry, layout, capture::{frame,redact}, input::entry)
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Microphone runs a MicSource backend
@@ -84,7 +86,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
-                                schedule/, background (start a task there now), background_tasks (list them, stop one at his word), svg → png (resvg). Platform-neutral: the platform comes in as
+                                schedule/, background (start a task there now), background_tasks (list them, stop one at his word), wait (wait_for a file or folder), svg → png (resvg). Platform-neutral: the platform comes in as
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
@@ -94,7 +96,8 @@ crates/assistant  cc-assistant  the platform-neutral assistant (builds on Window
                                 voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
                                 engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold,stopping}, note (later requests' user-message line),
                                 overlay/ (forward, link: one that comes and goes, bridge/ mapping + showing: the whole state, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, place: where a task's step happens, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card, PlaceSource, text: review_text, the card's words), privacy (pill menu),
+                                transfers/ (told when a download or copy is really done: holds the end line, notification; words),
+                                background/ (hub, hand-offs, results: the card now or after its download, place: where a task's step happens, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card, PlaceSource, text: review_text, the card's words), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview),
                                 settings (SecretKeys: Keys over Secrets; Activity: Busy from UiEvents);
@@ -340,6 +343,9 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   handed over under `Voice::deciding` with `voice::order::begin`, never by spawning `voice.speak`, and said with the `Now` of
   `Voice::unless_stopped_since`; a question waits for the events before it (`Told::so_far`); a handed task begins after its
   turn told it (`workers/telling.rs`); nothing is said of a task `was_called_off`.
+- **Downloads and copies** (ARCHITECTURE "When a download is really done"; `background.tell_when_done`): a turn that started one has its end line held
+  (`Transfers::at_reply`) until the files are whole. The files decide, never the model's word. Never look at the screen or ask a model for
+  progress, and never put a file's name into a prompt or a spoken line. A new way to stop must end the waits (`Transfers::stop`).
 - **Schedule**: the `schedule` tool is for a time the user named (a task within 5 minutes of now that he gave no
   time for starts in the background, or is refused); `Job::name()` is its short name (a checked title, else the
   text's first words, or the act they leave out, "and more"). A task's whole text is shown on a card when it is
