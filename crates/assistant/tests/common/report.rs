@@ -74,9 +74,10 @@ pub fn screen(setup: &Setup) -> (Arc<Policy>, Arc<MockDesktop>) {
         let desktop = MockDesktop::with_hidden(policy.clone(), HIDDEN_ID, HIDDEN_NAME);
         (policy, Arc::new(desktop))
     } else {
-        (
-            Arc::new(Policy::new(&[], None)),
-            Arc::new(MockDesktop::default()),
-        )
+        let desktop = match setup.focused {
+            Some((app, title)) => MockDesktop::with_focused(app, title),
+            None => MockDesktop::default(),
+        };
+        (Arc::new(Policy::new(&[], None)), Arc::new(desktop))
     }
 }

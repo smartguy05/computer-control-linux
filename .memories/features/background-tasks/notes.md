@@ -78,3 +78,17 @@ logged out each task; risky steps wait for approval with **no timeout**.
   history. It is model text that may come from a page, like any answer in that history: its app-made "In the
   background: …" is never his words; only his answer to it opens the background. Dropped after 30 minutes, by
   `cancel_background` and by `cancel_all`.
+
+## B4 (2026-12-23): why "find and download the latest FreeBSD ISO" stayed on his screen
+- `route` knows only the marked prefixes and suffixes, so it was a primary turn. The `background` tool's usage said
+  "when they asked for that", `BACKGROUND_NOTE` was not added, and `start_now` refuses with "the user did not ask for
+  the background; do it here yourself" unless `Asked::wants_background`. Every way out led to his screen. The log of
+  the build with download consent (10:15) agrees: a dozen model calls in a row and no step held.
+- The agent has no window list: only the screenshot (and `Desktop::focused_app`, which cc-desktop does not
+  implement). "Something related is open" is therefore the model's reading of the picture.
+- Decisions the tests fix: his words decide first (`Where`: Background, Here, NoDesktop, Open), the model only where
+  they leave it Open. A chosen task runs on HIS words (`Asked::task`), never the model's wording, so a page cannot
+  redirect or enlarge it; it can only be chosen before the turn acts on his screen. Choosing is not his asking
+  (`wants_background` stays false), and the consent is his request's.
+- Eyes-free profile: left on. He sees neither screen, hears the one line and the result either way, and what he had
+  open stays as it was.

@@ -21,6 +21,7 @@ fn settings(actions: bool) -> AgentSettings {
         max_steps: 6,
         max_tokens: 256,
         background: false,
+        by_context: false,
         stream: false,
         listener: false,
     }

@@ -136,6 +136,11 @@ pub(super) const BACKGROUND: &[Entry] = &[
         "Do \"in the background\" requests on a hidden screen of their own.",
     ),
     switch(
+        "background.by_context",
+        "Choose the background by itself",
+        "Find, download and look things up on the hidden screen when nothing about it is open on yours.",
+    ),
+    switch(
         "background.announce",
         "Say when a background task is done",
         "Say the result aloud when a background task finishes.",

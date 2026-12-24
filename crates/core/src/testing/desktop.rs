@@ -7,7 +7,7 @@ use crate::action::{Button, Point, Rect};
 use crate::error::{CoreError, Result};
 use crate::privacy::{HiddenApp, Policy};
 use crate::screen_block::ScreenBlock;
-use crate::traits::{Desktop, MonitorInfo, Screenshot};
+use crate::traits::{AppInfo, Desktop, MonitorInfo, Screenshot};
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
@@ -43,6 +43,8 @@ pub struct MockDesktop {
     /// Captures fail with `CoreError::Desktop(this)`: see
     /// [`MockDesktop::with_capture_error`].
     capture_error: Option<String>,
+    /// The window in front: see [`MockDesktop::with_focused`].
+    focused: Option<AppInfo>,
 }
 
 impl MockDesktop {
@@ -50,6 +52,16 @@ impl MockDesktop {
     pub fn with_monitors(n: usize) -> Self {
         Self {
             monitors: n,
+            ..Self::default()
+        }
+    }
+    /// A desktop with `app`'s window `title` in front.
+    pub fn with_focused(app: &str, title: &str) -> Self {
+        Self {
+            focused: Some(AppInfo {
+                name: app.into(),
+                window_title: Some(title.into()),
+            }),
             ..Self::default()
         }
     }
@@ -201,6 +213,9 @@ impl Desktop for MockDesktop {
     }
     async fn hidden(&self) -> Vec<HiddenApp> {
         self.hidden_now().cloned().into_iter().collect()
+    }
+    async fn focused_app(&self) -> Option<AppInfo> {
+        self.focused.clone()
     }
     async fn screen_block(&self) -> Option<ScreenBlock> {
         if self.unreported {

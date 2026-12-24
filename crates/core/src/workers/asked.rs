@@ -19,12 +19,14 @@ mod answer;
 mod download;
 mod place;
 mod time;
+mod whereabouts;
 
 use crate::action::risk::{Consent, names_remote_access};
 use crate::event::WorkerId;
 use crate::session::Exchange;
 use download::Wish;
 use std::time::{Duration, Instant};
+pub use whereabouts::Where;
 
 /// How many questions back a request still goes on.
 const MAX_QUESTIONS: usize = 3;
@@ -251,3 +253,5 @@ mod download_doubt_tests;
 mod download_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod where_tests;

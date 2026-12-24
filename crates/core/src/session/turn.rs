@@ -37,6 +37,10 @@ pub struct AgentSettings {
     pub max_tokens: u32,
     /// A background task on the back desk (adds its prompt rules).
     pub background: bool,
+    /// The assistant he talks to may choose the back desk for a request by its
+    /// context (adds the rule to its prompt). Set by the session only where a
+    /// back desk is there and `background.by_context` is on.
+    pub by_context: bool,
     /// Stream `done` answers as they are written (`AgentEvent::ReplyDelta`).
     pub stream: bool,
     /// Describe the screen for someone who cannot see it, and state the
@@ -61,6 +65,7 @@ impl From<&Config> for AgentSettings {
             max_steps: c.control.max_steps.max(1),
             max_tokens: c.model.max_tokens,
             background: false,
+            by_context: false,
             stream: c.voice.stream_replies,
             listener: c.voice.describe_for_listening,
         }
@@ -183,6 +188,7 @@ impl Agent {
             screen: self.uses_screen(),
             control: self.uses_screen() && self.settings.allow_actions,
             background: self.settings.background,
+            by_context: self.settings.by_context,
             tools: self.tools.docs(),
             listener: self.settings.listener,
             memory,

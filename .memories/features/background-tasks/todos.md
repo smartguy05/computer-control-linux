@@ -115,3 +115,17 @@ Done in code and tests; left:
   `Action` has `lets_in`, `live::run_action` takes a `LiveWords`;
   `ccwin` must pass the closure's consent on. "Click Download" and "Click Save" ask now unless the request asked for
   it, and so does `open` on a file's link: checks with fixed model replies must follow.
+
+## B4 (owner's feedback 2026-12-23): the background chosen by context
+Tests are written and red, nothing is implemented (`todo!()` stubs: `Asked::{place, task}`,
+`BackgroundDoor::{connect_chosen, chooses, start_chosen}`, `Coordinator::{start_chosen, bring_here}`).
+- [ ] Implement until `asked/where_tests.rs`, `prompt/place_tests.rs`, core `tests/background_{choice,by_context}.rs`,
+  cc-tools `tests/background_choice.rs` and cc-assistant `tests/session_place.rs` pass. Why it is so: notes.md, "B4".
+- [ ] The session sets `AgentSettings::by_context` and connects `connect_chosen` only with a back desk and
+  `background.by_context` on; the interceptor tries `Coordinator::bring_here` before a background step's answer
+  ("no, do it here" while one waits must move the task, not skip the step).
+- [ ] Docs: ACTIONS, ARCHITECTURE, EYES_FREE, README, config.example.toml (`it_is_documented`), CLAUDE.md.
+- [ ] `ask_once` has no door: check that a terminal request is not told the rule.
+- [ ] **ccwin, when its shared rev moves past B4**: `AgentSettings`, `SystemPrompt` and `BackgroundConfig` have a new
+  `by_context` (full literals need it). It has no back desk, so nothing is ever chosen and requests stay on his screen;
+  only "in the background" in his own words starts an assistant beside him, as before.

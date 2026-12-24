@@ -138,6 +138,8 @@ pub struct Setup {
     /// The screen cannot be seen (`MockDesktop::with_blocked`): the computer is
     /// locked, a permission prompt is up.
     pub blocked: Option<cc_core::ScreenBlock>,
+    /// The window in front, as (app, title) (`MockDesktop::with_focused`).
+    pub focused: Option<(&'static str, &'static str)>,
     /// `report.max_per_day` (the default otherwise).
     pub max_per_day: Option<u32>,
     /// Hear the session's lines and tones (`Parts::sounds`).

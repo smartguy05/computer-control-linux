@@ -6,6 +6,8 @@ mod user;
 #[cfg(test)]
 mod listener_tests;
 #[cfg(test)]
+mod place_tests;
+#[cfg(test)]
 mod review_tests;
 
 pub(crate) use system::{LISTENER, PROTECT, SCREEN_UNSEEN_RULE};

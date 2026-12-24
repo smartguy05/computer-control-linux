@@ -34,6 +34,9 @@ pub struct SystemPrompt {
     pub control: bool,
     /// A background task on the back desk (a hidden desktop of its own).
     pub background: bool,
+    /// The assistant he talks to may choose the back desk by context
+    /// (`AgentSettings::by_context`): the rule for where a request is done.
+    pub by_context: bool,
     pub tools: Vec<ToolDoc>,
     /// The user listens instead of looking (`AgentSettings::listener`): describe
     /// the screen for someone who cannot see it, and state the protections more

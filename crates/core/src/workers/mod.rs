@@ -9,7 +9,7 @@ mod door;
 mod queue;
 mod routing;
 
-pub use asked::Asked;
+pub use asked::{Asked, Where};
 pub use coordinator::{AgentFactory, Coordinator};
 pub use door::{BACKGROUND_TOOL, BackgroundDoor, Handed};
 pub use routing::{Route, route};

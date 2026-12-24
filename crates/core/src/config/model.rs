@@ -238,6 +238,10 @@ impl ControlConfig {
 pub struct BackgroundConfig {
     /// Run "in the background …" / "meanwhile …" requests on the back desk.
     pub enabled: bool,
+    /// Let the assistant choose the back desk by itself for finding, downloading
+    /// and looking things up when nothing about it is open in view. Off: only
+    /// when the user's words ask for the background.
+    pub by_context: bool,
     /// Size of the back desk's virtual monitor.
     pub width: u32,
     pub height: u32,
@@ -251,6 +255,7 @@ impl Default for BackgroundConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            by_context: true,
             width: 1920,
             height: 1080,
             idle_minutes: 10,

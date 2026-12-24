@@ -288,6 +288,24 @@ impl Coordinator {
         })
     }
 
+    /// Start `request`, his own words, on the back desk because the assistant
+    /// chose it by context. `None` without a back desk: never an assistant
+    /// beside him, which would take his screen.
+    pub fn start_chosen(&self, request: &str, consent: Consent) -> Option<Handed> {
+        let _ = (request, consent);
+        todo!("background by context")
+    }
+
+    /// "No, do it here" / "on my screen" while the task the assistant chose the
+    /// background for has not ended: that task alone is cancelled (also when it
+    /// still waits its turn) and its request, with `said` after it, runs as a
+    /// new primary turn, never routed again. False, and nothing done, for any
+    /// other words or without such a task.
+    pub fn bring_here(&self, said: &str) -> bool {
+        let _ = said;
+        todo!("background by context")
+    }
+
     /// An assistant beside the primary one, on the same desktop: neither can
     /// tell from its own steps what waits on a line (`share_desktop`).
     /// `consent`: what he allowed it, when `request` is not in his own words.

@@ -37,6 +37,26 @@ impl BackgroundDoor {
         self.0.lock().unwrap().is_some()
     }
 
+    /// Start the tasks the assistant chooses the background for by itself with
+    /// `start`. Connected only where there is a back desk and
+    /// `background.by_context` is on: without one it would take his screen.
+    pub fn connect_chosen(&self, start: Start) {
+        let _ = start;
+        todo!("background by context")
+    }
+
+    /// Whether the assistant may choose the background by itself here.
+    pub fn chooses(&self) -> bool {
+        todo!("background by context")
+    }
+
+    /// Start `request`, his own words ([`Asked::task`](super::Asked::task)), in
+    /// the background the assistant chose. `None`: nothing was started.
+    pub fn start_chosen(&self, request: &str, consent: Consent) -> Option<Handed> {
+        let _ = (request, consent);
+        todo!("background by context")
+    }
+
     /// Start `request` in the background now, with what his words allowed the
     /// turn that hands it over. `None`: nothing was started.
     pub fn start(&self, request: &str, consent: Consent) -> Option<Handed> {

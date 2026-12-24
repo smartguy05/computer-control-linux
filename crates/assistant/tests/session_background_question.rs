@@ -101,17 +101,23 @@ async fn the_model_is_told_the_way_in_both_turns() {
     s.quit().await;
 }
 
-/// He never asked for the background: the model cannot start a task there.
+/// He never asked for the background and `background.by_context` is off: the
+/// model cannot start a task there (with it on: `session_place.rs`).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_model_cannot_start_a_task_he_did_not_ask_for() {
-    let (s, sounds) = session(
-        vec![
+    let sounds = Arc::new(RecordingSounds::default());
+    let s = start(Setup {
+        replies: vec![
             START,
             r#"{"action":"done","message":"I can do that here."}"#,
         ],
-        true,
-        true,
-    );
+        control: true,
+        back: true,
+        voice: Some(VoiceMode::Pipeline),
+        sounds: Some(sounds.clone()),
+        tweak: Some(|c| c.background.by_context = false),
+        ..Setup::default()
+    });
     s.send(UiCommand::Submit("find the FreeBSD ISO".into()));
     finished(&s, 0).await;
     assert!(

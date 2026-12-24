@@ -52,6 +52,7 @@ fn agent(confirm: ConfirmPolicy, pace: Pace, confirmer: Arc<Timed>, model: MockM
             max_steps: 4,
             max_tokens: 256,
             background: false,
+            by_context: false,
             stream: false,
             listener: false,
         },
