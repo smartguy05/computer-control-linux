@@ -157,12 +157,20 @@ impl UiConfirmer {
         }
     }
 
-    /// Deliver the user's answer. Its question falls silent at once.
+    /// Deliver the user's answer. Its question falls silent at once, and its
+    /// card is gone wherever it is shown.
     pub fn answer(&self, id: ConfirmId, decision: Decision) {
-        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
-            p.silence();
-            let _ = p.tx.send(decision);
+        let answered = self.pending.lock().unwrap().remove(&id);
+        if let Some(p) = answered {
+            self.settle(id, p, decision);
         }
+    }
+
+    /// `question` got its answer.
+    fn settle(&self, id: ConfirmId, question: Pending, decision: Decision) {
+        question.silence();
+        let _ = self.ui.try_send(UiEvent::DismissCard(id));
+        let _ = question.tx.send(decision);
     }
 
     /// The hush of the background question `id` (its repeats and "what is
@@ -191,8 +199,7 @@ impl UiConfirmer {
             .collect();
         for id in ids {
             if let Some(p) = pending.remove(&id) {
-                p.silence();
-                let _ = p.tx.send(Decision::Stop);
+                self.settle(id, p, Decision::Stop);
             }
         }
     }
@@ -361,10 +368,8 @@ impl Confirmer for UiConfirmer {
     /// background approval card's (`approve` / `skip`); Stop keeps the app hidden.
     async fn reveal(&self, worker: WorkerId, app: &str) -> bool {
         let card = self.show_reveal(worker, app).await;
-        let id = card.id;
+        // Any answer takes the card down (`settle`).
         let decision = card.answer().await;
-        // Answered some other way (Stop): take the card down.
-        let _ = self.ui.send(UiEvent::DismissCard(id)).await;
         self.background_settled().await;
         decision == Decision::Run
     }

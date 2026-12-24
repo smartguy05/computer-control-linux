@@ -187,7 +187,7 @@ impl Consent {
                 buttons: buttons.clone(),
             })
             .await;
-        let notified = self.notifier.clone().map(|n| {
+        let notified = self.notifier.clone().filter(|n| n.wanted()).map(|n| {
             let (title, text) = (title.to_string(), q.text.clone());
             tokio::spawn(async move { n.notify(&title, &text, &buttons).await })
         });

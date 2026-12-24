@@ -58,8 +58,9 @@ impl Bridge {
         }
         match e {
             AgentEvent::Carried { .. } => vec![],
-            AgentEvent::Started { .. } => {
-                self.busy += 1;
+            AgentEvent::Started { worker, .. } => {
+                self.showing.stopped.remove(worker);
+                self.showing.running.insert(*worker);
                 self.partial.clear();
                 vec![Call::Clear, Call::State("thinking")]
             }
@@ -97,11 +98,16 @@ impl Bridge {
                 vec![Call::Caption("assistant", text.clone())]
             }
             AgentEvent::Error { message, .. } => vec![Call::Caption("notice", message.clone())],
-            AgentEvent::Finished { .. } => {
-                self.busy = self.busy.saturating_sub(1);
+            AgentEvent::Finished { worker } => {
+                // A stopped one rests already, and so does what it showed.
+                if self.showing.stopped.remove(worker) {
+                    return vec![];
+                }
+                self.showing.running.remove(worker);
                 let mut calls = vec![Call::State(self.rest())];
-                if self.busy == 0 {
+                if !self.busy() {
                     // Stopped or done: no card can still be waiting.
+                    self.showing.drop_foreground_cards();
                     calls.push(Call::Dismiss(0));
                 }
                 calls

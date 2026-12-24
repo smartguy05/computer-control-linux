@@ -19,7 +19,7 @@
 //!   is up and answerable meanwhile.
 //! - The Stop key (`Floor::stop`, from `Voice::stop`) ends a question being
 //!   asked or waiting its turn at once: Stop, nothing more said.
-//! - A spoken Stop calls the stop hook (the session sends `UiCommand::StopAll`,
+//! - A spoken Stop calls the stop hook (the session sends `UiCommand::StopFrom`,
 //!   the Stop key's path: the coordinator's `CancelFlag`, every foreground card,
 //!   speech) and plays the `stopped` cue.
 //! - Background tasks' steps (`workers::is_background`) go to the card as before;

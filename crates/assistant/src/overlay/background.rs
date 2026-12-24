@@ -33,7 +33,10 @@ pub fn background_status(count: usize, waiting: bool) -> Option<String> {
 /// The panel's status line just after a Stop: "Stopped.", then what goes on in
 /// the background ([`background_status`]).
 pub fn stopped_status(count: usize, waiting: bool) -> String {
-    todo!("{count} {waiting}")
+    match background_status(count, waiting) {
+        Some(line) => format!("Stopped. {line}"),
+        None => "Stopped.".into(),
+    }
 }
 
 #[cfg(test)]

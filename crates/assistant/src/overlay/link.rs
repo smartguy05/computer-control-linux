@@ -3,7 +3,7 @@
 //! there yet). The binary tells an [`OverlayLink`] when its overlay is there;
 //! [`forward_linked`] sends it everything it should show each time.
 
-use super::{OverlayCaps, OverlaySink};
+use super::{Bridge, Call, OverlayCaps, OverlaySink, apply};
 use crate::UiEvent;
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -47,12 +47,62 @@ impl OverlayLink {
 /// [`forward`](super::forward) for an overlay that comes and goes. Each time
 /// one connects it gets `Bridge::snapshot` at once, before any later event.
 /// While there is none, everything goes to `panel`, and what the overlay would
-/// show is still followed. Returns as `events` closes, then closes `panel`.
+/// show is still followed; once there was one, a review shown only by the panel
+/// has no countdown (it went with the lock screen, most likely: nobody may be
+/// looking, so no step runs by itself). Returns as `events` closes, then closes `panel`.
 pub async fn forward_linked(
     link: OverlayLink,
     events: async_channel::Receiver<UiEvent>,
     panel: async_channel::Sender<UiEvent>,
 ) {
-    let _ = (link, events, panel);
-    todo!("forward to an overlay that comes and goes")
+    let mut bridge = Bridge::default();
+    let mut changes = link.changes();
+    // The one that is there already is a change too.
+    changes.mark_changed();
+    let mut there: Option<Arc<dyn OverlaySink>> = None;
+    let mut had_one = false;
+    loop {
+        let event = tokio::select! {
+            biased;
+            // Never closed: `link` is held here.
+            _ = changes.changed() => {
+                let now = changes.borrow_and_update().clone();
+                there = now.map(|(sink, caps)| {
+                    bridge.set_caps(caps);
+                    sink
+                });
+                had_one |= there.is_some();
+                if let Some(o) = &there {
+                    send(o, bridge.snapshot()).await;
+                }
+                continue;
+            }
+            event = events.recv() => event,
+        };
+        let Ok(mut event) = event else { break };
+        let calls = bridge.map(&event);
+        let to_panel = match &there {
+            Some(o) => {
+                send(o, calls).await;
+                Bridge::panel_wants(&event)
+            }
+            None => true,
+        };
+        if let (true, UiEvent::Review { seconds, .. }) = (had_one, &mut event) {
+            *seconds = 0;
+        }
+        if to_panel && panel.send(event).await.is_err() {
+            break;
+        }
+    }
+    panel.close();
+}
+
+/// Make `calls` on `overlay`; a failed one is logged and does not stop the rest.
+async fn send(overlay: &Arc<dyn OverlaySink>, calls: Vec<Call>) {
+    for call in calls {
+        if let Err(e) = apply(overlay.as_ref(), call).await {
+            tracing::debug!("overlay call failed: {e}");
+        }
+    }
 }

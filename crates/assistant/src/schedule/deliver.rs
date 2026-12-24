@@ -42,8 +42,8 @@ pub struct Reminders {
     voice: Arc<Voice>,
     coordinator: Arc<Coordinator>,
     hub: Option<Arc<Hub>>,
-    /// Carries the cards as notifications: set when the overlay cannot show
-    /// cards (before v3, or no overlay).
+    /// Carries the cards as notifications while the overlay cannot show
+    /// cards (before v3, or no overlay: `Notifier::wanted`).
     notifier: Option<Arc<dyn Notifier>>,
     next: AtomicU64,
     open: Mutex<HashMap<u64, Card>>,
@@ -110,7 +110,7 @@ impl Reminders {
             })
             .await;
         if let Some(me) = self.me.upgrade()
-            && let Some(notifier) = self.notifier.clone()
+            && let Some(notifier) = self.notifier.clone().filter(|n| n.wanted())
         {
             let (title, text) = (title.to_string(), text.to_string());
             tokio::spawn(async move {

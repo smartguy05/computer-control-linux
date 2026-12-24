@@ -104,7 +104,6 @@ async fn show_me_opens_the_page_on_the_users_screen() {
         None,
         ui_tx,
         out.path().to_path_buf(),
-        true,
     );
     (hub.sink())(flights());
     let id = handoff_id(&ui_rx).await;
@@ -140,7 +139,6 @@ async fn without_cards_a_hand_off_becomes_a_notification() {
         Some(notifier.clone()),
         ui_tx,
         out.path().to_path_buf(),
-        false,
     );
     (hub.sink())(flights());
     handoff_id(&ui_rx).await;
@@ -173,7 +171,7 @@ fn hub_with(
         peek: Arc::new(NoPeek),
     };
     let (ui_tx, ui_rx) = async_channel::unbounded();
-    let hub = Hub::new(back, launcher, None, ui_tx, out.to_path_buf(), true);
+    let hub = Hub::new(back, launcher, None, ui_tx, out.to_path_buf());
     (hub, ui_rx, desk)
 }
 

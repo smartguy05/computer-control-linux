@@ -157,6 +157,10 @@ async fn a_background_wait_starts_with_its_card() {
     c.stop_background();
     assert_eq!(task.await.unwrap(), Decision::Stop);
     assert!(
+        matches!(next(&rx).await, UiEvent::DismissCard(_)),
+        "its card is gone"
+    );
+    assert!(
         matches!(next(&rx).await, UiEvent::BackgroundWaiting(false)),
         "a stopped task waits no more"
     );

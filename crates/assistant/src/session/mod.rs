@@ -10,19 +10,23 @@
 //! [`run`].
 
 mod approvals;
+mod begun;
 mod commands;
 mod door;
 mod events;
 mod intercept;
 pub(crate) mod retry;
+mod shell;
 pub mod stop;
 mod timing;
+
+pub use shell::Shell;
 
 use crate::background::Hub;
 use crate::memory::Learner;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
-use crate::{Notifier, OverlayCaps, OverlaySink, Parts, UiCommand, UiEvent};
+use crate::{Notifier, Parts, UiCommand, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::Config;
 use cc_core::workers::{AgentFactory, Coordinator};
@@ -41,23 +45,6 @@ pub enum Request {
     /// Anything the panel could send too (`talk`, `stop`, `show`, `quit`,
     /// `ask …`, the stop shortcut).
     Command(UiCommand),
-}
-
-/// The binary's on-screen surfaces beyond the UI event channel.
-#[derive(Clone, Default)]
-pub struct Shell {
-    /// The overlay, when one is connected (`cclinux`: the GNOME Shell
-    /// extension over D-Bus). The talk shortcut opens its text box.
-    pub overlay: Option<Arc<dyn OverlaySink>>,
-    /// What that overlay can show. Without cards, hand-offs and reminders go
-    /// to `notifier`.
-    pub caps: OverlayCaps,
-    /// An overlay that may come and go while the session runs. When set, it
-    /// decides instead of `overlay` and `caps`, each time they are needed.
-    pub link: Option<crate::OverlayLink>,
-    /// Desktop notifications with buttons, used only when the overlay cannot
-    /// show cards.
-    pub notifier: Option<Arc<dyn Notifier>>,
 }
 
 /// The session's ends of the binary's channels.
@@ -150,9 +137,8 @@ async fn session(
         Arc::new(move || parts.agent(asker.clone()))
     };
     // Background tasks run on the back desk, a hidden desktop of their own.
-    let cards = shell.caps.cards;
     // Without overlay cards, hand-offs and reminders become notifications.
-    let notifier = shell.notifier.clone().filter(|_| !cards);
+    let notifier = shell.cardless();
     let hub = parts.back.clone().map(|back| {
         Hub::new(
             back,
@@ -160,7 +146,6 @@ async fn session(
             notifier.clone(),
             ui.clone(),
             cc_tools::output_dir(&cfg.ui.output_dir),
-            cards,
         )
     });
     let background_factory: Option<AgentFactory> = hub.clone().map(|hub| {
@@ -257,6 +242,12 @@ async fn session(
         },
         reporter.clone(),
     ));
+    // "Stop" said to the voice itself (over our line, going on after a
+    // command) stops everything the Stop key does.
+    let stop = cmd_tx.clone();
+    voice.on_spoken_stop(Arc::new(move || {
+        let _ = stop.send(UiCommand::StopFrom(crate::StopSource::Voice));
+    }));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
     // What runs for the whole session: ended on a restart (a quit ends the process).
     let mut tasks: Vec<tokio::task::AbortHandle> = Vec::new();

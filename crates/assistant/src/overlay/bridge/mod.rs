@@ -5,10 +5,12 @@
 //! chip count, their approval cards and their hand-off card.
 
 mod agent;
+mod showing;
 
 use super::{OverlayCaps, background_words};
 use crate::confirm::{Peek, review_text};
 use crate::{UiEvent, VoiceState};
+use cc_core::AgentEvent;
 use cc_core::action::about::About;
 use cc_core::workers::is_background;
 
@@ -51,7 +53,8 @@ pub const REVIEW_BUTTONS: [&str; 4] = [
 pub struct Bridge {
     voice: Option<VoiceState>,
     partial: String,
-    busy: usize,
+    /// The turns running and stopped, and the cards that wait.
+    showing: showing::Showing,
     /// The extension has `Card` (v3).
     pub cards: bool,
     /// The extension has `Annotate` and `ShowImage` (v4).
@@ -89,8 +92,21 @@ impl Bridge {
         }
     }
 
+    /// The overlay is another one, which can show `caps` (what it should show
+    /// is kept: [`snapshot`](Self::snapshot)).
+    pub fn set_caps(&mut self, caps: OverlayCaps) {
+        self.cards = caps.cards;
+        self.privacy = caps.privacy;
+        self.marks = caps.marks;
+    }
+
+    /// Whether a foreground turn runs.
+    fn busy(&self) -> bool {
+        !self.showing.running.is_empty()
+    }
+
     fn rest(&self) -> &'static str {
-        if self.busy > 0 {
+        if self.busy() {
             "thinking"
         } else {
             self.voice.map_or("idle", voice_name)
@@ -99,14 +115,21 @@ impl Bridge {
 
     /// Overlay calls for one UI event (pure, for testing).
     pub fn map(&mut self, event: &UiEvent) -> Vec<Call> {
+        // A turn's end is always followed: another may begin after it.
+        if !matches!(
+            event,
+            UiEvent::Agent(AgentEvent::Started { .. } | AgentEvent::Finished { .. })
+        ) && self.showing.is_stopped(event)
+        {
+            return vec![];
+        }
+        self.showing.follow(event);
         match event {
             UiEvent::Voice(v) => {
                 self.voice = Some(*v);
                 // While an agent works, idle voice states should not hide that.
                 let s = match v {
-                    VoiceState::Idle | VoiceState::Armed | VoiceState::FollowUp
-                        if self.busy > 0 =>
-                    {
+                    VoiceState::Idle | VoiceState::Armed | VoiceState::FollowUp if self.busy() => {
                         "thinking"
                     }
                     _ => voice_name(*v),
@@ -122,6 +145,41 @@ impl Bridge {
                 vec![Call::Caption("assistant", self.partial.clone())]
             }
             UiEvent::Notice(t) => vec![Call::Caption("notice", t.clone())],
+            UiEvent::Confirm { .. } | UiEvent::Review { .. } | UiEvent::HandOff { .. } => {
+                self.card(event)
+            }
+            UiEvent::DismissCard(id) => vec![Call::Dismiss(*id)],
+            UiEvent::Privacy(json) if self.privacy => vec![Call::Privacy(json.clone())],
+            UiEvent::Privacy(_) => vec![],
+            // The settings window is the panel's (GTK), never the overlay's.
+            UiEvent::Settings => vec![],
+            UiEvent::Stopped(v) => {
+                self.voice = Some(*v);
+                self.stop()
+            }
+            UiEvent::Background(n) => {
+                self.background = *n;
+                vec![self.chip()]
+            }
+            // With no task counted there is no chip to change.
+            UiEvent::BackgroundWaiting(w) => {
+                self.background_waiting = *w;
+                if self.background == 0 {
+                    vec![]
+                } else {
+                    vec![self.chip()]
+                }
+            }
+            UiEvent::Peek(_) => vec![],
+            UiEvent::Agent(e) => self.agent(e),
+            UiEvent::Toggle | UiEvent::Show => vec![],
+        }
+    }
+
+    /// The call for a card's event ([`UiEvent::Confirm`], [`UiEvent::Review`]
+    /// or [`UiEvent::HandOff`]).
+    fn card(&self, event: &UiEvent) -> Vec<Call> {
+        match event {
             UiEvent::Review {
                 id,
                 worker,
@@ -149,27 +207,6 @@ impl Bridge {
                     vec![Call::Caption("assistant", format!("{title}: {summary}"))]
                 }
             }
-            UiEvent::DismissCard(id) => vec![Call::Dismiss(*id)],
-            UiEvent::Privacy(json) if self.privacy => vec![Call::Privacy(json.clone())],
-            UiEvent::Privacy(_) => vec![],
-            // The settings window is the panel's (GTK), never the overlay's.
-            UiEvent::Settings => vec![],
-            // Not implemented yet: `snapshot`, and the stopped turns are ignored.
-            UiEvent::Stopped(_) => vec![],
-            UiEvent::Background(n) => {
-                self.background = *n;
-                vec![self.chip()]
-            }
-            // With no task counted there is no chip to change.
-            UiEvent::BackgroundWaiting(w) => {
-                self.background_waiting = *w;
-                if self.background == 0 {
-                    vec![]
-                } else {
-                    vec![self.chip()]
-                }
-            }
-            UiEvent::Peek(_) => vec![],
             UiEvent::Confirm {
                 id, worker, about, ..
             } => {
@@ -187,19 +224,8 @@ impl Bridge {
                 let card = review_text(*worker, about, reason, Peek::NotOffered);
                 vec![Call::Review(*id, card.title, card.detail, *seconds)]
             }
-            UiEvent::Agent(e) => self.agent(e),
-            UiEvent::Toggle | UiEvent::Show => vec![],
+            _ => vec![],
         }
-    }
-
-    /// Everything the overlay should show now, for one that shows nothing yet
-    /// or something stale: the drawings cleared and the foreground's cards
-    /// taken down, the pill's state, the background chip (also a count of 0),
-    /// the hidden-apps list, and the cards that still wait for an answer
-    /// (reviews, confirmations and hand-offs, until answered or dismissed).
-    /// Captions are not kept: `user` and `assistant` are cleared.
-    pub fn snapshot(&self) -> Vec<Call> {
-        todo!("the overlay's whole state")
     }
 
     /// A background step's card (review or confirm): v3's card with Approve,

@@ -79,6 +79,11 @@ impl Voice {
         ended
     }
 
+    /// The resting state now, as the pill should show it after a Stop.
+    pub(crate) fn resting(&self) -> VoiceState {
+        self.rest_state()
+    }
+
     /// Whether anything but the wake word is listened for now: a recording,
     /// what follows it, or an open window that needs no wake word.
     fn listens(&self) -> bool {

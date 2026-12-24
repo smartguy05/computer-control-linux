@@ -65,6 +65,10 @@ pub trait BackDeskLife: Send + Sync {
 /// the user when the overlay cannot show cards.
 #[async_trait]
 pub trait Notifier: Send + Sync {
+    /// Whether to use it now: not while the overlay shows the cards.
+    fn wanted(&self) -> bool {
+        true
+    }
     /// Show `title` and `summary` with `buttons` (`key=Label`) and wait. The
     /// chosen button's key, or `None` when it was dismissed or cannot be shown.
     async fn notify(&self, title: &str, summary: &str, buttons: &[String]) -> Option<String>;

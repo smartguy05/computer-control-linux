@@ -36,8 +36,6 @@ pub struct Hub {
     handoffs: HandOffs,
     ui: async_channel::Sender<UiEvent>,
     output_dir: PathBuf,
-    /// The overlay shows cards (v3); otherwise hand-offs become notifications.
-    cards: bool,
     coordinator: OnceLock<Weak<Coordinator>>,
     /// Where the task's steps happen, for its approval cards and questions.
     pub place: Arc<TaskPlace>,
@@ -58,14 +56,13 @@ pub type Speaker = Arc<dyn Fn(String) + Send + Sync>;
 
 impl Hub {
     /// `launcher` opens "show me" pages on the user's own screen; `notifier`
-    /// carries hand-offs when the overlay has no cards (`cards` false).
+    /// carries hand-offs while the overlay shows no cards (`Notifier::wanted`).
     pub fn new(
         back: BackHost,
         launcher: Arc<dyn AppLauncher>,
         notifier: Option<Arc<dyn Notifier>>,
         ui: async_channel::Sender<UiEvent>,
         output_dir: PathBuf,
-        cards: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
             place: Arc::new(TaskPlace::new(back.desk.clone())),
@@ -75,7 +72,6 @@ impl Hub {
             handoffs: HandOffs::default(),
             ui,
             output_dir,
-            cards,
             coordinator: OnceLock::new(),
             files: std::sync::Mutex::new((
                 cc_core::home::home_dir(),
@@ -157,9 +153,7 @@ impl Hub {
             summary: h.summary.clone(),
             buttons: buttons.clone(),
         });
-        if !self.cards
-            && let Some(notifier) = self.notifier.clone()
-        {
+        if let Some(notifier) = self.notifier.clone().filter(|n| n.wanted()) {
             let hub = self.clone();
             tokio::spawn(async move {
                 if let Some(key) = notifier.notify(&title, &h.summary, &buttons).await {

@@ -36,6 +36,8 @@ pub struct Coordinator {
     pub(super) primary_cancel: CancelFlag,
     /// Bumped by [`Coordinator::cancel_all`] so queued requests are dropped.
     generation: Arc<AtomicU64>,
+    /// Requests queued on the primary assistant that it has not begun.
+    waiting: Arc<AtomicUsize>,
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
     next_handed: AtomicUsize,
@@ -70,6 +72,8 @@ impl Coordinator {
         let extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>> = Arc::default();
         let beside = extras.clone();
         let generation = Arc::new(AtomicU64::new(0));
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let left = waiting.clone();
         let mut agent = factory();
         let (cancel, gen_now, ev) = (primary_cancel.clone(), generation.clone(), events.clone());
         let strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>> = Arc::default();
@@ -79,12 +83,14 @@ impl Coordinator {
         tokio::spawn(async move {
             while let Some(item) = rx.recv().await {
                 if item.generation != gen_now.load(Ordering::SeqCst) {
+                    left.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }
                 cancel.reset();
                 // Stopped between the check and the reset (`cancel_all`,
                 // `restart_foreground` bump the generation first): dropped.
                 if item.generation != gen_now.load(Ordering::SeqCst) {
+                    left.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }
                 // After the reset: one that starts from here on says so itself
@@ -100,6 +106,7 @@ impl Coordinator {
                 let normal = swap.map(|m| std::mem::replace(&mut agent.model, m));
                 super::queue::tell(&told, &mut agent.history);
                 cancel.start_running();
+                left.fetch_sub(1, Ordering::SeqCst);
                 let _ = match item.moved {
                     Some(task) => agent.run_moved(0, task, item.request, &ev, &cancel).await,
                     None => agent.run_turn(0, &item.request, &ev, &cancel).await,
@@ -112,6 +119,7 @@ impl Coordinator {
                 // Said as the turn ended: it becomes the next request.
                 if !unread.is_empty() && item.generation == gen_now.load(Ordering::SeqCst) {
                     talked.requested();
+                    left.fetch_add(1, Ordering::SeqCst);
                     let _ = requeue.send(Queued {
                         generation: item.generation,
                         request: unread.join(" "),
@@ -127,6 +135,7 @@ impl Coordinator {
             primary: tx,
             primary_cancel,
             generation,
+            waiting,
             extras,
             next_id: AtomicUsize::new(1),
             next_handed: AtomicUsize::new(HANDED_EXTRA_BASE),
@@ -152,6 +161,12 @@ impl Coordinator {
     /// primary turn or an extra assistant; not the back desk's).
     pub fn foreground_running(&self) -> bool {
         self.primary_cancel.is_running() || self.active_extras() > 0
+    }
+
+    /// Whether anything of the foreground runs or waits its turn (what
+    /// [`cancel_all`](Self::cancel_all) would end).
+    pub fn foreground_pending(&self) -> bool {
+        self.foreground_running() || self.waiting.load(Ordering::SeqCst) > 0
     }
 
     /// Whether `said` is him stopping the running foreground turn, as the
@@ -275,6 +290,7 @@ impl Coordinator {
     fn queue(&self, request: String, strong: bool, moved: Option<Carried>) {
         self.talk.requested();
         let generation = self.generation.load(Ordering::SeqCst);
+        self.waiting.fetch_add(1, Ordering::SeqCst);
         let _ = self.primary.send(Queued {
             generation,
             request,

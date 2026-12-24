@@ -11,15 +11,17 @@
 //! the floor's, a report's, the retry offer's or a background step's. Those
 //! are opt-in (`voice.spoken_adjustments`, the eyes-free profile) and taken
 //! only where replies are spoken (`Voice::takes_adjustments`); otherwise they
-//! are requests like any other.
+//! are requests like any other. Last, a stop said to the running turn, or said
+//! alone ("stop", "please stop"), is the Stop key's (`session::stop`).
 
 use super::retry::Taken;
-use crate::UiCommand;
+use super::stop::is_bare_stop;
 use crate::approve::{Reply, background_reply};
 use crate::background::{Hub, Intercepted};
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
+use crate::{StopSource, UiCommand};
 use cc_core::action::risk::Risk;
 use cc_core::session::{Answer, interpret};
 use std::sync::{Arc, Mutex};
@@ -68,7 +70,7 @@ pub(super) fn interceptor(
         if floor.is_asking() {
             if interpret(text, Risk::Normal) == Answer::Stop {
                 tracing::info!("stopped by a request while a spoken approval is asked");
-                let _ = cmds.send(UiCommand::StopAll);
+                let _ = cmds.send(UiCommand::StopFrom(StopSource::Voice));
                 return true;
             }
             tracing::info!("held back a request while a spoken approval is open");
@@ -146,8 +148,18 @@ pub(super) fn interceptor(
         {
             return true;
         }
+        // "Stop" the Stop key's way, after everything it could answer: said to
+        // the running turn, or alone with nothing running.
+        let stops = || {
+            let running = retries.coordinator.upgrade();
+            let stop = is_bare_stop(text) || running.is_some_and(|c| c.stops_foreground(text));
+            if stop {
+                let _ = cmds.send(UiCommand::StopFrom(StopSource::Voice));
+            }
+            stop
+        };
         let Some(hub) = weak.as_ref().and_then(|w| w.upgrade()) else {
-            return false;
+            return stops();
         };
         // "No, do it here": the task the assistant chose the background for
         // comes to his screen. Before the answers to a step of it below, where
@@ -219,7 +231,7 @@ pub(super) fn interceptor(
                 say(&voice, STOPPED_BACKGROUND);
                 true
             }
-            Intercepted::No => false,
+            Intercepted::No => stops(),
         }
     })
 }

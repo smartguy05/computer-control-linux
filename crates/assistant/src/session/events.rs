@@ -1,6 +1,7 @@
 //! The fan-out of agent events: to the background hub, the narrator, the turn
 //! log (and from it the learner), the voice and the UI.
 
+use super::begun::{Begun, Decided};
 use crate::UiEvent;
 use crate::background::Hub;
 use crate::memory::{Learner, TurnLog};
@@ -12,6 +13,7 @@ use cc_core::AgentEvent;
 use cc_core::StepPlan;
 use cc_core::event::WorkerId;
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::{Arc, Weak};
 use tokio::sync::mpsc;
 
@@ -47,6 +49,7 @@ pub(super) async fn fan_out(
     let mut unanswered: HashSet<WorkerId> = HashSet::new();
     // The foreground request now running, for the retry offer.
     let mut request = String::new();
+    let mut begun = Begun::default();
     while let Some(mut event) = events_rx.recv().await {
         // The back desk did not start: the request runs on his screen, which he
         // was told otherwise. The task ends as one that was stopped.
@@ -83,6 +86,23 @@ pub(super) async fn fan_out(
         {
             cues.reset(event.worker());
         }
+        let stops = voice.stops();
+        let decided = Decided::now(&event, stops);
+        if begun.is_stopped(&event, stops) {
+            // Only what keeps count of the turns, and the panel's history.
+            if let Some(r) = &reporter {
+                r.on_event(&event);
+            }
+            turns.on_event(&event);
+            unanswered.remove(&event.worker());
+            if matches!(event, AgentEvent::Finished { worker: 0 }) {
+                voice.end_stream();
+            }
+            if ui.send(UiEvent::Agent(event)).await.is_err() {
+                break;
+            }
+            continue;
+        }
         let wants_cue = cues.is_some() && runs_unasked(&event);
         // Sent at the announcement's first audio, when one is spoken.
         let mut heard_at = None;
@@ -104,8 +124,9 @@ pub(super) async fn fan_out(
         if let Some(line) = crate::narrate::failure::line(&event, offered) {
             // The tone first, then the words (never in place of them).
             voice.chime(Tone::Failed);
-            let voice = voice.clone();
-            tokio::spawn(async move { voice.finish(&line).await });
+            say(&voice, decided, move |voice| async move {
+                voice.finish(&line).await
+            });
         }
         // After the retry offer above, so a report is never offered with it.
         if let Some(r) = &reporter {
@@ -116,8 +137,9 @@ pub(super) async fn fan_out(
         }
         let quiet = cc_core::workers::is_background(event.worker()) && !announce;
         if let Some(line) = crate::narrate::confirmation(&event) {
-            let voice = voice.clone();
-            tokio::spawn(async move { voice.speak(&line).await });
+            say(&voice, decided, move |voice| async move {
+                voice.speak(&line).await
+            });
         }
         if let Some(reminders) = &reminders
             && let AgentEvent::ToolOutput { name, message, .. } = &event
@@ -145,8 +167,9 @@ pub(super) async fn fan_out(
                 learner.note(&turn).await;
             });
         } else if wordless {
-            let voice = voice.clone();
-            tokio::spawn(async move { voice.narrate(ANOTHER_WAY).await });
+            say(&voice, decided, move |voice| async move {
+                voice.narrate(ANOTHER_WAY).await
+            });
         }
         let line = narrator.line(&event);
         if line.as_deref() == Some(ANOTHER_WAY) && learner.is_some() {
@@ -155,13 +178,16 @@ pub(super) async fn fan_out(
         } else if let Some(line) = line
             && !quiet
         {
-            let voice = voice.clone();
             if !narrator.was_step() {
                 let started = cued();
-                tokio::spawn(async move { voice.narrate_cued(&line, started).await });
+                say(&voice, decided, move |voice| async move {
+                    voice.narrate_cued(&line, started).await
+                });
             } else if pacer.admit(std::time::Instant::now(), voice.is_busy()) {
                 let started = cued();
-                tokio::spawn(async move { voice.announce(&line, started).await });
+                say(&voice, decided, move |voice| async move {
+                    voice.announce(&line, started).await
+                });
             }
         }
         if wants_cue && let Some(cues) = &cues {
@@ -196,8 +222,7 @@ pub(super) async fn fan_out(
                 Some(hub) if background => hub.end_line(text),
                 _ => text.clone(),
             };
-            let voice = voice.clone();
-            tokio::spawn(async move {
+            say(&voice, decided, move |voice| async move {
                 if background {
                     voice.speak(&text).await;
                 } else {
@@ -209,6 +234,19 @@ pub(super) async fn fan_out(
             break;
         }
     }
+}
+
+/// Say something `decided` just now, unless he stops before it is begun.
+fn say<F>(voice: &Arc<Voice>, decided: Decided, line: impl FnOnce(Arc<Voice>) -> F + Send + 'static)
+where
+    F: Future<Output = ()> + Send,
+{
+    let voice = voice.clone();
+    tokio::spawn(async move {
+        if decided.holds(&voice) {
+            line(voice).await;
+        }
+    });
 }
 
 /// What follows a turn's end (the retry offer, then the problem reporter), and
