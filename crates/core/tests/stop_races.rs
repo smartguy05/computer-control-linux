@@ -274,3 +274,95 @@ async fn the_coordinator_knows_what_a_stop_would_end() {
     .await
     .expect("nothing is left");
 }
+
+/// Asks whether a hidden app may be shown; he presses Stop at that question.
+struct StopsAtReveal {
+    cancel: CancelFlag,
+    /// Its answer never comes (the card just stays up).
+    unanswered: bool,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl Confirmer for StopsAtReveal {
+    async fn confirm(&self, _: WorkerId, _: &Action) -> Decision {
+        Decision::Run
+    }
+    async fn reveal(&self, _: WorkerId, app: &str) -> bool {
+        self.asked.lock().unwrap().push(app.into());
+        self.cancel.cancel();
+        if self.unanswered {
+            std::future::pending::<()>().await;
+        }
+        true
+    }
+}
+
+/// Runs a request that names two hidden apps; the questions put to him.
+async fn asked_to_show(stopped_before: bool, unanswered: bool) -> Vec<String> {
+    let cancel = CancelFlag::new();
+    let confirmer = Arc::new(StopsAtReveal {
+        cancel: cancel.clone(),
+        unanswered,
+        asked: Default::default(),
+    });
+    let hidden = ["org.signal.Signal".to_string(), "org.telegram".to_string()];
+    let policy = Arc::new(cc_core::privacy::Policy::new(&hidden, None));
+    let desktop = MockDesktop::with_hidden(policy.clone(), "org.signal.Signal", "Signal")
+        .and_hidden("org.telegram", "Telegram");
+    let mut r = rig(
+        MockModel::new([DONE]),
+        ConfirmPolicy::Never,
+        confirmer.clone(),
+    );
+    r.agent.desktop = Some(Arc::new(desktop));
+    r.agent.privacy = Some(policy.clone());
+    if stopped_before {
+        cancel.cancel();
+    }
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let request = "copy the last message from Signal to Telegram";
+    let turn = r.agent.run_turn(0, request, &tx, &cancel);
+    let out = tokio::time::timeout(Duration::from_secs(2), turn)
+        .await
+        .expect("the stopped turn does not wait for an answer");
+    assert!(matches!(out, Err(CoreError::Cancelled)), "{out:?}");
+    assert!(policy.is_hidden("org.signal.Signal", std::time::Instant::now()));
+    confirmer.asked.lock().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_stop_ends_the_questions_about_hidden_apps() {
+    assert_eq!(asked_to_show(false, false).await, ["Signal"], "no second one");
+    assert_eq!(asked_to_show(false, true).await, ["Signal"], "nor a wait");
+    assert!(asked_to_show(true, false).await.is_empty(), "none after it");
+}
+
+/// Never answers a step's card.
+struct Unanswered;
+
+#[async_trait]
+impl Confirmer for Unanswered {
+    async fn confirm(&self, _: WorkerId, _: &Action) -> Decision {
+        std::future::pending().await
+    }
+}
+
+/// The card went up just after the Stop had answered the ones there were.
+#[tokio::test]
+async fn a_stopped_turn_never_waits_at_a_card() {
+    let cancel = CancelFlag::new();
+    let mut r = rig(
+        MockModel::new([CLICK, DONE]),
+        ConfirmPolicy::Every,
+        Arc::new(Unanswered),
+    );
+    let stop = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop.cancel();
+    });
+    let turn = tokio::time::timeout(Duration::from_secs(2), run(&mut r, &cancel));
+    let (out, events) = turn.await.expect("it ends");
+    stopped(&r, out, &events);
+}

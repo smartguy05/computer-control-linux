@@ -53,6 +53,8 @@ struct Open {
     began: Instant,
     /// The primary requests there had been when it began.
     requests: u64,
+    /// He was told after a Stop that it still runs.
+    told: bool,
 }
 
 /// The chosen tasks that have not ended, oldest first.
@@ -75,6 +77,7 @@ impl Chosen {
             task,
             began: Instant::now(),
             requests,
+            told: false,
         });
     }
 
@@ -164,6 +167,18 @@ impl Coordinator {
     pub fn has_chosen(&self) -> bool {
         let b = self.background.as_ref();
         b.is_some_and(|b| !b.chosen.lock().unwrap().open.is_empty())
+    }
+
+    /// Whether a chosen task runs on that he was not told of here yet: true
+    /// once per task (a Stop says so, the next one only stops).
+    pub fn tell_of_chosen(&self) -> bool {
+        self.background.as_ref().is_some_and(|b| {
+            let mut chosen = b.chosen.lock().unwrap();
+            chosen
+                .open
+                .iter_mut()
+                .fold(false, |new, o| !std::mem::replace(&mut o.told, true) || new)
+        })
     }
 
     /// The chosen task his next words may be about. `asking`: a background step

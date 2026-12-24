@@ -195,11 +195,12 @@ impl Agent {
         turn.waits.paced += pacing.elapsed();
         let mut outcome = execute(desktop.as_ref(), &action).await;
         // A hidden app: only the user can show it. If they do, the step runs.
-        if let Err(CoreError::Hidden(app)) = &outcome
-            && self.reveal(turn, &app.clone()).await
-        {
+        if let Err(CoreError::Hidden(app)) = &outcome {
+            let shown = self.reveal(turn, &app.clone()).await;
             turn.check_stopped()?;
-            outcome = execute(desktop.as_ref(), &action).await;
+            if shown {
+                outcome = execute(desktop.as_ref(), &action).await;
+            }
         }
         match outcome {
             Ok(()) => {
@@ -233,7 +234,8 @@ impl Agent {
         turn.check_stopped()?;
         let asking = Instant::now();
         let reason = self.asks(turn, action);
-        let approval = self.approval(turn, action).await;
+        // A card that went up just as he stopped is not waited for.
+        let approval = turn.unless_stopped(self.approval(turn, action)).await?;
         if approval.is_some() {
             turn.waits.review += asking.elapsed();
         }
