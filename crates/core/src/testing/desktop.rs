@@ -174,11 +174,7 @@ impl Desktop for MockDesktop {
     async fn screenshot(&self) -> Result<Screenshot> {
         self.before_capture()?;
         self.log(DesktopCall::Screenshot);
-        let blurred = self
-            .hidden_now()
-            .iter()
-            .map(|a| a.app.clone())
-            .collect();
+        let blurred = self.hidden_now().iter().map(|a| a.app.clone()).collect();
         self.shots.lock().unwrap().push(blurred);
         Ok(Screenshot {
             jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],

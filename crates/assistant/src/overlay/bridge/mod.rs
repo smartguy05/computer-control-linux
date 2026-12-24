@@ -222,6 +222,11 @@ impl Bridge {
                 ..
             } => {
                 let card = review_text(*worker, about, reason, Peek::NotOffered);
+                // It waits. The extension would count a review of 0 seconds
+                // down from 1, and run the step.
+                if *seconds == 0 {
+                    return vec![Call::Ask(*id, card.title, card.detail)];
+                }
                 vec![Call::Review(*id, card.title, card.detail, *seconds)]
             }
             _ => vec![],
@@ -252,6 +257,12 @@ impl Bridge {
             self.background as u32,
             background_words(self.background, self.background_waiting),
         )
+    }
+
+    /// The steps that wait for an answer now, for the panel when the overlay
+    /// that asked went away (no review among them counts down).
+    pub fn questions(&self) -> impl Iterator<Item = (u64, &UiEvent)> {
+        self.showing.questions()
     }
 
     /// Whether the GTK panel should also get this event when the overlay is up.

@@ -5,6 +5,7 @@
 
 use super::{Bridge, Call, OverlayCaps, OverlaySink, apply};
 use crate::UiEvent;
+use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::watch;
 
@@ -46,21 +47,25 @@ impl OverlayLink {
 
 /// [`forward`](super::forward) for an overlay that comes and goes. Each time
 /// one connects it gets `Bridge::snapshot` at once, before any later event.
-/// While there is none, everything goes to `panel`, and what the overlay would
-/// show is still followed; once there was one, a review shown only by the panel
-/// has no countdown (it went with the lock screen, most likely: nobody may be
-/// looking, so no step runs by itself). Returns as `events` closes, then closes `panel`.
+/// While there is none, everything goes to `panel`, also the questions the
+/// overlay had up as it went, and what the overlay would show is still followed.
+/// Where one is `expected` (it is installed) or there was one, a review shown
+/// only by the panel has no countdown (the screen is locked, most likely: nobody
+/// may be looking, so no step runs by itself). Returns as `events` closes, then closes `panel`.
 pub async fn forward_linked(
     link: OverlayLink,
     events: async_channel::Receiver<UiEvent>,
     panel: async_channel::Sender<UiEvent>,
+    expected: bool,
 ) {
     let mut bridge = Bridge::default();
     let mut changes = link.changes();
     // The one that is there already is a change too.
     changes.mark_changed();
     let mut there: Option<Arc<dyn OverlaySink>> = None;
-    let mut had_one = false;
+    let mut had_one = expected;
+    // The questions the panel was given: never twice.
+    let mut asked = HashSet::new();
     loop {
         let event = tokio::select! {
             biased;
@@ -74,6 +79,13 @@ pub async fn forward_linked(
                 had_one |= there.is_some();
                 if let Some(o) = &there {
                     send(o, bridge.snapshot()).await;
+                } else {
+                    for (id, question) in bridge.questions() {
+                        if asked.insert(id) {
+                            // A closed panel ends the loop at the next event.
+                            let _ = panel.send(question.clone()).await;
+                        }
+                    }
                 }
                 continue;
             }
@@ -90,6 +102,15 @@ pub async fn forward_linked(
         };
         if let (true, UiEvent::Review { seconds, .. }) = (had_one, &mut event) {
             *seconds = 0;
+        }
+        match &event {
+            UiEvent::Confirm { id, .. } | UiEvent::Review { id, .. } if to_panel => {
+                asked.insert(*id);
+            }
+            UiEvent::DismissCard(id) => {
+                asked.remove(id);
+            }
+            _ => {}
         }
         if to_panel && panel.send(event).await.is_err() {
             break;

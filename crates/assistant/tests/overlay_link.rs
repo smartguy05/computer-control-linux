@@ -28,10 +28,15 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_where(false)
+}
+
+/// `expected`: the overlay is installed, so one may come.
+fn rig_where(expected: bool) -> Rig {
     let link = OverlayLink::default();
     let (events, rx) = async_channel::unbounded();
     let (panel_tx, panel) = async_channel::unbounded();
-    let task = tokio::spawn(forward_linked(link.clone(), rx, panel_tx));
+    let task = tokio::spawn(forward_linked(link.clone(), rx, panel_tx, expected));
     Rig {
         link,
         events,
@@ -53,6 +58,15 @@ impl Rig {
         let pill = Arc::new(FakePill::default());
         self.link.connect(pill.clone(), ALL);
         pill
+    }
+    /// The panel's reviews and confirmations since last asked: id, countdown.
+    fn asked(&self) -> Vec<(u64, u32)> {
+        let card = |e| match e {
+            UiEvent::Review { id, seconds, .. } => Some((id, seconds)),
+            UiEvent::Confirm { id, .. } => Some((id, 0)),
+            _ => None,
+        };
+        self.panel().into_iter().filter_map(card).collect()
     }
     fn panel(&self) -> Vec<UiEvent> {
         std::iter::from_fn(|| self.panel.try_recv().ok()).collect()
@@ -147,20 +161,63 @@ async fn what_happens_while_it_is_away_is_shown_when_it_is_back() {
 #[tokio::test]
 async fn a_review_counts_down_nowhere_while_the_overlay_is_away() {
     let r = rig();
-    let counts = |r: &Rig| {
-        let seconds = r.panel().into_iter().filter_map(|e| match e {
-            UiEvent::Review { seconds, .. } => Some(seconds),
-            _ => None,
-        });
-        seconds.collect::<Vec<_>>()
-    };
     r.see([review(1, 0)]).await;
-    assert_eq!(counts(&r), [5], "there never was one");
+    assert_eq!(r.asked(), [(1, 5)], "none is installed");
     let _pill = r.connect();
     r.see([]).await;
     r.link.disconnect();
     r.see([review(2, 0)]).await;
-    assert_eq!(counts(&r), [0], "it waits for him");
+    assert_eq!(r.asked(), [(2, 0)], "it waits for him");
+}
+
+/// Started on the lock screen: the overlay is installed and has not come yet.
+#[tokio::test]
+async fn a_review_counts_down_nowhere_before_an_installed_overlay_came() {
+    let r = rig_where(true);
+    r.see([review(1, 0)]).await;
+    assert_eq!(r.asked(), [(1, 0)]);
+}
+
+/// He locks the screen with a step waiting and comes back an hour later: it
+/// asks again, and never runs by itself seconds after he unlocks.
+#[tokio::test]
+async fn a_review_that_outlived_its_overlay_waits_for_him() {
+    let r = rig();
+    let first = r.connect();
+    r.see([started(0), review(1, 0)]).await;
+    assert_eq!(first.shown().counting[&1], 5, "he is there");
+    r.link.disconnect();
+    r.see([review(2, 0)]).await;
+    let again = r.connect();
+    eventually("the cards", || again.cards() == [1, 2]).await;
+    assert!(again.shown().counting.is_empty(), "{:?}", again.shown());
+}
+
+/// The panel asks what the overlay asked as it went (the extension was turned
+/// off or crashed), each once.
+#[tokio::test]
+async fn the_cards_of_an_overlay_that_went_are_the_panels() {
+    let r = rig();
+    let _pill = r.connect();
+    r.see([
+        started(0),
+        confirm(1, 0),
+        confirm(2, 0),
+        review(3, 0),
+        review(4, BACKGROUND_BASE),
+        UiEvent::DismissCard(2),
+    ])
+    .await;
+    assert_eq!(r.asked(), [], "the overlay asks");
+    r.link.disconnect();
+    r.see([]).await;
+    assert_eq!(r.asked(), [(1, 0), (3, 0), (4, 0)]);
+    // It came and went again: the panel still has them.
+    let _pill = r.connect();
+    r.see([confirm(5, 0)]).await;
+    r.link.disconnect();
+    r.see([]).await;
+    assert_eq!(r.asked(), [(5, 0)]);
 }
 
 #[tokio::test]

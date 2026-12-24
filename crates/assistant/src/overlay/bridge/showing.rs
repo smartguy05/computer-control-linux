@@ -17,7 +17,9 @@ pub(super) struct Showing {
     /// after the Stop, by another way, and is not shown.
     pub stopped: HashSet<WorkerId>,
     /// The cards that wait, by id, as they came, with the foreground turn one
-    /// belongs to (`None`: background work's, a hand-off's, a reminder's).
+    /// belongs to (`None`: background work's, a hand-off's, a reminder's). Kept
+    /// to be shown again, so a review has no countdown here: whoever saw it
+    /// begin may be gone, and it must not run as he comes back.
     pub cards: BTreeMap<u64, (Option<WorkerId>, UiEvent)>,
     /// The hidden apps, as last told.
     pub privacy: Option<String>,
@@ -29,7 +31,11 @@ impl Showing {
         match event {
             UiEvent::Confirm { id, worker, .. } | UiEvent::Review { id, worker, .. } => {
                 let turn = (!is_background(*worker)).then_some(*worker);
-                self.cards.insert(*id, (turn, event.clone()));
+                let mut kept = event.clone();
+                if let UiEvent::Review { seconds, .. } = &mut kept {
+                    *seconds = 0;
+                }
+                self.cards.insert(*id, (turn, kept));
             }
             UiEvent::HandOff { id, .. } => {
                 self.cards.insert(*id, (None, event.clone()));
@@ -45,6 +51,14 @@ impl Showing {
     /// No foreground step waits any more: its cards go.
     pub fn drop_foreground_cards(&mut self) {
         self.cards.retain(|_, (turn, _)| turn.is_none());
+    }
+
+    /// The steps that wait for an answer (reviews and confirmations), as they came.
+    pub fn questions(&self) -> impl Iterator<Item = (u64, &UiEvent)> {
+        self.cards.iter().filter_map(|(id, (_, event))| {
+            let asks = matches!(event, UiEvent::Confirm { .. } | UiEvent::Review { .. });
+            asks.then_some((*id, event))
+        })
     }
 
     /// Whether `event` is only a stopped turn's: a card it still put up, or
@@ -65,7 +79,8 @@ impl Bridge {
     /// or something stale: the drawings cleared and the foreground's cards
     /// taken down, the pill's state, the background chip (also a count of 0),
     /// the hidden-apps list, and the cards that still wait for an answer
-    /// (reviews, confirmations and hand-offs, until answered or dismissed).
+    /// (reviews, never with a countdown, confirmations and hand-offs, until
+    /// answered or dismissed).
     /// Captions are not kept: they are cleared.
     pub fn snapshot(&self) -> Vec<Call> {
         let mut calls = vec![

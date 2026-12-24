@@ -19,6 +19,9 @@ pub struct Shown {
     pub marks: usize,
     /// Cards by id: their title, and whether `Dismiss(0)` leaves them.
     pub cards: BTreeMap<u64, (String, bool)>,
+    /// The cards that run their step by themselves, after this many seconds
+    /// (the extension counts from 1 at least).
+    pub counting: BTreeMap<u64, u32>,
     pub background: (u32, String),
     pub privacy: String,
 }
@@ -66,8 +69,11 @@ impl OverlaySink for FakePill {
     async fn clear_annotations(&self) -> cc_core::Result<()> {
         self.set(|s| s.marks = 0)
     }
-    async fn review(&self, id: u64, title: &str, _: &str, _: u32) -> cc_core::Result<()> {
-        self.set(|s| drop(s.cards.insert(id, (title.into(), false))))
+    async fn review(&self, id: u64, title: &str, _: &str, secs: u32) -> cc_core::Result<()> {
+        self.set(|s| {
+            s.cards.insert(id, (title.into(), false));
+            s.counting.insert(id, secs.max(1));
+        })
     }
     async fn ask(&self, id: u64, title: &str, _: &str) -> cc_core::Result<()> {
         self.set(|s| drop(s.cards.insert(id, (title.into(), false))))
@@ -75,7 +81,8 @@ impl OverlaySink for FakePill {
     async fn dismiss(&self, id: u64) -> cc_core::Result<()> {
         self.set(|s| {
             s.cards
-                .retain(|i, (_, stays)| *i != id && (id != 0 || *stays))
+                .retain(|i, (_, stays)| *i != id && (id != 0 || *stays));
+            s.counting.retain(|i, _| s.cards.contains_key(i));
         })
     }
     async fn show_entry(&self) -> cc_core::Result<()> {

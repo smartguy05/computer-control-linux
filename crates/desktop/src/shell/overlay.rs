@@ -182,7 +182,8 @@ impl Overlay {
         installed_in(user.into_iter().chain([PathBuf::from("/usr/share")]))
     }
 
-    /// Forward the overlay's signals.
+    /// Forward the overlay's signals, until the receiver is dropped (its
+    /// connection to the bus goes then, not at the next signal).
     pub async fn signals(&self) -> Result<mpsc::UnboundedReceiver<OverlaySignal>> {
         let (tx, rx) = mpsc::unbounded_channel();
         let p = &self.proxy;
@@ -194,7 +195,8 @@ impl Overlay {
         let mut card = p.receive_card_result().await.map_err(err)?;
         let mut chip = p.receive_background_clicked().await.map_err(err)?;
         let mut privacy = p.receive_privacy_changed().await.map_err(err)?;
-        tokio::spawn(async move {
+        let told = tx.clone();
+        let forward = async move {
             loop {
                 let s = tokio::select! {
                     Some(_) = stop.next() => OverlaySignal::Stop,
@@ -223,9 +225,15 @@ impl Overlay {
                     },
                     else => break,
                 };
-                if tx.send(s).is_err() {
+                if told.send(s).is_err() {
                     break;
                 }
+            }
+        };
+        tokio::spawn(async move {
+            tokio::select! {
+                () = forward => {}
+                () = tx.closed() => {}
             }
         });
         Ok(rx)

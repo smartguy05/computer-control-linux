@@ -333,7 +333,11 @@ async fn asked_to_show(stopped_before: bool, unanswered: bool) -> Vec<String> {
 
 #[tokio::test]
 async fn a_stop_ends_the_questions_about_hidden_apps() {
-    assert_eq!(asked_to_show(false, false).await, ["Signal"], "no second one");
+    assert_eq!(
+        asked_to_show(false, false).await,
+        ["Signal"],
+        "no second one"
+    );
     assert_eq!(asked_to_show(false, true).await, ["Signal"], "nor a wait");
     assert!(asked_to_show(true, false).await.is_empty(), "none after it");
 }

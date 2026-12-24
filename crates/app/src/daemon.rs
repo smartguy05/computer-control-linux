@@ -79,6 +79,7 @@ pub fn run(cfg: Config, show: bool, _lock: crate::instance::Lock) -> anyhow::Res
         link.clone(),
         bridge_rx,
         panel_tx,
+        Overlay::installed(),
     ));
     // At login we start in the same second as the shell, before it has loaded its
     // extensions, so an installed overlay is given time to appear. One that comes

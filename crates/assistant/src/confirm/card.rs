@@ -1,29 +1,43 @@
 //! Cards that are put up and raced against a spoken answer.
 
+use super::board::Board;
 use super::{REVEAL_BUTTONS, UiConfirmer, reveal_card};
 use crate::{ConfirmId, UiEvent};
 use cc_core::Action;
 use cc_core::event::WorkerId;
 use cc_core::session::Decision;
+use std::sync::Arc;
 use tokio::sync::oneshot;
 
 /// A card that is up and waiting, from [`UiConfirmer::show_confirm`],
 /// [`show_review`](UiConfirmer::show_review) or
 /// [`show_reveal`](UiConfirmer::show_reveal): its id, and the answer to await.
 /// A spoken answer that wins takes it down with [`UiConfirmer::withdraw`].
+/// Dropped unanswered (its turn was stopped), it is taken down too.
 pub struct Card {
     pub id: ConfirmId,
     answer: oneshot::Receiver<Decision>,
+    board: Arc<Board>,
+}
+
+impl Drop for Card {
+    fn drop(&mut self) {
+        self.board.abandon(self.id);
+    }
 }
 
 impl Card {
-    pub(super) fn new(id: ConfirmId, answer: oneshot::Receiver<Decision>) -> Self {
-        Self { id, answer }
+    pub(super) fn new(
+        id: ConfirmId,
+        answer: oneshot::Receiver<Decision>,
+        board: Arc<Board>,
+    ) -> Self {
+        Self { id, answer, board }
     }
 
     /// The button pressed (`Stop` if the card went away unanswered).
-    pub async fn answer(self) -> Decision {
-        self.answer.await.unwrap_or(Decision::Stop)
+    pub async fn answer(mut self) -> Decision {
+        (&mut self.answer).await.unwrap_or(Decision::Stop)
     }
 }
 
@@ -88,10 +102,10 @@ impl UiConfirmer {
     /// press does nothing) and take its card down (`UiEvent::DismissCard`).
     pub async fn withdraw(&self, id: ConfirmId) {
         // Dropping the sender: the card's own answer becomes `Stop`.
-        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+        if let Some(p) = self.board.remove(id) {
             p.silence();
         }
         let _ = self.ui.send(UiEvent::DismissCard(id)).await;
-        self.background_settled().await;
+        self.board.background_settled();
     }
 }

@@ -1,6 +1,7 @@
 //! `shell::watch::owners` on a bus of its own: the overlay extension's name
-//! coming, going and being taken over.
+//! coming, going and being taken over; and a connection to the overlay let go.
 
+use cc_desktop::shell::overlay::{Overlay, OverlayProxy};
 use cc_desktop::shell::watch::owners;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
@@ -107,4 +108,36 @@ async fn one_that_is_there_already_is_told_at_once() {
     let ours = connect(&bus).await;
     let mut seen = owners(&ours, NAME).await.unwrap();
     assert_eq!(next(&mut seen).await, Some(true));
+}
+
+/// Each unlock makes a new connection: the last one must not stay open until
+/// the next click on the pill.
+#[tokio::test]
+async fn an_overlay_nobody_listens_to_any_more_leaves_the_bus() {
+    let Some(bus) = Bus::start() else { return };
+    let conn = connect(&bus).await;
+    let name = conn.unique_name().unwrap().to_string();
+    let overlay = Overlay {
+        proxy: OverlayProxy::new(&conn).await.unwrap(),
+        version: 5,
+    };
+    drop(conn);
+    let signals = overlay.signals().await.unwrap();
+    drop(overlay);
+    let ours = connect(&bus).await;
+    let dbus = zbus::fdo::DBusProxy::new(&ours).await.unwrap();
+    let there = || async {
+        let name = name.as_str().try_into().unwrap();
+        dbus.name_has_owner(name).await.unwrap()
+    };
+    assert!(there().await, "listened to");
+    drop(signals);
+    let gone = async {
+        while there().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(3), gone)
+        .await
+        .expect("it leaves");
 }

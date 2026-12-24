@@ -105,6 +105,22 @@ fn reviews_go_to_the_overlay_not_the_panel() {
     assert!(Bridge::panel_wants(&UiEvent::Notice("hi".into())));
 }
 
+/// "It waits and never runs on its own" (`approve_by = "both"`, live voice): the
+/// extension counts a review of 0 seconds down from 1, so it is an Ask card.
+#[test]
+fn a_review_without_a_countdown_is_asked() {
+    let review = UiEvent::Review {
+        id: 7,
+        worker: 0,
+        action: click("Send"),
+        reason: "Send the email".into(),
+        seconds: 0,
+        about: cc_core::action::about::about(&click("Send"), None, None),
+    };
+    let ask = Call::Ask(7, "Send".into(), "Send the email".into());
+    assert_eq!(Bridge::default().map(&review), vec![ask]);
+}
+
 #[test]
 fn background_work_stays_off_the_users_pill() {
     let mut b = Bridge::default();

@@ -5,6 +5,7 @@
 use super::*;
 use crate::voice::Hush;
 use cc_core::workers::BACKGROUND_BASE;
+use std::sync::Mutex;
 
 fn enter() -> Action {
     serde_json::from_str(r#"{"action":"key","text":"return"}"#).unwrap()
