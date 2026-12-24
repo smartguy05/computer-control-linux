@@ -19,7 +19,7 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
                     risk/ (review_reason, Risk Normal|High, Danger, risky_review; fetching: wording that
-                    only looks for or downloads an installer is not High; download: Consent, a download his own words
+                    only looks for or downloads an installer, or names it for what a page is about, is not High; download: Consent, a download his own words
                     did not ask for is asked; remote: names of remote-access tools), about/ (About: what an approval
                     is for, the content at stake bounded and redacted, a password never kept, Place: where a
                     background step happens; one value for the card, the panel's bar and the spoken question),
@@ -35,7 +35,7 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     one refusal then the end), input (typed-secret block, approval, execute), history, confirm,
                     cancel, live bridge, live_words (his words in live voice), hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed; strict: all hidden while a report's picture is taken),
-                    regions (windows → areas to blur), own (the app's own windows: input refused `own window:`,
+                    regions (windows → areas to blur), own (the app's own windows, and the overlay's pill and cards: input refused `own window:`,
                     hidden while a private window is open; ListNeed None/Try/Must)
   settings/         the settings window's shared half: schema/ (Entry, Kind, Section; entries/ by section,
                     NOT_SHOWN with reasons, check), value, read (Reading: value, Source, problem, over_profile),
@@ -44,7 +44,8 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     apply (restart now / ask / nothing; the question), guard (is_private_path)
   workers/          Coordinator (primary queue, background queue, extras), queue (the back desk's), routing
                     ("in the background …", requests for later), asked (the user's own words behind a turn, also
-                    before our question), door (how a turn starts a background task now)
+                    before our question; redirect: "do it here" / "stop that", follow: "use Chrome"), door (how a turn starts a background task now),
+                    tasks (list and stop them; would_take: words the app acts on by itself)
   spoken/           how long a line the app says may be, and what is never read out: title, naming,
                     fact (his own facts: whole, "and more", or not at all), brief, announcement
   prompt/           system/user prompt rendering, templates/*.md
@@ -83,7 +84,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
-                                schedule/, background (start a task there now), svg → png (resvg). Platform-neutral: the platform comes in as
+                                schedule/, background (start a task there now), background_tasks (list them, stop one at his word), svg → png (resvg). Platform-neutral: the platform comes in as
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
@@ -108,7 +109,7 @@ crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay,
                                 settings (`cclinux settings`, the window's host: keys, cc-audio devices; restart in place),
                                 cli/ (report: `report [--dry-run]`; timings: `timings [FILE]`)
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
-                                        arrows and labels (annotations.js), floating pictures (image_card.js),
+                                        arrows and labels (annotations.js), floating pictures (image_card.js), own.js (where its own parts are, for the input guard),
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Desktop crates (`cc-desktop`, and future

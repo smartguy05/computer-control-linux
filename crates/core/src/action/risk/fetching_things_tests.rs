@@ -249,3 +249,57 @@ fn say_is_judged_by_what_it_does_too() {
         assert_eq!(say(DOWNLOADS, s), Risk::High, "{s}");
     }
 }
+
+/// The file's own link says no "download" but may fetch a program: it is asked
+/// about like any download his words did not ask for.
+#[test]
+fn the_files_own_link_is_a_download() {
+    let held = |message: &str, consent| {
+        let step = click(message);
+        with_consent(risky_review_after(&step, &[]), &step, &[], consent)
+    };
+    for message in [
+        "Click the installer link",
+        "Open the link to the installer",
+        "Click the link for the FreeBSD installer ISO",
+        "Click the installer ISO link",
+    ] {
+        assert!(held(message, Consent::NONE).is_some(), "{message}");
+        assert_eq!(held(message, Consent::FILE), None, "{message}");
+    }
+    for message in [
+        "Select the link to the installer images",
+        "Click the installer page link",
+        "Find the link to the installer",
+    ] {
+        assert_eq!(held(message, Consent::NONE), None, "{message}");
+    }
+}
+
+/// Another clause than the one about the place may still act.
+#[test]
+fn what_is_done_beside_a_place_counts() {
+    all_are(
+        Risk::High,
+        &[
+            "Open the installer downloads. Open the file",
+            "Open the installer page, then open it",
+            "Open the installer page. Click Yes",
+            "Open the installer downloads file",
+            "Click Open on the installer page",
+            "Browse the installer images and authorise it",
+            "Go to the final page of the installer",
+            "Open the Startup folder with the installer",
+        ],
+    );
+    all_are(
+        Risk::Normal,
+        &[
+            "Open the installer page and wait for it to load",
+            "Open the installer page in a new tab",
+            "View the last installer releases",
+            "Open the installer documentation",
+            "Open the installer page to choose the version",
+        ],
+    );
+}

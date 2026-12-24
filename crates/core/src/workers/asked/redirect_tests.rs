@@ -163,3 +163,58 @@ fn other_requests_questions_and_reports_call_nothing_off() {
     );
     assert!(caught.is_empty(), "taken for the command: {caught:#?}");
 }
+
+/// A word that only looks like part of the grammar changes the sentence.
+#[test]
+fn near_misses_are_requests() {
+    let caught = wrong(
+        &[
+            "can I do it here?",
+            "is that here?",
+            "do you want it here",
+            "so I can see it",
+            "do it here so I can see it and email it to Bob",
+            "it's here",
+            "instead of what",
+            "I want this one",
+        ],
+        brings_here,
+        false,
+    );
+    assert!(caught.is_empty(), "taken for the command: {caught:#?}");
+    let caught = wrong(
+        &[
+            "no, do it",
+            "no, I already have the 32-bit one",
+            "please don't ever stop it",
+            "stop that because it is slow and open my email",
+            "wait",
+            "I changed my mind",
+        ],
+        calls_off,
+        false,
+    );
+    assert!(caught.is_empty(), "taken for the command: {caught:#?}");
+}
+
+#[test]
+fn more_ways_he_may_say_it() {
+    let here = [
+        "let's do that here instead",
+        "put it on my screen",
+        "do that on this screen",
+        "do it in front of me instead of in the background",
+    ];
+    assert_eq!(wrong(&here, brings_here, true), [""; 0]);
+    let off = [
+        "do not do that",
+        "don't worry about it",
+        "stop that please, it's not needed",
+        "stop downloading",
+        "you can stop now",
+        "don't bother downloading it",
+    ];
+    assert_eq!(wrong(&off, calls_off, true), [""; 0]);
+    let neither = ["do not stop that", "I said stop", "stop here"];
+    assert_eq!(wrong(&neither, calls_off, false), [""; 0]);
+}

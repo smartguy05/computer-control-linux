@@ -11,12 +11,17 @@
 //! request with everything he said in it. How an exchange ended is recorded
 //! ([`Exchange`]), never read out of the history's text.
 //!
+//! Words that only say where, how or which ("do that here", "use Chrome") go on
+//! with what he asked for a moment ago though we asked nothing ([`follow`]), and
+//! keep the download he asked for; nothing else of it.
+//!
 //! What our question offered ("Shall I do it in the background?") counts only
 //! after a plain yes. The newest words win: "not in the background" ends an
 //! earlier wish for it.
 
 mod answer;
 mod download;
+mod follow;
 mod orders;
 mod place;
 mod pointing;
@@ -30,6 +35,7 @@ use crate::event::WorkerId;
 use crate::session::{Carried, Exchange};
 use download::Wish;
 use place::sentences;
+pub use redirect::stops_the_background;
 pub(super) use redirect::{brings_here, calls_off};
 use std::time::{Duration, Instant};
 pub use whereabouts::Where;
@@ -109,6 +115,7 @@ impl Asked {
         let mut questions = Vec::new();
         let (mut this_task, mut whole) = (None, None);
         let (mut reply, mut at) = (request, began);
+        let went_on = Self::goes_on_from(request, history, began);
         for before in history.iter().rev().take(MAX_QUESTIONS) {
             let Some(question) = &before.question else {
                 break;
@@ -149,6 +156,9 @@ impl Asked {
             };
             (reply, at) = (first, before.began);
         }
+        if questions.is_empty() {
+            inherited = went_on;
+        }
         Self {
             worker,
             this_task: this_task.unwrap_or(words.len()),
@@ -159,6 +169,32 @@ impl Asked {
             questions,
             on_his_screen: false,
         }
+    }
+
+    /// What he allowed the request before `request`, when that only says where,
+    /// how or which about it. Never one he stopped or that failed.
+    fn goes_on_from(request: &str, history: &[Exchange], began: Instant) -> Consent {
+        let Some((before, earlier)) = history.split_last() else {
+            return Consent::NONE;
+        };
+        let soon = began.saturating_duration_since(before.ended) <= ANSWER_FOR;
+        let closed = before.question.as_ref();
+        let closed = closed.is_some_and(|q| answer::closes(&q.text));
+        if !before.finished || !soon || closed || !follow::goes_on_with_it(request) {
+            return Consent::NONE;
+        }
+        if before.background {
+            return before.consent;
+        }
+        let Some((first, heard)) = before.said.split_first() else {
+            return before.task.as_ref().map_or(Consent::NONE, |t| t.consent);
+        };
+        let asked = match &before.task {
+            Some(task) => Self::moved(0, task, first, heard),
+            // Its own words may go on with the one before it, and so on.
+            None => Self::at(0, first, heard, earlier, before.began),
+        };
+        asked.consent()
     }
 
     /// The words of a turn for `task`, which he brought to his screen with

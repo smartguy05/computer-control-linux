@@ -114,3 +114,24 @@ fn nothing_else_passes_a_download_on() {
     let asked = Asked::at(0, "do that here", &[], &old, later);
     assert_eq!(asked.consent(), Consent::NONE, "long ago");
 }
+
+/// The task brought here with his sentence keeps its consent for what follows,
+/// also after a question he did not answer.
+#[test]
+fn a_task_brought_here_and_a_question_left_open_go_on_too() {
+    let now = now();
+    let here = Exchange::answered(vec![HERE.into()], "I opened the page.", now, now);
+    let brought = Exchange {
+        task: Some(Carried {
+            text: HIS.into(),
+            consent: Consent::FILE,
+        }),
+        ..here
+    };
+    let asked = Asked::at(0, "use Chrome", &[], &[brought], now);
+    assert_eq!(asked.consent(), Consent::FILE);
+    let asks = "I'll download it. Is the 64-bit release right?";
+    assert_eq!(after(&[(HIS, asks)], "do that here"), Consent::FILE);
+    let closing = "It is downloading. Is there anything else?";
+    assert_eq!(after(&[(HIS, closing)], "use Chrome"), Consent::NONE);
+}

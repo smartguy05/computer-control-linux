@@ -258,3 +258,10 @@ saying what the command does"; "after clicking approve it still continued to rea
   - `open` on a program's link is High (Software) like a click that names one; it was Normal.
   - Live voice: `LiveWords` counts nothing he said before from when he starts to speak until the transcript is here,
     nor after an answer; so a late transcript costs a question, never a wrong download.
+
+## Judged by what it does to the file (2026-12-24)
+- Why: the list of looking verbs met a new harmless wording every day ("Check the latest … installer images", "Open the … installer
+  downloads"). Now a mention of the file is the file, perhaps the file (one image, one download), or a place about it, by the words around it
+  (`fetching/about.rs`), and only acting words count against a place. The old rule (`only_fetches`) stays for the file itself.
+- Rows that changed from High to Normal: "Show the installer", "See the installer". No other must-stay-High row changed.
+- "Click the installer link" is a download for `download::fetch_of`, so it asks when he asked for none.

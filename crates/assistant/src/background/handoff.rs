@@ -138,11 +138,10 @@ pub fn wants_page(text: &str) -> bool {
     )
 }
 
-/// "Stop the background task" and similar.
+/// "Stop the background task", however he says it, and nothing else
+/// (`cc_core::workers::stops_the_background`).
 pub fn is_stop_background(text: &str) -> bool {
-    let w = words(text);
-    (w.starts_with("stop") || w.starts_with("cancel"))
-        && (w.contains("background task") || w.ends_with("background"))
+    cc_core::workers::stops_the_background(text)
 }
 
 impl HandOffs {

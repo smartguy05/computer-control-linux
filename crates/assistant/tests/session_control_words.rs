@@ -107,3 +107,48 @@ async fn the_assistant_he_talks_to_has_the_tool_and_a_task_has_not() {
     assert!(!systems[1].contains("- background_tasks: "), "the task");
     s.quit().await;
 }
+
+const PAY: &str = r#"{"action":"click","x":0.5,"y":0.5,"message":"Click Pay now"}"#;
+const STOP: &str =
+    r#"{"action":"tool","name":"background_tasks","args":{"action":"stop","task":1}}"#;
+
+/// Stopped by the tool, the task's open card goes with it, its question falls
+/// silent and nothing more is said of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tool_ends_the_task_and_its_open_card() {
+    let sounds = Arc::new(RecordingSounds::default());
+    let s = start(Setup {
+        replies: vec![PAY, STOP, DONE, DONE, DONE],
+        control: true,
+        back: true,
+        voice: Some(VoiceMode::Pipeline),
+        confirm: Some(ConfirmPolicy::Risky),
+        sounds: Some(sounds.clone()),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit(
+        "in the background, renew the site".into(),
+    ));
+    s.until(
+        "the background review",
+        |e| matches!(e, UiEvent::Review { worker, .. } if is_background(*worker)),
+    )
+    .await;
+    // More than a stop, so it is a request for the model.
+    let said = "tell me the time and please cancel the background task";
+    s.send(UiCommand::Submit(said.into()));
+    s.agent(
+        "the task ending",
+        |e| matches!(e, AgentEvent::Finished { worker } if is_background(*worker)),
+    )
+    .await;
+    eventually("the answer", || {
+        sounds.lines().iter().any(|l| l == "All done.")
+    })
+    .await;
+    let requests = s.model.requests.lock().unwrap().len();
+    assert_eq!(requests, 3, "the task went no further than its card");
+    let more = |l: &String| l.contains("background task") && l.contains("stopped");
+    assert!(!sounds.lines().iter().any(more), "{:?}", sounds.lines());
+    s.quit().await;
+}

@@ -298,6 +298,23 @@ fn dictates(clause: &[String], next: &[String]) -> bool {
     })
 }
 
+/// Whether the verb at `i` of the clause `at` of `sentence` is an order of his,
+/// not a question, a refusal, or somebody else's words ("tell Bob to …").
+pub(super) fn his_order(sentence: &[Vec<String>], at: usize, i: usize) -> bool {
+    const LEAD_INS: &[&str] = &[
+        "no", "nope", "wait", "actually", "sorry", "well", "hold", "on",
+    ];
+    let clause = &sentence[at];
+    let own: Vec<String> = clause[..i]
+        .iter()
+        .filter(|w| !is(LEAD_INS, w))
+        .cloned()
+        .collect();
+    let theirs = sentence.iter().flatten().any(|w| is(REPORTING, w))
+        || sentence[..at].iter().any(|c| dictates(c, clause));
+    !theirs && !sentence[at..].iter().any(|c| doubts(c)) && he_asks(&own)
+}
+
 /// What `text` says about a download, `around` being everything he said for
 /// this task. Its last word on it counts, but refusing one file does not take
 /// back asking for another.

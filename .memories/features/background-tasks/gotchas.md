@@ -80,3 +80,7 @@
   (`Speaker::silent`, no device) and records what is synthesized, in order.
 - (2026-12-24) A request is queued a moment before its turn runs (`primary_cancel.is_running`): "is he waiting for something else" must
   count `Coordinator::waiting` too, or a Stop in that moment ends the background task (`session_place_back` failed once in 20 runs).
+- (2026-12-24) A new phrase the interceptor takes must be added to `session/controls.rs` too, or the voice makes him wait for the checks.
+- (2026-12-24) **unverified** by voice: that his sentences are now caught in the running assistant. Scripted tests only.
+- (2026-12-24) Within the carry-on window (`voice.carry_on_ms`, eyes-free) a control phrase said after the turn already answered is still
+  dropped like anything else there (`voice/carry.rs` `not_taken`): he must say the name.

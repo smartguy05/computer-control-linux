@@ -12,11 +12,11 @@ mod routing;
 mod tasks;
 mod telling;
 
-pub use asked::{Asked, Where};
+pub use asked::{Asked, Where, stops_the_background};
 pub use coordinator::{AgentFactory, Coordinator};
 pub use door::{BACKGROUND_TOOL, BackgroundDoor, Handed};
 pub use routing::{Route, route};
-pub use tasks::BackgroundTask;
+pub use tasks::{BackgroundTask, is_plain_answer};
 pub(crate) use telling::Telling;
 
 /// Most assistants running at the same time, including the primary one.

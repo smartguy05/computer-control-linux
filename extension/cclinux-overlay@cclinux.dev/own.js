@@ -13,6 +13,8 @@ export const NAME = 'Assistant overlay';
  * pill with its chip, menu, transcript and text box, cards, image cards), in
  * stage pixels. Not the click-through marks.
  */
-export function ownEntries(_parts) {
-    throw new Error('not implemented');
+export function ownEntries(parts) {
+    return parts
+        .filter(p => p.visible && p.w > 0 && p.h > 0)
+        .map(({x, y, w, h, focused}) => ({app: APP, name: NAME, x, y, w, h, focused}));
 }

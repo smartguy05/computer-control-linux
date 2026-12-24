@@ -52,6 +52,8 @@ pub struct Exchange {
     /// What we asked him at its end: only when it finished with an answer of
     /// ours, never when it was stopped or failed.
     pub(crate) question: Option<Question>,
+    /// It finished with an answer of ours: he may go on from it.
+    pub(crate) finished: bool,
     /// It ran in the background because he had asked for that.
     pub(crate) background: bool,
     /// What that task was allowed: his answer goes on with it.
@@ -67,6 +69,7 @@ impl Exchange {
     pub fn answered(said: Vec<String>, reply: &str, began: Instant, ended: Instant) -> Self {
         Self {
             question: Question::of(reply),
+            finished: true,
             ..Self::closed(said, began, ended)
         }
     }
@@ -76,6 +79,7 @@ impl Exchange {
         Self {
             said,
             question: None,
+            finished: false,
             background: false,
             consent: Consent::default(),
             task: None,

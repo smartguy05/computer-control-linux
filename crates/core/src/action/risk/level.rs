@@ -125,12 +125,13 @@ fn danger_in_words(w: &str) -> Option<Danger> {
 }
 
 /// [`danger_in_words`] of a step that cannot open what is selected: a noun for
-/// a program's file ("the installer") means nothing where every clause only
-/// looks for it, fetches it or checks on it ([`fetching::only_fetches`]). A
+/// a program's file ("the installer") means nothing where no clause acts on the
+/// file ([`fetching::harmless`]): it is looked for or fetched, or only says what
+/// a page or a list is about. A
 /// file's own name ("setup.exe") always counts: it is often the label of the
 /// file itself, and a click on that runs it (SPEC §5.4).
 fn danger_in_fetching_words(w: &str) -> Option<Danger> {
-    if !fetching::names_program_anywhere(w) && fetching::only_fetches(w) {
+    if !fetching::names_program_anywhere(w) && fetching::harmless(w) {
         return danger_in_acts_only(w);
     }
     danger_in_words(w)

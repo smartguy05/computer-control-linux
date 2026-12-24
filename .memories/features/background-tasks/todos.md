@@ -141,3 +141,13 @@ Done in code and tests (see completed.md); left:
   `transcript.rs`). `Coordinator::{told_end, was_called_off, call_off_running, keep_off_screen}` are new; the shared session calls them.
 - [ ] The "show this hidden app?" card (`UiConfirmer::show_reveal`) does not wait for the events before it, as step cards do: a late end of
   the turn before could take it down. Seen in the code, not fixed.
+
+## His four reports of 2026-12-24
+- [ ] **He must reinstall the extension and log out and in** (`scripts/install-extension.sh`): only then are the pill and the cards guarded.
+- [ ] Until then the model can press Run on a background step's card. A stopgap in the app (ignore an approval that arrives from the
+  overlay while the model's own click is under way) was not built: ask the owner.
+- [ ] **ccwin, when its shared rev moves past these**: `Voice::recognise_controls` is wired by the shared session; nothing to do.
+  `workers::{stops_the_background, is_plain_answer, BackgroundTask}`, `BackgroundDoor::connect_tasks` and `privacy::OVERLAY_NAME` are new. The
+  `background_tasks` tool comes only with a back desk, which ccwin has not. Its guard already refuses input on its overlay
+  (`overlay:`). The prompt has a new line about the assistant's own controls (`templates/own_controls.md`). Its checks that expect "Open the installer
+  downloads" or "Show the installer" to ask must follow.

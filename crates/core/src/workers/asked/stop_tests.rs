@@ -91,3 +91,37 @@ fn only_this_turn_and_only_the_assistant_he_talks_to() {
     }
     assert!(!Asked::default().asks_to_stop(TASK));
 }
+
+/// Somebody else is to stop it, or something else is meant by "it".
+#[test]
+fn a_stop_that_is_not_an_order_about_this_task_does_nothing() {
+    let taken: Vec<&str> = [
+        "tell Bob to wait and cancel the download",
+        "tell Bob, stop the download",
+        "open my email, cancel that",
+        "my flight is wrong, cancel it",
+        "should I open it and cancel the download",
+        "stop the download, should I?",
+        "stop",
+        "cancel the NetBSD download",
+    ]
+    .into_iter()
+    .filter(|w| stops(w))
+    .collect();
+    assert!(taken.is_empty(), "taken for a stop: {taken:#?}");
+}
+
+/// "Which one?" / "the ISO": the request to stop goes on in his answer.
+#[test]
+fn an_answer_to_which_one_goes_on_with_it() {
+    let now = now();
+    let said = vec!["cancel the download".to_string()];
+    let before = [Exchange::answered(
+        said,
+        "Which one, the ISO or the manual?",
+        now,
+        now,
+    )];
+    let asked = Asked::at(0, "the ISO", &[], &before, now);
+    assert!(asked.asks_to_stop(TASK));
+}

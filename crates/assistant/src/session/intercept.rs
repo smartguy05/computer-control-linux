@@ -14,6 +14,8 @@
 //! only where replies are spoken (`Voice::takes_adjustments`); otherwise they
 //! are requests like any other. Last, a stop said to the running turn, or said
 //! alone ("stop", "please stop"), is the Stop key's (`session::stop`).
+//! `controls.rs` tells the voice beforehand which words are taken here at once:
+//! a new kind of them goes there too.
 
 use super::retry::Taken;
 use super::stop::is_bare_stop;

@@ -13,6 +13,7 @@ import {Card} from './card.js';
 import {PasteClipboard} from './clipboard.js';
 import {OverlayService} from './dbus.js';
 import {ImageCard, MAX_IMAGES} from './image_card.js';
+import {ownEntries} from './own.js';
 import {Pill} from './pill.js';
 import {listWindows} from './privacy.js';
 
@@ -247,9 +248,16 @@ export default class CclinuxOverlay extends Extension {
     }
 
     /** v5: the windows on screen, top-most first, as JSON. The app blurs the ones
-     * the user has hidden before a screenshot goes to the model. */
+     * the user has hidden before a screenshot goes to the model, and refuses the
+     * model's input on its own: the pill and the cards come first (own.js). */
     windows() {
-        return JSON.stringify(listWindows());
+        const focus = global.stage.key_focus;
+        const parts = [...this._images.values(), this._pill].map(({actor}) => {
+            const [x, y] = actor.get_transformed_position();
+            const [w, h] = actor.get_transformed_size();
+            return {x, y, w, h, visible: actor.visible, focused: !!focus && actor.contains(focus)};
+        });
+        return JSON.stringify([...ownEntries(parts), ...listWindows()]);
     }
 
     /** v6: save the clipboard and put `text` on it; the app then presses the paste key. */

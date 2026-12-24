@@ -56,3 +56,37 @@ fn a_click_on_the_pill_over_a_hidden_app_is_the_pills() {
     let below = check_point(&windows, &policy, 50.0, 300.0, now);
     assert!(matches!(below, Err(CoreError::Hidden(_))));
 }
+
+/// The open text box has the keyboard, whatever window the shell calls focused.
+#[test]
+fn keys_into_the_open_text_box_are_refused() {
+    let mut windows = regions::parse(LIST).unwrap();
+    let policy = Policy::new(&[], None).with_own_app(OWN);
+    windows[1].focused = true;
+    assert!(is_own_refusal(check_keys(
+        &windows,
+        &policy,
+        Instant::now()
+    )));
+}
+
+/// While the settings window is open the app's own windows are hidden; the
+/// overlay is not one, and nobody is asked to show it.
+#[test]
+fn an_open_private_window_makes_the_overlay_no_hidden_app() {
+    let (windows, now) = (regions::parse(LIST).unwrap(), Instant::now());
+    let policy = std::sync::Arc::new(Policy::new(&[], None).with_own_app(OWN));
+    let _open = policy.private_window();
+    assert!(regions::hidden(&windows, &policy, now).is_empty());
+    assert!(is_own_refusal(check_point(
+        &windows, &policy, 787.0, 128.0, now
+    )));
+}
+
+/// The extension and the app call it the same.
+#[test]
+fn the_name_is_the_extensions() {
+    let js = include_str!("../../../extension/cclinux-overlay@cclinux.dev/own.js");
+    let name = format!("NAME = '{}'", cc_core::privacy::OVERLAY_NAME);
+    assert!(js.contains(&name) && js.contains(&format!("APP = '{OWN}'")));
+}

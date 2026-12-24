@@ -171,6 +171,7 @@ async fn session(
         &coordinator,
         hub.as_ref(),
         &confirmer,
+        &voice,
         by_context,
     );
     let reminders = parts.schedule.clone().map(|schedule| {
@@ -248,6 +249,14 @@ async fn session(
         },
         reporter.clone(),
     ));
+    // What the interceptor would take at once waits for no check in the voice.
+    let (c, cards) = (Arc::downgrade(&coordinator), Arc::downgrade(&confirmer));
+    voice.recognise_controls(Arc::new(move |said: &str| {
+        let (Some(c), Some(cards)) = (c.upgrade(), cards.upgrade()) else {
+            return false;
+        };
+        controls::is_control(said, &c, &cards)
+    }));
     // "Stop" said to the voice itself (over our line, going on after a
     // command) stops everything the Stop key does.
     let stop = cmd_tx.clone();

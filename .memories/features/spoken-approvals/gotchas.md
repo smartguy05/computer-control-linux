@@ -96,7 +96,7 @@
 - The installer rule reads the model's wording, and a click is judged by nothing else: "Download the installer" on a
   click that runs it is not caught. The list of acting words cannot be complete inside a clause that starts with
   "find" or "download". Known false alarms, on purpose: any other clause beside an installer's name asks ("Click the search box" with
-  say "I'll look for the installer", "Press Ctrl+J to check the installer download", "Start the installer download",
+  say "I'll look for the installer", "Press Ctrl+J to check the installer download",
   "Check the installer", "Save the installer to my home folder", "Download the Norton Security installer").
 - (downloads) A step is known as a download only by its wording, Ctrl+S or an address: a click called "Click the green
   button" that downloads is not asked. "Click Save" and Ctrl+S in an editor ask too, unless he said to save.

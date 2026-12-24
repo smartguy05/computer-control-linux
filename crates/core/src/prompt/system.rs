@@ -15,6 +15,9 @@ pub(crate) const LISTENER: &str = include_str!("templates/listener.md");
 /// The scam and password protections every prompt that sees the desktop
 /// states, under every profile (also in the live voice's instructions).
 pub(crate) const PROTECT: &str = include_str!("templates/protect.md");
+/// The assistant's own pill, cards and panel are the user's (also in the live
+/// voice's instructions), wherever it may click.
+pub(crate) const OWN_CONTROLS: &str = include_str!("templates/own_controls.md");
 /// The one rule for a step whose user message says the screen cannot be seen
 /// right now (the computer is locked, a permission prompt is up): in every
 /// desktop prompt and the live voice's instructions.
@@ -59,6 +62,9 @@ impl SystemPrompt {
             out.push_str(SCREEN_UNSEEN_RULE);
             out.push('\n');
             out.push_str(if self.control { CONTROL } else { GUIDE });
+            if self.control {
+                out.push_str(OWN_CONTROLS);
+            }
             if self.background {
                 out.push('\n');
                 out.push_str(BACKGROUND);

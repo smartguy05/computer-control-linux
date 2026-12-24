@@ -121,11 +121,12 @@ pub struct HiddenApp {
 }
 
 /// The visible parts of hidden apps' windows. `windows` are top-most first; what a
-/// window of another app covers is left alone, so that window stays readable.
+/// window of another app covers is left alone, so that window stays readable. The
+/// overlay (see-through, round corners) covers nothing.
 pub fn hidden(windows: &[Window], policy: &Policy, now: Instant) -> Vec<Hidden> {
     let mut above: Vec<Area> = Vec::new();
     let mut out = Vec::new();
-    for w in windows {
+    for w in windows.iter().filter(|w| !policy.is_overlay(w)) {
         if !policy.is_hidden(&w.app, now) {
             above.push(w.area);
             continue;

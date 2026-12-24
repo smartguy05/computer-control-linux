@@ -2,15 +2,32 @@
 //! (`Voice::recognise_controls`): what `intercept.rs` would take, asked
 //! beforehand and without doing any of it.
 
+use super::stop::is_bare_stop;
+use crate::approve::{Reply, background_reply};
+use crate::background::is_stop_background;
 use crate::confirm::UiConfirmer;
-use cc_core::workers::Coordinator;
+use cc_core::session::Decision;
+use cc_core::workers::{Coordinator, is_plain_answer};
 
 /// Whether `text` is, whole, such a phrase: a stop alone, one that names the background task while there is one
 /// (`background::is_stop_background`), an answer to the background step that
 /// waits for him, or what [`Coordinator::would_take`] takes.
-#[cfg_attr(not(test), expect(dead_code, reason = "not wired to the voice yet"))]
-pub(super) fn is_control(_text: &str, _coordinator: &Coordinator, _cards: &UiConfirmer) -> bool {
-    todo!("recognise it")
+pub(super) fn is_control(text: &str, coordinator: &Coordinator, cards: &UiConfirmer) -> bool {
+    is_bare_stop(text)
+        || coordinator.background_pending() > 0 && is_stop_background(text)
+        || coordinator.would_take(text, cards.background_waiting())
+        || answers_the_step(text, cards)
+}
+
+/// Whether `text` is a yes to the one background step that waits for him, or a
+/// plain no: a longer answer may go on ("no, the other …").
+fn answers_the_step(text: &str, cards: &UiConfirmer) -> bool {
+    cards
+        .only_background_step()
+        .is_some_and(|(_, action, previous, about)| {
+            let reply = background_reply(text, &action, previous.as_ref(), &about, false);
+            is_plain_answer(text) || reply == Reply::Answer(Decision::Run)
+        })
 }
 
 #[cfg(test)]
@@ -40,7 +57,10 @@ mod tests {
         });
         let events = tokio::sync::mpsc::unbounded_channel().0;
         let coordinator = Coordinator::with_background(factory.clone(), Some(factory), events);
-        let cards = Arc::new(UiConfirmer::without_countdown(async_channel::unbounded().0));
+        let (ui, shown) = async_channel::unbounded();
+        // Open for the whole test: a card that cannot be shown is a Stop.
+        std::mem::forget(shown);
+        let cards = Arc::new(UiConfirmer::without_countdown(ui));
         (coordinator, cards)
     }
 

@@ -150,6 +150,11 @@ impl Voice {
                 return;
             }
             Some(rest) => rest,
+            // "Stop that", "do that here", a yes to our question: his.
+            None if self.is_control(&heard) => {
+                tracing::info!("hands-free: a control phrase; no follow-up check");
+                heard.trim().to_string()
+            }
             None => {
                 let last = self.last_exchange.lock().unwrap().clone();
                 let wait = Duration::from_millis(self.cfg.voice.follow_up_check_ms.into());

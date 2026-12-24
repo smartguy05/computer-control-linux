@@ -6,12 +6,64 @@
 //! or the model's own idea ends nothing. A task cannot stop another.
 
 use async_trait::async_trait;
-use cc_core::Result;
 use cc_core::traits::{Tool, ToolOutput};
-use cc_core::workers::{Asked, BackgroundDoor};
+use cc_core::workers::{Asked, BackgroundDoor, BackgroundTask};
+use cc_core::{CoreError, Result};
 
 /// The tool's name.
 pub const BACKGROUND_TASKS_TOOL: &str = "background_tasks";
+
+/// Longest request shown in the list, in characters.
+const MAX_SHOWN: usize = 200;
+
+fn refuse(why: impl Into<String>) -> CoreError {
+    CoreError::tool(BACKGROUND_TASKS_TOOL, why)
+}
+
+fn answer(message: String) -> ToolOutput {
+    ToolOutput {
+        message,
+        ..ToolOutput::default()
+    }
+}
+
+/// `task`'s request on one line.
+fn shown(task: &BackgroundTask) -> String {
+    let line = task.request.split_whitespace().collect::<Vec<_>>();
+    line.join(" ").chars().take(MAX_SHOWN).collect()
+}
+
+fn list(tasks: &[BackgroundTask]) -> String {
+    if tasks.is_empty() {
+        return "No background task is running.".into();
+    }
+    let line = |(i, t): (usize, &BackgroundTask)| {
+        let state = if t.waits { "waiting" } else { "running" };
+        format!("{}. ({state}) {}", i + 1, shown(t))
+    };
+    let lines: Vec<String> = tasks.iter().enumerate().map(line).collect();
+    lines.join("\n")
+}
+
+/// The task `args` names; the only one without a number.
+fn pick(tasks: &[BackgroundTask], args: &serde_json::Value) -> Result<BackgroundTask> {
+    let which = &args["task"];
+    let found = match (tasks, which.as_u64()) {
+        ([], _) => return Err(refuse("no background task is running")),
+        ([only], None) if which.is_null() => Some(only),
+        (_, Some(n)) => usize::try_from(n)
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|at| tasks.get(at)),
+        _ => None,
+    };
+    found.cloned().ok_or_else(|| {
+        refuse(format!(
+            "say which one with its number in \"task\"; ask the user if you cannot tell:\n{}",
+            list(tasks)
+        ))
+    })
+}
 
 /// The tool. Registered for the assistant he talks to, never for a background
 /// task's agent.
@@ -29,13 +81,29 @@ impl Tool for BackgroundTasksTool {
         BACKGROUND_TASKS_TOOL
     }
     fn usage(&self) -> &'static str {
-        todo!("how to list and stop")
+        r#"see the tasks running in the background, or stop one, only when the user asked to stop or cancel it in this request. args: {"action":"list"} numbers them, or {"action":"stop","task":1}. Never use the pill, a card or the panel for it. It does not end your turn: afterwards tell the user in a few words what you stopped."#
     }
     async fn run(&self, args: serde_json::Value) -> Result<ToolOutput> {
         self.run_for(args, &Asked::default()).await
     }
-    async fn run_for(&self, _args: serde_json::Value, _asked: &Asked) -> Result<ToolOutput> {
-        todo!("list or stop")
+    async fn run_for(&self, args: serde_json::Value, asked: &Asked) -> Result<ToolOutput> {
+        let tasks = self.door.tasks();
+        match args["action"].as_str() {
+            Some("list") => return Ok(answer(list(&tasks))),
+            Some("stop") => {}
+            _ => return Err(refuse("\"action\" is \"list\" or \"stop\"")),
+        }
+        let task = pick(&tasks, &args)?;
+        if !asked.asks_to_stop(&task.request) {
+            return Err(refuse(
+                "the user did not ask to stop this task, so it goes on; if they may want that, \
+                 tell them they can say \"stop the background task\"",
+            ));
+        }
+        if !self.door.stop_task(task.worker) {
+            return Err(refuse("that task has just ended by itself"));
+        }
+        Ok(answer(format!("Stopped: {}", shown(&task))))
     }
 }
 

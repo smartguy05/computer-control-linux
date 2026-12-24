@@ -117,3 +117,13 @@ logged out each task; risky steps wait for approval with **no timeout**.
   its failure ("I'll do that on your screen instead.") or end could come first. Fixed in core (`workers/telling.rs`), see
   ARCHITECTURE "The order of what he hears". Decision: always the promise, then the correction. A failure known when the task
   is chosen never promises (`session/door.rs`, `could_not_start`); waiting longer to find out would delay every promise.
+- (2026-12-24, his journal) "Actually do that here instead of the background." went to the model: `brings_here` knew only fixed phrases.
+  Now a small grammar in `asked/redirect.rs` (phrases in `redirect/lists.rs`): lead-ins, what he wants, perhaps a reason, and nothing else. "Don't stop" used to call the
+  task off; fixed. The words that name the background (`stops_the_background`) work at any time.
+- (2026-12-24) The two sentences scored 0.40 and 0.69 on the turn check, which gets only the words and not that a task runs (our reading; not
+  measured), then the follow-up check took 1.8 s. Recognised words now skip both (`voice/control.rs`, `session/controls.rs`).
+- (2026-12-24) The model's click "Stop the background download task" was most likely the Stop button on the background step's own card:
+  that card's review ended 52 ms after the click, the chip only opens Peek, and the panel is guarded. Inferred; no log line names it.
+- (2026-12-24) The download he asked for was held in the FOREGROUND turn both times, never in the background task: "do that here" had
+  become a new request without consent. Now it is caught, and a follow-up of only where, how or which keeps the consent
+  (`asked/follow.rs`, `Exchange::finished`: never after a request he stopped). "download the free BSD ISO" always counted.

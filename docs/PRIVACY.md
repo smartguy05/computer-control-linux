@@ -98,9 +98,9 @@ Background tasks run on the back desk, which has no extension: hidden apps are n
   (`.memories/features/privacy/gotchas.md`).
 
 ### The assistant's own windows
-The panel and the settings window are the assistant's own (`dev.cclinux.Assistant`). The model's clicks
-and keys are refused on them (`own window: …`) whenever the overlay extension can say where they are;
-without the extension input works as before. While the settings window is open they are also blurred
+The panel and the settings window are the assistant's own (`dev.cclinux.Assistant`), and so are the pill, the
+cards and the floating pictures the extension draws. The model's clicks and keys are refused on them (`own window: …`) whenever the overlay extension can say where they are;
+without the extension, or for the pill and cards with one installed before 2026-12-24, input works as before. While the settings window is open they are also blurred
 like a hidden app that cannot be allowed, and without the extension no screenshot is taken. See
 [SETTINGS.md](SETTINGS.md#privacy).
 

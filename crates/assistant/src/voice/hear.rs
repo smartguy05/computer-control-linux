@@ -126,10 +126,15 @@ impl Voice {
     /// words that plainly trail on wait the full thinking pause, told here
     /// with no network call (`turn::trails_on`); with a check to ask, others
     /// wait as doubtful as its answer (`turn::wait`); a failed check, or none,
-    /// waits nothing.
+    /// waits nothing. Words the app acts on by itself ("stop that") are whole as
+    /// they are.
     async fn more_wait(&self, text: &str) -> Duration {
         let checked = self.judge.is_some() || self.cfg.voice.turn_check != TurnCheck::Off;
         if !checked || gate::is_noise(text) {
+            return Duration::ZERO;
+        }
+        if self.is_control(text) {
+            tracing::info!("turn check: a control phrase; not asked");
             return Duration::ZERO;
         }
         let thinking = Duration::from_millis(self.cfg.voice.thinking_pause_ms.into());

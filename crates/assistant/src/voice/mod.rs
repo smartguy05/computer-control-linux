@@ -115,6 +115,8 @@ pub struct Voice {
     on_not_caught: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     /// Told of a stop he says to the voice itself (`on_spoken_stop`).
     on_spoken_stop: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// Tells the words the app acts on by itself (`control.rs`).
+    controls: OnceLock<control::Recognise>,
     /// The Stops, and the listening they end (`stopping.rs`).
     stopping: stopping::Stopping,
     /// Where the live session's key comes from.
@@ -209,6 +211,7 @@ impl Voice {
             on_live_speech: OnceLock::new(),
             on_not_caught: OnceLock::new(),
             on_spoken_stop: OnceLock::new(),
+            controls: OnceLock::new(),
             stopping: Default::default(),
             secrets,
             floor: Floor::new(),

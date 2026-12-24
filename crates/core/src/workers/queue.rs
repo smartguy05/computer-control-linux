@@ -161,8 +161,12 @@ impl Background {
                     let consent =
                         consent.unwrap_or_else(|| Asked::new(id, &request, &[], &[]).consent());
                     let ended = agent.run_task(id, &request, consent, &events, &c).await;
-                    let chosen = picked.lock().unwrap().end(id, ended.is_ok());
+                    let (chosen, stopped) = {
+                        let mut picked = picked.lock().unwrap();
+                        (picked.end(id, ended.is_ok()), picked.is_called_off(id))
+                    };
                     if !is_scheduled(id)
+                        && !stopped
                         && let Ok(answer) = ended
                         && let Some(aside) = Aside::of(&request, consent, chosen, &answer)
                     {
@@ -217,6 +221,7 @@ impl Background {
         let mut chosen = self.chosen.lock().unwrap();
         let id = ids.fetch_add(1, Ordering::SeqCst);
         note(&mut chosen, id);
+        chosen.list(id, &request);
         self.pending.fetch_add(1, Ordering::SeqCst);
         let _ = self.queue.send(Task {
             id,

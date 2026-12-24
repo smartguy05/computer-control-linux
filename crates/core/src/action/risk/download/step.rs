@@ -10,7 +10,7 @@ use crate::action::risk::fetching::clauses::clauses;
 use crate::action::risk::fetching::lists::{
     DETERMINERS, DOWNLOAD_PLACES, DOWNLOADED_THINGS, SITE_ENDS, is,
 };
-use crate::action::risk::fetching::{act, is_quiet, skip_determiner};
+use crate::action::risk::fetching::{act, is_quiet, presses_its_link, skip_determiner};
 use crate::action::risk::{chord_parts, level};
 use crate::action::{Action, ActionKind};
 
@@ -135,6 +135,10 @@ fn clause(words: &[String], w: &str) -> Option<Fetch> {
         return None;
     }
     if (0..words.len()).any(|i| downloads_at(words, i)) {
+        return Some(Fetch::Download);
+    }
+    // "Click the installer link" says no "download" but may fetch a program.
+    if presses_its_link(words) && !refused(words) {
         return Some(Fetch::Download);
     }
     if (0..words.len()).any(|i| saves_at(words, i)) {

@@ -5,9 +5,10 @@
 //! The tools are built before the coordinator, so the session connects it
 //! later; until then (one request in a terminal) nothing can start.
 
+use super::tasks::{List, Stop};
 use crate::action::risk::Consent;
 use crate::event::WorkerId;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The name of the tool that starts a background task now.
 pub const BACKGROUND_TOOL: &str = "background";
@@ -27,14 +28,20 @@ type Start = Arc<dyn Fn(&str, Consent) -> Option<Handed> + Send + Sync>;
 pub struct BackgroundDoor(Arc<Mutex<Ways>>);
 
 #[derive(Default)]
-struct Ways {
+pub(super) struct Ways {
     /// For what he asked for in the background.
     asked: Option<Start>,
     /// For what the assistant chose it for.
     chosen: Option<Start>,
+    /// What lists the tasks, and ends one (`tasks.rs`).
+    pub(super) tasks: Option<(List, Stop)>,
 }
 
 impl BackgroundDoor {
+    pub(super) fn ways(&self) -> MutexGuard<'_, Ways> {
+        self.0.lock().unwrap()
+    }
+
     /// Start tasks with `start` from now on (`None` from it: no room now).
     pub fn connect(&self, start: Start) {
         self.0.lock().unwrap().asked = Some(start);

@@ -1,0 +1,1 @@
+Your own controls on the screen (the pill at the top with its buttons and text box, your cards, your panel and settings window) are only for the user: never click, scroll or type on them and never answer a card yourself; such steps are refused.

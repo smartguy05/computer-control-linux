@@ -9,12 +9,12 @@
 //! else is an answer to that, and a task runs on.
 
 use super::queue::{Background, By};
-use super::{Coordinator, Handed, is_background, is_handed, is_scheduled};
+use super::{BackgroundTask, Coordinator, Handed, is_background, is_handed, is_scheduled};
 use crate::action::risk::Consent;
 use crate::event::WorkerId;
 use crate::session::Carried;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How long after a task began his words may still be about it: its line, the
@@ -37,6 +37,10 @@ impl Talk {
 
     pub(super) fn answered(&self, asks: bool) {
         self.asks.store(asks, Ordering::SeqCst);
+    }
+
+    pub(super) fn asks(&self) -> bool {
+        self.asks.load(Ordering::SeqCst)
     }
 
     fn requests(&self) -> u64 {
@@ -70,6 +74,8 @@ pub(super) struct Chosen {
     /// Taken back while they ran: what they opened is of no use to him.
     withdrawn: Vec<WorkerId>,
     on_withdrawn: Option<Withdrawn>,
+    /// Every task that has not ended, in the order they run.
+    listed: Vec<BackgroundTask>,
     /// Ended without a result, and he was not told so yet.
     failed: Vec<Open>,
     /// Taken back, however far they were: nothing more is said of them.
@@ -107,7 +113,7 @@ impl Chosen {
         open.filter(|o| !o.over).max_by_key(|o| o.id)
     }
 
-    fn is_called_off(&self, id: WorkerId) -> bool {
+    pub(super) fn is_called_off(&self, id: WorkerId) -> bool {
         let kind = match id {
             _ if is_scheduled(id) => 2,
             _ if is_handed(id) => 1,
@@ -116,8 +122,24 @@ impl Chosen {
         self.called_off.contains(&id) || is_background(id) && id < self.called_off_below[kind]
     }
 
+    /// The queue takes `id` on, for `request`.
+    pub(super) fn list(&mut self, worker: WorkerId, request: &str) {
+        self.listed.push(BackgroundTask {
+            worker,
+            request: request.to_string(),
+            waits: true,
+        });
+    }
+
+    fn unlist(&mut self, id: WorkerId) -> bool {
+        let before = self.listed.len();
+        self.listed.retain(|t| t.worker != id);
+        self.listed.len() < before
+    }
+
     /// `id` has ended, with a result or not; whether it was a chosen one.
     pub(super) fn end(&mut self, id: WorkerId, ok: bool) -> bool {
+        self.unlist(id);
         let ended = self.remove(id);
         let chosen = ended.is_some();
         if !ok {
@@ -156,6 +178,35 @@ impl Background {
             return Some(failed.task);
         }
         let task = chosen.remove(id)?.task;
+        self.end_now(chosen, id);
+        Some(task)
+    }
+
+    /// The tasks that have not ended, in the order they run.
+    pub(super) fn list(&self) -> Vec<BackgroundTask> {
+        let chosen = self.chosen.lock().unwrap();
+        let current = self.current.load(Ordering::SeqCst);
+        let waits = |t: &BackgroundTask| BackgroundTask {
+            waits: t.worker != current,
+            ..t.clone()
+        };
+        chosen.listed.iter().map(waits).collect()
+    }
+
+    /// End `id`, whoever asked for it; false when it is not there any more.
+    pub(super) fn stop_one(&self, id: WorkerId) -> bool {
+        let mut chosen = self.chosen.lock().unwrap();
+        if !chosen.listed.iter().any(|t| t.worker == id) {
+            return false;
+        }
+        chosen.remove(id);
+        self.end_now(chosen, id);
+        true
+    }
+
+    /// Stop `id` when it runs, drop it when it waits, and say nothing more of it.
+    fn end_now(&self, mut chosen: MutexGuard<'_, Chosen>, id: WorkerId) {
+        chosen.unlist(id);
         chosen.called_off.push(id);
         if self.current.load(Ordering::SeqCst) == id {
             chosen.withdrawn.push(id);
@@ -169,7 +220,6 @@ impl Background {
             chosen.waiting.push(id);
             self.pending.fetch_sub(1, Ordering::SeqCst);
         }
-        Some(task)
     }
 
     /// Every task there is now is stopped: the queue drops it, none can be
@@ -182,6 +232,7 @@ impl Background {
         chosen.called_off_below = self.next_ids();
         chosen.open.clear();
         chosen.failed.clear();
+        chosen.listed.clear();
         self.cancel.cancel();
     }
 }
@@ -231,7 +282,7 @@ impl Coordinator {
     /// waits for his answer. Then it is the running task, unless the assistant
     /// he talks to is at work or asked him something since; else the newest
     /// one, for [`HEARD_FOR`] and only while he asked for nothing new.
-    fn chosen_heard(&self, asking: bool) -> Option<(WorkerId, String)> {
+    pub(super) fn chosen_heard(&self, asking: bool) -> Option<(WorkerId, String)> {
         let b = self.background.as_ref()?;
         let chosen = b.chosen.lock().unwrap();
         let open = if asking {
@@ -245,7 +296,7 @@ impl Coordinator {
             // At work also with a request that has not begun yet.
             let at_work =
                 self.primary_cancel.is_running() || self.waiting.load(Ordering::SeqCst) > 0;
-            newest || !at_work && !self.talk.asks.load(Ordering::SeqCst)
+            newest || !at_work && !self.talk.asks()
         } else {
             newest && open.began.elapsed() < HEARD_FOR
         };

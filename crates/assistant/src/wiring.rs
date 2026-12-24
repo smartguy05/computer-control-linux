@@ -187,6 +187,11 @@ impl Parts {
         tools.push(Arc::new(cc_tools::background::BackgroundTool {
             door: door.clone(),
         }));
+        if back.is_some() {
+            tools.push(Arc::new(cc_tools::background_tasks::BackgroundTasksTool {
+                door: door.clone(),
+            }));
+        }
         Ok(Self {
             model,
             desktop,

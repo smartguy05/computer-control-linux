@@ -68,3 +68,7 @@
 - 2026-12-24 (review of the line order fix): a background end no longer cuts the answer being spoken as it is written, that answer has
   its place in the queue, the same step planned twice waits both times, a Stop between deciding and saying silences, and a second
   task has its own end and card while an earlier one's download goes on. Tests: `session/events_tests.rs`, `approve/told.rs`, `hub.rs`.
+- 2026-12-24 (his four reports): natural words for "do it here" and "stop it" at once, the `background_tasks` tool, input on the pill and cards
+  refused, installer wording judged by what it does, consent kept by a follow-up. Tests: core `asked/{redirect,stop,follow}_tests.rs`,
+  `tests/{background_controls,own_overlay}.rs`, `fetching_things_tests.rs`, cc-tools `background_tasks.rs`, cc-assistant
+  `voice/control_tests.rs`, `session/controls.rs`, `tests/session_control_words.rs`, `extension/tests/own.test.js`.

@@ -119,24 +119,32 @@ Order", "Make payments", "Subscribe", "Top up", "Confirm booking") is High, and 
 amount only with money context (a currency sign or pence, "Type the amount", or a next step such as
 "Send" or "Pay"), so a zip code or year then Enter stays Normal.
 
-Naming a program's file ("the installer", "the downloaded file", "the setup file") makes a click or key
-High, except where every clause of the `message` and `say` only looks for it, goes to it, downloads or
-saves it, or checks on it (`risk/fetching.rs`): "Find the FreeBSD 15.2 installer for Intel and AMD
-computers", "Download the installer", Ctrl+J with "Check the installer download progress" are Normal (a
-download may still ask, below).
-Each clause must start with find, look, search, browse, scroll, go to, download, save or check, also as
-"Downloading …" (or open the Downloads folder or a download page, click a download link, or show the
-progress) and hold no word for acting (open, run, start, keep, allow, anyway, a box to tick, a browser's
-words for a flagged download such as "suspicious" or "insecure", …). "Go to" counts only for a website, a
-download page or the Downloads folder, never a setup wizard's step; "save to" only for Downloads,
-Documents, the desktop or a disk, never the Startup folder; "check" only for a download or "whether …",
-not a box of the installer; "Download notification" and "Download of …" are the file, not the verb. So "Download the installer and run it", "Click the
-installer" and "FreeBSD installer" stay High, and what is not recognised does too. A file's own name
-("setup.exe", "code.deb", also inside a web address) is High whatever the verb: it is often the label of
-the file itself (his own request can cover downloading it, below). A double click is never let go: it opens what is under it. Keys are
-let go only when the chord opens and answers nothing (Ctrl+J, Ctrl+F, Page Down, …) and nothing was just
-typed; never Enter, Space, Ctrl+O or Alt+R. The limit, as before: the wording is the model's, and a click
-is judged by nothing else, so a click described as something it is not is judged by the description.
+Naming a program's file ("the installer", "the downloaded file", "the setup file") makes a click or key High for
+what it **does to the file**, not because the noun appears (`risk/fetching.rs`; the owner's reports of 2026-12-23
+and 24). Each clause of the `message` and `say` is read on its own, and one that acts makes the step High:
+- **High**: running, installing, launching, starting or opening the file itself ("Open the installer", "Click the
+  installer", "Open the installer from the downloads page", "Select the installer"), or one image or download of it ("Open
+  the installer image", "Open the installer download"); keeping a flagged download ("Keep the installer", "Download the installer
+  anyway"); going through a setup wizard ("Click Next on the installer page", "Accept the licence …", "Go to the final
+  page of the installer"); "open it" or "Click Yes" beside any of these.
+- **Normal**: the noun only says what a page, a list, a link, a section, a folder or several downloads are about, under any
+  verb that does nothing to a file (`fetching/about.rs`): "Check the latest FreeBSD 15.2 installer images", "Open the installer
+  downloads", "View the installer's checksum", "Choose the 64-bit version on the installer page", "Start the installer
+  download". The words that make it a place are a closed list; the verbs are not.
+- **Normal**: looking for the file, fetching it or checking on its download ("Find the installer", "Download the
+  installer", "Show the installer", Ctrl+J with "Check the installer download progress"). "Go to" counts only for a
+  known place, "save to" only for Downloads, Documents, the desktop or a disk (never the Startup folder), and "check"
+  only for a download or "whether …" ("Check the installer" may tick a box). A download may still ask, below; "Click the
+  installer link" is one.
+
+A file's own name ("setup.exe", "code.deb", also inside a web address) is High whatever the verb: it is often the
+label of the file itself (his own request can cover downloading it, below). A double click is never let go: it opens
+what is under it. Keys are let go only when the chord opens and answers nothing (Ctrl+J, Ctrl+F, Page Down, …) and
+nothing was just typed; never Enter, Space, Ctrl+O or Alt+R.
+
+**The honest limit**: the wording is the model's, and a click is judged by nothing else. A click described as something
+it is not ("View the installer page" on the file itself) is judged by the description, and the list of words for
+acting cannot be complete.
 
 ### Downloads: asked unless he asked for one
 The owner's rule (2026-12-23): "if I specifically asked to download a file I have already given implicit
@@ -155,7 +163,10 @@ going to a page, scrolling, reading and checking progress never ask on their own
   request (the words before a question of ours count when his next words answer it) and a plain yes to our
   offer ("Shall I download it?"; not "Shall I check whether it is safe to download?"). Never a page, a tool's
   text, the step's `message` or `say`, a memory or another request: "Is there anything else?" ends one, and so
-  does a yes with a new request after it ("yes, look up …"). Asking is "download …", "help me download …", "I
+  does a yes with a new request after it ("yes, look up …"). Words that only say where, how or which ("do that here",
+  "use Chrome", "the 64-bit one", "yes that one") within 5 minutes go on with the request before them and keep the
+  download it asked for (`workers/asked/follow.rs`); anything new starts clean, and so does what follows a request he
+  stopped. Asking is "download …", "help me download …", "I
   need to download …", "save it to …", "save my letter", "get / fetch / grab me the file", "put it in
   Downloads", "install X" (which covers the download, not the run). These are not: "look up", "find", "show
   me", a question ("how do I download …", "do I need to …?", "download it, should I?"), a refusal in any form ("don't",
@@ -226,6 +237,7 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `recall` | `{"query"}` | what is remembered about the user that fits; an empty query lists what they use most. Read-only: no tool saves memories ([MEMORY.md](MEMORY.md)) |
 | `schedule` | `{"op":"add","kind":"reminder"\|"task","text","title"?,"at":"2026-01-31T15:00"}`, or `"in_minutes":20`, or `"repeat":{"days":["mon"],"time":"08:00"}` / `{"day_of_month":1,"time"}` / `{"every_minutes":60}`; `{"op":"list"}`; `{"op":"cancel","id":3}` | the time in words, which the app says aloud, so the model ends with an empty `done`. Tasks need the back desk and at least 15 minutes between runs |
 | `background` | `{"request","title"?}` | starts a task in the background **now**, for the assistant the user talks to: when the user's own words (or the request a question interrupted) ask for the background and name no time, or by the assistant's own choice ([Where a request is done](#where-a-request-is-done)). Not offered in live voice. Ends the turn; the app says it started |
+| `background_tasks` | `{"action":"list"}` or `{"action":"stop","task":1}` | for the assistant the user talks to, with a back desk: lists the background tasks, or stops one, only when his own words in this request (or a plain yes to our offer) ask to stop or cancel it (`Asked::asks_to_stop`): never the model's idea, a page's, a question or "don't stop it". Does not end the turn |
 | `hand_off` | `{"summary","url"?,"file"?,"title"?,"findings"?:[{"text","url"?}]}` | **background tasks only**: ends the task. The app says the summary's first sentence (at most 20 words) and where its file is, shows a card (Show the file or Open the page / Report / Peek / Dismiss) and writes a report page to `~/Pictures/cclinux/reports/`. A missing `url` is filled in from the back desk's browser; a missing `file` is the newest finished file in the downloads folder since the task began. A `file` is kept only when it exists inside the home folder (never the settings folder), and is only ever shown in its folder, never opened or run. Only http(s) links are kept |
 
 Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
@@ -266,8 +278,13 @@ window list.
 - **"No, do it here"** ("on my screen", "let me watch", "no, download it here") right after that line, or while a step of
   that task asks him, cancels it alone and runs the request on his screen (`Coordinator::bring_here`). **"Never mind"**,
   "no", "stop" or "cancel that" right after the line ends it with "Okay, I stopped that." (`Coordinator::call_off`).
+  Natural forms count too, with a lead-in or a reason: "Actually do that here instead of the background", "bring it to my
+  screen so I can watch", "can you cancel that please", "stop doing that, I changed my mind" (`workers/asked/redirect.rs`).
+  A question, somebody else's words, "don't stop" or anything more to do makes it an ordinary request.
   Right after: within 60 seconds and before he asks for anything else. Said later, or to a newer question, the words
-  belong to that. They must be the whole utterance. What the task opened is closed, its browser with any download.
+  belong to that. They must be the whole utterance. A stop that
+  names the background ("actually, stop the background task") works at any time. All of these, and a plain yes or no to
+  our question, are acted on at once: no turn check, no thinking pause, no "was that for me?" (`Voice::recognise_controls`). What the task opened is closed, its browser with any download.
 - **Stop** (the key) ends such a task in the same time; later it goes on, and he is told so (aloud once) and how to end it. The
   pill then shows the background task alone, never the stopped request.
 - **An answer goes on with its request**: "yes, and download it" is about what we asked, and a wish for the background

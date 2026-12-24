@@ -138,6 +138,14 @@ choice to the model, and only before the turn has worked on his screen. A chosen
 task, also while it waits its turn, but only while his words can be about it (`Coordinator::chosen_heard`), and queues a primary turn (`Agent::run_moved`) that keeps the consent. The task's text travels
 as `session::Carried` beside its consent, because it may quote a question of ours: neither a place nor a
 consent is ever read out of it. A chosen task that ends with a question goes on the same way after his answer.
+**Words the app acts on by itself.** `session/controls.rs` `is_control` says whether the interceptor would take the words at
+once (a stop alone, one that names the background task, "do that here", a yes or no to our question or to the
+waiting step; `Coordinator::would_take`) and does nothing. The voice asks it (`voice/control.rs`) before the turn check and the
+follow-up check, so neither delays such words. The price: an overheard "stop", "no" or "yes" in the follow-up window
+counts, as it does while a spoken approval listens.
+**The task list.** `Coordinator::{background_tasks, stop_background_task}` reach the `background_tasks` tool through the
+door (`BackgroundDoor::connect_tasks`, `session/door.rs`). A stop there is a call-off: the task's open card goes and
+nothing more is said of it.
 A task he took back ends with `BackDesk::release_task` instead of `finish_task` (`Coordinator::was_withdrawn`), so its browser
 does not go on downloading. When the back desk did not start (`BackDeskLife::could_not_start`) the fan-out queues the task on his screen
 (`Hub::redo_here`), unless he pressed Stop since (`Coordinator::keep_off_screen`). A turn that goes on with such a task emits `AgentEvent::Carried` after `Started`: its prompt is not
@@ -470,8 +478,9 @@ coordinator); then plain `risk::risky_review` decides. A launch counts as a new 
 words, which on the back desk need `BackDesk::opens_new`.
 `action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
-Wording that names an installer is High unless every clause only looks for it, fetches it or checks on it
-(`fetching.rs`, closed lists of words; the rule and its limit are in `docs/ACTIONS.md`).
+Wording that names an installer is High when a clause acts on the file, and Normal when it only looks for it or
+fetches it (`fetching.rs`) or names it for what a page or a list is about (`fetching/about.rs`); the rule and its
+limit are in `docs/ACTIONS.md`.
 `risk/download.rs` adds the owner's rule for downloads: `Consent` comes from his words
 (`workers::Asked::consent`, `asked/download.rs`), is worked out for each step (`session/consent.rs`) and
 travels with a task the model worded (`Agent::run_task`; `BackgroundDoor::start`,
@@ -640,6 +649,11 @@ tray Settings… · panel gear · `cclinux settings` (socket) ─► UiCommand::
 - The session ignores `UiCommand::Settings` while `Coordinator::foreground_running()` and no step waits
   for the user (`SETTINGS_BUSY`): the tray menu is the shell's and the panel is unguarded without the
   extension, so the click could be the model's.
+- The pill, its chip, menu and text box, the cards and the floating pictures are shell actors, not windows. The
+  extension lists them first in `Windows` (`own.js`, under the app's id, named `privacy::OVERLAY_NAME`), so the same check
+  refuses input there. They are never blurred and uncover nothing below them. An extension installed before
+  2026-12-24 does not list them: then such a click goes through, and nothing can tell. Reinstall it, log out and in.
+  The prompt says too that they are not for the model (`templates/own_controls.md`).
 - Without the overlay extension the panel is NOT protected from the model's input (no window list).
   `settings::guard::is_private_path` keeps `open` and `draft_email` off the config folder.
   Nothing model-visible names the writer (`assistant/tests/settings_reach.rs`).

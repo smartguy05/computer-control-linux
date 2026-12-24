@@ -1,23 +1,33 @@
-//! Wording that only looks for, fetches or checks on a program's file ("Download
-//! the FreeBSD installer"), which runs nothing: naming the file there is not
-//! [`super::Danger::Software`].
+//! Wording that names a program's file and runs nothing, so that naming it is
+//! not [`super::Danger::Software`] ([`harmless`]). Two ways, clause by clause:
 //!
-//! Closed when in doubt. The wording is the model's and is all a click is judged
-//! by, so every clause of it must start with a verb from [`FETCHING`] and
-//! hold no word for acting; a clause that cannot be read that way (no verb,
-//! another verb, a step after "and") keeps the step High. The list of acting
-//! words cannot be complete: it backs up the rule on the first verb.
-//! The rules are fixed by `fetching_tests.rs`, `fetching_edge_tests.rs` and
-//! `fetching_doubt_tests.rs`.
+//! * it names the file itself and only looks for it, fetches it or checks on it
+//!   ("Download the FreeBSD installer", [`only_fetches`]): the clause must
+//!   start with a verb from [`FETCHING`] and hold no word for acting;
+//! * it names the file only for what a page, a list, a link or a download is
+//!   about ("Open the installer downloads", `about.rs`), whatever the verb,
+//!   unless a word in it acts.
+//!
+//! The honest limit: the wording is the model's and is all a click is judged
+//! by. The list of acting words cannot be complete.
+//! The rules are fixed by `fetching_tests.rs`, `fetching_edge_tests.rs`,
+//! `fetching_doubt_tests.rs` and `fetching_things_tests.rs`.
 
+mod about;
 mod acting;
 pub(super) mod clauses;
 pub(super) mod lists;
 
 use super::words::PROGRAMS;
+pub(super) use about::presses_its_link;
 use acting::ACTING;
 use clauses::clauses;
 use lists::*;
+
+/// Whether nothing in wording that names a program's file acts on it.
+pub(super) fn harmless(w: &str) -> bool {
+    only_fetches(w) || about::only_names_places(w)
+}
 
 /// Whether wording that names a program's file only looks for it, downloads or
 /// saves it, or checks on it, in every clause.
@@ -63,7 +73,6 @@ fn fetches(words: &[String]) -> bool {
         "download" if rest.first().is_some_and(|w| is(DOWNLOADED_THINGS, w)) => return false,
         // "Check the desktop shortcut" ticks a box.
         "check" if !checks_on(rest) => return false,
-        "show" | "see" if !rest.iter().any(|w| is(&["progress", "status"], w)) => return false,
         "show" | "see" => rest,
         v if is(FETCHING, v) => rest,
         // "Go ahead" and "go through" are not going somewhere.
