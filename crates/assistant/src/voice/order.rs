@@ -23,7 +23,8 @@ pub(crate) fn begin(line: impl Future<Output = ()> + Send + 'static) {
 
 impl Voice {
     /// Held while deciding on a line about work that may be stopped, until it
-    /// is handed over ([`begin`]). Never across an await.
+    /// is handed over ([`begin`]). Never across an await, and never around
+    /// [`Voice::stop`]: that waits for a submission, which may wait for this.
     pub(crate) fn deciding(&self) -> MutexGuard<'_, ()> {
         self.order.lock().unwrap_or_else(|e| e.into_inner())
     }

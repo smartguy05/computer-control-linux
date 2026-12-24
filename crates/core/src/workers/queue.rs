@@ -190,46 +190,42 @@ impl Background {
         }
     }
 
-    /// The next id of each kind of task ([`Chosen::call_off_below`]).
+    /// The next id of each kind of task ([`Background::stop_all`]).
     pub(super) fn next_ids(&self) -> [WorkerId; 3] {
         [&self.next_id, &self.next_handed, &self.next_scheduled].map(|n| n.load(Ordering::SeqCst))
     }
 
     /// `consent`: what he allowed it, when `request` is not in his own words.
     pub(super) fn submit(&self, request: String, by: By, consent: Option<Consent>) -> WorkerId {
+        self.enqueue(request, by, consent, |_, _| {})
+    }
+
+    /// [`submit`](Self::submit), after `note` was told its id. Numbered and
+    /// sent with the list held (see [`Background::stop_all`]).
+    pub(super) fn enqueue(
+        &self,
+        request: String,
+        by: By,
+        consent: Option<Consent>,
+        note: impl FnOnce(&mut Chosen, WorkerId),
+    ) -> WorkerId {
         let ids = match by {
             By::User => &self.next_id,
             By::Handed => &self.next_handed,
             By::Schedule => &self.next_scheduled,
         };
+        let mut chosen = self.chosen.lock().unwrap();
         let id = ids.fetch_add(1, Ordering::SeqCst);
-        self.send(id, request, consent);
-        id
-    }
-
-    /// Queue `request` as the assistant's, after `note` was told its id.
-    pub(super) fn submit_noting(
-        &self,
-        request: String,
-        consent: Consent,
-        note: impl FnOnce(WorkerId),
-    ) -> WorkerId {
-        let id = self.next_handed.fetch_add(1, Ordering::SeqCst);
-        note(id);
-        self.send(id, request, Some(consent));
-        id
-    }
-
-    fn send(&self, id: WorkerId, request: String, consent: Option<Consent>) {
+        note(&mut chosen, id);
         self.pending.fetch_add(1, Ordering::SeqCst);
-        let generation = self.generation.load(Ordering::SeqCst);
         let _ = self.queue.send(Task {
             id,
             request,
             consent,
-            generation,
+            generation: self.generation.load(Ordering::SeqCst),
             told: Told::of(id),
         });
+        id
     }
 }
 

@@ -26,9 +26,13 @@ pub struct Silenced {
 /// The Stops so far, and the listening going on.
 #[derive(Debug, Default)]
 pub(super) struct Stopping {
-    /// Counts the Stops. Held while what was heard is submitted: that is
-    /// either before the Stop, which then ends it, or never.
-    count: std::sync::Mutex<u64>,
+    /// Counts the Stops, only with `submitting` held. Read without it: who
+    /// decides on a line (`order.rs`) must not wait for a submission, which
+    /// may wait for that decision to say a line of its own.
+    count: AtomicU64,
+    /// Held while what was heard is submitted: that is either before the
+    /// Stop, which then ends it, or never.
+    submitting: std::sync::Mutex<()>,
     /// The count as the present listening began.
     since: AtomicU64,
     /// Listenings going on ([`Voice::until_stopped`]).
@@ -54,8 +58,8 @@ impl Voice {
             listening: self.listens(),
         };
         {
-            let mut count = self.stopping.count.lock().unwrap();
-            *count = count.wrapping_add(1);
+            let _none = self.stopping.submitting.lock().unwrap();
+            self.stopping.count.fetch_add(1, Ordering::SeqCst);
             // First, so a question cut off by the interruption below ends as
             // stopped, not as unheard.
             self.floor.stop();
@@ -97,15 +101,15 @@ impl Voice {
     /// How often he has stopped: a line asked for before a Stop is not said
     /// after it (`session::events`).
     pub(crate) fn stops(&self) -> u64 {
-        *self.stopping.count.lock().unwrap()
+        self.stopping.count.load(Ordering::SeqCst)
     }
 
     /// `listening`'s end, or `None` as soon as he stops: then it is dropped
     /// where it is, and the resting state is shown.
     pub(super) async fn until_stopped<T>(&self, listening: impl Future<Output = T>) -> Option<T> {
         let mut stops = {
-            let count = self.stopping.count.lock().unwrap();
-            self.stopping.since.store(*count, Ordering::SeqCst);
+            let _none = self.stopping.submitting.lock().unwrap();
+            self.stopping.since.store(self.stops(), Ordering::SeqCst);
             self.floor.stops()
         };
         let done = {
@@ -134,8 +138,8 @@ impl Voice {
     /// `submit` (what was heard becomes a request, shown and marked by its
     /// tone), unless he stopped since the listening began. It must not wait.
     pub(super) fn unless_stopped<T>(&self, submit: impl FnOnce() -> T) -> Option<T> {
-        let count = self.stopping.count.lock().unwrap();
-        (*count == self.stopping.since.load(Ordering::SeqCst)).then(submit)
+        let _submitting = self.stopping.submitting.lock().unwrap();
+        (self.stops() == self.stopping.since.load(Ordering::SeqCst)).then(submit)
     }
 
     /// Run `f` when he says stop to the voice itself (over our own line, or
@@ -168,6 +172,21 @@ mod tests {
         cfg.voice.output_device = "no such speaker (test)".into();
         let ui = async_channel::unbounded().0;
         Voice::new(&cfg, ui, Arc::new(crate::NoSecrets))
+    }
+
+    /// What was heard is submitted (and may say "Okay, I stopped that.")
+    /// while the event fan-out decides on a line: it asks for the Stops with
+    /// that decision held, so it must never wait for the one submitting.
+    #[test]
+    fn the_stops_are_known_while_something_is_submitted() {
+        let v = voice();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let known = v.unless_stopped(|| {
+            let v = v.clone();
+            std::thread::spawn(move || tx.send(v.stops()));
+            rx.recv_timeout(std::time::Duration::from_secs(5))
+        });
+        assert_eq!(known, Some(Ok(0)));
     }
 
     /// The words were ready in the very moment of the Stop: they are sent

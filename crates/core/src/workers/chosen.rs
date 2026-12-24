@@ -8,7 +8,7 @@
 //! step of it asks him ([`Coordinator::chosen_heard`]). "Here" said to anything
 //! else is an answer to that, and a task runs on.
 
-use super::queue::Background;
+use super::queue::{Background, By};
 use super::{Coordinator, Handed, is_background, is_handed, is_scheduled};
 use crate::action::risk::Consent;
 use crate::event::WorkerId;
@@ -74,7 +74,7 @@ pub(super) struct Chosen {
     failed: Vec<Open>,
     /// Taken back, however far they were: nothing more is said of them.
     called_off: Vec<WorkerId>,
-    /// Every task with an id below these ([`Background::next_ids`]) too.
+    /// Every task with an id below these ([`Background::stop_all`]) too.
     called_off_below: [WorkerId; 3],
 }
 
@@ -142,9 +142,9 @@ impl Background {
             text: request.clone(),
             consent,
         };
-        self.submit_noting(request, consent, |id| {
+        self.enqueue(request, By::Handed, Some(consent), |chosen, id| {
             // Before it is sent: it may end at once.
-            self.chosen.lock().unwrap().add(id, task, requests);
+            chosen.add(id, task, requests);
         })
     }
 
@@ -172,17 +172,17 @@ impl Background {
         Some(task)
     }
 
-    /// Every task was stopped: none can be brought to his screen any more.
-    pub(super) fn forget_chosen(&self) {
+    /// Every task there is now is stopped: the queue drops it, none can be
+    /// brought to his screen any more, and nothing more is said of it. With
+    /// the list held, as a new task is numbered: one is stopped and silent, or
+    /// neither.
+    pub(super) fn stop_all(&self) {
         let mut chosen = self.chosen.lock().unwrap();
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        chosen.called_off_below = self.next_ids();
         chosen.open.clear();
         chosen.failed.clear();
-    }
-
-    /// Nothing more is said of any task there is now.
-    pub(super) fn call_off_all(&self) {
-        let below = self.next_ids();
-        self.chosen.lock().unwrap().called_off_below = below;
+        self.cancel.cancel();
     }
 }
 
@@ -311,7 +311,7 @@ impl Coordinator {
     /// He pressed Stop: a chosen task that goes on, or whose failure he does not
     /// know of yet, is not done on his screen when it cannot run
     /// ([`redo_here`](Self::redo_here)).
-    pub(super) fn keep_off_screen(&self) {
+    pub fn keep_off_screen(&self) {
         if let Some(b) = &self.background {
             let mut chosen = b.chosen.lock().unwrap();
             let Chosen { open, failed, .. } = &mut *chosen;

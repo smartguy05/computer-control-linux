@@ -70,3 +70,5 @@
 - (2026-12-24) The event fan-out waits in `Hub::on_event` while the back desk begins or releases a task (300 ms or more). Anything
   said past it (the interceptor, a question, a Stop) can overtake what it still has to say: use `Voice::deciding`,
   `was_called_off` and `approve::Told`. Tests force this with `tests/common/gate.rs`.
+- (2026-12-24) Lock order: a submission from the voice holds `Stopping::submitting` and its interceptor takes `Voice::deciding`. The
+  fan-out reads `Voice::stops()` under `deciding`, so that is an atomic: with the submission's lock both waited for each other for ever.

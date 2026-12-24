@@ -76,6 +76,9 @@ impl Stopper<'_> {
         } = self;
         let turn = coordinator.foreground_pending();
         let cards = confirmer.foreground_waiting();
+        // Before the voice counts this Stop: a request the back desk failed is
+        // either on his screen by now, which the rest stops, or never comes.
+        coordinator.keep_off_screen();
         // The voice first: what it was submitting at this moment is a turn
         // by now, which the rest stops, or never becomes one.
         let silenced = voice.stop();

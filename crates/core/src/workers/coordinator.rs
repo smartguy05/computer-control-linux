@@ -380,10 +380,7 @@ impl Coordinator {
     /// Stop the running background task and drop queued ones.
     pub fn cancel_background(&self) {
         if let Some(b) = &self.background {
-            b.generation.fetch_add(1, Ordering::SeqCst);
-            b.call_off_all();
-            b.forget_chosen();
-            b.cancel.cancel();
+            b.stop_all();
         }
         // After the generation, so a task ending just now leaves none either.
         self.asides.lock().unwrap().clear();

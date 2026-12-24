@@ -161,7 +161,8 @@ Several tasks speak about one request. Their lines keep an order that makes sens
   (and only that one) begins after the turn sent `AgentEvent::Handed` and the `ToolOutput` with the promise, so all its events follow.
 - **One lock per line** (`voice/order.rs`): whoever says a line about work that may be stopped decides and hands it over under
   `Voice::deciding`, with `order::begin`, which gives it its place in the voice's queue before it returns. Never spawn
-  `voice.speak` for such a line: the task spawned last can run first.
+  `voice.speak` for such a line: the task spawned last can run first. What he said is submitted with the Stops held off
+  (`Voice::unless_stopped`) and may then take this lock, so nothing holding it may wait for a submission: never call `Voice::stop` under it.
 - **Nothing after "Okay, I stopped that."**: the fan-out may lag (it waits for the back desk to begin a task). It asks
   `Coordinator::was_called_off` before each line of a background task, its promise too.
 - **Questions after their step's lines**: a spoken question goes to the voice from the agent's own task, so it waits until the
