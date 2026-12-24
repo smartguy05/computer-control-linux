@@ -57,6 +57,7 @@ impl Bridge {
             };
         }
         match e {
+            AgentEvent::Carried { .. } => vec![],
             AgentEvent::Started { .. } => {
                 self.busy += 1;
                 self.partial.clear();

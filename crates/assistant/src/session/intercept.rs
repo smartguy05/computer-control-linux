@@ -5,8 +5,8 @@
 //! heard, an answer to the one background step waiting for approval
 //! (`approve::background_reply`: the same rules as a spoken question, so a
 //! high-risk step needs "yes, pay it", asked once), "no, do it here" to a task
-//! the assistant chose the background for (`Coordinator::bring_here`), "show me" and "stop the
-//! background task", and the spoken adjustments ("talk slower", "say that
+//! the assistant chose the background for (`Coordinator::bring_here`) and "never
+//! mind" (`Coordinator::call_off`), "show me" and "stop the background task", and the spoken adjustments ("talk slower", "say that
 //! again", `voice::adjust`), which never fire while a question is open: not
 //! the floor's, a report's, the retry offer's or a background step's. Those
 //! are opt-in (`voice.spoken_adjustments`, the eyes-free profile) and taken
@@ -27,6 +27,9 @@ use tokio::sync::mpsc;
 
 /// Said when "stop the background task" stopped it.
 pub const STOPPED_BACKGROUND: &str = "Okay, I stopped your background task.";
+
+/// Said when he wants none of a task the assistant took to the background.
+pub const CALLED_OFF: &str = "Okay, I stopped that.";
 
 /// Shown when something is submitted while a spoken question waits for its answer.
 const WAITING_FOR_ANSWER: &str =
@@ -150,13 +153,18 @@ pub(super) fn interceptor(
         // comes to his screen. Before the answers to a step of it below, where
         // the "no" would only skip that step.
         if let Some(c) = retries.coordinator.upgrade() {
-            let runs = c.runs_newest_chosen();
-            if c.bring_here(text) {
+            let asking = confirm.background_waiting();
+            if c.bring_here(text, asking) {
                 tracing::info!("a background task was brought to the user's screen");
-                if runs {
-                    confirm.stop_background();
-                }
                 hub.refresh_count(std::time::Duration::from_millis(100));
+                return true;
+            }
+            // "Never mind" right after its line. A step that asks him takes a
+            // no itself, below.
+            if !asking && c.call_off(text, false) {
+                tracing::info!("a background task was called off");
+                hub.refresh_count(std::time::Duration::from_millis(100));
+                say(&voice, CALLED_OFF);
                 return true;
             }
         }
@@ -173,7 +181,7 @@ pub(super) fn interceptor(
                     // A stop ends its task: heard, as by "stop the
                     // background task" (the answer silences the question).
                     if decision == cc_core::session::Decision::Stop {
-                        say_stopped(&voice);
+                        say(&voice, STOPPED_BACKGROUND);
                     }
                     return true;
                 }
@@ -208,7 +216,7 @@ pub(super) fn interceptor(
                 let _ = cmds.send(UiCommand::StopBackground);
                 // Heard: one short line once the question's hush is silenced
                 // (the stop answers it), never the panel's notice alone.
-                say_stopped(&voice);
+                say(&voice, STOPPED_BACKGROUND);
                 true
             }
             Intercepted::No => false,
@@ -216,9 +224,9 @@ pub(super) fn interceptor(
     })
 }
 
-/// Say [`STOPPED_BACKGROUND`] once.
-fn say_stopped(voice: &std::sync::Weak<Voice>) {
+/// Say `line` once.
+fn say(voice: &std::sync::Weak<Voice>, line: &'static str) {
     if let Some(voice) = voice.upgrade() {
-        tokio::spawn(async move { voice.speak(STOPPED_BACKGROUND).await });
+        tokio::spawn(async move { voice.speak(line).await });
     }
 }

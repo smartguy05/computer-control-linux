@@ -226,6 +226,9 @@ impl Agent {
             worker,
             prompt: request.into(),
         });
+        if turn.moved.is_some() {
+            turn.emit(AgentEvent::Carried { worker });
+        }
         self.reveal_named(&mut turn).await;
         let result = self.drive(&mut turn).await;
         // Whatever was shown for this request is hidden again, however it ended.

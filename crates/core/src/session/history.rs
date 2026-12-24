@@ -54,6 +54,11 @@ impl History {
         &self.exchanges
     }
 
+    /// Whether the last exchange ended by asking him something.
+    pub(crate) fn ends_with_question(&self) -> bool {
+        self.exchanges.last().is_some_and(|e| e.question.is_some())
+    }
+
     pub fn clear(&mut self) {
         self.turns.clear();
         self.exchanges.clear();

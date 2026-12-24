@@ -1,7 +1,7 @@
 //! Whether words name a time.
 
 use super::super::routing::is_for_later;
-use super::{has, words};
+use super::{answer::REQUESTS, has, place, words};
 
 const NUMBERS: [&str; 24] = [
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
@@ -65,6 +65,80 @@ pub(super) fn puts_off(text: &str) -> bool {
             .iter()
             .any(|p| has(&w, p))
         || (1..w.len()).any(|i| matches!(at(i - 1), "at" | "around" | "by") && clock(i))
+}
+
+/// Days and times a fetch can wait for.
+const WHEN: [&str; 16] = [
+    "tomorrow",
+    "tonight",
+    "noon",
+    "midnight",
+    "weekend",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "daily",
+    "weekly",
+    "hourly",
+    "monthly",
+];
+/// What may follow a time that says when; a noun does not ("the Monday
+/// crossword").
+const AFTER_WHEN: [&str; 21] = [
+    "", "and", "then", "or", "so", "at", "in", "on", "around", "by", "before", "after", "please",
+    "thanks", "if", "when", "from", "with", "to", "for", "using",
+];
+/// Before a time that says which ("the crossword from Monday").
+const WHICH: [&str; 5] = ["for", "from", "of", "since", "about"];
+
+/// Whether `text`, which fetches something, says when to: a time in it may
+/// also describe what to fetch ("a ten minute meditation").
+pub(super) fn says_when(text: &str) -> bool {
+    puts_off(text) || place::clauses(text).iter().any(|c| clause_says_when(c))
+}
+
+fn clause_says_when(w: &[String]) -> bool {
+    let at = |i: usize| w.get(i).map_or("", String::as_str);
+    let part = |i: usize| matches!(at(i), "morning" | "afternoon" | "evening" | "night");
+    let unit = |i: usize| {
+        let one = at(i).strip_suffix('s').unwrap_or(at(i));
+        matches!(
+            one,
+            "second" | "minute" | "min" | "moment" | "hour" | "while" | "bit"
+        )
+    };
+    // `i`: where the time begins, after its "this", "the" or "next"; `end`:
+    // the word after it.
+    let when = |i: usize, end: usize| {
+        let mut b = i;
+        while b > 0 && matches!(at(b - 1), "on" | "this" | "next" | "the" | "in" | "over") {
+            b -= 1;
+        }
+        let which = b > 0 && WHICH.contains(&at(b - 1));
+        let begins = b == 0 && REQUESTS.contains(&at(end));
+        !which && (begins || AFTER_WHEN.contains(&at(end)))
+    };
+    (0..w.len()).any(|i| {
+        let before = i.checked_sub(1).map_or("", at);
+        if WHEN.contains(&at(i)) {
+            return when(i, if part(i + 1) { i + 2 } else { i + 1 });
+        }
+        if part(i) {
+            return matches!(before, "this" | "the" | "at") && when(i, i + 1);
+        }
+        if before == "next" && matches!(at(i), "week" | "month" | "year") {
+            return when(i, i + 1);
+        }
+        // "Wait two minutes", "after an hour", "ten minutes from now".
+        let waits = w[i.saturating_sub(4)..i]
+            .iter()
+            .any(|p| matches!(p.as_str(), "wait" | "give" | "after" | "within"));
+        unit(i) && (waits || at(i + 1) == "later" || at(i + 1) == "from" && at(i + 2) == "now")
+    })
 }
 
 /// Whether `text` names a time or a delay, or asks to schedule or remind. In

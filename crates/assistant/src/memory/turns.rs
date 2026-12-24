@@ -18,8 +18,8 @@ pub struct Turned {
     pub ok: bool,
     /// It ran on the user's own screen.
     pub foreground: bool,
-    /// The model wrote the request (a task it handed to the background): not
-    /// his words, so nothing is learnt from it or reported as said.
+    /// The request is not all his words (the model wrote a task it handed to
+    /// the background, or one came back from there with our question in it), so nothing is learnt from it or reported as said.
     pub model_worded: bool,
 }
 
@@ -87,6 +87,8 @@ impl TurnLog {
                     },
                 );
             }
+            // A task brought to his screen: its text may quote our question.
+            AgentEvent::Carried { .. } => self.open.get_mut(&worker)?.model_worded = true,
             AgentEvent::Planned { action, .. } => {
                 let turn = self.open.get_mut(&worker)?;
                 turn.steps.extend(describe(action));
@@ -156,6 +158,11 @@ mod tests {
             let t = log.on_event(&AgentEvent::Finished { worker }).unwrap();
             assert!(t.model_worded);
         }
+        // Nor is a task brought back to his screen.
+        log.on_event(&started(0));
+        log.on_event(&AgentEvent::Carried { worker: 0 });
+        let t = log.on_event(&AgentEvent::Finished { worker: 0 }).unwrap();
+        assert!(t.model_worded && t.foreground);
         // Scheduled tasks are not the user talking.
         log.on_event(&started(SCHEDULED_BASE));
         let end = AgentEvent::Finished {

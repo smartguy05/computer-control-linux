@@ -8,7 +8,7 @@ use crate::session::{Answer, interpret};
 
 /// Words that say yes by themselves, whatever follows ("okay" often only
 /// opens a new request).
-const YES: [&str; 9] = [
+pub(super) const YES: [&str; 9] = [
     "yes",
     "yeah",
     "yep",
@@ -127,7 +127,7 @@ const COMMON: [&str; 30] = [
     "file", "here", "there", "have", "will", "are", "did",
 ];
 /// Ways to name one of the things we asked about.
-const PICKS: [&str; 14] = [
+pub(super) const PICKS: [&str; 14] = [
     "one", "ones", "first", "second", "third", "fourth", "last", "latest", "newest", "oldest",
     "other", "former", "latter", "both",
 ];

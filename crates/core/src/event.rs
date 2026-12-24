@@ -28,6 +28,10 @@ pub enum StepPlan {
 pub enum AgentEvent {
     /// A turn started for `prompt`.
     Started { worker: WorkerId, prompt: String },
+    /// The turn that just started goes on with a task from the background: its
+    /// prompt may quote a question of ours, so it is not all his own words
+    /// (nothing is learnt from it, or reported as said by him).
+    Carried { worker: WorkerId },
     /// A screenshot was captured and sent to the model (JPEG).
     Screen {
         worker: WorkerId,
@@ -105,6 +109,7 @@ impl AgentEvent {
             | Self::ReplyAbandoned { worker }
             | Self::Reply { worker, .. }
             | Self::Error { worker, .. }
+            | Self::Carried { worker }
             | Self::Finished { worker } => *worker,
         }
     }

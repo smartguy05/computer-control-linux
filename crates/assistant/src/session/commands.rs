@@ -36,6 +36,10 @@ pub(super) struct Loop {
     pub tasks: Vec<tokio::task::AbortHandle>,
 }
 
+/// Said after Stop while a task goes on that the assistant took to the
+/// background by itself.
+pub const STILL_RUNNING: &str =
+    "Your background task is still running. To end it, say: stop the background task.";
 /// Said when the assistant restarts for new settings.
 pub const RESTARTING: &str = "Restarting with the new settings.";
 /// Said when the settings are asked for while the model works on the desktop
@@ -95,12 +99,20 @@ impl Loop {
                     events_tx.clone(),
                 ),
                 UiCommand::StopAll => {
+                    // Before the rest: what he is told of last is stopped too.
+                    coordinator.stop_chosen(confirmer.background_waiting());
                     coordinator.cancel_all();
                     confirmer.stop_all();
                     voice.stop();
                     // After the stop has cleared the speaker; once per stop.
                     voice.stop_key_cue();
                     let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
+                    // One he never asked to have out of sight goes on there.
+                    if coordinator.has_chosen() {
+                        let _ = ui.send(UiEvent::Notice(STILL_RUNNING.into())).await;
+                        let voice = voice.clone();
+                        tokio::spawn(async move { voice.speak(STILL_RUNNING).await });
+                    }
                 }
                 UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),
                 UiCommand::Card { id, button } if crate::report::owns_card(id) => {

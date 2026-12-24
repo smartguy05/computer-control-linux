@@ -16,6 +16,11 @@ const FIND: &str = "find and download the latest FreeBSD ISO";
 type Started = Arc<Mutex<Vec<(bool, String, bool)>>>;
 
 fn tool(chooses: bool) -> (BackgroundTool, Started) {
+    queue(chooses, false)
+}
+
+/// `waits`: another task is still running.
+fn queue(chooses: bool, waits: bool) -> (BackgroundTool, Started) {
     let (door, started) = (BackgroundDoor::default(), Started::default());
     let start = |chosen: bool| {
         let s = started.clone();
@@ -23,7 +28,7 @@ fn tool(chooses: bool) -> (BackgroundTool, Started) {
             s.lock().unwrap().push((chosen, r.to_string(), c.download));
             Some(Handed {
                 worker: HANDED_BASE,
-                waits: false,
+                waits,
             })
         })
     };
@@ -175,4 +180,70 @@ async fn a_name_that_leaves_out_a_not_is_not_said() {
     assert_eq!(l, "I'll do that and tell you when it's ready.");
     let l = line("get my lease and check it", "reviews of my lease").await;
     assert_eq!(l, "I'll do that and tell you when it's ready.");
+}
+
+/// Behind another task it does not start at once, and he is told so.
+#[tokio::test]
+async fn a_task_that_waits_says_it_comes_next() {
+    for (title, want) in [
+        ("", "I'll do that next and tell you when it's ready."),
+        (
+            FIND,
+            "I'll find and download the latest FreeBSD ISO next and tell you when it's ready.",
+        ),
+    ] {
+        let (tool, _) = queue(true, true);
+        let args = json!({"request": FIND, "title": title});
+        let out = tool.run_for(args, &said(FIND)).await.unwrap();
+        assert_eq!(out.confirm, Confirm::Say(want.into()));
+        assert!(want.split_whitespace().count() <= MAX_WORDS, "{want}");
+    }
+}
+
+/// "Show me when it's done" in his answer takes no wish for the background
+/// back, with the switch on or off; "on my screen" does where it is on.
+#[tokio::test]
+async fn his_wish_holds_through_our_question() {
+    let find = "find the BSD ISO in the background and tell me when it's there";
+    let answer = |words: &str| {
+        let now = std::time::Instant::now();
+        let before = cc_core::session::Exchange::answered(
+            vec![find.into()],
+            "Do you mean FreeBSD?",
+            now,
+            now,
+        );
+        Asked::new(0, words, &[], &[before])
+    };
+    for chooses in [true, false] {
+        let (tool, started) = tool(chooses);
+        let args = json!({"request": "Find the FreeBSD ISO"});
+        let asked = answer("Yes, and show me when it's done");
+        let out = tool.run_for(args.clone(), &asked).await.unwrap();
+        assert_eq!(out.confirm, Confirm::Say(WORKING.into()));
+        assert!(!started.lock().unwrap()[0].0, "asked for, not chosen");
+        let here = tool.run_for(args, &answer("yes, on my screen")).await;
+        assert_eq!(here.is_err(), chooses);
+    }
+}
+
+/// The task is the request with his answer, never the answer alone.
+#[tokio::test]
+async fn an_answer_with_a_verb_keeps_the_request() {
+    let now = std::time::Instant::now();
+    let before = cc_core::session::Exchange::answered(
+        vec!["find the BSD ISO".into()],
+        "Do you mean FreeBSD?",
+        now,
+        now,
+    );
+    let asked = Asked::new(0, "yes, and download it", &[], &[before]);
+    let (tool, started) = tool(true);
+    tool.run_for(json!({"request": "x"}), &asked).await.unwrap();
+    let (_, task, download) = started.lock().unwrap()[0].clone();
+    assert!(
+        task.contains("find the BSD ISO") && task.contains("FreeBSD?"),
+        "{task}"
+    );
+    assert!(download);
 }

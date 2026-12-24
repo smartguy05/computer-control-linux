@@ -17,8 +17,10 @@
 
 mod answer;
 mod download;
+mod orders;
 mod place;
 mod pointing;
+mod redirect;
 mod time;
 mod whereabouts;
 
@@ -26,7 +28,8 @@ use crate::action::risk::{Consent, names_remote_access};
 use crate::event::WorkerId;
 use crate::session::{Carried, Exchange};
 use download::Wish;
-pub(super) use pointing::brings_here;
+use place::sentences;
+pub(super) use redirect::{brings_here, calls_off};
 use std::time::{Duration, Instant};
 pub use whereabouts::Where;
 
@@ -63,6 +66,9 @@ pub struct Asked {
     /// said for one that was finished, or before he asked for something new.
     /// A download asked for there is not asked for here.
     this_task: usize,
+    /// How many of `words` make up the request to do now: as `this_task`, but
+    /// an answer that only goes on with it ("yes, and download it") keeps it.
+    request: usize,
     /// It answers the question of a task that ran in the background.
     from_background: bool,
     /// What the task whose question he answers was allowed.
@@ -100,7 +106,7 @@ impl Asked {
         let mut from_background = false;
         let mut inherited = Consent::default();
         let mut questions = Vec::new();
-        let mut this_task = None;
+        let (mut this_task, mut whole) = (None, None);
         let (mut reply, mut at) = (request, began);
         for before in history.iter().rev().take(MAX_QUESTIONS) {
             let Some(question) = &before.question else {
@@ -111,8 +117,12 @@ impl Asked {
             {
                 break;
             }
-            if answer::closes(&question.text) || answer::asks_anew(reply) {
+            let (closed, anew) = (answer::closes(&question.text), answer::asks_anew(reply));
+            if closed || anew {
                 this_task.get_or_insert(words.len());
+            }
+            if closed || anew && !pointing::goes_on(reply) {
+                whole.get_or_insert(words.len());
             }
             questions.push((words.len(), question.text.clone()));
             if question.last && answer::is_yes(reply) {
@@ -141,6 +151,7 @@ impl Asked {
         Self {
             worker,
             this_task: this_task.unwrap_or(words.len()),
+            request: whole.unwrap_or(words.len()),
             words,
             from_background,
             inherited,
@@ -155,6 +166,7 @@ impl Asked {
         let mut asked = Self::at(worker, said, heard, &[], Instant::now());
         asked.words.push(Words::Task(task.text.clone()));
         asked.this_task = asked.words.len();
+        asked.request = asked.words.len();
         asked.inherited = task.consent;
         asked
     }
@@ -187,6 +199,19 @@ impl Asked {
                 Words::Task(_) => None,
             })
             .unwrap_or(self.from_background)
+    }
+
+    /// Whether his wish for the background ([`wants_background`](Self::wants_background))
+    /// holds. Where the assistant may choose the place (`chooses`), a plain "on
+    /// my screen" or "here" said since ends it; "show me when it's done" does not.
+    pub fn keeps_background(&self, chooses: bool) -> bool {
+        let since = self.words.iter().take_while(|w| match w {
+            Words::His(text) => place::background(text) != Some(true),
+            Words::Agreed(question) => !place::offers_background(question),
+            Words::Task(_) => true,
+        });
+        let taken_back = |w: &Words| matches!(w, Words::His(t) if pointing::says_here(t));
+        self.wants_background() && !(chooses && since.into_iter().any(taken_back))
     }
 
     /// A tool for remote access is named in what he said or answered.
@@ -297,5 +322,7 @@ mod download_tests;
 mod tests;
 #[cfg(test)]
 mod where_doubt_tests;
+#[cfg(test)]
+mod where_review_tests;
 #[cfg(test)]
 mod where_tests;

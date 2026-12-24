@@ -7,7 +7,7 @@ use crate::error::Result;
 use crate::event::AgentEvent;
 use crate::prompt::ToolDoc;
 use crate::traits::{Confirm, Tool};
-use crate::workers::{Asked, BACKGROUND_TOOL, Where};
+use crate::workers::{Asked, BACKGROUND_TOOL};
 use std::sync::Arc;
 
 /// Registered tools, looked up by name.
@@ -84,8 +84,7 @@ impl Agent {
         let asked = self.asked(turn);
         (turn.worker == 0
             && self.tools.get(BACKGROUND_TOOL).is_some()
-            && asked.wants_background()
-            && asked.place() != Where::Here
+            && asked.keeps_background(self.settings.by_context)
             && !asked.names_a_time())
         .then_some(crate::prompt::BACKGROUND_NOTE)
     }

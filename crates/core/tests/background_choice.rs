@@ -130,7 +130,7 @@ async fn do_it_here_moves_the_task_to_his_screen() {
         let (coord, mut rx, noted) = desk();
         let worker = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(coord.bring_here(said), "{said}");
+        assert!(coord.bring_here(said, false), "{said}");
         let events = until(&mut rx, AgentEvent::Finished { worker: 0 }).await;
         let moved = prompts(&events, 0);
         assert_eq!(moved.len(), 1, "{said}: one new turn");
@@ -154,7 +154,7 @@ async fn do_it_here_moves_the_task_to_his_screen() {
 #[tokio::test]
 async fn other_words_move_nothing() {
     let (coord, mut rx, _) = desk();
-    assert!(!coord.bring_here("do it here"), "no task");
+    assert!(!coord.bring_here("do it here", false), "no task");
     let worker = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
     for said in [
         "",
@@ -166,7 +166,7 @@ async fn other_words_move_nothing() {
         "do it here tomorrow",
         "stop the background task",
     ] {
-        assert!(!coord.bring_here(said), "{said}");
+        assert!(!coord.bring_here(said, false), "{said}");
     }
     let events = until(&mut rx, AgentEvent::Finished { worker }).await;
     assert!(prompts(&events, 0).is_empty());
@@ -175,7 +175,7 @@ async fn other_words_move_nothing() {
         text: "Here it is.".into()
     }));
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(!coord.bring_here("do it here"), "it has ended");
+    assert!(!coord.bring_here("do it here", false), "it has ended");
 }
 
 /// The one that waits its turn is moved; the one he asked for goes on.
@@ -185,7 +185,7 @@ async fn only_the_chosen_task_is_cancelled() {
     let his = coord.submit("in the background, find a flight");
     let chosen = coord.start_chosen(FIND, Consent::FILE).unwrap();
     assert!(chosen.waits);
-    assert!(coord.bring_here("no, do it here"));
+    assert!(coord.bring_here("no, do it here", false));
     let events = until(&mut rx, AgentEvent::Finished { worker: his }).await;
     assert!(events.contains(&AgentEvent::Reply {
         worker: his,
@@ -199,4 +199,101 @@ async fn only_the_chosen_task_is_cancelled() {
     assert!(prompts(&later, chosen.worker).is_empty(), "never started");
     assert_eq!(prompts(&later, 0).len(), 1);
     assert_eq!(coord.background_pending(), 0);
+}
+
+/// Agents of `desk`, but the foreground answers `replies`.
+fn desk_with(replies: &'static [&'static str]) -> (Coordinator, UnboundedReceiver<AgentEvent>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::with_background(
+        factory(replies, 0, Noted::default()),
+        Some(factory(&[DONE], 600, Noted::default())),
+        tx,
+    );
+    (coord, rx)
+}
+
+async fn running(coord: &Coordinator) -> WorkerId {
+    let worker = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    worker
+}
+
+/// "Here" after something newer is an answer to that, not to the old line.
+#[tokio::test]
+async fn words_said_to_something_newer_leave_the_task_alone() {
+    const ASKS: &str =
+        r#"{"action":"done","message":"Should I put the chart on your screen or in a file?"}"#;
+    let (coord, mut rx) = desk_with(&[ASKS, DONE]);
+    running(&coord).await;
+    coord.submit("draw a chart");
+    until(&mut rx, AgentEvent::Finished { worker: 0 }).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    for asking in [false, true] {
+        assert!(!coord.bring_here("on my screen", asking), "{asking}");
+        assert!(!coord.call_off("no", asking), "{asking}");
+        assert!(!coord.stop_chosen(asking), "{asking}");
+    }
+    assert!(coord.has_chosen());
+    // An answer that asks nothing: only the task's own question is newer.
+    coord.submit("in a file");
+    until(&mut rx, AgentEvent::Finished { worker: 0 }).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!coord.bring_here("here", false));
+    assert!(coord.bring_here("here", true));
+}
+
+/// "Do it here" steers the request the assistant is at work on.
+#[tokio::test]
+async fn words_said_while_it_works_steer_that() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let slow = Noted::default();
+    let coord = Coordinator::with_background(
+        factory(&[DONE], 400, slow.clone()),
+        Some(factory(&[DONE], 600, slow)),
+        tx,
+    );
+    running(&coord).await;
+    coord.submit("open the calculator");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!coord.bring_here("do it here", false));
+    assert!(!coord.bring_here("do it here", true));
+    assert!(coord.has_chosen());
+}
+
+#[tokio::test]
+async fn a_plain_no_calls_the_task_off() {
+    for said in ["no, cancel that", "never mind", "stop"] {
+        let (coord, mut rx) = desk_with(&[DONE]);
+        let told = Arc::new(Mutex::new(0));
+        let t = told.clone();
+        coord.on_withdrawn(Arc::new(move || *t.lock().unwrap() += 1));
+        let worker = running(&coord).await;
+        assert!(!coord.call_off("find the bus stop", false));
+        assert!(coord.call_off(said, false), "{said}");
+        let events = until(&mut rx, AgentEvent::Finished { worker }).await;
+        assert!(prompts(&events, 0).is_empty(), "nothing runs instead");
+        assert_eq!(*told.lock().unwrap(), 1);
+        assert!(coord.was_withdrawn(worker), "its windows are to be closed");
+        assert!(!coord.was_withdrawn(worker), "said once");
+        assert!(!coord.has_chosen());
+    }
+    // A spoken stop over the line itself.
+    let (coord, _rx) = desk_with(&[DONE]);
+    let worker = running(&coord).await;
+    coord.stop_foreground();
+    assert!(coord.was_withdrawn(worker));
+}
+
+/// The back desk could not start: the request runs on his screen, once.
+#[tokio::test]
+async fn a_task_that_could_not_run_is_done_here() {
+    let (coord, mut rx, noted) = desk();
+    let worker = coord.start_chosen(FIND, Consent::FILE).unwrap().worker;
+    assert!(!coord.redo_here(worker + 1), "another task");
+    assert!(coord.redo_here(worker));
+    assert!(!coord.redo_here(worker));
+    let events = until(&mut rx, AgentEvent::Finished { worker: 0 }).await;
+    assert_eq!(prompts(&events, 0), [FIND]);
+    assert!(events.contains(&AgentEvent::Carried { worker: 0 }));
+    assert!(noted.0.lock().unwrap()[0].wants_download());
 }

@@ -61,7 +61,11 @@ impl Approved {
     }
 }
 
+/// `said` is empty when he did not ask for the move (the back desk failed).
 fn moved_request(task: &str, said: &str) -> String {
+    if said.trim().is_empty() {
+        return task.to_string();
+    }
     format!("{task}\nThe user then said: \"{}\"", said.trim())
 }
 

@@ -143,7 +143,7 @@ impl Background {
                         continue;
                     }
                     if generation != gen_now.load(Ordering::SeqCst) {
-                        picked.end(id);
+                        picked.end(id, true);
                         pend.fetch_sub(1, Ordering::SeqCst);
                         continue;
                     }
@@ -155,7 +155,7 @@ impl Background {
                     let consent =
                         consent.unwrap_or_else(|| Asked::new(id, &request, &[], &[]).consent());
                     let ended = agent.run_task(id, &request, consent, &events, &c).await;
-                    let chosen = picked.lock().unwrap().end(id);
+                    let chosen = picked.lock().unwrap().end(id, ended.is_ok());
                     if !is_scheduled(id)
                         && let Ok(answer) = ended
                         && let Some(aside) = Aside::of(&request, consent, chosen, &answer)
@@ -196,15 +196,15 @@ impl Background {
         id
     }
 
-    /// Queue his own `request`, for which the assistant chose the background.
-    pub(super) fn submit_chosen(&self, request: String, consent: Consent) -> WorkerId {
+    /// Queue `request` as the assistant's, after `note` was told its id.
+    pub(super) fn submit_noting(
+        &self,
+        request: String,
+        consent: Consent,
+        note: impl FnOnce(WorkerId),
+    ) -> WorkerId {
         let id = self.next_handed.fetch_add(1, Ordering::SeqCst);
-        let task = Carried {
-            text: request.clone(),
-            consent,
-        };
-        // Before it is sent: it may end at once.
-        self.chosen.lock().unwrap().add(id, task);
+        note(id);
         self.send(id, request, Some(consent));
         id
     }

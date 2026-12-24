@@ -129,8 +129,10 @@ async fn session(
         use cc_core::store_file::{Format, StoreFile};
         voice.keep_pace(StoreFile::new(dir.join("pace.json"), Format::Json));
     }
-    // Without a back desk the "background" would take his screen: no choice then.
-    let by_context = cfg.background.by_context && parts.back.is_some();
+    // Without a back desk that can run the "background" would take his screen,
+    // or end in an error: no choice then.
+    let ready = parts.back.as_ref().is_some_and(|b| b.life.ready());
+    let by_context = cfg.background.by_context && ready;
     parts.settings.by_context = by_context;
     // One `turn timing:` line per foreground turn; connections warmed early.
     let openai_key = timing::has_openai_key(parts.secrets.as_ref());
@@ -175,9 +177,17 @@ async fn session(
             Arc::downgrade(&coordinator),
             hub.as_ref().map(Arc::downgrade),
         );
+        let cards = confirmer.clone();
         Arc::new(move |request: &str, consent| {
             let coordinator = coordinator.upgrade()?;
             let handed = if chosen {
+                // Behind a step that waits for his answer it might never run,
+                // and on a back desk that did not start it cannot.
+                let broken = |h: &Arc<Hub>| h.back.life.could_not_start();
+                let hub = hub.as_ref().and_then(|h| h.upgrade());
+                if cards.background_waiting() || hub.as_ref().is_none_or(broken) {
+                    return None;
+                }
                 coordinator.start_chosen(request, consent)
             } else {
                 coordinator.start_background(request, consent)
@@ -209,6 +219,14 @@ async fn session(
         confirmer.with_place(hub.place.clone());
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
+        // A chosen task he took back: its open question ends with it.
+        let (cards, h) = (confirmer.clone(), Arc::downgrade(hub));
+        coordinator.on_withdrawn(Arc::new(move || {
+            cards.stop_background();
+            if let Some(hub) = h.upgrade() {
+                hub.refresh_count(std::time::Duration::from_millis(100));
+            }
+        }));
         // A download that ends after its task says so in one line.
         let v = Arc::downgrade(&voice);
         hub.on_speak(Arc::new(move |line: String| {

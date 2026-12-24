@@ -253,8 +253,15 @@ impl Hub {
                 };
                 self.deliver(h);
             }
-            AgentEvent::Finished { .. } => {
-                if !self.downloads.task_finished() {
+            AgentEvent::Finished { worker } => {
+                let withdrawn = self.coordinator().is_some_and(|c| c.was_withdrawn(*worker));
+                if self.downloads.task_finished() {
+                    // An earlier task's download still needs the browser.
+                } else if withdrawn {
+                    // He took it back: nothing it began goes on (its browser
+                    // may be downloading what he now does himself).
+                    self.back.desk.release_task().await;
+                } else {
                     self.back.desk.finish_task();
                 }
                 // The coordinator counts the task until just after this event.
@@ -262,6 +269,19 @@ impl Hub {
             }
             _ => {}
         }
+    }
+
+    /// Whether `e` tells that a task the assistant chose the background for
+    /// failed because the back desk did not start. It is then queued on his own
+    /// screen instead.
+    pub(crate) fn redo_here(&self, e: &AgentEvent) -> bool {
+        let AgentEvent::Error { worker, message } = e else {
+            return false;
+        };
+        is_background(*worker)
+            && *message != cc_core::CoreError::Cancelled.to_string()
+            && self.back.life.could_not_start()
+            && self.coordinator().is_some_and(|c| c.redo_here(*worker))
     }
 
     /// Update the pill's chip after `delay`.

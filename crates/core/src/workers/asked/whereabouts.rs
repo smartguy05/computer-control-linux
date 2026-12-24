@@ -5,7 +5,7 @@
 //! `pointing.rs`.
 
 use super::pointing::{names_his_screen, speaks_of_what_he_sees};
-use super::{Asked, Words, has, opens_with_a_time, place, time, words};
+use super::{Asked, QUESTIONS, Words, has, opens_with_a_time, place, time, words};
 
 /// Where a request is to be done, as far as his words say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,11 +56,11 @@ const FILLERS: [&str; 27] = [
     "instead",
 ];
 /// Looking something up: a day in the request is what to look up.
-const LOOKS: [&str; 7] = [
+pub(super) const LOOKS: [&str; 7] = [
     "find", "look", "search", "research", "compare", "check", "browse",
 ];
-/// Getting something: a day in the request is when, except after "for".
-const FETCHES: [&str; 6] = ["download", "get", "fetch", "grab", "save", "install"];
+/// Getting something: a time in the request may be when, or say which.
+pub(super) const FETCHES: [&str; 6] = ["download", "get", "fetch", "grab", "save", "install"];
 const TIMERS: [&str; 9] = [
     "timer",
     "timers",
@@ -76,18 +76,9 @@ const SETS: [&str; 14] = [
     "set", "start", "stop", "cancel", "clear", "delete", "remove", "change", "make", "add",
     "create", "snooze", "pause", "list",
 ];
-const DAYS: [&str; 11] = [
-    "today",
-    "tomorrow",
-    "tonight",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-    "weekend",
+/// How a question begins (with [`QUESTIONS`]): a day in it is what he asks about.
+const ASKS: [&str; 8] = [
+    "when", "which", "whose", "will", "was", "were", "did", "has",
 ];
 
 fn is(word: Option<&String>, of: &[&str]) -> bool {
@@ -120,20 +111,15 @@ pub(super) fn tasks(clause: &[String]) -> Vec<&[String]> {
     out
 }
 
-/// `w` without the days that say what it is about ("flights for Friday").
-fn without_subject_days(w: &[String]) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    let mut rest = w;
-    while let Some((first, after)) = rest.split_first() {
-        let day = usize::from(is(after.first(), &["this", "next", "the"]));
-        if first == "for" && is(after.get(day), &DAYS) {
-            rest = &after[day + 1..];
-            continue;
-        }
-        out.push(first);
-        rest = after;
-    }
-    out.join(" ")
+/// Whether `text` begins with a question ("how much are …", "can you tell me
+/// what …").
+fn asks(w: &[String]) -> bool {
+    let w = bare(w);
+    let w = match w {
+        [tell, me, rest @ ..] if tell == "tell" && me == "me" => rest,
+        w => w,
+    };
+    is(w.first(), &QUESTIONS) || is(w.first(), &ASKS)
 }
 
 /// Whether `text` is for later, or for a tool that needs no desktop.
@@ -151,16 +137,18 @@ fn needs_no_desktop(text: &str) -> bool {
     if opens_with_a_time(&bare(&w).join(" ")) {
         return true;
     }
-    let (fetches, looks) = (begins(&FETCHES), begins(&LOOKS));
-    if looks && !fetches {
+    if begins(&FETCHES) {
+        return time::says_when(text);
+    }
+    if asks(&w) {
+        // "How long is left on my timer?" is for the tool that set it.
+        let his = w.iter().any(|w| matches!(w.as_str(), "my" | "i" | "left"));
+        return time::puts_off(text) || his && w.iter().any(|w| is(Some(w), &TIMERS));
+    }
+    if begins(&LOOKS) {
         return time::puts_off(text);
     }
-    let w: Vec<String> = w
-        .into_iter()
-        // "Download the bus schedule" sets nothing.
-        .filter(|w| !fetches || !TIMERS.contains(&w.as_str()))
-        .collect();
-    time::names_a_time(&without_subject_days(&w))
+    time::names_a_time(text)
 }
 
 /// Where `text` puts a request. `begins`: it is the request itself, so what it
@@ -182,7 +170,7 @@ impl Asked {
     /// Where his words put this request; the newest that say it win, and in
     /// one breath a named background wins over "open" and "show me".
     pub fn place(&self) -> Where {
-        let task = &self.words[..self.this_task];
+        let task = &self.words[..self.request];
         let mut now = false;
         for (i, w) in task.iter().enumerate() {
             let said = match w {
@@ -217,7 +205,7 @@ impl Asked {
         let quoted = |text: &str| text.trim().replace(['"', '“', '”'], "'");
         let mut out = String::new();
         let mut question: Option<String> = None;
-        for i in (0..self.this_task).rev() {
+        for i in (0..self.request).rev() {
             if let Words::His(text) | Words::Task(text) = &self.words[i] {
                 match question.take() {
                     _ if out.is_empty() => out.push_str(text),

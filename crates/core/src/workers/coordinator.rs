@@ -1,6 +1,7 @@
 //! Runs the primary assistant's queue, the background queue (one task at a time
 //! on the back desk) and, without a back desk, extra assistants.
 
+use super::chosen::Talk;
 use super::queue::{Asides, Background, By};
 use super::{HANDED_EXTRA_BASE, Handed, MAX_WORKERS, Route, route};
 use crate::action::risk::Consent;
@@ -32,13 +33,15 @@ pub struct Coordinator {
     factory: AgentFactory,
     events: UnboundedSender<AgentEvent>,
     primary: UnboundedSender<Queued>,
-    primary_cancel: CancelFlag,
+    pub(super) primary_cancel: CancelFlag,
     /// Bumped by [`Coordinator::cancel_all`] so queued requests are dropped.
     generation: Arc<AtomicU64>,
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
     next_handed: AtomicUsize,
     pub(super) background: Option<Background>,
+    /// What passed between him and the primary assistant.
+    pub(super) talk: Talk,
     /// Questions background tasks ended with, for the primary assistant.
     asides: Asides,
     intercept: Mutex<Option<Interceptor>>,
@@ -71,6 +74,8 @@ impl Coordinator {
         let (cancel, gen_now, ev) = (primary_cancel.clone(), generation.clone(), events.clone());
         let strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>> = Arc::default();
         let (strong_model, requeue, told) = (strong.clone(), tx.clone(), asides.clone());
+        let talk = Talk::default();
+        let talked = talk.clone();
         tokio::spawn(async move {
             while let Some(item) = rx.recv().await {
                 if item.generation != gen_now.load(Ordering::SeqCst) {
@@ -99,12 +104,14 @@ impl Coordinator {
                     Some(task) => agent.run_moved(0, task, item.request, &ev, &cancel).await,
                     None => agent.run_turn(0, &item.request, &ev, &cancel).await,
                 };
+                talked.answered(agent.history.ends_with_question());
                 let unread = cancel.finish_running();
                 if let Some(m) = normal {
                     agent.model = m;
                 }
                 // Said as the turn ended: it becomes the next request.
                 if !unread.is_empty() && item.generation == gen_now.load(Ordering::SeqCst) {
+                    talked.requested();
                     let _ = requeue.send(Queued {
                         generation: item.generation,
                         request: unread.join(" "),
@@ -124,6 +131,7 @@ impl Coordinator {
             next_id: AtomicUsize::new(1),
             next_handed: AtomicUsize::new(HANDED_EXTRA_BASE),
             background,
+            talk,
             asides,
             intercept: Mutex::new(None),
             strong,
@@ -195,8 +203,10 @@ impl Coordinator {
     }
 
     /// Stop the foreground turn and drop its queued requests and unread
-    /// notes (a spoken stop); extra assistants and background tasks go on.
+    /// notes (a spoken stop); extra assistants and background tasks go on, but
+    /// for one the assistant just chose the background for by itself.
     pub fn stop_foreground(&self) {
+        self.stop_chosen(false);
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
@@ -254,6 +264,7 @@ impl Coordinator {
     }
 
     fn queue(&self, request: String, strong: bool, moved: Option<Carried>) {
+        self.talk.requested();
         let generation = self.generation.load(Ordering::SeqCst);
         let _ = self.primary.send(Queued {
             generation,

@@ -23,7 +23,7 @@ use cc_core::action::Button;
 use cc_core::config::{ApproveBy, Config, ConfirmPolicy, ProviderKind, VoiceMode};
 use cc_core::memory::Memory;
 use cc_core::privacy::Policy;
-use cc_core::testing::{MockBackDesk, MockDesktop, MockLauncher, MockModel, MockTracker};
+use cc_core::testing::{BackCall, MockBackDesk, MockDesktop, MockLauncher, MockModel, MockTracker};
 use cc_core::traits::{Desktop, IssueTracker};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,6 +39,11 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 pub struct Life {
     pub reaped: AtomicUsize,
     pub stopped: AtomicUsize,
+    /// What it needs is missing (`BackDeskLife::ready`).
+    pub missing: bool,
+    /// The back desk that fails to start once a task needs it
+    /// (`BackDeskLife::could_not_start`).
+    pub broken: Option<Arc<MockBackDesk>>,
 }
 
 #[async_trait]
@@ -49,6 +54,13 @@ impl BackDeskLife for Life {
     fn watch_idle(&self) {}
     async fn stop(&self) {
         self.stopped.fetch_add(1, Ordering::SeqCst);
+    }
+    fn ready(&self) -> bool {
+        !self.missing
+    }
+    fn could_not_start(&self) -> bool {
+        let begun = |b: &Arc<MockBackDesk>| b.calls().contains(&BackCall::BeginTask);
+        self.broken.as_ref().is_some_and(begun)
     }
 }
 
@@ -103,6 +115,10 @@ pub struct Setup {
     pub control: bool,
     /// Offer a back desk (kept only with `control`): background tasks run.
     pub back: bool,
+    /// Something the back desk needs is not installed.
+    pub back_missing: bool,
+    /// The back desk fails to start: no screenshot there.
+    pub back_broken: bool,
     /// Connect the recording overlay.
     pub overlay: bool,
     /// Memory on, in a temporary folder, with learning on.
@@ -205,8 +221,19 @@ pub fn start(setup: Setup) -> Running {
     let cfg = config(&setup, dir.path());
     let model = Arc::new(MockModel::new(setup.replies.iter().copied()).delayed(setup.model_delay));
     let (privacy, desktop) = report::screen(&setup);
-    let back = Arc::new(MockBackDesk::default());
-    let life = Arc::new(Life::default());
+    let back = Arc::new(MockBackDesk {
+        screen: if setup.back_broken {
+            MockDesktop::with_capture_error("back desk start: gnome-shell did not come up")
+        } else {
+            MockDesktop::default()
+        },
+        ..MockBackDesk::default()
+    });
+    let life = Arc::new(Life {
+        missing: setup.back_missing,
+        broken: setup.back_broken.then(|| back.clone()),
+        ..Life::default()
+    });
     let host = Host {
         desktop: Some(desktop.clone() as Arc<dyn Desktop>),
         back: setup.back.then(|| BackHost {

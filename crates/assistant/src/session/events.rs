@@ -15,6 +15,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use tokio::sync::mpsc;
 
+/// Said when a task he was told would run out of sight cannot: the back desk
+/// did not start.
+pub const HERE_INSTEAD: &str = "I'll do that on your screen instead.";
+
 /// Carry every agent event to the panel and the speaker, until the UI channel
 /// closes or the agents are gone.
 pub(super) async fn fan_out(
@@ -43,7 +47,18 @@ pub(super) async fn fan_out(
     let mut unanswered: HashSet<WorkerId> = HashSet::new();
     // The foreground request now running, for the retry offer.
     let mut request = String::new();
-    while let Some(event) = events_rx.recv().await {
+    while let Some(mut event) = events_rx.recv().await {
+        // The back desk did not start: the request runs on his screen, which he
+        // was told otherwise. The task ends as one that was stopped.
+        if hub.as_ref().is_some_and(|h| h.redo_here(&event)) {
+            tracing::warn!("the back desk did not start; the request runs on the user's screen");
+            event = AgentEvent::Error {
+                worker: event.worker(),
+                message: cc_core::CoreError::Cancelled.to_string(),
+            };
+            let voice = voice.clone();
+            tokio::spawn(async move { voice.speak(HERE_INSTEAD).await });
+        }
         super::timing::on_event(&voice, &event);
         // The turn acting or answering ends the carry-on window.
         voice.on_turn_event(&event);
@@ -53,6 +68,8 @@ pub(super) async fn fan_out(
                 // The working tone (once), and "Still working on it." later.
                 voice.turn_started(patience, waiting.clone());
             }
+            // Not all his own words: never sent again as his request.
+            AgentEvent::Carried { worker: 0 } => request.clear(),
             AgentEvent::Finished { worker: 0 } => voice.turn_ended(),
             _ => {}
         }
@@ -80,7 +97,8 @@ pub(super) async fn fan_out(
         // A foreground request that did not finish says so (and may offer a retry
         // on the stronger model). Spoken as a reply: a plain "yes" works after it.
         let offered = retry.as_ref().is_some_and(|r| {
-            crate::narrate::failure::is_step_limit(&event)
+            !request.is_empty()
+                && crate::narrate::failure::is_step_limit(&event)
                 && r.offer.make(&request, &error_text(&event), r.open)
         });
         if let Some(line) = crate::narrate::failure::line(&event, offered) {

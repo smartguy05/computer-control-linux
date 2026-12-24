@@ -50,6 +50,15 @@ pub trait BackDeskLife: Send + Sync {
     fn watch_idle(&self);
     /// Stop it now.
     async fn stop(&self);
+    /// Whether all it needs is installed. Without that the assistant never
+    /// chooses the background by itself: the request would end in an error.
+    fn ready(&self) -> bool {
+        true
+    }
+    /// Whether it failed to start the last time it was needed.
+    fn could_not_start(&self) -> bool {
+        false
+    }
 }
 
 /// Desktop notifications with buttons: how a finished background task reaches

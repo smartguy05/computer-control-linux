@@ -136,29 +136,3 @@ fn a_question_cannot_break_out_of_its_quotes() {
     let task = a.task().unwrap();
     assert_eq!(task.matches('"').count(), 2, "{task}");
 }
-
-#[test]
-fn only_a_plain_wish_brings_a_task_here() {
-    for yes in [
-        "here",
-        "No, do that here, please.",
-        "actually, let me watch",
-        "I want to watch",
-        "don't do it in the background",
-        "can you do it on my screen instead",
-    ] {
-        assert!(brings_here(yes), "{yes}");
-    }
-    for no in [
-        "",
-        "do it",
-        "not here",
-        "don't do it on my screen",
-        "is it here yet",
-        "find a hotel near here",
-        "here is the address",
-        "do it here at seven",
-    ] {
-        assert!(!brings_here(no), "{no}");
-    }
-}

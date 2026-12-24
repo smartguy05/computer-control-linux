@@ -35,6 +35,9 @@ pub const NEXT: &str = "Okay, I'll do that in the background next.";
 /// Said when the assistant chose the background and the task has no name.
 pub const CHOSEN: &str = "I'll do that and tell you when it's ready.";
 
+/// The same while another task is still running.
+pub const CHOSEN_NEXT: &str = "I'll do that next and tell you when it's ready.";
+
 /// How a task's name may begin: "I'll <title> and tell you when it's ready."
 const NAMES_BEGIN: [&str; 15] = [
     "find",
@@ -80,9 +83,8 @@ pub fn start_now(
              ask for it outside this live conversation",
         ));
     }
-    let place = asked.place();
-    if !asked.wants_background() || place == Where::Here {
-        return choose(door, title, asked, place);
+    if !asked.keeps_background(door.chooses()) {
+        return choose(door, title, asked, asked.place());
     }
     if asked.names_a_time() {
         return Err(refuse(
@@ -140,10 +142,11 @@ fn choose(door: &BackgroundDoor, title: &str, asked: &Asked, place: Where) -> Re
     }
     let nothing = || refuse("nothing was started; do it here yourself");
     let task = asked.task().ok_or_else(nothing)?;
-    door.start_chosen(&task, asked.consent())
+    let handed = door
+        .start_chosen(&task, asked.consent())
         .ok_or_else(nothing)?;
     Ok(ToolOutput {
-        confirm: Confirm::Say(chosen_line(title, &task)),
+        confirm: Confirm::Say(chosen_line(title, &task, handed.waits)),
         message: format!("Started in the background: {task}"),
         files: vec![],
         finish: true,
@@ -151,8 +154,14 @@ fn choose(door: &BackgroundDoor, title: &str, asked: &Asked, place: Where) -> Re
 }
 
 /// The one line he hears: with the model's `title` when that says nothing but
-/// what he asked for in `task`.
-fn chosen_line(title: &str, task: &str) -> String {
+/// what he asked for in `task`. `waits`: another task is still running, so this
+/// one comes next.
+fn chosen_line(title: &str, task: &str, waits: bool) -> String {
+    let (after, plain) = if waits {
+        ("next and tell you when it's ready", CHOSEN_NEXT)
+    } else {
+        ("and tell you when it's ready", CHOSEN)
+    };
     let words = |text: &str| -> Vec<String> {
         text.to_lowercase()
             .split(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '’')))
@@ -171,15 +180,9 @@ fn chosen_line(title: &str, task: &str) -> String {
         .first()
         .is_some_and(|w| NAMES_BEGIN.contains(&w.as_str()));
     (is_his && begins && !turned)
-        .then(|| {
-            naming(
-                "I'll",
-                &lower_first(title.trim()),
-                "and tell you when it's ready",
-            )
-        })
+        .then(|| naming("I'll", &lower_first(title.trim()), after))
         .flatten()
-        .unwrap_or_else(|| CHOSEN.into())
+        .unwrap_or_else(|| plain.into())
 }
 
 /// The tool. Registered for the assistant he talks to, never for a
