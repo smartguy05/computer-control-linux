@@ -23,6 +23,12 @@ impl BackDeskLife for Life {
     async fn stop(&self) {
         self.0.stop().await;
     }
+    fn ready(&self) -> bool {
+        cc_desktop::backdesk::installed()
+    }
+    fn could_not_start(&self) -> bool {
+        self.0.could_not_start()
+    }
 }
 
 /// Raw frames and pixel-level input for the peek window.

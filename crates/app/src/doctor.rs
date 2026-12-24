@@ -348,7 +348,7 @@ async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
         "they need a Wayland session and control.screen_context + control.allow_actions",
     );
     r.check(
-        on_path("gnome-shell") && on_path("dbus-run-session"),
+        cc_desktop::backdesk::shell_installed(),
         "gnome-shell and dbus-run-session",
         "",
         "install gnome-shell and dbus (dbus-run-session)",
@@ -357,7 +357,7 @@ async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
         cc_desktop::backdesk::browser::binary().is_some(),
         "Chrome or Chromium for web tasks",
         "",
-        "install Google Chrome or Chromium; other apps still work",
+        "install Google Chrome or Chromium; until then nothing runs in the background unless you ask for it",
     );
     if !try_it {
         println!("    (run with --background to start the hidden desktop once)");

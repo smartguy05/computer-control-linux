@@ -14,7 +14,7 @@ pub mod realtime;
 pub mod tool;
 pub mod voice;
 
-pub use backdesk::BackDesk;
+pub use backdesk::{BackDesk, is_page_file};
 pub use context::{ContextParts, TurnContext};
 pub use desktop::{AppInfo, Desktop, MonitorInfo, Screenshot};
 pub use embed::Embedder;

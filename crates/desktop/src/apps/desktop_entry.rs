@@ -82,6 +82,16 @@ fn app_dirs() -> Vec<PathBuf> {
     dirs.into_iter().map(|d| d.join("applications")).collect()
 }
 
+/// The `.desktop` file with this id (`firefox.desktop`), visible or not.
+pub(crate) fn entry_file(id: &str) -> Option<PathBuf> {
+    // An id is a file name, never a path.
+    let name = Path::new(id).file_name().filter(|n| *n == id)?;
+    app_dirs()
+        .into_iter()
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+}
+
 /// All visible installed applications (first id wins, like the desktop does).
 pub fn installed() -> Vec<DesktopEntry> {
     let mut seen = std::collections::HashSet::new();

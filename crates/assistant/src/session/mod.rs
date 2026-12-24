@@ -11,6 +11,7 @@
 
 mod approvals;
 mod commands;
+mod door;
 mod events;
 mod intercept;
 pub(crate) mod retry;
@@ -172,37 +173,13 @@ async fn session(
         events_tx.clone(),
     ));
     // "Do you mean FreeBSD?" / "yes": the turn starts the task itself.
-    let start = |chosen: bool| {
-        let (coordinator, hub) = (
-            Arc::downgrade(&coordinator),
-            hub.as_ref().map(Arc::downgrade),
-        );
-        let cards = confirmer.clone();
-        Arc::new(move |request: &str, consent| {
-            let coordinator = coordinator.upgrade()?;
-            let handed = if chosen {
-                // Behind a step that waits for his answer it might never run,
-                // and on a back desk that did not start it cannot.
-                let broken = |h: &Arc<Hub>| h.back.life.could_not_start();
-                let hub = hub.as_ref().and_then(|h| h.upgrade());
-                if cards.background_waiting() || hub.as_ref().is_none_or(broken) {
-                    return None;
-                }
-                coordinator.start_chosen(request, consent)
-            } else {
-                coordinator.start_background(request, consent)
-            };
-            // One that waits its turn counts on the pill's chip already.
-            if let Some(hub) = hub.as_ref().and_then(|h| h.upgrade()) {
-                hub.refresh_count(std::time::Duration::from_millis(50));
-            }
-            handed
-        })
-    };
-    parts.door.connect(start(false));
-    if by_context {
-        parts.door.connect_chosen(start(true));
-    }
+    door::connect(
+        &parts.door,
+        &coordinator,
+        hub.as_ref(),
+        &confirmer,
+        by_context,
+    );
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,
@@ -219,14 +196,6 @@ async fn session(
         confirmer.with_place(hub.place.clone());
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
-        // A chosen task he took back: its open question ends with it.
-        let (cards, h) = (confirmer.clone(), Arc::downgrade(hub));
-        coordinator.on_withdrawn(Arc::new(move || {
-            cards.stop_background();
-            if let Some(hub) = h.upgrade() {
-                hub.refresh_count(std::time::Duration::from_millis(100));
-            }
-        }));
         // A download that ends after its task says so in one line.
         let v = Arc::downgrade(&voice);
         hub.on_speak(Arc::new(move |line: String| {

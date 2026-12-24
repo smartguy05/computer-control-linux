@@ -183,3 +183,37 @@ async fn a_back_desk_that_does_not_start_hands_the_request_back() {
     assert_eq!(sounds.lines().iter().filter(|l| *l == LINE).count(), 1);
     s.quit().await;
 }
+
+/// Behind a step that waits for his answer a task might never start, so the
+/// next request is done at once on his screen.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_chosen_behind_an_open_question() {
+    let (s, sounds) = session(Setup {
+        replies: vec![START, DOWNLOAD, START, DONE],
+        confirm: Some(ConfirmPolicy::Risky),
+        ..Setup::default()
+    });
+    s.send(UiCommand::Submit(
+        "look up the latest FreeBSD release".into(),
+    ));
+    s.until("the question", |e| matches!(e, UiEvent::Review { .. }))
+        .await;
+    s.send(UiCommand::Submit(
+        "look up the library's opening hours".into(),
+    ));
+    eventually("the answer", || said(&sounds, "All done.")).await;
+    let promised = |l: &&String| l.contains("tell you when it's ready");
+    assert_eq!(sounds.lines().iter().filter(promised).count(), 1);
+    s.quit().await;
+}
+
+/// The back desk refuses the apps he is signed in to; the model is told before it
+/// tries.
+#[test]
+fn both_prompts_say_that_his_accounts_are_out_of_reach() {
+    let templates = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/src/prompt/templates/");
+    for name in ["place.md", "background.md"] {
+        let text = std::fs::read_to_string(format!("{templates}{name}")).unwrap();
+        assert!(text.contains("mail, chat"), "{name}");
+    }
+}

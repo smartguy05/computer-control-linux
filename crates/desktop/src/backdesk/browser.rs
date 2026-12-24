@@ -26,12 +26,7 @@ pub fn is_chrome(id_or_name: &str) -> bool {
 
 /// The first Chrome-family binary on `PATH`.
 pub fn binary() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    BINARIES.iter().find_map(|b| {
-        std::env::split_paths(&path)
-            .map(|d| d.join(b))
-            .find(|p| p.is_file())
-    })
+    BINARIES.iter().find_map(|b| super::installed::on_path(b))
 }
 
 /// Arguments for a Chrome on the back desk using `profile`.

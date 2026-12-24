@@ -10,6 +10,18 @@ use crate::error::{CoreError, Result};
 use crate::traits::{AppEntry, Desktop};
 use async_trait::async_trait;
 
+/// Whether the file at `path` is a web page by its name: on the back desk it
+/// opens in the task's browser, never in the user's own.
+pub fn is_page_file(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|e| {
+        let e = e.to_string_lossy().to_lowercase();
+        matches!(
+            e.as_str(),
+            "html" | "htm" | "xhtml" | "shtml" | "mhtml" | "mht"
+        )
+    })
+}
+
 #[async_trait]
 pub trait BackDesk: Desktop {
     /// Open `url`, or an empty window with `None`, in the task's own browser
@@ -26,7 +38,9 @@ pub trait BackDesk: Desktop {
         )))
     }
 
-    /// Launch an installed app there. A browser gets the task's profile.
+    /// Launch an installed app there. Any web browser opens as the task's own,
+    /// and an app that is signed in to the user's accounts (mail, chat) is an
+    /// error: a background task never works inside them.
     async fn launch(&self, app: &AppEntry) -> Result<()> {
         Err(CoreError::Desktop(format!(
             "{} cannot be opened in the background",

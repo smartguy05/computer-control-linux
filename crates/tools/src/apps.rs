@@ -199,6 +199,10 @@ impl Tool for Open {
                 in_front = desk.opens_new(None).await;
                 desk.open_browser(Some(target)).await?;
             } else {
+                // So does a saved page.
+                if cc_core::traits::is_page_file(std::path::Path::new(target)) {
+                    in_front = desk.opens_new(None).await;
+                }
                 desk.open(target).await?;
             }
             tokio::time::sleep(Duration::from_millis(2500)).await;

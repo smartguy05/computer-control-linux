@@ -7,13 +7,16 @@
 //! desk's Wayland display and bus; Chrome gets a fresh profile per task
 //! ([`browser`]). It stops itself after a quiet period.
 
+pub mod accounts;
 pub mod browser;
 mod desktop;
+mod installed;
 mod mutter;
 mod process;
 mod tools;
 
 pub use desktop::BackDesktop;
+pub use installed::{installed, shell_installed};
 pub use mutter::MutterSession;
 
 use cc_core::{CoreError, Result};
@@ -88,6 +91,8 @@ pub struct BackDesk {
     running: Mutex<Option<Running>>,
     last_used: StdMutex<Instant>,
     busy: AtomicBool,
+    /// The last start failed.
+    failed: AtomicBool,
     task: StdMutex<Task>,
     next_profile: AtomicU64,
 }
@@ -105,6 +110,7 @@ impl BackDesk {
             running: Mutex::new(None),
             last_used: StdMutex::new(Instant::now()),
             busy: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
             task: StdMutex::default(),
             next_profile: AtomicU64::new(1),
         })
@@ -123,23 +129,28 @@ impl BackDesk {
         self.touch();
         let mut guard = self.running.lock().await;
         if guard.is_none() {
-            tracing::info!("starting the back desk");
-            std::fs::create_dir_all(&self.dir).map_err(|e| err("folder", e))?;
-            let shell = process::Shell::start(&self.dir, self.opts.width, self.opts.height).await?;
-            let session = match MutterSession::open(&shell.bus).await {
-                Ok(s) => s,
-                Err(e) => {
-                    shell.stop().await;
-                    return Err(e);
-                }
-            };
-            *guard = Some(Running {
+            let started = self.start().await;
+            self.failed.store(started.is_err(), Ordering::SeqCst);
+            *guard = Some(started?);
+        }
+        Ok(guard)
+    }
+
+    async fn start(&self) -> Result<Running> {
+        tracing::info!("starting the back desk");
+        std::fs::create_dir_all(&self.dir).map_err(|e| err("folder", e))?;
+        let shell = process::Shell::start(&self.dir, self.opts.width, self.opts.height).await?;
+        match MutterSession::open(&shell.bus).await {
+            Ok(session) => Ok(Running {
                 shell,
                 launched: HashSet::new(),
                 session,
-            });
+            }),
+            Err(e) => {
+                shell.stop().await;
+                Err(e)
+            }
         }
-        Ok(guard)
     }
 
     /// The Mutter session (input + frames), starting the back desk if needed.
@@ -148,6 +159,11 @@ impl BackDesk {
         Ok(MutexGuard::map(guard, |g| {
             &mut g.as_mut().expect("started above").session
         }))
+    }
+
+    /// Whether it could not be started the last time something needed it.
+    pub fn could_not_start(&self) -> bool {
+        self.failed.load(Ordering::SeqCst)
     }
 
     /// Whether the shell is running now (never starts it).
@@ -348,6 +364,15 @@ mod tests {
         assert_eq!(get("DBUS_SESSION_BUS_ADDRESS"), Some("unix:path=/tmp/b"));
         assert_eq!(get("GSETTINGS_BACKEND"), Some("memory"));
         assert!(APP_ENV_REMOVE.contains(&"DISPLAY"));
+    }
+
+    /// Its folder cannot be made, so no shell is ever started here.
+    #[tokio::test]
+    async fn a_failed_start_is_remembered() {
+        let desk = BackDesk::new(BackDeskOptions::default(), "/dev/null/backdesk".into());
+        assert!(!desk.could_not_start(), "never needed yet");
+        assert!(desk.session().await.is_err());
+        assert!(desk.could_not_start() && !desk.is_running());
     }
 
     #[tokio::test]
