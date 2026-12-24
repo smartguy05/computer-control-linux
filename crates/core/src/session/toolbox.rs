@@ -108,7 +108,8 @@ impl Agent {
         turn.status(&format!("Using {name}…"));
         let args = action.args.clone().unwrap_or(serde_json::Value::Null);
         let asked = self.asked(turn);
-        match tool.run_for(args, &asked).await {
+        // A Stop does not wait for the tool, and what it finds is not said.
+        match turn.unless_stopped(tool.run_for(args, &asked)).await? {
             Ok(out) => {
                 turn.emit(AgentEvent::ToolOutput {
                     worker: turn.worker,

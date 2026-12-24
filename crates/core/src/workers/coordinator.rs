@@ -154,6 +154,15 @@ impl Coordinator {
         self.primary_cancel.is_running() || self.active_extras() > 0
     }
 
+    /// Whether `said` is him stopping the running foreground turn, as the
+    /// routing of a request would take it (a stop word in what steers it).
+    pub fn stops_foreground(&self, said: &str) -> bool {
+        self.primary_cancel.is_running()
+            && matches!(route(said), Route::Primary(body)
+                if crate::session::interpret(&body, crate::action::risk::Risk::Normal)
+                    == crate::session::Answer::Stop)
+    }
+
     /// Submit a request; returns the worker that will handle it (`0` too when the
     /// interceptor handled it).
     pub fn submit(&self, request: &str) -> WorkerId {

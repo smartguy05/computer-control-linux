@@ -182,17 +182,23 @@ impl Agent {
         };
         let pause = self.settings.pace.before_input();
         let pacing = Instant::now();
-        if asked {
-            tokio::time::sleep(pause).await;
-        } else {
-            self.confirmer.before_input(worker, &action, pause).await;
-        }
+        // A Stop in the pause, also just after a yes or a countdown's end:
+        // the step never runs.
+        turn.unless_stopped(async {
+            if asked {
+                tokio::time::sleep(pause).await;
+            } else {
+                self.confirmer.before_input(worker, &action, pause).await;
+            }
+        })
+        .await?;
         turn.waits.paced += pacing.elapsed();
         let mut outcome = execute(desktop.as_ref(), &action).await;
         // A hidden app: only the user can show it. If they do, the step runs.
         if let Err(CoreError::Hidden(app)) = &outcome
             && self.reveal(turn, &app.clone()).await
         {
+            turn.check_stopped()?;
             outcome = execute(desktop.as_ref(), &action).await;
         }
         match outcome {
@@ -223,6 +229,8 @@ impl Agent {
         turn: &mut Turn<'_>,
         action: &Action,
     ) -> Result<Option<bool>> {
+        // Stopped since the model's reply: no card goes up any more.
+        turn.check_stopped()?;
         let asking = Instant::now();
         let reason = self.asks(turn, action);
         let approval = self.approval(turn, action).await;
@@ -244,9 +252,7 @@ impl Agent {
             }
             Some(Decision::Stop) => return Err(CoreError::Cancelled),
         }
-        if turn.cancel.is_cancelled() {
-            return Err(CoreError::Cancelled);
-        }
+        turn.check_stopped()?;
         self.note_download(
             turn,
             action,

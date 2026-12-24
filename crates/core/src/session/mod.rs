@@ -15,6 +15,7 @@ mod live_words;
 mod observe;
 pub mod question;
 mod recovery;
+mod stopped;
 mod timing;
 mod toolbox;
 mod turn;
