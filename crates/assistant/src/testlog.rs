@@ -52,3 +52,24 @@ impl Capture {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `tracing` keeps for each line whether anyone listens, asked when it is
+    /// first logged, of that thread alone while there is one subscriber: a
+    /// parallel test that logs it first must not hide it from this one. (Run it
+    /// alone to see it fail: another capture alive hides the fault.)
+    #[test]
+    fn a_line_first_logged_by_another_test_is_captured() {
+        fn log() {
+            tracing::warn!("first logged on another thread");
+        }
+        let logs = Capture::start();
+        std::thread::spawn(log).join().unwrap();
+        assert!(logs.lines().is_empty(), "the other test's own line");
+        log();
+        assert_eq!(logs.lines().len(), 1, "{:?}", logs.lines());
+    }
+}

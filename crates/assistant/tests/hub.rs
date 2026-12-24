@@ -370,3 +370,26 @@ async fn a_card_never_closes_the_browser_under_a_download() {
     std::fs::remove_file(&partial).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
 }
+
+/// The download was over, and said to be, before the task's own end came to
+/// be said: that is no second end, and the next task has its own again.
+#[tokio::test]
+async fn a_download_that_beat_its_tasks_end_is_told_once() {
+    let (out, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let (hub, _ui, _) = hub_with(Arc::new(MockLauncher::default()), out.path());
+    let said = Arc::new(Mutex::new(Vec::<String>::new()));
+    let lines = said.clone();
+    hub.on_speak(Arc::new(move |l: String| lines.lock().unwrap().push(l)));
+    begin(&hub, home.path(), &downloads).await;
+    hub.on_event(&download_click()).await;
+    let partial = downloads.join("Fedora-41.iso.crdownload");
+    std::fs::write(&partial, b"half").unwrap();
+    (hub.sink())(flights());
+    std::fs::rename(&partial, downloads.join("Fedora-41.iso")).unwrap();
+    until("the end said", || !said.lock().unwrap().is_empty()).await;
+    assert_eq!(hub.end_line("I downloaded the Fedora ISO."), "");
+    begin(&hub, home.path(), &downloads).await;
+    assert_eq!(hub.end_line("Cheapest is $212.50."), "Cheapest is $212.50.");
+}

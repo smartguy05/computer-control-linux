@@ -68,11 +68,11 @@ async fn yes_to_the_question_starts_the_task_in_the_background_at_once() {
         .await;
     let end = "I downloaded FreeBSD.";
     eventually("the end said", || sounds.lines().iter().any(|l| l == end)).await;
-    let mut lines = sounds.lines();
-    lines.sort();
-    let mut want = vec!["Do you mean FreeBSD?", WORKING, end];
-    want.sort_unstable();
-    assert_eq!(lines, want, "nothing else is said");
+    assert_eq!(
+        sounds.lines(),
+        ["Do you mean FreeBSD?", WORKING, end],
+        "in this order, and nothing else"
+    );
     s.quit().await;
 }
 

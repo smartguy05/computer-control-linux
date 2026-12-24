@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod approve;
+pub mod gate;
 pub mod pill;
 mod recorder;
 pub mod report;
@@ -121,6 +122,10 @@ pub struct Setup {
     pub back_missing: bool,
     /// The back desk fails to start: no screenshot there.
     pub back_broken: bool,
+    /// Beginning a task on the back desk waits here (`gate::Gate`).
+    pub gate: Option<Arc<gate::Gate>>,
+    /// The `background` tool (then the only one) returns only once this holds.
+    pub late_tool: Option<gate::Until>,
     /// Connect the recording overlay.
     pub overlay: bool,
     /// Memory on, in a temporary folder, with learning on.
@@ -137,6 +142,8 @@ pub struct Setup {
     pub approve_by: ApproveBy,
     /// Spoken approvals' speaker and microphone (`Parts::hearing`).
     pub hearing: Option<Arc<ScriptedHearing>>,
+    /// The same, of the test's own kind.
+    pub own_hearing: Option<Arc<dyn Hearing>>,
     /// `voice.mode` (off by default; there is never a speaker).
     pub voice: Option<VoiceMode>,
     /// `control.confirm` (the default policy otherwise).
@@ -241,7 +248,7 @@ pub fn start(setup: Setup) -> Running {
     let host = Host {
         desktop: Some(desktop.clone() as Arc<dyn Desktop>),
         back: setup.back.then(|| BackHost {
-            desk: back.clone(),
+            desk: gate::desk(&setup, back.clone()),
             life: life.clone(),
             peek: Arc::new(NoPeek),
         }),
@@ -254,7 +261,9 @@ pub fn start(setup: Setup) -> Running {
     };
     let mut parts = Parts::new(&cfg, host).unwrap();
     parts.model = model.clone();
-    parts.hearing = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
+    let scripted = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
+    parts.hearing = setup.own_hearing.clone().or(scripted);
+    parts.tools = gate::tools(&setup, parts.tools);
     parts.sounds = setup.sounds.clone().map(|s| s as Arc<dyn Sounds>);
     if let Some(patience) = setup.patience {
         parts.patience = patience;
