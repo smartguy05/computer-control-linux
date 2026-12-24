@@ -73,7 +73,7 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
 
 ## A turn (text or pipeline voice)
 `Coordinator::submit(text)` first asks the interceptor ("snooze" or "done" after a reminder, "show me" after a
-hand-off, "stop the background task"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
+hand-off, "stop the background task", "no, do it here"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
 request starts with "in the background", "background task", "meanwhile", "in parallel", "at the same time"
 or "simultaneously", or ends with "in the background". A request for later ("every morning …", "in 20
 minutes …", "remind me …") always goes to the primary assistant, the only one that can schedule. With a back desk, background tasks run one at a
@@ -84,9 +84,20 @@ that share the screen (at most 3 in total).
 FreeBSD?" / "yes"), reaches the primary assistant. It starts the task itself with the `background` tool, which
 takes the same path (`BackgroundDoor` → `Coordinator::start_background`). `workers::Asked` holds the user's own
 words for the turn, including those before our last (up to 3) questions when he answered them within 5 minutes (a no, a stop, a stopped
-turn or a new request ends it, and "not in the background" takes it back); the tool starts nothing unless they
-ask for the background, and the step's message reminds the model of the way (`prompt::BACKGROUND_NOTE`).
+turn or a new request ends it, and "not in the background" takes it back); unless they
+ask for the background the tool starts only what the assistant may choose it for (below), and the step's message reminds the model of the way (`prompt::BACKGROUND_NOTE`).
 `schedule` refuses or redirects there a task for the next 5 minutes when he named no time.
+
+**Background by context** (`background.by_context`, on by default). When the session has a back desk it sets
+`AgentSettings::by_context` (the prompt's "WHERE TO DO IT") and connects `BackgroundDoor::connect_chosen`.
+`Asked::place()` says where his words put the request (`Where::{Background, Here, NoDesktop, Open}`); only `Open` leaves the
+choice to the model, and only before the turn has worked on his screen. A chosen task runs on `Asked::task()`, his own words, through
+`Coordinator::start_chosen` (`workers/chosen.rs`), which is `None` without a back desk: never an assistant beside him.
+"No, do it here" (`Coordinator::bring_here`, tried in the interceptor before a waiting step's answer) cancels that
+task, also while it waits its turn, and queues a primary turn (`Agent::run_moved`) that keeps the consent. The task's text travels
+as `session::Carried` beside its consent, because it may quote a question of ours: neither a place nor a
+consent is ever read out of it. A chosen task that ends with a question goes on the same way after his answer.
+The rule itself is in `docs/ACTIONS.md`, "Where a request is done".
 
 A tool that sets something up says who tells the user (`ToolOutput::confirm`). The line is one sentence of at
 most 15 words that names the thing (`cc_core::spoken`); the whole text goes to the panel and the history.

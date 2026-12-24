@@ -90,5 +90,17 @@ logged out each task; risky steps wait for approval with **no timeout**.
   they leave it Open. A chosen task runs on HIS words (`Asked::task`), never the model's wording, so a page cannot
   redirect or enlarge it; it can only be chosen before the turn acts on his screen. Choosing is not his asking
   (`wants_background` stays false), and the consent is his request's.
+- How it is built: `asked/whereabouts.rs` (place, task), `asked/pointing.rs` (his screen, `brings_here`),
+  `workers/chosen.rs` (the open chosen tasks; a taken one that still waits is skipped by the queue),
+  `session::Carried` + `Words::Task` (the text beside its consent), `Agent::run_moved`.
+- A chosen task's text can quote a question of ours, which a page may have influenced. So place, time and consent are
+  never read out of it. The memory learner does read the text of a turn brought here (question in quotes, at most
+  40 words).
+- The code decides explicit words only. Accounts (rule D) are the prompt's: a miss ends at the login page of a logged-out
+  browser, and the task hands off with one line.
+- "Do it here" works until the task ends, not only in the follow-up window (after that by voice he needs the wake word).
+- With `background.announce = false` the first line is still said (it answers him); the end is then only the card.
+- A day in a look-up is its subject ("the weather tomorrow"), in a download it is when ("download it tonight"),
+  except after "for". "At 7:06" and "in 20 minutes" are always when.
 - Eyes-free profile: left on. He sees neither screen, hears the one line and the result either way, and what he had
   open stays as it was.

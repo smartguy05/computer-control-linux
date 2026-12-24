@@ -319,6 +319,11 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`is_model_worded`), never learnt from and never reported as said. A background task that ends with a
   question leaves it in the primary assistant's history (`workers/queue.rs`: dropped after 30 minutes or by a stop).
   Live voice has no such tool (`ToolBox::for_live`).
+- **Background by context** (B4, `background.by_context`, default on, only with a back desk): his words place a request
+  first (`Asked::place` → `Where`, `workers/asked/{whereabouts,pointing}.rs`); only `Where::Open` lets the model choose the back desk
+  (`prompt/templates/place.md`, the `background` tool, `Coordinator::start_chosen` in `workers/chosen.rs`). What runs is
+  `Asked::task`, HIS words, never the model's; the choice is no wish or consent of his. "No, do it here" →
+  `Coordinator::bring_here`. A task's text may quote our question: read nothing out of it (`session::Carried`).
 - **What the app says** (B3): a tool sets `ToolOutput::confirm` (`Say(line)`, default `Model`); its
   `message` is for the panel, the card and the model and is NEVER spoken. Build the line with
   `cc_core::spoken::naming` (at most 15 words, nothing in it cut), a reminder's or a memory's words with `fact`, and any text someone

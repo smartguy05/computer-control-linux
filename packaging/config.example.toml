@@ -124,6 +124,8 @@ model = ""                      # empty = provider default (see docs/PROVIDERS.m
 # "In the background, …" or "meanwhile, …" runs on a hidden GNOME desktop with its own
 # screen, pointer and keyboard, so it never touches yours. Needs allow_actions above.
 enabled = true
+by_context = true               # find, download and look things up there when nothing about it is open on your
+                                # screen; false: only when you say "in the background"
 width = 1920                    # the hidden desktop's virtual monitor
 height = 1080
 idle_minutes = 10               # stop the hidden desktop after this long without a task

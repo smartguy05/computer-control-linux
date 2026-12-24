@@ -71,7 +71,7 @@ and a screenshot, and `journalctl --user -u cclinux | cclinux timings` sums up t
 | Read one monitor closely | "Read the small text on my right monitor": it looks at that monitor alone, at full detail |
 | Make a picture | "Make a picture of a red fox in snow" (needs an OpenAI or Gemini key; `[image]` in the config) |
 | Try without a key | `cclinux --demo ask "draw a pie chart"` |
-| Background task | "In the background, find …" or "… in the background" (also "meanwhile …"); runs on a hidden desktop |
+| Background task | "In the background, find …" or "… in the background" (also "meanwhile …"); runs on a hidden desktop. Also chosen by itself for "find …", "download …", "look up …" |
 | See a background task | click the pill's "1 background task" chip, or Peek on its card |
 | Remember something | "I prefer metric units", "remember this is my budget" (needs `learn = true`, see below) |
 | Reminder or scheduled task | "Remind me at three to …", "every weekday at eight, …" |
@@ -81,10 +81,16 @@ and a screenshot, and `journalctl --user -u cclinux | cclinux timings` sums up t
 
 ### Background tasks
 Say "in the background, compare the three cheapest flights to Denver" (or end a request with "in the
-background") and keep working. Juniper runs it on a **back desk**: a hidden GNOME desktop with its own
+background") and keep working. You often need not say it: asked to find, download or look something up, Juniper
+works in the background by itself when nothing about it is open on your screen. Juniper runs it on a **back desk**: a hidden GNOME desktop with its own
 screen, pointer, keyboard and windows, started on demand (about 2 s) and stopped after
 `background.idle_minutes`. Nothing moves on your screen.
 
+- When Juniper chooses the background it says one line, "I'll find the latest FreeBSD ISO and tell you when it's
+  ready." Say "no, do it here" to have it on your screen instead.
+- "Download the correct version from this page", "open …", "show me …" and "on my screen" stay on your screen,
+  and so does anything that needs your accounts (email, bank, shopping). Timers and reminders use neither.
+- `by_context = false` under `[background]` turns the choice off: then only your words "in the background" do it.
 - Its Chrome starts with a fresh, logged-out profile each task, deleted afterwards.
 - A step that sends, submits, buys or deletes waits for your approval on a card, with no countdown.
   The card says what it is for: the text that Enter will send, or the whole command it will run, the

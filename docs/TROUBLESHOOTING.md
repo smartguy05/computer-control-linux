@@ -96,6 +96,11 @@ These can't run in CI. Record the results in the matching `.memories/features/*/
     - "Find the free BDS ISO and download that in the background for me": at most one short question ("Do you
       mean FreeBSD?"); after "yes" you hear "Okay, I'm working on that in the background." and it starts at
       once. Nothing is scheduled (`cclinux schedule list`), and the task's full text is only in the panel.
+    - "Find and download the latest FreeBSD ISO" with nothing about it open: "I'll find and download the latest
+      FreeBSD ISO and tell you when it's ready.", and your screen stays still. "No, do it here" right after moves
+      it to your screen. With freebsd.org's download page open, "download the correct version from this page"
+      works on your screen. If it always stays on your screen: `[background] by_context`, and see that background
+      tasks work at all (`cclinux doctor --background`).
     - A step that waits for you is asked in plain words ("Your background task wants to download a file
       from fedoraproject.org. Shall I let it?"), never the command; its card shows the plain words first
       and the exact command under them. Pressing Run or Skip stops the question at once.

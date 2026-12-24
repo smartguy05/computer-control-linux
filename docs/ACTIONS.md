@@ -225,12 +225,42 @@ pagedown insert f1…f12`, single characters, and the modifiers `ctrl alt shift 
 | `web_search` | `{"query"}` | an answer from the web (needs an OpenAI key) |
 | `recall` | `{"query"}` | what is remembered about the user that fits; an empty query lists what they use most. Read-only: no tool saves memories ([MEMORY.md](MEMORY.md)) |
 | `schedule` | `{"op":"add","kind":"reminder"\|"task","text","title"?,"at":"2026-01-31T15:00"}`, or `"in_minutes":20`, or `"repeat":{"days":["mon"],"time":"08:00"}` / `{"day_of_month":1,"time"}` / `{"every_minutes":60}`; `{"op":"list"}`; `{"op":"cancel","id":3}` | the time in words, which the app says aloud, so the model ends with an empty `done`. Tasks need the back desk and at least 15 minutes between runs |
-| `background` | `{"request"}` | starts a task in the background **now**, for the assistant the user talks to, only when the user's own words (or the request a question interrupted) ask for the background and name no time. Not offered in live voice. Ends the turn; the app says it started |
+| `background` | `{"request","title"?}` | starts a task in the background **now**, for the assistant the user talks to: when the user's own words (or the request a question interrupted) ask for the background and name no time, or by the assistant's own choice ([Where a request is done](#where-a-request-is-done)). Not offered in live voice. Ends the turn; the app says it started |
 | `hand_off` | `{"summary","url"?,"file"?,"title"?,"findings"?:[{"text","url"?}]}` | **background tasks only**: ends the task. The app says the summary's first sentence (at most 20 words) and where its file is, shows a card (Show the file or Open the page / Report / Peek / Dismiss) and writes a report page to `~/Pictures/cclinux/reports/`. A missing `url` is filled in from the back desk's browser; a missing `file` is the newest finished file in the downloads folder since the task began. A `file` is kept only when it exists inside the home folder (never the settings folder), and is only ever shown in its folder, never opened or run. Only http(s) links are kept |
 
 Background agents (on the back desk) get `open_app` and `open` launching there, Chrome with a fresh
 logged-out profile per task, no `draft_email`, `schedule` or `background`, plus `hand_off`. Their prompt adds
 `prompt/templates/background.md`.
+
+### Where a request is done
+With a back desk and `background.by_context` on (the default), the assistant chooses between the user's screen
+and the back desk (the owner's rule, 2026-12-23). His own words decide first, in code (`Asked::place`,
+`workers/asked/{whereabouts,pointing}.rs`); the newest that say it win:
+
+| His words | Where |
+|---|---|
+| "in the background", "behind the scenes", "meanwhile" (wins over "open" or "show me" in the same breath) | the back desk, as before |
+| "on my screen", "here", "in front of me", "let me watch", "show me …", "open …", "pull up …", "not in the background" | his screen |
+| "this page", "that button", "click …", "scroll", "type …", "download it" with nothing that says what | his screen |
+| a timer, an alarm, a reminder, "remember …", a time to do it at ("tonight download …") | no desktop: `schedule`, the memory or an answer |
+| none of these ("find and download the latest FreeBSD ISO") | the model decides |
+
+The model decides by the "WHERE TO DO IT" section of its prompt (`prompt/templates/place.md`): something open and in
+view that the request is about means his screen; finding, downloading, fetching, looking up, researching, checking
+or comparing with nothing about it open means the background, also when unsure; anything that needs his signed-in
+accounts stays on his screen, since the back desk's browser is logged out. It judges by the screenshot: there is no
+window list.
+
+- **What runs is his own request** (`Asked::task`, with our question and his answer when there was one), never
+  the model's `request`, so a page cannot start, redirect or enlarge a task.
+- **The choice is not his asking**: his words' download consent goes with the task, nothing else does, and approvals
+  there are those of any background task.
+- **He hears one line**, "I'll <title> and tell you when it's ready." (at most 15 words; "I'll do that and …" when the
+  title says something he did not), then nothing until the end line or a question.
+- **"No, do it here"** ("on my screen", "let me watch") until that task ends cancels it alone and runs the
+  request on his screen (`Coordinator::bring_here`). The words must be the whole utterance.
+- Once the turn has clicked, typed or opened something on his screen it ends there.
+- Without a back desk nothing is chosen, and the model is not told of a choice: the "background" would be his screen.
 
 A tool that writes a picture (`generate_image`, `chart`, `diagram`) also shows it in a floating card
 drawn by the overlay (v4): drag it anywhere; Open, Show in Files and Close are on it. It stays until closed.

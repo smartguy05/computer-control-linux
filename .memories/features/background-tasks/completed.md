@@ -58,3 +58,7 @@
   works): downloading an installer no longer asks (spoken-approvals/notes.md); the pill's caption while idle or armed
   is "Working on N tasks in the background" (`look.js`; "A background task needs your answer" while one waits), without the wake word. Checked by tests only, not yet on his
   desktop (the extension must be reinstalled for the caption).
+- 2026-12-23 (B4, owner: "it did not do it in the background"): the background chosen by context
+  (`background.by_context`), one line at the start, "no, do it here". Checked by tests with a scripted model only.
+  Tests: core `asked/where{,_doubt}_tests.rs`, `prompt/place_tests.rs`, `tests/background_{choice,by_context}.rs`,
+  cc-tools `tests/background_choice.rs`, cc-assistant `tests/session_place.rs`.
