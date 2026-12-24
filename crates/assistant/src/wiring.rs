@@ -58,6 +58,10 @@ pub struct Parts {
     /// How long a foreground turn is quiet before "Still working on it."
     /// (with `voice.state_cues`). The default in the binaries; tests shorten it.
     pub patience: crate::voice::Patience,
+    /// How the session hears that a download or copy is done
+    /// ([`with_transfers`](Self::with_transfers)). `None` (the default): it
+    /// does not, and says every end at once.
+    pub transfers: Option<crate::TransferHost>,
     /// Where a turn starts a background task now; the session connects it.
     pub(crate) door: BackgroundDoor,
     web_search: Option<Arc<dyn Tool>>,
@@ -210,10 +214,18 @@ impl Parts {
             crashed: false,
             note: crate::note::RequestNote::default(),
             patience: crate::voice::Patience::default(),
+            transfers: None,
             door,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })
+    }
+
+    /// Tell him when a download or copy is done, by what `host` hears of its
+    /// files, and let the assistants wait for one (`wait_for`).
+    pub fn with_transfers(mut self, host: crate::TransferHost) -> Self {
+        self.transfers = Some(host);
+        self
     }
 
     fn context(&self) -> Option<Arc<dyn TurnContext>> {

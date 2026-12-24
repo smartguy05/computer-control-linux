@@ -27,6 +27,7 @@ pub mod store_file;
 pub mod testing;
 pub mod timing;
 pub mod traits;
+pub mod transfer;
 pub mod uri;
 pub mod workers;
 

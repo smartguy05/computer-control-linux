@@ -11,6 +11,8 @@ mod own_controls_tests;
 mod place_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod watched_tests;
 
 pub(crate) use system::{LISTENER, OWN_CONTROLS, PROTECT, SCREEN_UNSEEN_RULE};
 pub use system::{SystemPrompt, ToolDoc};

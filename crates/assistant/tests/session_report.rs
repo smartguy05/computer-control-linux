@@ -349,7 +349,7 @@ async fn a_dismissed_notification_sends_nothing() {
         ..Setup::default()
     });
     s.send(UiCommand::Submit("report a problem".into()));
-    eventually("the notification", || !s.notes.0.lock().unwrap().is_empty()).await;
+    eventually("the notification", || !s.notes.titles().is_empty()).await;
     settle().await;
     assert!(tracker.calls().is_empty());
     s.quit().await;

@@ -46,6 +46,12 @@ impl ToolBox {
         Self { tools }
     }
 
+    /// These tools and `tool`.
+    pub fn with(mut self, tool: Arc<dyn Tool>) -> Self {
+        self.tools.push(tool);
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tools.is_empty()
     }

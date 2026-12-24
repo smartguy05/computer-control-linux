@@ -106,6 +106,11 @@ pub struct Action {
     /// tomorrow's weather.") or a summary at the start of a longer task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub say: Option<String>,
+    /// The step starts a download, a copy or unpacking into this folder, when
+    /// its other words may not show it (`crate::transfer::starts`): the app
+    /// then tells the user when that is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saves_to: Option<String>,
     /// The step gets a tool that lets someone else use the computer, though its
     /// own words may not say so: set by the loop from his request and the steps
     /// before it, never by the model.

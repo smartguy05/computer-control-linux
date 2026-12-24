@@ -198,6 +198,7 @@ impl Agent {
             control: self.uses_screen() && self.settings.allow_actions,
             background: self.settings.background,
             by_context: self.settings.by_context,
+            watched: self.tools.get(crate::transfer::WAIT_FOR_TOOL).is_some(),
             tools: self.tools.docs(),
             listener: self.settings.listener,
             memory,

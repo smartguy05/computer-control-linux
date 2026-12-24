@@ -29,6 +29,7 @@ pub mod settings;
 #[cfg(test)]
 mod testlog;
 pub mod timing;
+pub mod transfers;
 pub mod voice;
 pub mod wiring;
 
@@ -41,4 +42,5 @@ pub use peek::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
 pub use report::{About, ReportHost};
 pub use secrets::{NoSecrets, Secrets};
 pub use session::{Channels, Request, Shell};
+pub use transfers::TransferHost;
 pub use wiring::{Parts, ask_once, back_desk_wanted};

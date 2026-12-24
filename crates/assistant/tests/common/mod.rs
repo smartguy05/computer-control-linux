@@ -10,6 +10,7 @@ pub mod pill;
 mod recorder;
 pub mod report;
 pub mod shown;
+pub mod transfers;
 
 pub use recorder::Recorder;
 
@@ -26,7 +27,9 @@ use cc_core::action::Button;
 use cc_core::config::{ApproveBy, Config, ConfirmPolicy, ProviderKind, VoiceMode};
 use cc_core::memory::Memory;
 use cc_core::privacy::Policy;
-use cc_core::testing::{BackCall, MockBackDesk, MockDesktop, MockLauncher, MockModel, MockTracker};
+use cc_core::testing::{
+    BackCall, MockBackDesk, MockDesktop, MockFolders, MockLauncher, MockModel, MockTracker,
+};
 use cc_core::traits::{Desktop, IssueTracker};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -91,21 +94,33 @@ impl PeekSource for NoPeek {
     }
 }
 
-/// A notifier that records the titles it is asked to show and dismisses them.
+/// A notification: its title, summary and buttons.
+pub type Note = (String, String, Vec<String>);
+
+/// A notifier that records what it is asked to show and dismisses it, or
+/// presses the button `choose` names.
 #[derive(Default)]
-pub struct Notes(pub Mutex<Vec<String>>);
+pub struct Notes {
+    shown: Mutex<Vec<Note>>,
+    pub choose: Mutex<Option<String>>,
+}
 
 impl Notes {
+    pub fn all(&self) -> Vec<Note> {
+        self.shown.lock().unwrap().clone()
+    }
+
     pub fn titles(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
+        self.all().into_iter().map(|(title, ..)| title).collect()
     }
 }
 
 #[async_trait]
 impl Notifier for Notes {
-    async fn notify(&self, title: &str, _summary: &str, _buttons: &[String]) -> Option<String> {
-        self.0.lock().unwrap().push(title.to_string());
-        None
+    async fn notify(&self, title: &str, summary: &str, buttons: &[String]) -> Option<String> {
+        let note = (title.into(), summary.into(), buttons.to_vec());
+        self.shown.lock().unwrap().push(note);
+        self.choose.lock().unwrap().clone()
     }
 }
 
@@ -177,6 +192,8 @@ pub struct Setup {
     pub patience: Option<cc_assistant::voice::Patience>,
     /// A last change to the config (after everything above).
     pub tweak: Option<fn(&mut Config)>,
+    /// Hear of downloads and copies from these (`Parts::with_transfers`).
+    pub folders: Option<Arc<MockFolders>>,
     /// Run `session::run_restartable` (its end in [`Running::ended`]).
     pub restartable: bool,
 }
@@ -189,6 +206,8 @@ pub struct Running {
     pub model: Arc<MockModel>,
     pub desktop: Arc<MockDesktop>,
     pub back: Arc<MockBackDesk>,
+    /// What opened on his own screen.
+    pub launcher: Arc<MockLauncher>,
     pub life: Arc<Life>,
     pub privacy: Arc<Policy>,
     pub overlay: Arc<Recorder>,
@@ -245,6 +264,7 @@ pub fn start(setup: Setup) -> Running {
         broken: setup.back_broken.then(|| back.clone()),
         ..Life::default()
     });
+    let launcher = Arc::new(MockLauncher::default());
     let host = Host {
         desktop: Some(desktop.clone() as Arc<dyn Desktop>),
         back: setup.back.then(|| BackHost {
@@ -253,13 +273,16 @@ pub fn start(setup: Setup) -> Running {
             peek: Arc::new(NoPeek),
         }),
         platform: cc_tools::Platform {
-            launcher: Arc::new(MockLauncher::default()),
+            launcher: launcher.clone(),
             index: None,
         },
         secrets: Arc::new(NoSecrets),
         privacy: privacy.clone(),
     };
     let mut parts = Parts::new(&cfg, host).unwrap();
+    if let Some(folders) = setup.folders.clone() {
+        parts = parts.with_transfers(transfers::host(folders, dir.path()));
+    }
     parts.model = model.clone();
     let scripted = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
     parts.hearing = setup.own_hearing.clone().or(scripted);
@@ -332,6 +355,7 @@ pub fn start(setup: Setup) -> Running {
         model,
         desktop,
         back,
+        launcher,
         life,
         privacy,
         overlay,

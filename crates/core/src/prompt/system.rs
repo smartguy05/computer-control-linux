@@ -42,6 +42,10 @@ pub struct SystemPrompt {
     /// The assistant he talks to may choose the back desk by context
     /// (`AgentSettings::by_context`): the rule for where a request is done.
     pub by_context: bool,
+    /// The app hears by itself when a download or copy is done and tells him
+    /// (the `wait_for` tool is there): no waiting for one, no looking at its
+    /// progress.
+    pub watched: bool,
     pub tools: Vec<ToolDoc>,
     /// The user listens instead of looking (`AgentSettings::listener`): describe
     /// the screen for someone who cannot see it, and state the protections more
