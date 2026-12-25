@@ -16,4 +16,10 @@
   ~1e9 times: far too slow for a test (pre-existing, Linux too). So `the_system_voice_can_end_a_fallback` is a
   Windows-only ignored test.
 - The VM's audio output is the user's real room speaker: never play speech or loud tones from tests there.
+- A console program started by a program without a console (ccwinw.exe) gets a **new console window** unless it is
+  started with `CREATE_NO_WINDOW`: whisper-cli, piper and espeak-ng made a black terminal flash up on the owner's PC
+  (2026-12-25). Start helpers only with `exe::command`; `tests/spawn_scope.rs` fails on any other spawn in the crates
+  Windows builds. `tests/no_console_window.rs` (Windows) cannot fail for a missing flag when the test process has no
+  console window itself, so the flag's line is held by `spawn_scope.rs` too. That the terminal is gone on the real PC
+  is **unverified**.
 - `x86_64-pc-windows-msvc` check from Linux type-checks the windows crate code but cannot link or run it.

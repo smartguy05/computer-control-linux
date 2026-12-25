@@ -45,7 +45,7 @@ impl TextToSpeech for Piper {
         // Its own file, removed however this ends (a stopped reply drops it).
         let temp = crate::temp::TempFile::new("tts", "wav");
         let out = temp.path();
-        let mut cmd = tokio::process::Command::new(crate::exe::program(&self.bin));
+        let mut cmd = crate::exe::command(&self.bin);
         cmd.args(self.args(out));
         let result = run(&mut cmd, &speakable(text)).await;
         let bytes = std::fs::read(out);

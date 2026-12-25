@@ -40,7 +40,7 @@ impl Espeak {
 #[async_trait]
 impl TextToSpeech for Espeak {
     async fn synthesize(&self, text: &str) -> Result<AudioClip> {
-        let mut cmd = tokio::process::Command::new(crate::exe::program("espeak-ng"));
+        let mut cmd = crate::exe::command("espeak-ng");
         cmd.args(self.args());
         wav::read(&run(&mut cmd, &speakable(text)).await?)
     }

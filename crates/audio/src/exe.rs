@@ -29,16 +29,20 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The process creation flags a helper program is started with on a chosen platform
 /// (pure): [`CREATE_NO_WINDOW`] with `windows`, else 0, which means none are set.
-pub fn creation_flags_for(_windows: bool) -> u32 {
-    todo!("the flags per platform")
+pub fn creation_flags_for(windows: bool) -> u32 {
+    if windows { CREATE_NO_WINDOW } else { 0 }
 }
 
 /// A command that runs [`program`]`(bin)` as a helper: its output is read by us, so on
 /// Windows it gets no console window (ccwinw.exe has no console to share, so each run
 /// would open one). Arguments, pipes and `kill_on_drop` are the caller's. Not for a
 /// program the user is meant to see.
-pub fn command(_bin: &str) -> tokio::process::Command {
-    todo!("the command, with creation_flags_for on Windows")
+pub fn command(bin: &str) -> tokio::process::Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = tokio::process::Command::new(program(bin));
+    #[cfg(windows)]
+    cmd.creation_flags(creation_flags_for(true));
+    cmd
 }
 
 /// True if the last part of `bin` (after `/` or `\\`) ends in a [`RUNNABLE`] extension.

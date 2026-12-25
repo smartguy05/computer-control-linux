@@ -14,3 +14,7 @@
   Better later: point the canceller at the render endpoint `Speaker` really opens (pass its id into the mic).
 - [ ] `wav::read` spins on espeak-ng's streamed WAV header (pre-existing): stop at the first sample error.
 - [ ] Run `mic_check` on the real PC to see whether the OS echo canceller is offered on a real microphone.
+- [ ] **ccwin, when its shared rev moves past the no-terminal fix**: nothing to change to compile; whisper-cli, piper and
+  espeak-ng then run without a console window. Check on the real PC (installed copy, ccwinw.exe) that no terminal shows
+  when he speaks and when it answers. ccwin's own crates are not covered by `spawn_scope.rs`: a helper started
+  there needs the flag too.

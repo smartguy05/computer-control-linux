@@ -85,3 +85,19 @@ fn the_helper_makes_the_command_in_one_line() {
         .collect();
     assert_eq!(inside.len(), 1, "{inside:?}");
 }
+
+/// The Windows half cannot run on Linux, so its line is held here: without it the
+/// pure tests of `creation_flags_for` would still pass and the terminal be back.
+#[test]
+fn the_helper_sets_the_flag_on_windows() {
+    let text = std::fs::read_to_string(crates().join(ALLOWED)).unwrap();
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    assert!(
+        lines.windows(2).any(|w| w
+            == [
+                "#[cfg(windows)]",
+                "cmd.creation_flags(creation_flags_for(true));"
+            ]),
+        "{ALLOWED} must set the creation flags under cfg(windows)"
+    );
+}

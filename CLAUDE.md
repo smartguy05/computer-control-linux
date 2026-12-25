@@ -84,7 +84,7 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 (io/source.rs seam) on its own thread: cpal (io/cpal_mic.rs) everywhere but Windows,
                                 raw WASAPI there (io/wasapi/: Communications category, OS echo canceller probe,
                                 MicStatus/MicHub::os_echo_cancel); vad, record, wake/ (rustpotter),
-                                tones (listening, done + state sounds), exe (.exe names on Windows), stt/whisper,
+                                tones (listening, done + state sounds), exe (.exe names on Windows; `command`: the one place a program is started), stt/whisper,
                                 tts/{piper,espeak,onecore,rate} + Fallback (streaming; warm: first engine), tts::system_voice{,_at}(),
                                 io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
@@ -410,7 +410,8 @@ To run the installed copy after a change: `cargo build --release -p cclinux`, st
   `scripts/install-extension.sh` (`--extra-source`).
 - **Portable shared crates**: `cc-core`, `cc-audio`, `cc-embed`, `cc-capture`, `cc-tools` and `cc-assistant` must also build on Windows (CI job
   `windows`). Never read `$HOME` (use `cc_core::home`) or write `cclinux` in shared code (use
-  `cc_core::app::current()`); put unix-only calls behind `cfg(unix)`. Check with
+  `cc_core::app::current()`); put unix-only calls behind `cfg(unix)`. Start a helper
+  program only with `cc_audio::exe::command` (no console window on Windows; `crates/audio/tests/spawn_scope.rs`). Check with
   `cargo clippy -p cc-core --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
   Crates that use `cc-providers` (`cc-assistant`) stop in the `aws-lc-sys` C build there; skip that build
   script for a check with `--config 'target.x86_64-pc-windows-msvc.aws_lc_0_48_0.rustc-cfg=["x86_64_pc_windows_msvc"]'
