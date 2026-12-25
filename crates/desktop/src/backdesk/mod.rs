@@ -7,16 +7,20 @@
 //! desk's Wayland display and bus; Chrome gets a fresh profile per task
 //! ([`browser`]). It stops itself after a quiet period.
 
+pub mod accounts;
 pub mod browser;
 mod desktop;
+mod installed;
 mod mutter;
 mod process;
 mod tools;
 
 pub use desktop::BackDesktop;
+pub use installed::{installed, shell_installed};
 pub use mutter::MutterSession;
 
 use cc_core::{CoreError, Result};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -45,6 +49,9 @@ impl Default for BackDeskOptions {
 
 struct Running {
     shell: process::Shell,
+    /// The apps launched since the shell started (desktop ids). They outlive
+    /// the task that launched them.
+    launched: HashSet<String>,
     session: MutterSession,
 }
 
@@ -84,6 +91,8 @@ pub struct BackDesk {
     running: Mutex<Option<Running>>,
     last_used: StdMutex<Instant>,
     busy: AtomicBool,
+    /// The last start failed.
+    failed: AtomicBool,
     task: StdMutex<Task>,
     next_profile: AtomicU64,
 }
@@ -101,6 +110,7 @@ impl BackDesk {
             running: Mutex::new(None),
             last_used: StdMutex::new(Instant::now()),
             busy: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
             task: StdMutex::default(),
             next_profile: AtomicU64::new(1),
         })
@@ -119,19 +129,28 @@ impl BackDesk {
         self.touch();
         let mut guard = self.running.lock().await;
         if guard.is_none() {
-            tracing::info!("starting the back desk");
-            std::fs::create_dir_all(&self.dir).map_err(|e| err("folder", e))?;
-            let shell = process::Shell::start(&self.dir, self.opts.width, self.opts.height).await?;
-            let session = match MutterSession::open(&shell.bus).await {
-                Ok(s) => s,
-                Err(e) => {
-                    shell.stop().await;
-                    return Err(e);
-                }
-            };
-            *guard = Some(Running { shell, session });
+            let started = self.start().await;
+            self.failed.store(started.is_err(), Ordering::SeqCst);
+            *guard = Some(started?);
         }
         Ok(guard)
+    }
+
+    async fn start(&self) -> Result<Running> {
+        tracing::info!("starting the back desk");
+        std::fs::create_dir_all(&self.dir).map_err(|e| err("folder", e))?;
+        let shell = process::Shell::start(&self.dir, self.opts.width, self.opts.height).await?;
+        match MutterSession::open(&shell.bus).await {
+            Ok(session) => Ok(Running {
+                shell,
+                launched: HashSet::new(),
+                session,
+            }),
+            Err(e) => {
+                shell.stop().await;
+                Err(e)
+            }
+        }
     }
 
     /// The Mutter session (input + frames), starting the back desk if needed.
@@ -140,6 +159,11 @@ impl BackDesk {
         Ok(MutexGuard::map(guard, |g| {
             &mut g.as_mut().expect("started above").session
         }))
+    }
+
+    /// Whether it could not be started the last time something needed it.
+    pub fn could_not_start(&self) -> bool {
+        self.failed.load(Ordering::SeqCst)
     }
 
     /// Whether the shell is running now (never starts it).
@@ -209,6 +233,39 @@ impl BackDesk {
         let mut cmd = self.command(bin).await?;
         cmd.args(browser::args(&profile, url));
         self.spawn(cmd)
+    }
+
+    /// Whether the task has no Chrome of its own yet.
+    pub fn browser_is_new(&self) -> bool {
+        self.task.lock().unwrap().profile.is_none()
+    }
+
+    /// Whether the app `id` surely has no window here: never launched since the
+    /// shell started, and not on its bus (it may have been started from the
+    /// shell, or in the peek window).
+    pub async fn is_new(&self, id: &str) -> bool {
+        let bus = match self.ensure().await {
+            Ok(g) => {
+                let r = g.as_ref().expect("started above");
+                if r.launched.contains(id) {
+                    return false;
+                }
+                r.shell.bus.clone()
+            }
+            Err(_) => return false,
+        };
+        match process::app_bus_name(id) {
+            Some(name) => !process::may_be_running(&bus, name).await,
+            None => true,
+        }
+    }
+
+    /// Remember that the app `id` is being launched.
+    async fn note_launch(&self, id: &str) -> Result<()> {
+        let mut guard = self.ensure().await?;
+        let r = guard.as_mut().expect("started above");
+        r.launched.insert(id.to_string());
+        Ok(())
     }
 
     /// The page the task's Chrome is showing.
@@ -307,6 +364,15 @@ mod tests {
         assert_eq!(get("DBUS_SESSION_BUS_ADDRESS"), Some("unix:path=/tmp/b"));
         assert_eq!(get("GSETTINGS_BACKEND"), Some("memory"));
         assert!(APP_ENV_REMOVE.contains(&"DISPLAY"));
+    }
+
+    /// Its folder cannot be made, so no shell is ever started here.
+    #[tokio::test]
+    async fn a_failed_start_is_remembered() {
+        let desk = BackDesk::new(BackDeskOptions::default(), "/dev/null/backdesk".into());
+        assert!(!desk.could_not_start(), "never needed yet");
+        assert!(desk.session().await.is_err());
+        assert!(desk.could_not_start() && !desk.is_running());
     }
 
     #[tokio::test]

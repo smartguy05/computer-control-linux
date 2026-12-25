@@ -85,6 +85,17 @@ impl Speaker {
         Ok(Self { queue, rate, stop })
     }
 
+    /// A speaker without a device: nothing takes what is queued, so nothing is
+    /// heard. For tests of what is said and when, with clips that are empty.
+    #[doc(hidden)]
+    pub fn silent() -> Self {
+        Self {
+            queue: Shared::default(),
+            rate: 16_000,
+            stop: Arc::default(),
+        }
+    }
+
     /// Queue a clip (resampled to the device rate).
     pub fn play(&self, clip: &AudioClip) {
         self.push(&clip.samples, clip.sample_rate);

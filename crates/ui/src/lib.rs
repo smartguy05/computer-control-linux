@@ -10,6 +10,6 @@ pub mod peek;
 pub mod settings;
 pub mod tray;
 
-pub use cc_assistant::{ConfirmId, UiCommand, UiEvent, VoiceState};
+pub use cc_assistant::{ConfirmId, StopSource, UiCommand, UiEvent, VoiceState};
 pub use panel::run;
 pub use peek::{PeekControl, PeekFrame, PeekInput, PeekLink};

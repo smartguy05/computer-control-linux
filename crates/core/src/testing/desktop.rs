@@ -7,7 +7,7 @@ use crate::action::{Button, Point, Rect};
 use crate::error::{CoreError, Result};
 use crate::privacy::{HiddenApp, Policy};
 use crate::screen_block::ScreenBlock;
-use crate::traits::{Desktop, MonitorInfo, Screenshot};
+use crate::traits::{AppInfo, Desktop, MonitorInfo, Screenshot};
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 
@@ -31,8 +31,8 @@ pub struct MockDesktop {
     /// Monitors side by side, each an equal slice of the desktop's width.
     pub monitors: usize,
     last: Mutex<Option<usize>>,
-    /// An app the user has hidden: see [`MockDesktop::with_hidden`].
-    hidden: Option<(Arc<Policy>, HiddenApp)>,
+    /// Apps the user has hidden: see [`MockDesktop::with_hidden`].
+    hidden: Option<(Arc<Policy>, Vec<HiddenApp>)>,
     /// For each screenshot, the apps blurred in it.
     shots: Mutex<Vec<Vec<String>>>,
     /// The screen cannot be seen: see [`MockDesktop::with_blocked`].
@@ -43,6 +43,8 @@ pub struct MockDesktop {
     /// Captures fail with `CoreError::Desktop(this)`: see
     /// [`MockDesktop::with_capture_error`].
     capture_error: Option<String>,
+    /// The window in front: see [`MockDesktop::with_focused`].
+    focused: Option<AppInfo>,
 }
 
 impl MockDesktop {
@@ -53,6 +55,16 @@ impl MockDesktop {
             ..Self::default()
         }
     }
+    /// A desktop with `app`'s window `title` in front.
+    pub fn with_focused(app: &str, title: &str) -> Self {
+        Self {
+            focused: Some(AppInfo {
+                name: app.into(),
+                window_title: Some(title.into()),
+            }),
+            ..Self::default()
+        }
+    }
     /// A desktop where the app `id` (called `name`) covers the left half of the
     /// screen and has the keyboard. While `policy` hides it, clicks and scrolls
     /// there, and all typing and keys, fail with [`CoreError::Hidden`].
@@ -60,13 +72,23 @@ impl MockDesktop {
         Self {
             hidden: Some((
                 policy,
-                HiddenApp {
+                vec![HiddenApp {
                     app: id.into(),
                     name: name.into(),
-                },
+                }],
             )),
             ..Self::default()
         }
+    }
+    /// With one more app on screen that the same policy may hide.
+    pub fn and_hidden(mut self, id: &str, name: &str) -> Self {
+        if let Some((_, apps)) = &mut self.hidden {
+            apps.push(HiddenApp {
+                app: id.into(),
+                name: name.into(),
+            });
+        }
+        self
     }
     /// A desktop whose screen cannot be seen for `reason` (the computer is
     /// locked, a permission prompt is up): screenshots and all input fail with
@@ -118,15 +140,18 @@ impl MockDesktop {
             None => Ok(()),
         }
     }
-    fn hidden_now(&self) -> Option<&HiddenApp> {
-        let (policy, app) = self.hidden.as_ref()?;
-        policy
-            .is_hidden(&app.app, std::time::Instant::now())
-            .then_some(app)
+    fn hidden_now(&self) -> Vec<&HiddenApp> {
+        let Some((policy, apps)) = &self.hidden else {
+            return Vec::new();
+        };
+        let now = std::time::Instant::now();
+        apps.iter()
+            .filter(|a| policy.is_hidden(&a.app, now))
+            .collect()
     }
     fn guard(&self, at: Option<Point>) -> Result<()> {
         self.unseen()?;
-        match self.hidden_now() {
+        match self.hidden_now().first() {
             Some(app) if at.is_none_or(|p| p.x < 0.5) => Err(CoreError::Hidden(app.name.clone())),
             _ => Ok(()),
         }
@@ -149,11 +174,7 @@ impl Desktop for MockDesktop {
     async fn screenshot(&self) -> Result<Screenshot> {
         self.before_capture()?;
         self.log(DesktopCall::Screenshot);
-        let blurred = self
-            .hidden_now()
-            .map(|a| a.app.clone())
-            .into_iter()
-            .collect();
+        let blurred = self.hidden_now().iter().map(|a| a.app.clone()).collect();
         self.shots.lock().unwrap().push(blurred);
         Ok(Screenshot {
             jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
@@ -200,7 +221,10 @@ impl Desktop for MockDesktop {
         }
     }
     async fn hidden(&self) -> Vec<HiddenApp> {
-        self.hidden_now().cloned().into_iter().collect()
+        self.hidden_now().into_iter().cloned().collect()
+    }
+    async fn focused_app(&self) -> Option<AppInfo> {
+        self.focused.clone()
     }
     async fn screen_block(&self) -> Option<ScreenBlock> {
         if self.unreported {

@@ -10,17 +10,26 @@
 //! [`run`].
 
 mod approvals;
+mod begun;
 mod commands;
+mod controls;
+mod door;
+mod downloads;
 mod events;
 mod intercept;
 pub(crate) mod retry;
+mod shell;
+pub mod stop;
+pub(crate) use stop::is_bare_stop;
 mod timing;
+
+pub use shell::Shell;
 
 use crate::background::Hub;
 use crate::memory::Learner;
 use crate::schedule::Reminders;
 use crate::voice::Voice;
-use crate::{Notifier, OverlayCaps, OverlaySink, Parts, UiCommand, UiEvent};
+use crate::{Notifier, Parts, UiCommand, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::Config;
 use cc_core::workers::{AgentFactory, Coordinator};
@@ -39,20 +48,6 @@ pub enum Request {
     /// Anything the panel could send too (`talk`, `stop`, `show`, `quit`,
     /// `ask …`, the stop shortcut).
     Command(UiCommand),
-}
-
-/// The binary's on-screen surfaces beyond the UI event channel.
-#[derive(Clone, Default)]
-pub struct Shell {
-    /// The overlay, when one is connected (`cclinux`: the GNOME Shell
-    /// extension over D-Bus). The talk shortcut opens its text box.
-    pub overlay: Option<Arc<dyn OverlaySink>>,
-    /// What that overlay can show. Without cards, hand-offs and reminders go
-    /// to `notifier`.
-    pub caps: OverlayCaps,
-    /// Desktop notifications with buttons, used only when the overlay cannot
-    /// show cards.
-    pub notifier: Option<Arc<dyn Notifier>>,
 }
 
 /// The session's ends of the binary's channels.
@@ -94,7 +89,7 @@ pub async fn run(cfg: Config, parts: Parts, shell: Shell, channels: Channels) {
 
 async fn session(
     cfg: Config,
-    parts: Parts,
+    mut parts: Parts,
     shell: Shell,
     channels: Channels,
     restartable: bool,
@@ -129,20 +124,27 @@ async fn session(
         use cc_core::store_file::{Format, StoreFile};
         voice.keep_pace(StoreFile::new(dir.join("pace.json"), Format::Json));
     }
+    // Without a back desk that can run the "background" would take his screen,
+    // or end in an error: no choice then.
+    let ready = parts.back.as_ref().is_some_and(|b| b.life.ready());
+    let by_context = cfg.background.by_context && ready;
+    parts.settings.by_context = by_context;
     // One `turn timing:` line per foreground turn; connections warmed early.
     let openai_key = timing::has_openai_key(parts.secrets.as_ref());
     timing::wire(&cfg, &confirmer, &voice, parts.model.clone(), openai_key);
+    // A step's question comes after what is said of it before.
+    let (told, telling) = crate::approve::telling();
+    confirmer.after(told.clone());
     // `control.approve_by`: the card (as before), or a voice confirmer around it.
-    let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &ui, &cmd_tx);
+    let asker = approvals::confirmer(&cfg, &parts, &confirmer, &voice, &told, &ui, &cmd_tx);
     let (events_tx, events_rx) = mpsc::unbounded_channel::<AgentEvent>();
     let factory: AgentFactory = {
         let (parts, asker) = (parts.clone(), asker.clone());
         Arc::new(move || parts.agent(asker.clone()))
     };
     // Background tasks run on the back desk, a hidden desktop of their own.
-    let cards = shell.caps.cards;
     // Without overlay cards, hand-offs and reminders become notifications.
-    let notifier = shell.notifier.clone().filter(|_| !cards);
+    let notifier = shell.cardless();
     let hub = parts.back.clone().map(|back| {
         Hub::new(
             back,
@@ -150,7 +152,6 @@ async fn session(
             notifier.clone(),
             ui.clone(),
             cc_tools::output_dir(&cfg.ui.output_dir),
-            cards,
         )
     });
     let background_factory: Option<AgentFactory> = hub.clone().map(|hub| {
@@ -166,6 +167,20 @@ async fn session(
         background_factory,
         events_tx.clone(),
     ));
+    // After a request runs out of steps: offer it once more on a stronger model.
+    let offer = Arc::new(retry::Offer::default());
+    // He is told when a download or copy is really done.
+    let quiet = downloads::quiet(&coordinator, &confirmer, &voice, &offer);
+    let transfers = downloads::transfers(&cfg, &parts, &shell, &voice, &ui, &told, quiet);
+    // "Do you mean FreeBSD?" / "yes": the turn starts the task itself.
+    door::connect(
+        &parts.door,
+        &coordinator,
+        hub.as_ref(),
+        &confirmer,
+        &voice,
+        by_context,
+    );
     let reminders = parts.schedule.clone().map(|schedule| {
         Reminders::new(
             schedule,
@@ -178,13 +193,16 @@ async fn session(
         )
     });
     if let Some(hub) = &hub {
+        // A background step's card and question say where it happens.
+        confirmer.with_place(hub.place.clone());
         tracing::info!("background tasks run on the back desk");
         hub.attach(&coordinator);
+        if let Some(t) = &transfers {
+            hub.follow_downloads(t.clone());
+        }
         hub.back.life.reap_leftovers().await;
         hub.back.life.watch_idle();
     }
-    // After a request runs out of steps: offer it once more on a stronger model.
-    let offer = Arc::new(retry::Offer::default());
     if let Some(strong) = cfg.model.escalation() {
         match cc_providers::chat_model(&strong, parts.secrets.get(strong.provider)) {
             Ok(model) => coordinator.set_strong_model(model),
@@ -230,6 +248,23 @@ async fn session(
         },
         reporter.clone(),
     ));
+    // What the interceptor would take at once waits for no check in the voice.
+    let (c, cards) = (Arc::downgrade(&coordinator), Arc::downgrade(&confirmer));
+    let (retry, desk) = (offer.clone(), hub.as_ref().map(Arc::downgrade));
+    voice.recognise_controls(Arc::new(move |said: &str| {
+        let (Some(c), Some(cards)) = (c.upgrade(), cards.upgrade()) else {
+            return false;
+        };
+        let desk = desk.as_ref().and_then(|d| d.upgrade());
+        controls::is_control(said, &c, &cards, &retry)
+            || desk.is_some_and(|d| d.stops_background(said))
+    }));
+    // "Stop" said to the voice itself (over our line, going on after a
+    // command) stops everything the Stop key does.
+    let stop = cmd_tx.clone();
+    voice.on_spoken_stop(Arc::new(move || {
+        let _ = stop.send(UiCommand::StopFrom(crate::StopSource::Voice));
+    }));
     voice.start_hands_free(coordinator.clone(), parts.model.clone());
     // What runs for the whole session: ended on a restart (a quit ends the process).
     let mut tasks: Vec<tokio::task::AbortHandle> = Vec::new();
@@ -241,11 +276,23 @@ async fn session(
     // A background step waiting for approval is asked aloud as well as on its card,
     // so it can't sit unseen. Spoken as a reply, so a plain "yes" works right after.
     if hub.is_some() && cfg.background.announce {
-        let voice = voice.clone();
-        confirmer.on_background_review(Arc::new(move |action: &cc_core::Action| {
-            let (voice, question) = (voice.clone(), crate::confirm::review_question(action));
-            tokio::spawn(async move { voice.speak(&question).await });
-        }));
+        let (voice, told) = (voice.clone(), told.clone());
+        confirmer.on_background_review(Arc::new(
+            move |action: &cc_core::Action,
+                  previous: Option<&cc_core::Action>,
+                  about: &cc_core::action::about::About,
+                  hush: &crate::voice::Hush| {
+                let question =
+                    cc_core::session::question::background_review_question(action, previous, about);
+                let (voice, hush) = (voice.clone(), hush.clone());
+                // Falls silent the moment it is answered, by any route.
+                let told = told.clone();
+                tokio::spawn(async move {
+                    told.so_far(cc_core::workers::BACKGROUND_BASE).await;
+                    voice.ask_until(&question, &hush).await;
+                });
+            },
+        ));
     }
     // Start the screen stream now (silent once approved), so frames are ready by the
     // first request and screenshots never need the flashing portal.
@@ -278,13 +325,11 @@ async fn session(
     if let Some(learner) = &learner {
         let (learner, ui, v) = (learner.clone(), ui.clone(), voice.clone());
         voice.on_live_speech(Arc::new(move |said: String| {
-            tokio::spawn(events::learn(
-                learner.clone(),
-                ui.clone(),
-                v.clone(),
-                said,
-                vec![],
-            ));
+            let stops = v.stops();
+            let heard = events::learn(learner.clone(), ui.clone(), v.clone(), said, vec![], stops);
+            tokio::spawn(async move {
+                heard.await;
+            });
         }));
     }
 
@@ -305,10 +350,17 @@ async fn session(
             narrator: narrator(&cfg),
             cues,
             patience: parts.patience,
+            telling,
+            reminders: reminders.as_ref().map(Arc::downgrade),
             waiting: {
                 let cards = Arc::downgrade(&confirmer);
-                Arc::new(move || cards.upgrade().is_some_and(|c| c.foreground_waiting()))
+                let files = transfers.clone();
+                Arc::new(move || {
+                    cards.upgrade().is_some_and(|c| c.foreground_waiting())
+                        || files.as_ref().is_some_and(|t| t.tool_waits())
+                })
             },
+            transfers: transfers.clone(),
         },
     ));
     tasks.push(fan_out.abort_handle());
@@ -325,6 +377,7 @@ async fn session(
         coordinator,
         voice,
         hub,
+        transfers,
         reminders,
         reporter,
         restartable,

@@ -33,3 +33,5 @@
   (`ListNeed::Try`, `Shield::with_list`); `Policy::private_window()` (held by the settings window)
   hides them like an app no allowance uncovers and makes `is_active` true. See
   `.memories/features/settings-window/`.
+- 2026-12-24: the overlay's parts are in the window list as the app's own, named `OVERLAY_NAME`. `regions::hidden` skips them: see-through, so
+  they uncover nothing, and never blurred themselves. `check_point` / `check_keys` look at them before the hidden apps.

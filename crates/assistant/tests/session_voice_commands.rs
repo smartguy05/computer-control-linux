@@ -181,7 +181,7 @@ async fn no_spoken_adjustment_is_taken_while_a_question_is_open() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn say_that_again_while_a_background_step_waits_repeats_its_question() {
-    use cc_core::session::question::background_question;
+    use cc_core::session::question::background_review_question;
     use cc_core::workers::is_background;
     let (s, sounds) = heard(Setup {
         replies: vec![common::RISKY, reply("It is sunny."), reply("Sent.")],
@@ -192,13 +192,22 @@ async fn say_that_again_while_a_background_step_waits_repeats_its_question() {
     s.send(UiCommand::Submit(
         "in the background, send the message".into(),
     ));
-    s.until(
-        "the background review",
-        |e| matches!(e, UiEvent::Review { worker, .. } if is_background(*worker)),
-    )
-    .await;
+    let review = s
+        .until(
+            "the background review",
+            |e| matches!(e, UiEvent::Review { worker, .. } if is_background(*worker)),
+        )
+        .await;
+    let UiEvent::Review { about, .. } = review else {
+        unreachable!()
+    };
     let action: cc_core::Action = serde_json::from_str(common::RISKY).unwrap();
-    let question = background_question(&action);
+    // The first step: nothing before it. What it is for (`about`) says where.
+    let question = background_review_question(&action, None, &about);
+    assert!(
+        question.to_lowercase().contains("send the message"),
+        "it says what the step is for: {question}"
+    );
     // The hand-off's own reply ("working on that in the background") and the
     // question have both been said: the reply is the last one remembered.
     eventually("the reply and the question", || {

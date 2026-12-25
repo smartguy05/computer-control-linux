@@ -83,6 +83,10 @@ idle_reminder_minutes = 0       # say "Say 'Juniper' when you need me." after th
 screen_context = true           # send a screenshot with each request
 # allow_actions = false         # let the model click/type/scroll/press keys
 # confirm = "every"             # every | risky (pause only before send/delete/buy…) | never
+# risky: opening a folder or page, looking, listing, reading and checking a checksum run without
+# asking, also as a typed command in a terminal it opened (ls, cd, sha256sum …). Enter after any
+# other typing asks, and so does anything that sends, pays, deletes, overwrites, installs or runs.
+# A download asks only when you did not ask for it yourself ("download the manual" is enough).
 review_seconds = 3              # with confirm = "risky": seconds to cancel before a risky step runs
 # Spoken approvals: answer "Should I send it?" by voice (needs voice.mode = "pipeline").
 # voice: asked aloud, shown as a caption, no card, no countdown (risky steps never run on their own).
@@ -120,10 +124,15 @@ model = ""                      # empty = provider default (see docs/PROVIDERS.m
 # "In the background, …" or "meanwhile, …" runs on a hidden GNOME desktop with its own
 # screen, pointer and keyboard, so it never touches yours. Needs allow_actions above.
 enabled = true
+by_context = true               # find, download and look things up there when nothing about it is open on your
+                                # screen; false: only when you say "in the background"
 width = 1920                    # the hidden desktop's virtual monitor
 height = 1080
 idle_minutes = 10               # stop the hidden desktop after this long without a task
 announce = true                 # say the result aloud when a background task finishes
+tell_when_done = true           # say and show when a download or copy you asked for is really done (or stopped),
+                                # also one on your own screen; false: the answer comes at once, as the model gives it
+stall_minutes = 5               # one that has not grown for this many minutes has stopped
 
 [memory]
 # Kept in ~/.local/share/cclinux/memory. What goes into a prompt reaches your model provider.

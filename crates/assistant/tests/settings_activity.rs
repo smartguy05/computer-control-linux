@@ -43,6 +43,7 @@ fn a_card_is_a_waiting_approval_until_its_step_runs_or_is_skipped() {
         id: 1,
         worker: 0,
         action: click(),
+        about: Default::default(),
     });
     assert!(a.busy().approval);
     a.observe(&UiEvent::Agent(AgentEvent::Skipped {
@@ -56,6 +57,7 @@ fn a_card_is_a_waiting_approval_until_its_step_runs_or_is_skipped() {
         action: click(),
         reason: "sends".into(),
         seconds: 3,
+        about: cc_core::action::about::about(&click(), None, None),
     });
     assert!(a.busy().approval);
     a.observe(&UiEvent::Agent(AgentEvent::Executed {
@@ -79,6 +81,7 @@ fn background_work_and_its_reviews_count() {
         action: click(),
         reason: "sends".into(),
         seconds: 0,
+        about: cc_core::action::about::about(&click(), None, None),
     });
     assert!(
         a.busy().approval,
@@ -98,6 +101,7 @@ fn a_finished_turn_ends_its_open_approval() {
         id: 1,
         worker: 0,
         action: click(),
+        about: Default::default(),
     });
     a.observe(&UiEvent::Agent(AgentEvent::Finished { worker: 0 }));
     assert_eq!(

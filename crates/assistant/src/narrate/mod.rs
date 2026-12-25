@@ -10,8 +10,10 @@
 //! - A turn that announced itself and then acted ends with "All done." when the
 //!   model's own wrap-up is missing; an empty answer to a turn that did nothing
 //!   asks the user to say it another way.
-//! - Background tasks announce their start and any failure; the hand-off speaks
-//!   the end. Their steps stay quiet.
+//! - Background tasks announce their start and any failure in a few words
+//!   ([`BACKGROUND_FAILED`]); the hand-off speaks the end in one short line
+//!   (`background::ending::end_line`). Their steps and their own `say` stay
+//!   quiet; only an approval is asked aloud, in plain words (B2).
 //! - With `voice.narrate_steps`, each step of the primary (foreground)
 //!   assistant is announced; an extra assistant's steps are not.
 //!
@@ -24,11 +26,22 @@ pub mod steps;
 use cc_core::CoreError;
 use cc_core::action::{Action, ActionKind};
 use cc_core::event::{AgentEvent, StepPlan, WorkerId};
-use cc_core::workers::{is_background, is_scheduled};
+use cc_core::spoken::{MAX_WORDS, announcement, brief, speakable};
+use cc_core::traits::Confirm;
+use cc_core::workers::{BACKGROUND_TOOL, is_background, is_handed, is_scheduled};
 use std::collections::{HashMap, HashSet};
 
 /// The foreground assistant, the only one whose steps are announced.
 const PRIMARY: WorkerId = 0;
+
+/// Said when a background task fails: one plain sentence (its error, often
+/// technical, is in the panel).
+pub const BACKGROUND_FAILED: &str = "Sorry, your background task couldn't finish.";
+
+/// Said when a turn ended with nothing done and nothing said: never silence.
+/// The session holds it back while the memory may still answer.
+pub const ANOTHER_WAY: &str =
+    "Sorry, I'm not sure what to do with that. Could you say it another way?";
 
 /// Longest search query read out, in words.
 const QUERY_WORDS: usize = 10;
@@ -41,6 +54,8 @@ struct TurnState {
     tools: HashSet<String>,
     said: bool,
     acted: bool,
+    /// The app told the user what a tool set up.
+    confirmed: bool,
 }
 
 /// Remembers each worker's turn, so lines are not repeated.
@@ -78,7 +93,8 @@ impl Narrator {
             AgentEvent::Started { .. } => {
                 self.turns.insert(worker, TurnState::default());
                 // A scheduled task starts by itself: only its result is news.
-                (is_background(worker) && !is_scheduled(worker))
+                // One a tool started was confirmed by the tool, when he asked.
+                (is_background(worker) && !is_scheduled(worker) && !is_handed(worker))
                     .then(|| "Okay, I'm working on that in the background.".to_string())
             }
             AgentEvent::Finished { .. } => {
@@ -86,16 +102,15 @@ impl Narrator {
                 None
             }
             AgentEvent::Error { message, .. } if is_background(worker) => {
-                (*message != CoreError::Cancelled.to_string()).then(|| {
-                    format!(
-                        "Your background task couldn't finish: {}",
-                        sentence(message)
-                    )
-                })
+                (*message != CoreError::Cancelled.to_string()).then(|| BACKGROUND_FAILED.into())
             }
             // The back desk is never on screen, but a running commentary while the
             // user works would be noise. Approvals are asked aloud elsewhere.
             _ if is_background(worker) => None,
+            AgentEvent::ToolOutput { confirm, .. } if *confirm != Confirm::Model => {
+                self.turns.entry(worker).or_default().confirmed = true;
+                None
+            }
             AgentEvent::Planned { action, plan, .. } => self.planned(worker, action, *plan),
             AgentEvent::Reply { text, .. } => {
                 let t = self.turns.get(&worker)?;
@@ -103,12 +118,11 @@ impl Narrator {
                     return None;
                 }
                 match (t.said, t.acted) {
+                    // "Okay, I'll remind you …" was the answer.
+                    _ if t.confirmed => None,
                     (true, true) => Some("All done.".to_string()),
                     // Nothing done, nothing said: an empty answer must not be silence.
-                    (false, false) => Some(
-                        "Sorry, I'm not sure what to do with that. Could you say it another way?"
-                            .to_string(),
-                    ),
+                    (false, false) => Some(ANOTHER_WAY.to_string()),
                     // A single visible step speaks for itself; a lookup was said.
                     _ => None,
                 }
@@ -130,7 +144,9 @@ impl Narrator {
         if action.action == ActionKind::Tool {
             let name = action.name.clone().unwrap_or_default();
             let line = match &action.say {
-                Some(say) => Some(say.clone()),
+                // The app says what these set up, once they did.
+                Some(_) if confirms_itself(&name, action.args.as_ref()) => None,
+                Some(say) => Some(announcement(say)),
                 None => tool_line(&name, action.args.as_ref()).or_else(|| {
                     let line = steps.then(|| steps::step_line(action)).flatten();
                     self.announced = line.is_some();
@@ -150,7 +166,7 @@ impl Narrator {
         match &action.say {
             Some(say) if !t.said => {
                 t.said = true;
-                return Some(say.clone());
+                return Some(announcement(say));
             }
             _ => {}
         }
@@ -166,11 +182,21 @@ impl Narrator {
     }
 }
 
+/// Whether `tool` tells the user itself what it set up ([`Confirm::Say`]): a
+/// `say` before it would tell him twice, or of a task that never starts.
+fn confirms_itself(tool: &str, args: Option<&serde_json::Value>) -> bool {
+    let op = args.and_then(|a| a["op"].as_str());
+    tool == BACKGROUND_TOOL || tool == "schedule" && op != Some("list")
+}
+
 /// The fallback line while `tool` runs. `None` for tools whose result appears on
 /// screen at once, or that finish too fast to need it.
 fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     Some(match tool {
-        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" => return None,
+        "calculator" | "open" | "open_app" | "hand_off" | "recall" | "schedule" | "background"
+        | "wait_for" => {
+            return None;
+        }
         "web_search" => match args
             .and_then(|a| a["query"].as_str())
             .map(|q| words(q, QUERY_WORDS))
@@ -186,14 +212,25 @@ fn tool_line(tool: &str, args: Option<&serde_json::Value>) -> Option<String> {
     })
 }
 
-/// What was just scheduled, with its time in words. Always said aloud, by the app
-/// and not the model, so a misheard time is noticed.
-pub fn scheduled(event: &AgentEvent) -> Option<String> {
+/// What a tool just set up (scheduled with its time, cancelled, handed over),
+/// in the tool's own few words ([`Confirm::Say`]), bounded here once more.
+/// Always said aloud, by the app and not the model, so a misheard time is
+/// noticed. The tool's whole message is never spoken.
+pub fn confirmation(event: &AgentEvent) -> Option<String> {
     match event {
-        AgentEvent::ToolOutput { name, message, .. }
-            if name == "schedule" && message.starts_with("I'll ") =>
-        {
-            Some(message.clone())
+        AgentEvent::ToolOutput {
+            confirm: Confirm::Say(line),
+            ..
+        } => {
+            // Within the limit it is one sentence already, whatever full
+            // stops a name in it has ("Dr. J. Lee").
+            let line = speakable(line);
+            let line = if line.split_whitespace().count() <= MAX_WORDS {
+                line
+            } else {
+                brief(&line, MAX_WORDS)
+            };
+            Some(line).filter(|l| !l.trim().is_empty())
         }
         _ => None,
     }

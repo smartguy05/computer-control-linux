@@ -142,6 +142,20 @@ async fn a_stop_in_our_own_line_is_never_taken_for_his() {
     assert_eq!(r.voice.speech.load(Ordering::SeqCst), generation);
 }
 
+/// Said over our own line, it stops everything the Stop key's way.
+#[tokio::test]
+async fn a_stop_said_over_our_line_is_the_sessions() {
+    let r = rig(Some(Ok("when you need me. Stop!")), 0);
+    playing(&r, GREETING);
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = told.clone();
+    r.voice.on_spoken_stop(Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    r.voice.stop_check(heard(), &r.coordinator).await;
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+}
+
 #[test]
 fn the_stop_check_listens_only_briefly() {
     let mut check = crate::voice::own::StopCheck::new(heard());

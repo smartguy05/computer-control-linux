@@ -104,7 +104,6 @@ async fn show_me_opens_the_page_on_the_users_screen() {
         None,
         ui_tx,
         out.path().to_path_buf(),
-        true,
     );
     (hub.sink())(flights());
     let id = handoff_id(&ui_rx).await;
@@ -140,7 +139,6 @@ async fn without_cards_a_hand_off_becomes_a_notification() {
         Some(notifier.clone()),
         ui_tx,
         out.path().to_path_buf(),
-        false,
     );
     (hub.sink())(flights());
     handoff_id(&ui_rx).await;
@@ -156,4 +154,140 @@ async fn without_cards_a_hand_off_becomes_a_notification() {
         desk.calls().contains(&BackCall::ReleaseTask)
     })
     .await;
+}
+
+fn hub_with(
+    launcher: Arc<MockLauncher>,
+    out: &std::path::Path,
+) -> (
+    Arc<Hub>,
+    async_channel::Receiver<UiEvent>,
+    Arc<MockBackDesk>,
+) {
+    let desk = Arc::new(MockBackDesk::default());
+    let back = BackHost {
+        desk: desk.clone(),
+        life: Arc::new(IdleLife),
+        peek: Arc::new(NoPeek),
+    };
+    let (ui_tx, ui_rx) = async_channel::unbounded();
+    let hub = Hub::new(back, launcher, None, ui_tx, out.to_path_buf());
+    (hub, ui_rx, desk)
+}
+
+async fn buttons_of(ui: &async_channel::Receiver<UiEvent>) -> (u64, Vec<String>) {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), ui.recv()).await {
+            Ok(Ok(UiEvent::HandOff { id, buttons, .. })) => return (id, buttons),
+            Ok(Ok(_)) => {}
+            other => panic!("expected a hand-off card, got {other:?}"),
+        }
+    }
+}
+
+/// B2, the owner: "it opened a tab when I expected it to open the folder
+/// where it downloaded it". The result is shown, never the page it came from,
+/// and never the file opened or run.
+#[tokio::test]
+async fn show_me_shows_a_downloaded_file_in_its_folder() {
+    let out = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let launcher = Arc::new(MockLauncher::default());
+    let (hub, ui, desk) = hub_with(launcher.clone(), out.path());
+    hub.look_for_files(home.path().to_path_buf(), vec![downloads.clone()]);
+    hub.on_event(&cc_core::AgentEvent::Started {
+        worker: cc_core::workers::BACKGROUND_BASE,
+        prompt: "download the latest fedora iso".into(),
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    hub.on_event(&download_click()).await;
+    // The browser saved it; the model named only the page.
+    let iso = downloads.join("Fedora-Workstation-Live-41.iso");
+    std::fs::write(&iso, b"iso").unwrap();
+    (hub.sink())(HandOff {
+        title: "Fedora".into(),
+        summary: "The Fedora 41 image is downloaded.".into(),
+        url: Some("https://fedoraproject.org/workstation/download".into()),
+        ..HandOff::default()
+    });
+    let (id, buttons) = buttons_of(&ui).await;
+    assert_eq!(buttons[0], "show=Show the file", "{buttons:?}");
+    assert!(
+        buttons.contains(&"open=Open the page".to_string()),
+        "{buttons:?}"
+    );
+    assert_eq!(
+        hub.end_line("The Fedora 41 image is downloaded. It took four minutes."),
+        "The Fedora 41 image is downloaded. It is in your Downloads folder."
+    );
+    hub.card(id, "show").await;
+    let real = iso.canonicalize().unwrap();
+    assert_eq!(
+        launcher.calls(),
+        [LaunchCall::FocusNext, LaunchCall::ShowInFolder(real)],
+        "its folder, never the page or the file itself"
+    );
+    assert!(desk.calls().contains(&BackCall::ReleaseTask));
+}
+
+#[tokio::test]
+async fn without_a_file_show_me_opens_the_page() {
+    let out = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let launcher = Arc::new(MockLauncher::default());
+    let (hub, ui, _) = hub_with(launcher.clone(), out.path());
+    hub.look_for_files(home.path().to_path_buf(), vec![home.path().to_path_buf()]);
+    (hub.sink())(flights());
+    let (id, buttons) = buttons_of(&ui).await;
+    assert_eq!(buttons[0], "show=Open the page", "{buttons:?}");
+    hub.card(id, "show").await;
+    assert!(launcher.calls().contains(&LaunchCall::Open(PathBuf::from(
+        "https://example.com/flights"
+    ))));
+}
+
+const TASK: usize = cc_core::workers::BACKGROUND_BASE;
+
+fn download_click() -> cc_core::AgentEvent {
+    cc_core::AgentEvent::Executed {
+        worker: TASK,
+        action: serde_json::from_str(
+            r#"{"action":"click","x":0.5,"y":0.5,"message":"Click the Download button"}"#,
+        )
+        .unwrap(),
+    }
+}
+
+async fn begin(hub: &Arc<Hub>, home: &std::path::Path, downloads: &std::path::Path) {
+    hub.look_for_files(home.to_path_buf(), vec![downloads.to_path_buf()]);
+    hub.on_event(&cc_core::AgentEvent::Started {
+        worker: TASK,
+        prompt: "find the cheapest flight to Rome".into(),
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+}
+
+/// He keeps working while the task runs: his own download is never taken as
+/// its result.
+#[tokio::test]
+async fn his_own_download_is_never_the_tasks_result() {
+    let (out, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let downloads = home.path().join("Downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let launcher = Arc::new(MockLauncher::default());
+    let (hub, ui, _) = hub_with(launcher.clone(), out.path());
+    begin(&hub, home.path(), &downloads).await;
+    std::fs::write(downloads.join("attachment.pdf"), b"pdf").unwrap();
+    (hub.sink())(flights());
+    let (id, buttons) = buttons_of(&ui).await;
+    assert_eq!(buttons[0], "show=Open the page", "{buttons:?}");
+    assert_eq!(hub.end_line("Cheapest is $212.50."), "Cheapest is $212.50.");
+    hub.card(id, "show").await;
+    assert!(launcher.calls().contains(&LaunchCall::Open(PathBuf::from(
+        "https://example.com/flights"
+    ))));
 }

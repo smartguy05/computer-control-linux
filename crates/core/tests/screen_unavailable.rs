@@ -39,6 +39,7 @@ fn settings(max_steps: usize) -> AgentSettings {
         max_steps,
         max_tokens: 256,
         background: false,
+        by_context: false,
         stream: false,
         listener: false,
     }

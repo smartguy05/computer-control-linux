@@ -43,15 +43,9 @@ impl Voice {
         // Talk button or key: a soft tock says it is listening, so the user need not
         // look at the pill. It is quiet and short; whisper ignores it.
         self.chime(Tone::Listening);
-        self.command(
-            &mut rx,
-            Vec::new(),
-            Duration::from_secs(8),
-            None,
-            false,
-            &coordinator,
-        )
-        .await;
+        let wait = Duration::from_secs(8);
+        self.until_stopped(self.command(&mut rx, Vec::new(), wait, None, false, &coordinator))
+            .await;
     }
 
     /// Record until the user stops talking, transcribe, submit.
@@ -82,15 +76,17 @@ impl Voice {
     pub(super) async fn take_command(&self, heard: Heard, coordinator: &Coordinator) -> bool {
         match heard {
             Heard::Text(text) => {
-                // The end of what they said was accepted.
-                self.chime(Tone::Heard);
-                self.last_exchange.lock().unwrap().0 = text.clone();
-                let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-                if self.submit_timed(&text, coordinator) {
-                    // He may not have finished: going on soon joins the words.
-                    self.carry.lock().unwrap().sent(&text, Instant::now());
-                }
-                true
+                let taken = self.unless_stopped(|| {
+                    // The end of what they said was accepted.
+                    self.chime(Tone::Heard);
+                    self.last_exchange.lock().unwrap().0 = text.clone();
+                    let _ = self.ui.try_send(UiEvent::UserSaid(text.clone()));
+                    if self.submit_timed(&text, coordinator) {
+                        // He may not have finished: going on soon joins the words.
+                        self.carry.lock().unwrap().sent(&text, Instant::now());
+                    }
+                });
+                taken.is_some()
             }
             Heard::Nothing => {
                 self.clock.dropped();
@@ -254,7 +250,7 @@ impl Voice {
             Task::Listening(h) | Task::Live(h) if !h.is_finished())
     }
 
-    pub(super) fn in_follow_up(&self) -> bool {
+    pub(crate) fn in_follow_up(&self) -> bool {
         let mut until = self.follow_up_until.lock().unwrap();
         match *until {
             Some(t) if t > Instant::now() => true,

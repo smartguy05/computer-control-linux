@@ -19,7 +19,7 @@
 //!   is up and answerable meanwhile.
 //! - The Stop key (`Floor::stop`, from `Voice::stop`) ends a question being
 //!   asked or waiting its turn at once: Stop, nothing more said.
-//! - A spoken Stop calls the stop hook (the session sends `UiCommand::StopAll`,
+//! - A spoken Stop calls the stop hook (the session sends `UiCommand::StopFrom`,
 //!   the Stop key's path: the coordinator's `CancelFlag`, every foreground card,
 //!   speech) and plays the `stopped` cue.
 //! - Background tasks' steps (`workers::is_background`) go to the card as before;
@@ -34,6 +34,7 @@
 use super::dialogue::{Question, Rules, Spoken, converse};
 use super::floor::Floor;
 use super::hearing::Hearing;
+use super::told::Told;
 use crate::UiEvent;
 use crate::confirm::{Card, UiConfirmer};
 use async_trait::async_trait;
@@ -62,6 +63,8 @@ pub struct VoiceConfirmer {
     rules: Rules,
     floor: Floor,
     on_stop: OnceLock<StopHook>,
+    /// What he was told of the work so far.
+    told: OnceLock<Told>,
 }
 
 impl VoiceConfirmer {
@@ -85,6 +88,7 @@ impl VoiceConfirmer {
             rules,
             floor,
             on_stop: OnceLock::new(),
+            told: OnceLock::new(),
         }
     }
 
@@ -96,6 +100,11 @@ impl VoiceConfirmer {
     /// Run `hook` when the user stops the turn by voice.
     pub fn on_stop(&self, hook: StopHook) {
         let _ = self.on_stop.set(hook);
+    }
+
+    /// Ask about a step only once `told` has the events before. Set once.
+    pub fn after(&self, told: Told) {
+        let _ = self.told.set(told);
     }
 
     /// The card confirmer underneath.
@@ -112,26 +121,35 @@ impl VoiceConfirmer {
             };
         }
         let q = Question::step(&ask);
+        let step = Some(ask.worker);
         if self.by == ApproveBy::Voice {
-            return self.by_voice(&q).await;
+            return self.by_voice(&q, step).await;
         }
         let card = match ask.reason {
             // No countdown: a risky step never runs on its own.
             Some(reason) => {
                 self.cards
-                    .show_review(ask.worker, ask.action, reason, 0)
+                    .show_review(ask.worker, ask.action, ask.previous, reason, 0)
                     .await
             }
-            None => self.cards.show_confirm(ask.worker, ask.action).await,
+            None => {
+                self.cards
+                    .show_confirm(ask.worker, ask.action, ask.previous)
+                    .await
+            }
         };
-        self.race(card, &q).await.0
+        self.race(card, &q, step).await.0
     }
 
-    /// The spoken question, after any other question has been answered. `None`
+    /// The spoken question, for a `step` (its worker's) after what is said of
+    /// it before, and after any other question has been answered. `None`
     /// when the Stop key ended it (or it was waiting its turn then).
-    async fn spoken(&self, q: &Question) -> Option<Spoken> {
+    async fn spoken(&self, q: &Question, step: Option<WorkerId>) -> Option<Spoken> {
         let mut stops = self.floor.stops();
         let asked = async {
+            if let (Some(told), Some(worker)) = (self.told.get(), step) {
+                told.so_far(worker).await;
+            }
             let _turn = self.floor.turn().await;
             let _asking = self.floor.asking();
             converse(self.hearing.as_ref(), q, &self.rules, &self.floor).await
@@ -148,9 +166,9 @@ impl VoiceConfirmer {
 
     /// `voice`: a caption for a helper, the spoken question, and its answer.
     /// Unheard is Skip.
-    async fn by_voice(&self, q: &Question) -> Decision {
+    async fn by_voice(&self, q: &Question, step: Option<WorkerId>) -> Decision {
         let _ = self.ui.send(UiEvent::Notice(q.text.clone())).await;
-        match self.spoken(q).await {
+        match self.spoken(q, step).await {
             // The Stop key has already stopped the turn.
             None => Decision::Stop,
             Some(Spoken::Answered(d)) => self.decided(d),
@@ -167,13 +185,13 @@ impl VoiceConfirmer {
     /// drops the listening; a spoken answer withdraws the card. Unheard leaves
     /// the card to decide. Also says whether the card's button answered (the
     /// card is then still up if its kind stays up after an answer).
-    async fn race(&self, card: Card, q: &Question) -> (Decision, bool) {
+    async fn race(&self, card: Card, q: &Question, step: Option<WorkerId>) -> (Decision, bool) {
         let id = card.id;
         let pressed = card.answer();
         tokio::pin!(pressed);
         let first = tokio::select! {
             d = &mut pressed => Err(d),
-            s = self.spoken(q) => Ok(s),
+            s = self.spoken(q, step) => Ok(s),
         };
         match first {
             Err(pressed) => (pressed, true),
@@ -236,11 +254,11 @@ impl Confirmer for VoiceConfirmer {
         }
         let q = Question::reveal(app);
         if self.by == ApproveBy::Voice {
-            return self.by_voice(&q).await == Decision::Run;
+            return self.by_voice(&q, None).await == Decision::Run;
         }
         let card = self.cards.show_reveal(worker, app).await;
         let id = card.id;
-        let (decision, by_card) = self.race(card, &q).await;
+        let (decision, by_card) = self.race(card, &q, None).await;
         if by_card {
             // A reveal card stays up after its answer (as in `UiConfirmer::reveal`).
             self.cards.withdraw(id).await;

@@ -2,6 +2,7 @@
 
 use super::*;
 use cc_core::workers::BACKGROUND_BASE;
+use std::sync::Mutex;
 
 async fn review(
     c: &std::sync::Arc<UiConfirmer>,
@@ -14,6 +15,16 @@ async fn review(
     })
 }
 
+/// The next card, past the background-waiting flags (`UiEvent::BackgroundWaiting`).
+async fn card(rx: &async_channel::Receiver<UiEvent>) -> UiEvent {
+    loop {
+        match rx.recv().await.unwrap() {
+            UiEvent::BackgroundWaiting(_) => {}
+            e => return e,
+        }
+    }
+}
+
 #[tokio::test]
 async fn background_reviews_wait_and_survive_stop() {
     let (tx, rx) = async_channel::unbounded();
@@ -24,7 +35,7 @@ async fn background_reviews_wait_and_survive_stop() {
     for _ in 0..2 {
         if let UiEvent::Review {
             worker, seconds: s, ..
-        } = rx.recv().await.unwrap()
+        } = card(&rx).await
         {
             seconds.push((worker, s));
         }
@@ -90,9 +101,11 @@ async fn background_reviews_are_announced_and_answerable_by_id() {
     let c = Arc::new(UiConfirmer::new(tx, 3));
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
-    c.on_background_review(Arc::new(move |a: &Action| {
-        log.lock().unwrap().push(review_question(a));
-    }));
+    c.on_background_review(Arc::new(
+        move |a: &Action, _: Option<&Action>, _: &About, _: &crate::voice::Hush| {
+            log.lock().unwrap().push(review_question(a));
+        },
+    ));
     let fg = review(&c, 0).await;
     let _ = rx.recv().await;
     // A foreground review is neither announced nor answerable by voice.
@@ -115,12 +128,12 @@ async fn with_two_background_reviews_waiting_neither_is_the_only_one() {
     let (tx, rx) = async_channel::unbounded();
     let c = Arc::new(UiConfirmer::new(tx, 3));
     let first = review(&c, BACKGROUND_BASE).await;
-    let first_id = match rx.recv().await.unwrap() {
+    let first_id = match card(&rx).await {
         UiEvent::Review { id, .. } => id,
         _ => unreachable!(),
     };
     let second = review(&c, SCHEDULED_BASE).await;
-    let second_id = match rx.recv().await.unwrap() {
+    let second_id = match card(&rx).await {
         UiEvent::Review { id, .. } => id,
         _ => unreachable!(),
     };
@@ -140,7 +153,7 @@ async fn with_two_background_reviews_waiting_neither_is_the_only_one() {
 async fn a_shown_card_returns_at_once_and_is_answered_by_id() {
     let (tx, rx) = async_channel::unbounded();
     let c = UiConfirmer::new(tx, 3);
-    let card = c.show_confirm(0, &Action::done("Click Send")).await;
+    let card = c.show_confirm(0, &Action::done("Click Send"), None).await;
     let UiEvent::Confirm { id, worker: 0, .. } = rx.recv().await.unwrap() else {
         panic!("expected the confirm card");
     };
@@ -154,7 +167,7 @@ async fn a_shown_review_can_wait_without_a_countdown() {
     let (tx, rx) = async_channel::unbounded();
     let c = UiConfirmer::new(tx, 3);
     let card = c
-        .show_review(0, &Action::done("Pay"), "pays money", 0)
+        .show_review(0, &Action::done("Pay"), None, "pays money", 0)
         .await;
     match rx.recv().await.unwrap() {
         UiEvent::Review {
@@ -217,4 +230,38 @@ fn background_questions_come_from_the_shared_builder() {
         review_question(&a),
         cc_core::session::question::background_question(&a)
     );
+}
+
+/// The turn was stopped, or its question ended another way: the card goes with
+/// the one who asked, and never waits for an answer nobody reads.
+#[tokio::test]
+async fn a_question_nobody_waits_for_takes_its_card_down() {
+    let (tx, rx) = async_channel::unbounded();
+    let c = Arc::new(UiConfirmer::new(tx, 3));
+    let hidden = {
+        let c = c.clone();
+        tokio::spawn(async move { c.reveal(0, "Signal").await })
+    };
+    let UiEvent::HandOff { id, .. } = rx.recv().await.unwrap() else {
+        panic!("expected a card");
+    };
+    assert!(c.foreground_waiting());
+    hidden.abort();
+    let _ = hidden.await;
+    assert!(!c.foreground_waiting());
+    assert!(matches!(rx.recv().await.unwrap(), UiEvent::DismissCard(i) if i == id));
+
+    let step = review(&c, BACKGROUND_BASE).await;
+    let UiEvent::Review { id, .. } = card(&rx).await else {
+        panic!("expected a card");
+    };
+    step.abort();
+    let _ = step.await;
+    assert!(!c.background_waiting());
+    assert!(matches!(rx.recv().await.unwrap(), UiEvent::DismissCard(i) if i == id));
+    assert!(matches!(
+        rx.recv().await.unwrap(),
+        UiEvent::BackgroundWaiting(false)
+    ));
+    assert!(rx.try_recv().is_err());
 }

@@ -18,7 +18,13 @@ extension (`extension/`), and the GTK panel is a fallback and history window.
 ```
 crates/core       cc-core       pure logic + traits. No platform or network I/O.
   action/           Action schema, parse (JSON extraction), keys (chords), pace, shape (annotate, look),
-                    risk/ (review_reason, Risk Normal|High, Danger, risky_review)
+                    risk/ (review_reason, Risk Normal|High, Danger, risky_review; fetching: wording that
+                    only looks for or downloads an installer, or names it for what a page is about, is not High; download: Consent, a download his own words
+                    did not ask for is asked; remote: names of remote-access tools), about/ (About: what an approval
+                    is for, the content at stake bounded and redacted, a password never kept, Place: where a
+                    background step happens; one value for the card, the panel's bar and the spoken question),
+                    command/ (a typed command in plain words from a fixed table, never the model's; Warning from
+                    the whole command, always said, raising its risk via risk::Danger)
   traits/           ChatModel, Desktop, Tool, SpeechToText, TextToSpeech, RealtimeModel, Embedder, TurnContext,
                     AppLauncher (+ AppEntry), BackDesk (a Desktop plus browser, open/launch, task lifecycle), FileIndex
   app_match.rs      find_best: matching a user's words to an AppEntry (.desktop ids on Linux, .lnk names on Windows)
@@ -27,25 +33,35 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
                     of_error/in_message (also the legacy Windows `Desktop` texts `locked:` / `secure desktop:`)
   session/          Agent::run_turn (observe→plan→confirm→act), observe (screenshot; a blocked screen: no picture,
                     one refusal then the end), input (typed-secret block, approval, execute), history, confirm,
-                    cancel, live bridge, hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
+                    cancel, live bridge, live_words (his words in live voice), hide (hidden apps), timing; approve (interpret spoken answers), question (what is asked aloud)
   privacy/          hidden ("sensitive") apps: Policy (marked, allowed; strict: all hidden while a report's picture is taken),
-                    regions (windows → areas to blur), own (the app's own windows: input refused `own window:`,
+                    regions (windows → areas to blur), own (the app's own windows, and the overlay's pill and cards: input refused `own window:`,
                     hidden while a private window is open; ListNeed None/Try/Must)
   settings/         the settings window's shared half: schema/ (Entry, Kind, Section; entries/ by section,
                     NOT_SHOWN with reasons, check), value, read (Reading: value, Source, problem, over_profile),
                     edit (toml_edit: only what differs, profile first), write (checked atomic save, backups),
                     form/ (Form both windows drive: views, edits, save), keys (Secret, Keys: never a value),
                     apply (restart now / ask / nothing; the question), guard (is_private_path)
-  workers/          Coordinator (primary queue, background queue, extras), routing ("in the background …", requests for later)
+  workers/          Coordinator (primary queue, background queue, extras), queue (the back desk's), routing
+                    ("in the background …", requests for later), asked (the user's own words behind a turn, also
+                    before our question; redirect: "do it here" / "stop that", naming: which words name a task, stop: for the tool, follow: "use Chrome"), door (how a turn starts a background task now),
+                    tasks (list and stop them; would_take: words the app acts on by itself)
+  transfer/         when a download or copy is over, from file events and a clock: starts (which step, which folder),
+                    Tracker, names (partial files); traits/folders.rs: FolderWatcher
+  spoken/           how long a line the app says may be, and what is never read out: title, naming,
+                    fact (his own facts: whole, "and more", or not at all), brief, announcement
   prompt/           system/user prompt rendering, templates/*.md
   config/           Config (serde, TOML), XDG paths (<PREFIX>_CONFIG names another file), tuning (model effort,
                     priority), profile (`profile = "eyes_free"`: defaults under the file's own keys; describe)
   app.rs            AppId (cclinux by default): folder, temp file, thread and command names; set once in main
-  home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
+  home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home;
+                    home/place.rs: is_within, is_named_in, is_local (compare his folders only with these: one place has
+                    several spellings, `\\?\C:\…` on Windows); home/his.rs: HisFolders (where his Downloads … are,
+                    and how they are called)
   timing/           TurnTiming (`turn timing:` line), StepTimes (a step's model/act/paced/review);
                     summary (the `timings` reader: median, worst, count; reads only timing lines)
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
-  schedule/         reminders and scheduled tasks: jobs, next times, times in words
+  schedule/         reminders and scheduled tasks: jobs, next times, times in words, title (an honest short name)
   report/           problem reports, pure: trouble (detector), phrases, build (redacted report; paths: file paths
                     and addresses cut down), log (shareable log lines), duplicate, deliver, outbox (private
                     queue, backs off, gives up after 7 days), marker (crash on the last run); traits/issues.rs: IssueTracker
@@ -61,7 +77,7 @@ crates/capture    cc-capture    platform-neutral screen/input helpers shared by 
 crates/desktop    cc-desktop    Wayland: portal/{screenshot,remote_desktop,global_shortcuts,tokens}, capture/ (PipeWire frames),
                                 shell/overlay (D-Bus client for the extension), shell/clipboard (paste), display (Mutter),
                                 input/ (keysym, chords), apps/ (Launcher: AppLauncher via .desktop, gio, shell/focus),
-                                files.rs (LocalSearch: FileIndex via localsearch), backdesk/ (hidden headless desktop for
+                                files.rs (LocalSearch: FileIndex via localsearch), folders/ (FolderWatcher on inotify), backdesk/ (hidden headless desktop for
                                 background tasks; backdesk/tools.rs implements cc_core's BackDesk for BackDesktop).
                                 Re-exports cc-capture at the old paths (geometry, layout, capture::{frame,redact}, input::entry)
 crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Microphone runs a MicSource backend
@@ -73,17 +89,18 @@ crates/audio      cc-audio      io/{capture,playback,hub,device,resample}: Micro
                                 io/start (StartClock: `voice timing: speaker start`), io/wasapi/duck (ducking opt-out, unverified)
 crates/tools      cc-tools      calculator, chart/, diagram/, apps (open/launch, main or back desk), drafts/ (.eml),
                                 handoff/ (background result + report page), memory/ (recall, usage counting),
-                                schedule/, svg → png (resvg). Platform-neutral: the platform comes in as
+                                schedule/, background (start a task there now), background_tasks (list them, stop one at his word), wait (wait_for: only what the task's steps began to write, or his downloads folders), svg → png (resvg). Platform-neutral: the platform comes in as
                                 cc_tools::Platform (Arc<dyn AppLauncher>, Option<Arc<dyn FileIndex>>) and Arc<dyn BackDesk>
 crates/embed      cc-embed      local sentence embeddings (fastembed / ONNX Runtime) for memory search
 crates/assistant  cc-assistant  the platform-neutral assistant (builds on Windows): messages (UiEvent, UiCommand, VoiceState),
-                                session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, commands),
+                                session/ (run: the daemon's orchestration; Request, Shell, Channels; approvals, intercept, events, begun, commands, stop, shell),
                                 wiring (Parts, agents, ask_once), timing (TurnClock: one turn's stamps → TurnTiming),
                                 probe (`doctor --timings`: stt per engine, whisper cold/warm, model, voice, screenshot),
                                 voice/{listen,wake,build,speak,approval,live,gate,cue,follow_up,intent,greet,hear,turn,
-                                engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold}, note (later requests' user-message line),
-                                overlay/ (forward, bridge/ mapping, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
-                                background/ (hub, hand-offs, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card), privacy (pill menu),
+                                engines,stt,state,sound,still,working,idle,adjust,tune,echo,own,hold,stopping}, note (later requests' user-message line),
+                                overlay/ (forward, link: one that comes and goes, bridge/ mapping + showing: the whole state, OverlaySink + OverlayCaps), memory/ (learning), schedule/ (runner, cards),
+                                transfers/ (told when a download or copy is really done: reply (which sentences are held), tell (the end), say (when it is said), notification; words),
+                                background/ (hub, hand-offs, results: the card now or after its download, place: where a task's step happens, terminal: `ask --background`), peek/ (types, PeekSource, stream), narrate/ (+ steps, cue), confirm/ (UiConfirmer, Card, PlaceSource, text: review_text, the card's words), privacy (pill menu),
                                 approve/ (spoken approvals: VoiceConfirmer, converse, Hearing seam, listening window, Floor),
                                 report/ (problem reports: Reporter, consent aloud or by card, send/queue, dry-run preview),
                                 settings (SecretKeys: Keys over Secrets; Activity: Busy from UiEvents);
@@ -93,12 +110,12 @@ crates/ui         cc-ui         GTK4 panel/ (window, transcript, input, step_con
                                 settings/ (the settings window: window, rows, pages, focus; renders cc_core::settings::Form).
                                 Re-exports cc-assistant's UiEvent, UiCommand, VoiceState, ConfirmId and Peek* types at the old paths
 crates/app        cclinux       the Linux binary: cli, daemon (runtime, overlay, portal, IPC, shortcuts, tray, GTK → session::run), host (Wayland desktop, launcher, keys, policy → cc_assistant::Host),
-                                back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals), notify (notify-send),
+                                back/ (back desk + adapters, CLI), overlay/ (D-Bus OverlaySink, caps, signals; keep: connected as it appears), notify (notify-send),
                                 wakeword, ipc, secrets (KeyStore, named `github`; store/remove), doctor (+ doctor/timings: `--timings`),
                                 settings (`cclinux settings`, the window's host: keys, cc-audio devices; restart in place),
                                 cli/ (report: `report [--dry-run]`; timings: `timings [FILE]`)
 extension/cclinux-overlay@cclinux.dev   GNOME Shell extension (GJS, ESM): pill, captions, highlights, review cards,
-                                        arrows and labels (annotations.js), floating pictures (image_card.js),
+                                        arrows and labels (annotations.js), floating pictures (image_card.js), own.js (where its own parts are, for the input guard),
                                         window list and hidden-apps menu (privacy.js), paste (clipboard.js)
 ```
 Rule: platform crates implement `cc-core` traits and never depend on each other. Desktop crates (`cc-desktop`, and future
@@ -117,16 +134,26 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   until `Quit`. `app/src/daemon.rs` only makes the runtime and channels, connects the overlay (`Shell`), and starts
   the IPC socket and GlobalShortcuts portal, which send `Request::{Toggle, TalkKey, Command}`, the tray and GTK.
   Tests: `assistant/tests/session*.rs` (mocks, voice off).
-- **UI events**: everything sends `UiEvent`s (`assistant/src/messages.rs`) to one channel. `cc_assistant::overlay::forward`
+- **UI events**: everything sends `UiEvent`s (`assistant/src/messages.rs`) to one channel. `cc_assistant::overlay::forward_linked`
   sends them to the overlay through an `OverlaySink` and to the GTK panel; on Linux the sink is
   `app/src/overlay/mod.rs` (D-Bus `dev.cclinux.Overlay1` v6, XML in `extension/.../dbus.js`), with
   `OverlayCaps` from the extension's version. `Bridge::map` (`assistant/src/overlay/bridge/`) is the pure, tested mapping. With the overlay up, Confirm/Review go only to it and the
   panel starts hidden. Overlay signals (Stop, Talk, Decided, TextSubmitted) come back as `UiCommand`s.
+  The overlay comes and goes (lock screen, login): `desktop/shell/watch.rs` → `app/overlay/keep.rs` → `OverlayLink`,
+  and gets `Bridge::snapshot` each time; the session asks `Shell::link` when it needs it, never once at the start.
+- **Stop** is `UiCommand::StopFrom(StopSource)` from everywhere (docs/ARCHITECTURE.md, Stop): `session/stop.rs` stops
+  the voice (`voice/stopping.rs`: anything new that listens runs in `until_stopped` and submits in `unless_stopped`),
+  the turn, its cards, then `UiEvent::Stopped`. A line said later from a task of its own checks `Voice::stops` first. Anything a turn waits for goes in `Turn::unless_stopped` (cc-core).
 - **Confirmation**: `control.confirm = every|risky|never` (`ConfirmPolicy`; legacy `confirm_each_step`
-  maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review` picks the
+  maps to it). `core/src/session/input.rs` decides: under `risky`, `action::risk::risky_review_after` picks the
   steps that get `Confirmer::review` (countdown card, auto-run unless cancelled): what `review_reason` flags
   plus every `Risk::High` step (purchases, payments, money, permanent or bulk deletion, installing software,
-  remote access), whatever the model said. The model can flag steps with `"review": true`. A `type` of a
+  remote access), whatever the model said. The model can flag steps with `"review": true`.
+  Enter after typing is not held when the typed text and the turn's steps prove it only looks (`risk/harmless.rs`,
+  the allow-list in `command/readonly/`; anything not recognised asks, wording never makes a step safer).
+  A download is held unless HIS words asked for one (`risk/download.rs`, `workers/asked/download.rs`,
+  `session/consent.rs`; a task inherits it as a `Consent`, never from its text; it covers no run and no
+  remote-access tool, and a program's file only when he asked for a program). A `type` of a
   card number, ID number or key (`memory::guard::secret_value`) is refused before anything is asked, under
   every policy. **Spoken approvals** (SPEC §4, `control.approve_by = card|voice|both`, default `card`): the
   pure half is in cc-core: `session::approve::interpret` (fails safe: a no-word wins, a yes must be the whole
@@ -138,7 +165,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`approve/window.rs`), interprets the raw transcript with `interpret_for`, and fails safe: silence,
   noise, a timeout, no mic/speaker/STT = Skip, never Run; under `voice` there is no card or countdown,
   under `both` the card (no countdown) races the voice. Spoken questions take turns (one microphone, one
-  answer). A spoken "stop" sends `StopAll`; the Stop key ends an open question (`Floor::stop`). While a
+  answer). A spoken "stop" sends `StopFrom(Voice)`; the Stop key ends an open question (`Floor::stop`). While a
   question is asked the interceptor holds back submits (a "stop" stops); only while it listens does the
   hands-free loop yield (`voice/ears.rs`), so the wake word still cuts the question off. Live voice
   falls back to the card with no review countdown. Tests drive it through `approve::Hearing` (`ScriptedHearing`). Secret values in any step's `message`/`say`/tool `args` are
@@ -157,7 +184,21 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   RemoteDesktop and ScreenCast APIs (no portal dialog). cclinux hands it to the assistant as a `BackHost`
   (`app/src/back/adapters.rs`). The agent ends with the `hand_off` tool;
   `assistant/src/background/` turns that into a card, speech and a report (a `Notifier` without cards). Background events never drive the
-  pill (`overlay/bridge/`), and their reviews always wait. `docs/ARCHITECTURE.md` has the diagram.
+  pill (`overlay/bridge/`), and their reviews always wait. Every review says what it is for
+  (`core/src/action/about/`: the text Enter sends, what a command does in plain words with its
+  warnings (`action/command/`; the command itself only on the card and after "read the command"), the
+  button by its label, and for a background step where; `confirm::review_text` for the cards and the
+  panel, the spoken question says the gist, never the step's own `say`; confirm cards under "every" carry
+  the same `About`). Its question falls silent the moment it is answered (`voice::Hush`). A task speaks
+  a short start, its questions and one short end line (`background::ending::end_line`); "Show me" shows
+  its result: a file selected in its folder (`HandOff::file`, `AppLauncher::show_in_folder`), else its
+  page. A background
+  card with a Peek button (v3 card, panel bar) says Peek shows the hidden desk, and the place is given only
+  while known to be current (`background/place.rs`). While the
+  foreground rests and a task works the pill's dot has its own look (the extension's `look.js`, drawn
+  from the chip count: no protocol bump), and the chip and panel say when one needs an answer
+  (`UiEvent::BackgroundWaiting`, `overlay::background_words` / `background_status`).
+  `docs/ARCHITECTURE.md` has the diagram.
 - **Voice**: one long-lived `MicHub` per session. Opening the mic per utterance flips Bluetooth headsets
   into call mode. Hands-free loop: `voice/listen.rs` (wake word → record with pre-roll → whisper with
   `--prompt <phrase>` → `gate::strip_wake` → `Coordinator::submit_foreground`); the pill shows Listening at
@@ -179,7 +220,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   recording of his holds them (`Voice::hearing_him`: wake/Talk commands with their transcription and
   graded wait, follow-ups, up to `max_command_secs` + 20 s) and is dropped if a line begins in it
   (`Voice::until_new_line`). A stop word
-  (`session::interpret`) stops the turn (`Coordinator::stop_foreground` + `Voice::stop`). Else, if still
+  (`session::interpret`) stops everything as the Stop key does (`Voice::said_stop`). Else, if still
   open, joined (`carry_on::join`) and sent with `Coordinator::restart_foreground`: `CancelFlag::supersede`
   refuses under one lock with `begin_step` once the turn planned a step that acts or answers (the
   agent calls `begin_step` before every non-Look `Planned`), and a replaced turn ends with only
@@ -280,7 +321,38 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   (`report::outbox`). **The model can never cause, word or answer a report**: no tool, and only submitted
   user text reaches `Reporter::intercept`. GitHub must say a repository is private before anything is
   sent to it. Tests: `assistant/tests/session_report{,_guard}.rs`, `providers/tests/github{,_setup}.rs`.
-- **Schedule**: the `schedule` tool writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
+- **Background from a turn** (B3): a request that said "in the background" but needed a question first goes on in
+  the answer (`workers::Asked`: his words before our question count, when his next words really answer it within
+  5 minutes; `session::Exchange` records how each turn ended, a stopped one asks nothing; the newest words win, so
+  "not in the background" ends it; an offer of ours counts only after a plain yes). The turn starts it with the `background`
+  tool (`cc_tools::background` → `BackgroundDoor` → `Coordinator::start_background`, connected by the session).
+  Only HIS words open it (never the model's or a page's), only worker 0, and its agent and approvals are those
+  of any background task. Its text is the model's: ids from `HANDED_BASE` / `HANDED_EXTRA_BASE`
+  (`is_model_worded`), never learnt from and never reported as said. A background task that ends with a
+  question leaves it in the primary assistant's history (`workers/queue.rs`: dropped after 30 minutes or by a stop).
+  Live voice has no such tool (`ToolBox::for_live`).
+- **Background by context** (B4, `background.by_context`, default on, only with a back desk): his words place a request
+  first (`Asked::place` → `Where`, `workers/asked/{whereabouts,pointing}.rs`); only `Where::Open` lets the model choose the back desk
+  (`prompt/templates/place.md`, the `background` tool, `Coordinator::start_chosen` in `workers/chosen.rs`). What runs is
+  `Asked::task`, HIS words, never the model's; the choice is no wish or consent of his. "No, do it here" →
+  `Coordinator::bring_here`, "never mind" → `call_off`, both only while the task's line is the last thing said or its step
+  asks (`chosen_heard`); a task taken back is closed (`release_task`). Never chosen where the back desk cannot run
+  (`BackDeskLife::{ready, could_not_start}`). Signed-in apps never open on the back desk (`backdesk/accounts.rs`). A task's text may quote our question: read nothing out of it (`session::Carried`).
+- **What the app says** (B3): a tool sets `ToolOutput::confirm` (`Say(line)`, default `Model`); its
+  `message` is for the panel, the card and the model and is NEVER spoken. Build the line with
+  `cc_core::spoken::naming` (at most 15 words, nothing in it cut), a reminder's or a memory's words with `fact`, and any text someone
+  else wrote with `brief`/`announcement`. No task text, link, path, checksum or list is read out.
+- **Order of spoken lines** (ARCHITECTURE "The order of what he hears"): a line about work that may be stopped is decided and
+  handed over under `Voice::deciding` with `voice::order::begin`, never by spawning `voice.speak`, and said with the `Now` of
+  `Voice::unless_stopped_since`; a question waits for the events before it (`Told::so_far`); a handed task begins after its
+  turn told it (`workers/telling.rs`); nothing is said of a task `was_called_off`.
+- **Downloads and copies** (ARCHITECTURE "When a download is really done"; `background.tell_when_done`): a turn that started one has its end line held
+  (`Transfers::at_reply`) until the files are whole. The files decide, never the model's word. Never look at the screen or ask a model for
+  progress, and never put a file's name into a prompt or a spoken line. A new way to stop must end the waits (`Transfers::stop`).
+- **Schedule**: the `schedule` tool is for a time the user named (a task within 5 minutes of now that he gave no
+  time for starts in the background, or is refused); `Job::name()` is its short name (a checked title, else the
+  text's first words, or the act they leave out, "and more"). A task's whole text is shown on a card when it is
+  set (`Reminders::set`). It writes `schedule.json`; `assistant/src/schedule/runner.rs` polls it and delivers by
   voice, card or the background queue (`Coordinator::submit_scheduled`, ids from `SCHEDULED_BASE`).
 
 ## Commands

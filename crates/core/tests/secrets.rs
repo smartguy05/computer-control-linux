@@ -25,6 +25,7 @@ fn agent(model: Arc<MockModel>, desktop: Arc<MockDesktop>) -> Agent {
             max_steps: 12,
             max_tokens: 256,
             background: false,
+            by_context: false,
             stream: false,
             listener: false,
         },

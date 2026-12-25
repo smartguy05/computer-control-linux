@@ -7,8 +7,10 @@ use crate::background::Hub;
 use crate::voice::Voice;
 use crate::{Notifier, UiEvent};
 use async_trait::async_trait;
+use cc_core::action::risk::Consent;
 use cc_core::config::ScheduleConfig;
 use cc_core::schedule::{Job, JobKind, NewJob, Schedule};
+use cc_core::spoken::{MAX_WORDS, lower_first, naming};
 use cc_core::workers::Coordinator;
 use jiff::{SignedDuration, ZonedDateTime};
 use std::collections::HashMap;
@@ -28,6 +30,8 @@ const START_DELAY: Duration = Duration::from_secs(8);
 enum Card {
     Reminder(String),
     Missed(Job),
+    /// A task just scheduled: all of what it will do, only to be read.
+    Set,
 }
 
 pub struct Reminders {
@@ -38,8 +42,8 @@ pub struct Reminders {
     voice: Arc<Voice>,
     coordinator: Arc<Coordinator>,
     hub: Option<Arc<Hub>>,
-    /// Carries the cards as notifications: set when the overlay cannot show
-    /// cards (before v3, or no overlay).
+    /// Carries the cards as notifications while the overlay cannot show
+    /// cards (before v3, or no overlay: `Notifier::wanted`).
     notifier: Option<Arc<dyn Notifier>>,
     next: AtomicU64,
     open: Mutex<HashMap<u64, Card>>,
@@ -93,6 +97,7 @@ impl Reminders {
                 format!("snooze=Snooze {} min", self.cfg.snooze_minutes.max(1)),
             ],
             Card::Missed(_) => vec!["run=Run now".into(), "skip=Skip".into()],
+            Card::Set => vec!["ok=OK".into()],
         };
         self.open.lock().unwrap().insert(id, card);
         let _ = self
@@ -105,16 +110,24 @@ impl Reminders {
             })
             .await;
         if let Some(me) = self.me.upgrade()
-            && let Some(notifier) = self.notifier.clone()
+            && let Some(notifier) = self.notifier.clone().filter(|n| n.wanted())
         {
             let (title, text) = (title.to_string(), text.to_string());
             tokio::spawn(async move {
                 if let Some(key) = notifier.notify(&title, &text, &buttons).await {
+                    // An overlay that came meanwhile shows its card too.
+                    let _ = me.ui.try_send(UiEvent::DismissCard(id));
                     me.card(id, &key).await;
                 }
             });
         }
         id
+    }
+
+    /// A task was scheduled: `message` is the tool's, with the whole task and
+    /// its time. Only its short name is said.
+    pub async fn set(&self, message: &str) {
+        self.show("Scheduled task", message, Card::Set).await;
     }
 
     fn say(&self, line: String) {
@@ -139,8 +152,11 @@ impl Reminders {
         let new = NewJob {
             kind: JobKind::Reminder,
             text,
+            title: String::new(),
             at: now.timestamp().checked_add(wait).ok(),
             repeat: None,
+            downloads: false,
+            programs: false,
         };
         self.say(match self.schedule.add(new, &now) {
             Ok(_) if minutes == 1 => "Okay, again in a minute.".into(),
@@ -184,6 +200,34 @@ impl Reminders {
     }
 }
 
+/// "`before` NAME.", or `without` when the task's name does not fit.
+fn about(job: &Job, before: &str, without: &str) -> String {
+    let room = MAX_WORDS.saturating_sub(before.split_whitespace().count());
+    job.spoken_name(room)
+        .and_then(|name| naming(before, &lower_first(&name), ""))
+        .unwrap_or(without.into())
+}
+
+/// Said when a task could not start: its short name, never its whole text
+/// (that is on the panel).
+fn could_not_run(job: &Job) -> String {
+    about(
+        job,
+        "Background tasks are off, so I couldn't",
+        "Background tasks are off, so a scheduled task could not run.",
+    )
+}
+
+/// Said when a task's time passed while the computer was off; its card has
+/// the whole text and the button.
+fn missed(job: &Job) -> String {
+    about(
+        job,
+        "While you were away, I missed a task:",
+        "While you were away, I missed a scheduled task.",
+    )
+}
+
 #[async_trait]
 impl Deliver for Reminders {
     async fn remind(&self, jobs: &[Job], missed: bool) {
@@ -203,7 +247,11 @@ impl Deliver for Reminders {
     }
 
     async fn start(&self, job: &Job) {
-        match self.coordinator.submit_scheduled(&job.text) {
+        let consent = Consent {
+            download: job.downloads,
+            program: job.programs,
+        };
+        match self.coordinator.submit_scheduled(&job.text, consent) {
             Some(_) => {
                 if let Some(hub) = &self.hub {
                     hub.refresh_count(Duration::from_millis(50));
@@ -215,21 +263,52 @@ impl Deliver for Reminders {
                     .ui
                     .send(UiEvent::Notice(format!("{why}: {}", job.text)))
                     .await;
-                self.say(format!("{why}: {}", job.text));
+                self.say(could_not_run(job));
             }
         }
     }
 
     async fn missed_task(&self, job: &Job) {
         self.show(
-            "Missed while you were away",
+            &format!("Missed while you were away: {}", job.name()),
             &job.text,
             Card::Missed(job.clone()),
         )
         .await;
-        self.say(format!(
-            "While you were away, I missed a scheduled task: {}. You can still run it from its card.",
-            job.text.trim_end_matches('.')
-        ));
+        self.say(missed(job));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_is_named_not_read_out() {
+        let mut job = Job {
+            id: 1,
+            kind: JobKind::Task,
+            text: "Find the latest stable production release of FreeBSD on the official \
+                   freebsd.org website and download its ISO to ~/Downloads."
+                .into(),
+            title: "download FreeBSD".into(),
+            next: jiff::Timestamp::UNIX_EPOCH,
+            downloads: false,
+            programs: false,
+            repeat: None,
+        };
+        assert_eq!(
+            missed(&job),
+            "While you were away, I missed a task: download FreeBSD."
+        );
+        assert_eq!(
+            could_not_run(&job),
+            "Background tasks are off, so I couldn't download FreeBSD."
+        );
+        job.title.clear();
+        for line in [missed(&job), could_not_run(&job)] {
+            assert!(line.split_whitespace().count() <= 15, "{line}");
+            assert!(!line.contains('~'), "{line}");
+        }
     }
 }

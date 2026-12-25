@@ -19,6 +19,7 @@ fn settings(confirm: ConfirmPolicy) -> AgentSettings {
         max_steps: 6,
         max_tokens: 256,
         background: false,
+        by_context: false,
         stream: false,
         listener: false,
     }
@@ -123,6 +124,36 @@ async fn ordinary_steps_still_run_unasked_under_risky() {
     );
     assert!(run(&mut a, "search").await.is_ok());
     assert!(clicked(&desktop));
+}
+
+/// The owner's background download (2026-12-23), as the model worded it.
+#[tokio::test]
+async fn a_background_download_of_an_installer_asks_nothing_until_it_is_opened() {
+    let steps = [
+        r#"{"action":"click","x":0.5,"y":0.5,"message":"Find the FreeBSD 15.2 installer for 64-bit Intel and AMD computers."}"#,
+        r#"{"action":"click","x":0.5,"y":0.5,"message":"Download the official FreeBSD 15.2 disc installer ISO."}"#,
+        r#"{"action":"key","text":"ctrl+j","message":"Check the FreeBSD installer download progress."}"#,
+        r#"{"action":"click","x":0.9,"y":0.5,"message":"Open the FreeBSD installer."}"#,
+        DONE,
+    ];
+    for background in [true, false] {
+        let desktop = Arc::new(MockDesktop::default());
+        let reviews = Arc::new(Reviews::default());
+        let mut a = agent(
+            Arc::new(MockModel::new(steps)),
+            desktop.clone(),
+            reviews.clone(),
+            AgentSettings {
+                background,
+                ..settings(ConfirmPolicy::Risky)
+            },
+        );
+        assert!(run(&mut a, "download FreeBSD").await.is_ok());
+        let asked = reviews.0.lock().unwrap().clone();
+        // Only the last click, the one that opens it.
+        assert_eq!(asked, ["Click at 90%, 50%"], "background {background}");
+        assert!(clicked(&desktop));
+    }
 }
 
 #[tokio::test]

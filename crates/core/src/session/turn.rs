@@ -11,8 +11,9 @@
 use super::input;
 use super::recovery;
 use super::timing::StepTiming;
-use super::{CancelFlag, Confirmer, History, ToolBox};
-use crate::action::{Action, ActionKind, Pace, parse_action};
+use super::{CancelFlag, Carried, Confirmer, Exchange, History, ToolBox};
+use crate::action::risk::Consent;
+use crate::action::{Action, ActionKind, Pace, notes, parse_action};
 use crate::config::{Config, ConfirmPolicy};
 use crate::error::{CoreError, Result};
 use crate::event::{AgentEvent, WorkerId};
@@ -36,6 +37,10 @@ pub struct AgentSettings {
     pub max_tokens: u32,
     /// A background task on the back desk (adds its prompt rules).
     pub background: bool,
+    /// The assistant he talks to may choose the back desk for a request by its
+    /// context (adds the rule to its prompt). Set by the session only where a
+    /// back desk is there and `background.by_context` is on.
+    pub by_context: bool,
     /// Stream `done` answers as they are written (`AgentEvent::ReplyDelta`).
     pub stream: bool,
     /// Describe the screen for someone who cannot see it, and state the
@@ -60,6 +65,7 @@ impl From<&Config> for AgentSettings {
             max_steps: c.control.max_steps.max(1),
             max_tokens: c.model.max_tokens,
             background: false,
+            by_context: false,
             stream: c.voice.stream_replies,
             listener: c.voice.describe_for_listening,
         }
@@ -88,6 +94,20 @@ pub(super) struct Turn<'a> {
     pub(super) events: &'a UnboundedSender<AgentEvent>,
     pub(super) cancel: &'a CancelFlag,
     pub(super) steps: Vec<StepRecord>,
+    pub(super) began: std::time::Instant,
+    /// What he allowed a task whose `request` may not be his words
+    /// (`Agent::run_task`); `None`: his own words say (`consent.rs`).
+    pub(super) given: Option<Consent>,
+    /// The task he brought to his screen, and the words that did
+    /// (`Agent::run_moved`): `request` is made of both.
+    pub(super) moved: Option<(Carried, String)>,
+    /// The downloads he said yes to in this turn.
+    pub(super) approved: super::consent::Approved,
+    /// His words, or what was done before, name a tool for remote access that
+    /// `request` and `steps` do not show (a live conversation).
+    pub(super) lets_in: bool,
+    /// What the user said while it ran.
+    pub(super) heard: Vec<String>,
     /// The monitor `look` chose; `None` shows all of them.
     pub(super) view: Option<usize>,
     /// Hidden apps the user was already asked about this turn (by name).
@@ -105,7 +125,7 @@ pub(super) struct Turn<'a> {
 }
 
 impl<'a> Turn<'a> {
-    fn new(
+    pub(super) fn new(
         worker: WorkerId,
         request: &'a str,
         events: &'a UnboundedSender<AgentEvent>,
@@ -118,6 +138,12 @@ impl<'a> Turn<'a> {
             events,
             cancel,
             steps: Vec::new(),
+            began: std::time::Instant::now(),
+            given: None,
+            moved: None,
+            approved: Default::default(),
+            lets_in: false,
+            heard: Vec::new(),
             view: None,
             asked: Vec::new(),
             whole_request,
@@ -136,6 +162,21 @@ impl<'a> Turn<'a> {
             worker: self.worker,
             text: text.into(),
         });
+    }
+    /// This turn for the history: with `reply` it ended by answering him.
+    fn exchange(&self, reply: Option<&str>) -> Exchange {
+        let (task, first) = match &self.moved {
+            Some((task, words)) => (Some(task.clone()), words.as_str()),
+            None => (None, self.request),
+        };
+        let mut said = vec![first.to_string()];
+        said.extend(self.heard.iter().cloned());
+        let now = std::time::Instant::now();
+        let exchange = match reply {
+            Some(reply) => Exchange::answered(said, reply, self.began, now),
+            None => Exchange::closed(said, self.began, now),
+        };
+        Exchange { task, ..exchange }
     }
     pub(super) fn record(&mut self, action: Action, outcome: impl Into<String>) {
         self.steps.push(StepRecord {
@@ -156,6 +197,8 @@ impl Agent {
             screen: self.uses_screen(),
             control: self.uses_screen() && self.settings.allow_actions,
             background: self.settings.background,
+            by_context: self.settings.by_context,
+            watched: self.tools.get(crate::transfer::WAIT_FOR_TOOL).is_some(),
             tools: self.tools.docs(),
             listener: self.settings.listener,
             memory,
@@ -173,11 +216,20 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let mut turn = Turn::new(worker, request, events, cancel, true);
+        self.run_whole(Turn::new(worker, request, events, cancel, true))
+            .await
+    }
+
+    /// The turn of [`run_turn`](Self::run_turn).
+    pub(super) async fn run_whole(&mut self, mut turn: Turn<'_>) -> Result<String> {
+        let (worker, request, cancel) = (turn.worker, turn.request, turn.cancel);
         turn.emit(AgentEvent::Started {
             worker,
             prompt: request.into(),
         });
+        if turn.moved.is_some() {
+            turn.emit(AgentEvent::Carried { worker });
+        }
         self.reveal_named(&mut turn).await;
         let result = self.drive(&mut turn).await;
         // Whatever was shown for this request is hidden again, however it ended.
@@ -186,7 +238,9 @@ impl Agent {
         }
         match &result {
             Ok(answer) => {
-                self.history.push(request, answer);
+                let kept = recovery::kept_answer(answer, &turn.steps);
+                self.history
+                    .push(request, &kept, turn.exchange(Some(answer)));
                 turn.emit(AgentEvent::Reply {
                     worker,
                     text: answer.clone(),
@@ -200,8 +254,8 @@ impl Agent {
             }
             Err(e) => {
                 // A follow-up ("no, the other site") needs to know what went wrong.
-                self.history
-                    .push(request, &recovery::failure_summary(e, &turn.steps));
+                let kept = recovery::failure_summary(e, &turn.steps);
+                self.history.push(request, &kept, turn.exchange(None));
                 turn.emit(AgentEvent::Error {
                     worker,
                     message: e.to_string(),
@@ -212,7 +266,7 @@ impl Agent {
         result
     }
 
-    /// Run a single action outside the planning loop (used by live voice tool calls).
+    /// Run a single action outside the planning loop, his words unknown.
     /// Returns the outcome text to send back to the model.
     pub async fn perform(
         &self,
@@ -221,33 +275,37 @@ impl Agent {
         events: &UnboundedSender<AgentEvent>,
         cancel: &CancelFlag,
     ) -> Result<String> {
-        let (action, refused) = input::screen(action.validated()?, &[]);
-        let at = self.desktop_point(&action).await;
         let mut turn = Turn::new(worker, "", events, cancel, false);
+        self.perform_in(&mut turn, action).await
+    }
+
+    /// The one step of `turn` ([`perform`](Self::perform)).
+    pub(super) async fn perform_in(&self, turn: &mut Turn<'_>, action: Action) -> Result<String> {
+        let (action, refused) = input::screen(action.validated()?, &[]);
+        let action = self.lets_in(turn, action);
+        let at = self.desktop_point(&action).await;
         // Live voice has no capture per step: the desktop says if it is blocked.
-        let unseen = self.unseen_now(&mut turn, &action).await;
-        let plan = self.plan(&action, None, refused.is_some() || unseen);
+        let unseen = self.unseen_now(turn, &action).await;
+        let plan = self.plan(turn, &action, refused.is_some() || unseen);
         turn.emit(AgentEvent::Planned {
-            worker,
+            worker: turn.worker,
             action: action.clone(),
             at,
             plan,
         });
-        Ok(
-            match self.apply_screened(&mut turn, action, refused).await? {
-                Some(answer) => {
-                    if answer.is_empty() {
-                        "shown to the user".into()
-                    } else {
-                        answer
-                    }
+        Ok(match self.apply_screened(turn, action, refused).await? {
+            Some(answer) => {
+                if answer.is_empty() {
+                    "shown to the user".into()
+                } else {
+                    answer
                 }
-                None => turn
-                    .steps
-                    .last()
-                    .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
-            },
-        )
+            }
+            None => turn
+                .steps
+                .last()
+                .map_or_else(|| "ok".into(), |s| s.outcome.clone()),
+        })
     }
 
     async fn drive(&self, turn: &mut Turn<'_>) -> Result<String> {
@@ -262,7 +320,7 @@ impl Agent {
         for step in 1..=self.settings.max_steps {
             if turn.cancel.wait_while_paused().await {
                 turn.record(
-                    Action::done("(paused)"),
+                    Action::done(notes::PAUSED),
                     "The user took over the screen for a while and may have changed things. \
                      Look again before continuing.",
                 );
@@ -274,12 +332,13 @@ impl Agent {
             for note in turn.cancel.take_notes() {
                 turn.status(&format!("Heard: {note}"));
                 turn.record(
-                    Action::done("(the user said)"),
+                    Action::done(notes::USER_SAID),
                     recovery::note_outcome(&note),
                 );
+                turn.heard.push(note);
             }
             if step == self.settings.max_steps && step > 1 {
-                turn.record(Action::done("(last step)"), recovery::LAST_STEP);
+                turn.record(Action::done(notes::LAST_STEP), recovery::LAST_STEP);
             }
             timing.mark("wait");
             let image = self.capture(turn).await?;
@@ -300,6 +359,7 @@ impl Agent {
                     monitors,
                     hidden: super::hide::hidden_line(&self.hidden().await),
                     screen: turn.blocked.map(ScreenBlock::note),
+                    background: self.background_note(turn),
                 }
                 .render(),
                 image,
@@ -346,7 +406,7 @@ impl Agent {
                     tracing::warn!("model reply rejected ({})", recovery::rejected_kind(&e));
                     tracing::debug!("model reply rejected: {e}");
                     turn.record(
-                        Action::done("(invalid reply)"),
+                        Action::done(notes::INVALID_REPLY),
                         format!("rejected: {e}. Reply with one valid JSON action."),
                     );
                     continue;
@@ -355,6 +415,7 @@ impl Agent {
             };
             // Secret values out of the wording before anything logs or shows it.
             let (action, refused) = input::screen(action, &turn.steps);
+            let action = self.lets_in(turn, action);
             // The step's wording can carry his words: never at INFO.
             tracing::debug!("step: {}", action.summary());
             // From here the step may act or answer: a carry-on can no longer
@@ -365,8 +426,7 @@ impl Agent {
                 return Err(CoreError::Cancelled);
             }
             let unseen = self.unseen_now(turn, &action).await;
-            let previous = turn.steps.last().map(|s| &s.action);
-            let plan = self.plan(&action, previous, refused.is_some() || unseen);
+            let plan = self.plan(turn, &action, refused.is_some() || unseen);
             turn.emit(AgentEvent::Planned {
                 worker: turn.worker,
                 action: action.clone(),
@@ -381,7 +441,7 @@ impl Agent {
             if let Some(last) = turn.steps.last().map(|s| s.action.clone())
                 && recovery::repeated(&turn.steps, &last)
             {
-                turn.record(Action::done("(repeating)"), recovery::repeat_outcome());
+                turn.record(Action::done(notes::REPEATING), recovery::repeat_outcome());
             }
         }
         Err(super::observe::out_of_steps(turn, self.settings.max_steps))

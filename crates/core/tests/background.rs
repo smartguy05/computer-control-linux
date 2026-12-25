@@ -1,5 +1,6 @@
 //! The coordinator's background queue (tasks on the back desk).
 
+use cc_core::action::risk::Consent;
 use cc_core::config::ConfirmPolicy;
 use cc_core::event::WorkerId;
 use cc_core::session::{Agent, AgentSettings, Confirmer, Decision, ToolBox};
@@ -149,6 +150,43 @@ async fn cancel_background_stops_the_task_and_drops_the_queue() {
     let _ = b;
 }
 
+/// A task's question reaches the assistant he talks to, unless he stopped
+/// the background work or everything since.
+#[tokio::test]
+async fn a_stop_drops_the_question_a_task_ended_with() {
+    type Stop = fn(&Coordinator);
+    let stops: [(Stop, bool); 3] = [
+        (|_| {}, true),
+        (Coordinator::cancel_background, false),
+        (Coordinator::cancel_all, false),
+    ];
+    for (stop, told) in stops {
+        let model = Arc::new(MockModel::new([r#"{"action":"done","message":"hi"}"#]));
+        let front = model.clone();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let coord = Coordinator::with_background(
+            Arc::new(move || Agent {
+                model: front.clone(),
+                ..factory(&[])()
+            }),
+            Some(factory(&[
+                r#"{"action":"done","message":"Do you want more results?"}"#,
+            ])),
+            tx,
+        );
+        coord.submit("in the background, find reviews");
+        until_finished(&mut rx, 1).await;
+        while coord.background_pending() > 0 {
+            tokio::task::yield_now().await;
+        }
+        stop(&coord);
+        coord.submit("yes");
+        until_finished(&mut rx, 1).await;
+        let history = model.requests.lock().unwrap()[0].history.len();
+        assert_eq!(history, if told { 2 } else { 0 });
+    }
+}
+
 #[tokio::test]
 async fn without_a_back_desk_background_requests_use_extra_assistants() {
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -187,7 +225,9 @@ async fn scheduled_tasks_share_the_queue_under_their_own_ids() {
         tx.clone(),
     );
     let asked = c.submit("in the background, find a page");
-    let scheduled = c.submit_scheduled("summarize the news").unwrap();
+    let scheduled = c
+        .submit_scheduled("summarize the news", Consent::default())
+        .unwrap();
     assert_eq!((asked, scheduled), (BACKGROUND_BASE, SCHEDULED_BASE));
     assert!(is_scheduled(scheduled) && is_background(scheduled));
     assert!(!is_scheduled(asked));
@@ -199,5 +239,41 @@ async fn scheduled_tasks_share_the_queue_under_their_own_ids() {
             if *worker == scheduled && prompt == "summarize the news"
     )));
     let without = Coordinator::new(factory(CLICK_THEN_DONE), tx);
-    assert!(without.submit_scheduled("x").is_none());
+    assert!(without.submit_scheduled("x", Consent::default()).is_none());
+}
+
+#[tokio::test]
+async fn a_task_handed_over_by_a_turn_runs_where_his_own_do() {
+    use cc_core::workers::{HANDED_BASE, HANDED_EXTRA_BASE, is_model_worded};
+    let done = || factory(&[r#"{"action":"done","message":"hi"}"#]);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::with_background(done(), Some(factory(CLICK_THEN_DONE)), tx);
+    let his = coord.submit("in the background, find a flight");
+    let first = coord
+        .start_background("Find a hotel", Consent::default())
+        .unwrap();
+    assert_eq!(first.worker, HANDED_BASE);
+    assert!(first.waits, "his own task still runs");
+    assert!(is_background(first.worker) && !is_scheduled(first.worker));
+    // Its words are the model's, his own task's are his.
+    assert!(is_model_worded(first.worker) && !is_model_worded(his) && !is_model_worded(0));
+    until_finished(&mut rx, 2).await;
+    // Without a back desk: beside him, as many as there is room for.
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let coord = Coordinator::new(factory(CLICK_THEN_DONE), tx);
+    let one = coord
+        .start_background("Find a hotel", Consent::default())
+        .unwrap();
+    assert_eq!(one.worker, HANDED_EXTRA_BASE);
+    assert!(is_model_worded(one.worker) && !is_background(one.worker));
+    assert!(
+        coord
+            .start_background("Find a car", Consent::default())
+            .is_some()
+    );
+    assert_eq!(
+        coord.start_background("Find a boat", Consent::default()),
+        None,
+        "no room"
+    );
 }

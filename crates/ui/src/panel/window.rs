@@ -7,8 +7,10 @@ use super::transcript::{Kind, Transcript};
 use crate::settings::SettingsHost;
 use crate::{UiCommand, UiEvent, VoiceState};
 use cc_core::AgentEvent;
+use cc_core::workers::is_background;
 use gtk::prelude::*;
 use gtk4 as gtk;
+use std::cell::Cell;
 use std::rc::Rc;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -23,24 +25,53 @@ struct Panel {
     input: InputBar,
     confirm: Rc<ConfirmBar>,
     preview: Preview,
+    /// Background tasks counted, and whether one waits for an answer.
+    background: Cell<(usize, bool)>,
+    /// He stopped, and no request has begun since: what the stopped turns still
+    /// say about themselves is not shown.
+    stopped: Cell<bool>,
 }
 
 impl Panel {
+    /// The status line says what background work is going on
+    /// (`background_status`); cleared when there is none, unless it says
+    /// something else by then.
+    fn show_background(&self, count: usize, waiting: bool) {
+        let before = self.background.replace((count, waiting));
+        // Just after a Stop it says so too.
+        let stopped = cc_assistant::overlay::stopped_status(before.0, before.1);
+        if self.stopped.get() && self.status.label() == stopped {
+            let line = cc_assistant::overlay::stopped_status(count, waiting);
+            return self.status.set_label(&line);
+        }
+        let was = cc_assistant::overlay::background_status(before.0, before.1);
+        match cc_assistant::overlay::background_status(count, waiting) {
+            Some(line) => self.status.set_label(&line),
+            None if was.as_deref() == Some(self.status.label().as_str()) => {
+                self.status.set_label("")
+            }
+            None => {}
+        }
+    }
+
     fn handle(&self, event: UiEvent) {
         match event {
             UiEvent::Agent(e) => self.agent(e),
-            UiEvent::Confirm { id, worker, action } => {
-                self.confirm.ask(id, worker, &action);
+            UiEvent::Confirm {
+                id, worker, about, ..
+            } => {
+                self.confirm.ask(id, worker, &about);
                 self.window.present();
             }
             UiEvent::Review {
                 id,
                 worker,
-                action,
                 reason,
                 seconds,
+                about,
+                ..
             } => {
-                self.confirm.review(id, worker, &action, &reason, seconds);
+                self.confirm.review(id, worker, &about, &reason, seconds);
                 self.window.present();
             }
             UiEvent::Voice(v) => {
@@ -63,7 +94,18 @@ impl Panel {
                 self.window.present();
                 self.input.entry.grab_focus();
             }
+            // "Stopped." after a Stop's status line would hide what goes on in
+            // the background.
+            UiEvent::Notice(t)
+                if self.stopped.get() && !t.is_empty() && self.status.label().starts_with(&t) => {}
             UiEvent::Notice(t) => self.status.set_label(&t),
+            UiEvent::Stopped(v) => {
+                self.stopped.set(true);
+                self.input.set_voice(v);
+                let (count, waiting) = self.background.get();
+                let line = cc_assistant::overlay::stopped_status(count, waiting);
+                self.status.set_label(&line);
+            }
             UiEvent::HandOff { title, summary, .. } => self
                 .transcript
                 .add(Kind::Assistant, &format!("[background] {title}: {summary}")),
@@ -79,10 +121,12 @@ impl Panel {
                 }
             }
             UiEvent::Background(n) => {
-                if n > 0 {
-                    self.status
-                        .set_label(&format!("{n} background task(s) running"));
-                }
+                let (_, waiting) = self.background.get();
+                self.show_background(n, waiting);
+            }
+            UiEvent::BackgroundWaiting(waiting) => {
+                let (n, _) = self.background.get();
+                self.show_background(n, waiting);
             }
             UiEvent::Peek(link) => {
                 if let Some(app) = self.window.application() {
@@ -102,6 +146,9 @@ impl Panel {
         };
         match e {
             AgentEvent::Started { worker, prompt } => {
+                if !is_background(worker) {
+                    self.stopped.set(false);
+                }
                 if worker != 0 {
                     self.transcript
                         .add(Kind::Step, &format!("{}started: {prompt}", tag(worker)));
@@ -114,10 +161,12 @@ impl Panel {
                 shown,
                 ..
             } => self.preview.set_image(&jpeg, width, height, shown),
+            AgentEvent::Status { worker, .. } if self.stopped.get() && !is_background(worker) => {}
             AgentEvent::Status { worker, text } => {
                 self.status.set_label(&format!("{}{text}", tag(worker)))
             }
-            AgentEvent::Planned { .. } => {}
+            AgentEvent::Carried { .. } | AgentEvent::Handed { .. } | AgentEvent::Planned { .. } => {
+            }
             AgentEvent::Executed { worker, action } => self
                 .transcript
                 .add(Kind::Step, &format!("{}✓ {}", tag(worker), action.label())),
@@ -146,7 +195,12 @@ impl Panel {
                 .add(Kind::Error, &format!("{}{message}", tag(worker))),
             AgentEvent::Finished { .. } => {
                 self.transcript.finish_partial();
-                self.status.set_label("");
+                // Never a background task's words wiped with the request's.
+                if !self.stopped.get() {
+                    let (count, waiting) = self.background.get();
+                    let line = cc_assistant::overlay::background_status(count, waiting);
+                    self.status.set_label(line.as_deref().unwrap_or(""));
+                }
             }
         }
     }
@@ -214,6 +268,8 @@ fn build(
         input,
         confirm,
         preview,
+        background: Cell::new((0, false)),
+        stopped: Cell::new(false),
     })
 }
 

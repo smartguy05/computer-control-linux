@@ -5,7 +5,9 @@
 mod job;
 mod say;
 mod store;
+mod title;
 
 pub use job::{Job, JobKind, Repeat, Weekday};
 pub use say::{clock, now_line, when};
 pub use store::{Due, MAX_JOBS, NewJob, Schedule};
+pub use title::checked_title;

@@ -53,6 +53,36 @@ async fn apps_launch_on_the_back_desk_not_on_the_users_screen() {
     );
 }
 
+/// Its old window may only come to the front, with text still on its line:
+/// "Launched X" and nothing else means a new window (`cc_core::action::risk`).
+#[tokio::test(start_paused = true)]
+async fn an_app_or_page_opened_there_before_is_not_called_new() {
+    let (l, desk) = (launcher(), Arc::new(MockBackDesk::default()));
+    let app = OpenApp {
+        launcher: l.clone(),
+        target: back(&desk),
+        hidden: None,
+    };
+    let args = || json!({"name": "calculator"});
+    assert_eq!(
+        app.run(args()).await.unwrap().message,
+        "Launched Calculator"
+    );
+    let again = app.run(args()).await.unwrap().message;
+    assert!(again.starts_with("Launched Calculator. "), "{again}");
+    let page = Open {
+        launcher: l,
+        target: back(&desk),
+    };
+    let url = || json!({"target": "https://lwn.net"});
+    assert_eq!(
+        page.run(url()).await.unwrap().message,
+        "Opened https://lwn.net"
+    );
+    let again = page.run(url()).await.unwrap().message;
+    assert!(again.starts_with("Opened https://lwn.net. "), "{again}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_browser_is_launched_there_like_any_app() {
     let (l, desk) = (launcher(), Arc::new(MockBackDesk::default()));

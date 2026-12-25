@@ -145,6 +145,17 @@ pub(super) const EXPLAIN: &[&[&str]] = &[
     &["what", "does", "that", "do"],
     &["what", "will", "that", "do"],
     &["tell", "me", "more"],
+    // "To hear all of it, say: what is it" (question::OFFER_MORE): the whole
+    // content (`About::full`) is read out.
+    &["what", "is", "it"],
+    &["what's", "it"],
+    &["what", "is", "that"],
+    &["what's", "that"],
+    &["read", "it"],
+    &["read", "it", "out"],
+    &["read", "it", "to", "me"],
+    &["what", "does", "it", "say"],
+    &["what", "did", "you", "type"],
 ];
 
 /// Words before a Repeat or Explain phrase that change nothing ("can you say

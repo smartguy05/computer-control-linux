@@ -19,24 +19,32 @@ impl Voice {
     /// follow-up either way. Opening a file or a tab says nothing, but the user is as
     /// likely to go on from there as from an answer.
     pub async fn finish(&self, reply: &str) {
+        let generation = self.speech.load(Ordering::SeqCst);
+        self.finish_at(reply, generation).await;
+    }
+
+    /// [`finish`](Self::finish), decided on when `speech` was `generation`.
+    pub(super) async fn finish_at(&self, reply: &str, generation: u64) {
+        if self.speech.load(Ordering::SeqCst) != generation {
+            return;
+        }
         if self.speaks() && !reply.trim().is_empty() {
-            self.speak(reply).await;
+            self.say_at(reply, true, None, generation).await;
         } else {
             // No speaker: the line is still what would have been said.
             self.line_said(reply);
             if !reply.trim().is_empty() {
                 self.remember_reply(reply);
             }
-            self.finish_quietly(reply).await;
+            self.finish_quietly(reply, generation).await;
         }
     }
 
-    async fn finish_quietly(&self, reply: &str) {
+    async fn finish_quietly(&self, reply: &str, generation: u64) {
         if self.cfg.voice.mode != VoiceMode::Pipeline || self.live_active() {
             return;
         }
         // As in `say`: let a narration end first, and do nothing if the user stopped it.
-        let generation = self.speech.load(Ordering::SeqCst);
         let _turn = self.queue.lock().await;
         if self.speech.load(Ordering::SeqCst) != generation {
             return;
@@ -67,8 +75,20 @@ impl Voice {
 
     /// Take what the user just started saying in the follow-up window. Submits it
     /// if it was meant for the assistant; otherwise the window stays open (it is
-    /// not extended) and nothing is said or played.
+    /// not extended) and nothing is said or played. A Stop ends it at once.
     pub(super) async fn follow_up(
+        &self,
+        rx: &mut UnboundedReceiver<Vec<i16>>,
+        prefix: Vec<i16>,
+        coordinator: &Coordinator,
+        model: &dyn ChatModel,
+    ) {
+        self.until_stopped(self.follow_up_now(rx, prefix, coordinator, model))
+            .await;
+    }
+
+    /// [`follow_up`](Self::follow_up) without a Stop.
+    async fn follow_up_now(
         &self,
         rx: &mut UnboundedReceiver<Vec<i16>>,
         prefix: Vec<i16>,
@@ -130,6 +150,11 @@ impl Voice {
                 return;
             }
             Some(rest) => rest,
+            // "Stop that", "do that here", a yes to our question: his.
+            None if self.is_control(&heard) => {
+                tracing::info!("hands-free: a control phrase; no follow-up check");
+                heard.trim().to_string()
+            }
             None => {
                 let last = self.last_exchange.lock().unwrap().clone();
                 let wait = Duration::from_millis(self.cfg.voice.follow_up_check_ms.into());
@@ -149,13 +174,15 @@ impl Voice {
                 heard.trim().to_string()
             }
         };
-        tracing::info!("hands-free: follow-up");
-        self.chime(super::Tone::Heard);
-        *self.follow_up_until.lock().unwrap() = None;
-        self.state(self.rest_state());
-        self.last_exchange.lock().unwrap().0 = text.clone();
-        let _ = self.ui.send(UiEvent::UserSaid(text.clone())).await;
-        self.submit_timed(&text, coordinator);
+        self.unless_stopped(|| {
+            tracing::info!("hands-free: follow-up");
+            self.chime(super::Tone::Heard);
+            *self.follow_up_until.lock().unwrap() = None;
+            self.state(self.rest_state());
+            self.last_exchange.lock().unwrap().0 = text.clone();
+            let _ = self.ui.try_send(UiEvent::UserSaid(text.clone()));
+            self.submit_timed(&text, coordinator);
+        });
     }
 }
 

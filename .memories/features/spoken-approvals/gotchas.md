@@ -62,3 +62,46 @@
   `Voice::is_speaking`, which includes it. That timing is the only thing keeping a late echo of a
   question that ends on yes-words ("Should I go ahead?", "Say 'yes, buy it'.") from being an answer;
   an under-reported Bluetooth latency would weaken it. **unverified by ear.**
+
+- B2 (2026-12-22) **unverified** on real speakers: a hushed question stops mid-word when its card is
+  answered (only "never started after the answer" is tested: there is no fake speaker).
+- The command table is a table: a program it does not know is "a command I cannot describe simply".
+  Add programs in `action/command/{files,software,download,system}.rs` with a row in `tests.rs`.
+- `split.rs` drops a backslash outside quotes as the shell does (`r\m` is `rm`), except inside a word
+  that is a Windows path so far (`C:`, `\\server`, `.\`, `%USERPROFILE%`, `$env:`), which keeps them.
+- A part it cannot describe earns `Warning::Unknown` ("I can't tell what this command does.", High):
+  never a plain yes. Wrappers (`action/command/wrappers/specs.rs`) list every option that takes a value;
+  an option not in a wrapper's table makes every later word a possible program (warnings of all count,
+  the part is Unknown). Add a wrapper there with a row in `review_tests.rs`.
+- `is_command_line` is a heuristic on the text: a table program (an everyday word such as `find`/`open`
+  only with an option, a path or `&&`/`|`/`>`/`$(`), `sudo`, `VAR=1`, `$X`, a path, or an unknown word
+  with options. Residual: a single unknown word with no options typed into a terminal (`frobnicate`)
+  is not a command line, so under `confirm = "risky"` its Enter runs unasked (as before B2); its card
+  in a terminal still says it cannot be described.
+- An interpreter's `-c`/`-e` code is "run a small program" (RunsProgram, High), never read as a line;
+  only real shells' `-c` lines are looked into (`bash -lc` too).
+- (steps that only look) The window names in `harmless/line.rs` are English launcher names. In another language, or
+  with an app not listed, every Enter after typing asks as before.
+- The steps say what the assistant did, not what has the keyboard: if he clicks into another window between two steps
+  in the foreground, a harmless line could be entered there. Only text that is harmless as a command, a folder path
+  or a web address can go that way.
+- On the back desk a terminal left open by an earlier task (until the desk stops, 10 idle minutes) makes the next task's
+  commands ask again. Closing such apps in `release_task` would lift that; it is not done.
+- A page may also take Ctrl+L for itself. Then a plain web address, and nothing else, could be sent to that page.
+- **unverified** on the real back desk: that a running Ptyxis, Console or Terminal owns its desktop id as bus name
+  (`process::may_be_running`).
+- Search words in the address bar, any path typed into a save dialog, and typing after a click still ask. The Enter rule looks
+  only at the step directly before: type, look, Enter is not held (unchanged).
+- **unverified** on the real desktop: that the owner's request now runs with no question.
+- The installer rule reads the model's wording, and a click is judged by nothing else: "Download the installer" on a
+  click that runs it is not caught. The list of acting words cannot be complete inside a clause that starts with
+  "find" or "download". Known false alarms, on purpose: any other clause beside an installer's name asks ("Click the search box" with
+  say "I'll look for the installer", "Press Ctrl+J to check the installer download",
+  "Check the installer", "Save the installer to my home folder", "Download the Norton Security installer").
+- (downloads) A step is known as a download only by its wording, Ctrl+S or an address: a click called "Click the green
+  button" that downloads is not asked. "Click Save" and Ctrl+S in an editor ask too, unless he said to save.
+- (downloads) "ChatGPT download the ISO" without a comma, and a request with a doubt after it ("…, is it big?"), are not
+  consent: one question.
+- (downloads) **unverified** with a real live session: the order of transcripts, calls and `response.done`.
+- (downloads) His words are read as English. What is not understood ("I need that ISO") is not consent: one question.
+- (downloads) **unverified** on the real desktop: his FreeBSD request from start to end without a question.

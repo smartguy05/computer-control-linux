@@ -3,6 +3,12 @@
 use crate::action::Action;
 use std::fmt::Write;
 
+/// Added when his words (or the request a question of ours interrupted) ask
+/// for the background and the turn can start a task there.
+pub const BACKGROUND_NOTE: &str = "The user's words mention the background. If this is work to be \
+     done out of sight, start it now with the background tool as soon as it is clear what they \
+     want; an answer to your question continues that same request. Never schedule it instead.";
+
 /// One step already taken in this turn, with its outcome.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StepRecord {
@@ -28,6 +34,8 @@ pub struct StepContext<'a> {
     /// Why there is no picture this step, when the screen cannot be seen
     /// (`ScreenBlock::note`: "The screen cannot be seen right now: ...").
     pub screen: Option<String>,
+    /// He asked for this in the background ([`BACKGROUND_NOTE`]).
+    pub background: Option<&'static str>,
 }
 
 impl StepContext<'_> {
@@ -57,6 +65,9 @@ impl StepContext<'_> {
                 let _ = writeln!(out, "{}. {json} -> {}", i + 1, step.outcome);
             }
         }
+        if let Some(note) = self.background {
+            let _ = writeln!(out, "{note}");
+        }
         let _ = write!(out, "User request: {}", self.request);
         out
     }
@@ -81,6 +92,7 @@ mod tests {
             monitors: Some("Monitors: two.".into()),
             hidden: Some("Hidden: Signal.".into()),
             screen: None,
+            background: Some(BACKGROUND_NOTE),
         }
         .render();
         assert!(
@@ -89,6 +101,7 @@ mod tests {
             )
         );
         assert!(text.contains("Firefox\nMonitors: two.\nHidden: Signal.\nAlready done"));
+        assert!(text.contains(&format!("-> ok\n{BACKGROUND_NOTE}\nUser request:")));
         assert!(text.contains("1. {\"action\":\"done\",\"message\":\"x\"} -> ok"));
         assert!(text.ends_with("User request: open files"));
     }

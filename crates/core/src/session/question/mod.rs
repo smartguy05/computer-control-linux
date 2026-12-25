@@ -6,16 +6,22 @@
 //! secret value found by [`crate::memory::guard::secret_value`] (it says "a
 //! payment card number" instead, see [`crate::memory::guard::redact`]).
 
-use crate::action::risk::{Danger, Risk, danger};
+use crate::action::about::fetched;
+use crate::action::risk::{DOWNLOAD_REASON, Danger, KEEP_REASON, Risk, SAVE_REASON, danger};
 use crate::action::{Action, ActionKind};
 use crate::memory::guard;
 
+#[cfg(test)]
+mod about_tests;
+mod content;
 mod describe;
+#[cfg(test)]
+mod download_tests;
 #[cfg(test)]
 mod tests;
 
 use describe::describe;
-pub(crate) use describe::is_submit_after_typing;
+pub(crate) use describe::{chord_words, is_submit_after_typing};
 
 /// Said when an answer was not understood, before asking again.
 pub const NOT_CAUGHT: &str = "Sorry, I didn't catch that. Please say yes or no.";
@@ -56,6 +62,55 @@ pub fn background_question(action: &Action) -> String {
         }
         _ => "Your background task needs your OK for its next step. Should I go ahead?".into(),
     }
+}
+
+/// Offered after a spoken question whose content was only its gist
+/// ([`About::has_more`](crate::action::about::About::has_more)); "what is it"
+/// is an Explain answer, which says [`About::full`](crate::action::about::About::full).
+pub const OFFER_MORE: &str = "To hear all of it, say: what is it.";
+
+/// Offered after "what is it" explained a command in plain words: only this
+/// reads the command itself ([`is_read_command`]).
+pub const OFFER_COMMAND: &str = "To hear the command itself, say: read the command.";
+
+/// "Read the command", "what's the command", "say the command": he asks for
+/// the command itself, which is otherwise never read out.
+pub fn is_read_command(text: &str) -> bool {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let asks = words.iter().any(|w| {
+        matches!(
+            w.as_str(),
+            "read" | "say" | "tell" | "spell" | "what" | "what's" | "whats" | "which" | "hear"
+        )
+    });
+    words.len() <= 8 && asks && words.iter().any(|w| w == "command" || w == "commands")
+}
+
+/// The question for a background task's step that waits for approval, short
+/// and plain: what will happen and where (a command in plain words with every
+/// warning its whole command earns, never read out), the typed text's gist
+/// ("a password" for a password), and [`OFFER_MORE`] when there is more to
+/// hear. The step's own `say` is never spoken (it is on the card's step).
+pub fn background_review_question(
+    action: &Action,
+    previous: Option<&Action>,
+    about: &crate::action::about::About,
+) -> String {
+    content::background(action, previous, about, true)
+}
+
+/// [`background_review_question`] asked again after "what is it" said the
+/// whole content: without [`OFFER_MORE`].
+pub fn background_review_reask(
+    action: &Action,
+    previous: Option<&Action>,
+    about: &crate::action::about::About,
+) -> String {
+    content::background(action, previous, about, false)
 }
 
 /// The question for showing a hidden app: "Signal is hidden. Should I show it
@@ -115,16 +170,26 @@ pub fn read_back(text: &str) -> String {
 /// one) or a description, the reason it was held, the typed text read back for
 /// a submit, and for High risk a warning and "Should I buy it?".
 fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: Risk) -> String {
-    let typed = previous
-        .filter(|_| is_submit_after_typing(action, previous))
-        .and_then(|p| p.text.as_deref());
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(t) = typed {
-        parts.push(format!(
-            "I've typed: {}.",
-            read_back(t).trim_end_matches('.')
-        ));
+    // A download he did not ask for: one plain question, never the model's.
+    let ours = [DOWNLOAD_REASON, SAVE_REASON, KEEP_REASON];
+    if risk == Risk::Normal
+        && (reason.is_some_and(|r| ours.contains(&r)) || action.action == ActionKind::Tool)
+        && let Some(q) = fetched::question(action, previous)
+    {
+        return q;
     }
+    if let Some(q) = lets_in_question(action, previous) {
+        return q;
+    }
+    let about = crate::action::about::about(action, previous, None);
+    let typed = is_submit_after_typing(action, previous)
+        .then(|| content::typed_line(&about))
+        .flatten();
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(t) = &typed {
+        parts.push(t.clone());
+    }
+    let more = content::offer(&about);
     let high = (risk == Risk::High)
         .then(|| danger(action, previous))
         .flatten();
@@ -138,13 +203,18 @@ fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: R
         if say.ends_with('?') && parts.is_empty() {
             return say;
         }
+        parts.extend(more);
         parts.push(say.clone());
         if !say.ends_with('?') {
             parts.push(closing(action, previous, high, risk));
         }
         return parts.join(" ");
     }
-    let what = describe(action);
+    let what = if action.action == ActionKind::Type {
+        content::typing_words(&about)
+    } else {
+        describe(action)
+    };
     if typed.is_none() || action.message.is_some() {
         parts.push(format!("Next I'll {what}."));
     }
@@ -159,8 +229,29 @@ fn ask(action: &Action, previous: Option<&Action>, reason: Option<&str>, risk: R
     {
         parts.push(d.warning().to_string());
     }
+    parts.extend(more);
     parts.push(closing(action, previous, high, risk));
     parts.join(" ")
+}
+
+/// The question for a high-risk step that gets a tool for remote access, or
+/// opens a program's own link: never in the model's words (SPEC §5.4).
+fn lets_in_question(action: &Action, previous: Option<&Action>) -> Option<String> {
+    let d = danger(action, previous)?;
+    let what = fetched::words(action, previous, "this file")?;
+    let what = match action.action {
+        ActionKind::Tool => what,
+        // The button by its name, but never an address read aloud.
+        _ if d == Danger::RemoteAccess => Some(describe(action))
+            .filter(|w| !w.contains(['/', '\\']))
+            .unwrap_or(what),
+        _ => return None,
+    };
+    Some(format!(
+        "Next I'll {what}. {} Should I {} it?",
+        d.warning(),
+        d.verb()
+    ))
 }
 
 /// The yes/no question that ends a built question.
@@ -171,8 +262,13 @@ fn closing(action: &Action, previous: Option<&Action>, high: Option<Danger>, ris
     if risk == Risk::High {
         return "This may be hard to undo. Should I go ahead?".into();
     }
+    let command = matches!(
+        crate::action::about::about(action, previous, None).stake,
+        Some(crate::action::about::Stake::Command(_))
+    );
     match action.action {
         ActionKind::Type => "Should I type it?".into(),
+        _ if command => "Should I run it?".into(),
         _ if is_submit_after_typing(action, previous) => "Should I send it?".into(),
         _ => "Should I go ahead?".into(),
     }

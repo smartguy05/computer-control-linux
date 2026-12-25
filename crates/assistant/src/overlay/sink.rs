@@ -48,6 +48,13 @@ pub trait OverlaySink: Send + Sync {
     async fn card(&self, id: u64, title: &str, detail: &str, buttons: &[String]) -> Result<()>;
     /// Background tasks running or queued (the pill's chip).
     async fn set_background(&self, count: u32) -> Result<()>;
+    /// [`set_background`](Self::set_background) with the chip's words
+    /// (`overlay::background_words`; empty: the overlay's own). The default
+    /// drops the words, so an overlay without them keeps its count.
+    async fn set_background_text(&self, count: u32, text: &str) -> Result<()> {
+        let _ = text;
+        self.set_background(count).await
+    }
     /// Several marks at once, as the JSON list of shapes. Needs [`OverlayCaps::marks`].
     async fn annotate(&self, shapes_json: &str) -> Result<()>;
     /// A floating picture, kept until the user closes it. Needs [`OverlayCaps::marks`].

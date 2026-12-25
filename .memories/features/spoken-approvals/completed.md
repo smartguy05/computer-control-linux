@@ -37,3 +37,15 @@
   needs_explicit_yes, without_wake) with table and seeded property tests, `session::question` builders,
   `approve_by`/`approve_window_ms`/`approve_retries` (card, 15000, 2), the yes/no `say` rule in
   `control.md` and `live.rs`, docs/ACTIONS.md.
+- 2026-12-22 (B1): questions say the content at stake (`action::about`): the gist, a command in full up to 240
+  characters, "a password" for a password, and "To hear all of it, say: what is it" when there is more.
+  New Explain phrases: "what is it", "what's it", "what is that", "what's that", "read it (out / to me)",
+  "what does it say", "what did you type"; the explanation reads `About::full`.
+- 2026-12-23: steps that only look run without asking under `confirm = "risky"`, in the foreground and in a background
+  task (`risk/harmless.rs`, `command/readonly/`); the prompts, the live schema and ACTIONS.md flag only consequences.
+  Tests: `readonly_tests.rs`, `harmless_tests/`, `prompt/review_tests.rs`, `core/tests/harmless_steps.rs`.
+- 2026-12-23: a click or key that only looks for, downloads or checks on an installer runs without asking
+  (`risk/fetching.rs`, tests in `fetching_tests.rs` and `core/tests/approvals.rs`).
+- 2026-12-23: a download he did not ask for is asked, one he asked for is not (`risk/download.rs`,
+  `workers/asked/download.rs`, `session/consent.rs`; tests: `download_tests.rs` in risk, asked and question,
+  `core/tests/download_{consent,links,tasks}.rs`, `assistant/tests/approve_download.rs`).

@@ -1,8 +1,11 @@
 //! A Unix socket so `cclinux toggle|talk|stop` (e.g. from a GNOME custom shortcut)
-//! can reach the running assistant. Protocol: one command per line.
+//! can reach the running assistant. Protocol: one command per line, answered with
+//! `ok`; `status` is answered here, without the session, with one line of JSON
+//! (`doctor::running::Status`).
 
+use crate::doctor::running::Status;
 use crate::instance::OwnSocket;
-use cc_ui::UiCommand;
+use cc_ui::{StopSource, UiCommand};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -24,7 +27,7 @@ pub fn parse(line: &str) -> Option<Request> {
     Some(match line {
         "toggle" => Request::Toggle,
         "talk" => Request::Command(UiCommand::ToggleVoice),
-        "stop" => Request::Command(UiCommand::StopAll),
+        "stop" => Request::Command(UiCommand::StopFrom(StopSource::Pipe)),
         "show" => Request::Command(UiCommand::ShowPanel),
         "quit" => Request::Command(UiCommand::Quit),
         // `cclinux settings`: the user's own command, from a terminal.
@@ -47,7 +50,11 @@ pub fn second_start(hidden: bool) -> Option<&'static str> {
 /// Listen for clients; returns an error if another instance owns the socket.
 /// The caller holds the instance lock, so a socket that still answers belongs to
 /// a copy that takes no lock (a build from before it had one).
-pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<OwnSocket> {
+/// `status` says what this copy shows now.
+pub async fn serve(
+    requests: UnboundedSender<Request>,
+    status: impl Fn() -> Status + Clone + Send + 'static,
+) -> anyhow::Result<OwnSocket> {
     let path = socket_path();
     if UnixStream::connect(&path).await.is_ok() {
         anyhow::bail!(
@@ -59,24 +66,47 @@ pub async fn serve(requests: UnboundedSender<Request>) -> anyhow::Result<OwnSock
     let own = OwnSocket::bound(&path)?;
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            let tx = requests.clone();
+            let (tx, status) = (requests.clone(), status.clone());
             tokio::spawn(async move {
                 let (read, mut write) = stream.into_split();
                 let mut lines = BufReader::new(read).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    let reply = match parse(&line) {
-                        Some(r) => {
-                            let _ = tx.send(r);
-                            "ok\n"
-                        }
-                        None => "unknown command\n",
-                    };
-                    let _ = write.write_all(reply.as_bytes()).await;
+                    let reply = answer(&line, &tx, &status);
+                    let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
                 }
             });
         }
     });
     Ok(own)
+}
+
+/// The reply to one line; a request goes to the session on `requests`.
+fn answer(line: &str, requests: &UnboundedSender<Request>, status: impl Fn() -> Status) -> String {
+    if line.trim() == "status" {
+        return serde_json::to_string(&status()).unwrap_or_default();
+    }
+    match parse(line) {
+        Some(r) => {
+            let _ = requests.send(r);
+            "ok".into()
+        }
+        None => "unknown command".into(),
+    }
+}
+
+/// What the running copy answers to `status`; `None` when none runs or answers.
+pub async fn status() -> Option<String> {
+    let ask = async {
+        let mut stream = UnixStream::connect(socket_path()).await.ok()?;
+        stream.write_all(b"status\n").await.ok()?;
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).await.ok()?;
+        Some(reply)
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), ask)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Client side.
@@ -103,6 +133,28 @@ mod tests {
             Some(Request::Command(UiCommand::Submit("open files".into())))
         );
         assert_eq!(parse("bogus"), None);
+    }
+
+    /// Without the session: it answers also while that is busy.
+    #[test]
+    fn status_is_answered_at_once_and_is_no_request() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let shown = Status {
+            overlay: true,
+            tray: false,
+        };
+        let reply = answer("status", &tx, || shown);
+        assert_eq!(serde_json::from_str::<Status>(&reply).unwrap(), shown);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(answer("show", &tx, || shown), "ok");
+        assert_eq!(rx.try_recv(), Ok(Request::Command(UiCommand::ShowPanel)));
+        assert_eq!(answer("bogus", &tx, || shown), "unknown command");
+    }
+
+    #[test]
+    fn a_stop_from_a_terminal_says_so() {
+        let stop = UiCommand::StopFrom(StopSource::Pipe);
+        assert_eq!(parse("stop"), Some(Request::Command(stop)));
     }
 
     #[test]

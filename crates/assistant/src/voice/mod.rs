@@ -4,10 +4,12 @@
 //! is not flipped into call mode and back on every utterance.
 
 pub mod adjust;
+mod answer;
 mod approval;
 mod build;
 mod carry;
 pub mod carry_on;
+mod control;
 mod cue;
 mod ears;
 pub mod echo;
@@ -17,10 +19,12 @@ pub mod gate;
 mod greet;
 mod hear;
 mod hold;
+pub mod hush;
 pub mod idle;
 mod intent;
 mod listen;
 mod live;
+pub(crate) mod order;
 mod own;
 pub mod pace;
 mod paced;
@@ -28,6 +32,7 @@ pub mod sound;
 mod speak;
 mod state;
 pub mod still;
+mod stopping;
 mod stream;
 pub mod stt;
 mod tune;
@@ -36,9 +41,12 @@ mod wake;
 mod working;
 
 pub use adjust::{Tuning, VoiceCommand, voice_command};
+pub use hush::{Hush, SilenceOnDrop};
+pub(crate) use order::Now;
 pub use sound::{RecordingSounds, Sound, Sounds, Tone};
 pub(crate) use speak::Started;
 pub use still::{Patience, STILL_WORKING, StillWorking};
+pub use stopping::Silenced;
 pub use working::Waiting;
 
 use crate::Parts;
@@ -86,6 +94,8 @@ pub struct Voice {
     hands_free: Mutex<Option<JoinHandle<()>>>,
     /// Listen for a follow-up (no wake word) until this time.
     follow_up_until: Mutex<Option<Instant>>,
+    /// When the last line was over (`answer.rs`).
+    line_over: Mutex<Option<Instant>>,
     /// The enrolled wake phrase ("juniper"), when hands-free is on.
     wake_phrase: Option<String>,
     /// The state last shown, so a quiet finish never hides a recording in progress.
@@ -98,12 +108,20 @@ pub struct Voice {
     talking: AtomicBool,
     /// Spoken lines wait here for the one before to finish.
     queue: tokio::sync::Mutex<()>,
+    /// Held while a line is decided on and handed over (`order.rs`).
+    order: Mutex<()>,
     /// Feeds the reply being spoken while the model writes it (see `stream.rs`).
     streaming: Mutex<Option<UnboundedSender<String>>>,
     /// Told what the user says in a live session (other requests show up as turns).
     on_live_speech: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
     /// Told each time speech was not understood ("I didn't catch that").
     on_not_caught: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// Told of a stop he says to the voice itself (`on_spoken_stop`).
+    on_spoken_stop: OnceLock<Arc<dyn Fn() + Send + Sync>>,
+    /// Tells the words the app acts on by itself (`control.rs`).
+    controls: OnceLock<control::Recognise>,
+    /// The Stops, and the listening they end (`stopping.rs`).
+    stopping: stopping::Stopping,
     /// Where the live session's key comes from.
     secrets: Arc<dyn Secrets>,
     /// Whether a spoken approval is asking or has the microphone, and its
@@ -185,15 +203,20 @@ impl Voice {
             hub: Mutex::new(None),
             hands_free: Mutex::new(None),
             follow_up_until: Mutex::new(None),
+            line_over: Mutex::new(None),
             wake_phrase,
             shown: Mutex::new(VoiceState::Idle),
             last_exchange: Mutex::new(Default::default()),
             speech: AtomicU64::new(0),
             talking: AtomicBool::new(false),
             queue: tokio::sync::Mutex::new(()),
+            order: Mutex::default(),
             streaming: Mutex::new(None),
             on_live_speech: OnceLock::new(),
             on_not_caught: OnceLock::new(),
+            on_spoken_stop: OnceLock::new(),
+            controls: OnceLock::new(),
+            stopping: Default::default(),
             secrets,
             floor: Floor::new(),
             sounds: OnceLock::new(),
@@ -349,29 +372,6 @@ impl Voice {
         };
     }
 
-    /// Stop listening, speaking, any spoken question, any live session and the
-    /// "still working" timer. Hands-free stays armed.
-    pub fn stop(&self) {
-        // First, so a question cut off by the interruption below ends as
-        // stopped, not as unheard.
-        self.floor.stop();
-        self.interrupt_speech();
-        let mut task = self.task.lock().unwrap();
-        if let Task::Listening(h) | Task::Live(h) = &*task {
-            h.abort();
-        }
-        *task = Task::Idle;
-        *self.follow_up_until.lock().unwrap() = None;
-        // Stopped: what he says next is a new command, never joined to it.
-        self.carry.lock().unwrap().close(carry_on::Closed::Over);
-        // A stopped turn may still wait for its model reply: never "Still
-        // working on it." after the stopped tone.
-        if let Some(timer) = self.working.lock().unwrap().take() {
-            timer.abort();
-        }
-        self.state(self.rest_state());
-    }
-
     /// Turn everything off, including hands-free listening (quit).
     pub fn shutdown(&self) {
         self.stop();
@@ -381,3 +381,10 @@ impl Voice {
         self.hub.lock().unwrap().take();
     }
 }
+
+#[cfg(test)]
+mod control_tests;
+#[cfg(test)]
+mod stop_tests;
+#[cfg(test)]
+pub(crate) mod testing;

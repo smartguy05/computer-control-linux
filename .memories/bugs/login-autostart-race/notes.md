@@ -8,3 +8,5 @@
 - The launcher's second `cclinux run` failed with "already running" in the journal only (`ipc::serve`).
 - In that login xdg-desktop-portal also took 2 minutes to start for every app (its first start timed out), so `global_shortcuts::listen` failed once and the hotkey stayed off. `Desktop::warm_up` failed too, but input reconnects on the next use (`WaylandDesktop::input`).
 - The systemd user manager (and session bus) survived the logout: session class `manager` from 2026-12-16 was still there with Linger=no.
+- Again 2026-12-23, started while the screen was locked (GNOME turns extensions off there): "overlay extension not running", "tray icon unavailable", and neither came after the unlock. Both give up: the overlay is connected once (10 s at most), the tray tried 6 times in 15 s. `Shell::overlay`, its caps and `overlay::forward`'s sink are fixed for the whole run. `doctor` checks the extensions, never the running copy.
+- The extension owns its name with each `enable()`, and `pill.js` clears itself as the app's name goes: nothing to change there.

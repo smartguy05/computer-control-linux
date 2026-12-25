@@ -119,6 +119,7 @@ mod tests {
             summary: "Found <b>3</b> flights; the cheapest is $212.".into(),
             title: "Flights to Denver".into(),
             url: Some("https://example.com/f?a=1&b=\"2\"".into()),
+            file: None,
             findings: vec![
                 Finding {
                     text: "United 6:05 am".into(),

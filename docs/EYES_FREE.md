@@ -55,7 +55,7 @@ you can set either alone.
 | `voice.narrate`, `narrate_steps` | on | He hears what is happening, including each step on screen ("Clicking Reply."). |
 | `voice.describe_for_listening` | on | The screen is described for someone who cannot see it: the most important thing first, no positions or colours, short sentences. |
 | `control.screen_context`, `allow_actions` | on | The assistant can see the screen and act on it. |
-| `control.confirm`, `approve_by`, `pace` | `risky`, `voice`, `guided` | Steps that are hard to undo (send, delete, buy, install, remote access) are asked aloud and answered by voice. Steps go a little slower. |
+| `control.confirm`, `approve_by`, `pace` | `risky`, `voice`, `guided` | Steps that are hard to undo (send, delete, buy, install, remote access) are asked aloud and answered by voice. Opening a folder, looking, and checking a file are not asked. A download is asked ("Should I download this file?") only when he did not ask for it himself: "download the manual" or a yes to "Shall I download it?" is enough. Keeping a file the browser warned about, and remote-access programs, are always asked. Opening or running an installer or a program is asked when the step's description names it as one; opening an ordinary document or a disc image is not. The check reads the assistant's own description of the step, so a step it describes wrongly is judged by that description (`docs/ACTIONS.md`). Steps go a little slower. |
 | `memory.learn` | on | It remembers his preferences and routines from what he says. |
 | `ui.big_key` | `Scroll_Lock` | One big key (or a USB big button that sends it): press to talk, press while asked to mean no, hold to stop. It never means yes. Used by the Windows build; cclinux does not read it yet. |
 | `ui.scale`, `high_contrast` | 2.0, on | A bigger, high-contrast overlay where the platform has one (the Windows build). cclinux's GNOME overlay ignores them. |
@@ -72,10 +72,17 @@ that long with nothing said or done, the assistant says "Say 'Juniper' when you 
 | It started working | A "working" sound, once (not when it is already talking). |
 | It works for a while with nothing to say | "Still working on it." after about 6 seconds of quiet, then at most every 20 seconds. Never while he is talking or a question is open, and not after Stop. |
 | Each step on screen (the task he is waiting for; never a background task's steps) | A short line before it: "Clicking Reply.", "Typing.", "Scrolling down.", "Opening Mail." The step waits (up to 2 seconds) for the line to start. Never what is typed, and never numbers or positions. |
+| It does something out of sight (find, download, look up) | One line, "I'll download the latest FreeBSD ISO and tell you when it's ready.", then nothing until one line says how it ended or asks him. "No, do it here" right after ("actually do that here instead of the background") brings it to his screen, "never mind", "stop that" or "cancel that" ends it: "Okay, I stopped that." "Stop the background task" works at any time. These are acted on at once, without the usual checks whether he had finished or meant it, so somebody else's "stop" in the seconds after a reply counts too. |
+| A download or copy he asked for, on his screen or out of sight | Nothing while it goes on, then one line when it is really there: "Your free BSD ISO download is ready.", or "The download stopped partway." What else he asked ("and tell me which version it is") is answered at once. If no file is ever seen: "I didn't see the download start." If the assistant itself waits long for a file: "I'm still waiting for the file.", once. The line waits until he and the assistant have finished talking, and never comes into a question. Stop ends the wait. (`background.tell_when_done`, on.) |
 | A step needs his OK | The question aloud ("Should I send the email to Sarah?"), then a "waiting" sound: answer yes or no. A purchase needs its own word: "yes, buy it". |
 | Something went wrong | A "failed" sound, then what went wrong in words. |
-| Stop took effect (the Stop key, or "stop" said to a question) | A "stopped" sound, once. |
+| Stop took effect (the Stop key, or "stop" said to a question, over what it says, or by itself) | A "stopped" sound, once, also when nothing was running. It ends everything at once: what it says, what it is listening to (also words he had just said: they never become a request), the task on his screen and its questions. After it only his name wakes it. When a task it took out of sight by itself some time ago goes on, one line says so and how to end it, once for each task (say his name first, then "stop the background task"). |
 | It did not catch what he said | A low note, and "I didn't catch that" in the panel. |
+
+The assistant chooses by itself what it does out of sight (`background.by_context`). The profile leaves that
+on: he sees neither screen, hears the same line and the same result either way, and what he had open
+stays as he left it. His email, bank and other accounts always stay on his own screen, where he is signed in. To have
+everything done on his screen unless he says "in the background", set `background.by_context = false`.
 
 To silence every one of these sounds (the words stay), set `voice.cues = false`. To keep only the
 sounds an install has without the profile (listening, the low note, and a spoken question's

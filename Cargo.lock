@@ -824,7 +824,9 @@ dependencies = [
  "futures-util",
  "image",
  "pipewire",
+ "rustix",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "zbus 6.6.0",
@@ -886,8 +888,10 @@ dependencies = [
  "gtk4",
  "jiff",
  "ksni",
+ "tempfile",
  "tokio",
  "tracing",
+ "zbus 6.6.0",
 ]
 
 [[package]]

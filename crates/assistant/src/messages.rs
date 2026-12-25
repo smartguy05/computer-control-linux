@@ -1,6 +1,7 @@
 //! Messages between the UI and the rest of the app (the GTK panel, the overlay
 //! and the assistant). `cc_ui` re-exports them at their old paths.
 
+use cc_core::action::about::About;
 use cc_core::session::Decision;
 use cc_core::{Action, AgentEvent};
 
@@ -22,15 +23,33 @@ pub enum VoiceState {
     Live,
 }
 
+/// Where a Stop came from (the log's one line per Stop says it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopSource {
+    /// A key: the stop shortcut (on Windows also the big key held).
+    Shortcut,
+    /// The pill's or the panel's stop button, or Esc twice.
+    Button,
+    Tray,
+    /// His own words, spoken (or typed where he could have said them).
+    Voice,
+    /// `<app> stop`.
+    Pipe,
+    /// [`UiCommand::StopAll`]: whoever sent it did not say.
+    Unsaid,
+}
+
 /// Sent to the UI.
 #[derive(Debug, Clone)]
 pub enum UiEvent {
     Agent(AgentEvent),
-    /// Ask the user to approve an input action.
+    /// Ask the user to approve an input action (`confirm = "every"`).
     Confirm {
         id: ConfirmId,
         worker: usize,
         action: Action,
+        /// What approving it does, as for [`UiEvent::Review`].
+        about: About,
     },
     /// A step that is hard to undo: runs after `seconds` unless the user cancels.
     Review {
@@ -39,6 +58,10 @@ pub enum UiEvent {
         action: Action,
         reason: String,
         seconds: u32,
+        /// What approving it does, in plain words (the content at stake and,
+        /// for a background task, where): what the card, the panel's bar and
+        /// the spoken question show (`confirm::review_text`).
+        about: About,
     },
     Voice(VoiceState),
     /// What the user said (from STT or the live API).
@@ -61,6 +84,10 @@ pub enum UiEvent {
     DismissCard(u64),
     /// Background tasks running or queued (the pill's chip).
     Background(usize),
+    /// Whether a background task's step waits for the user's answer (sent by
+    /// `UiConfirmer` as the first such card goes up and as the last is
+    /// answered): the chip and the panel say so.
+    BackgroundWaiting(bool),
     /// Open the live view of the back desk.
     Peek(crate::peek::PeekLink),
     /// The sensitive apps and what is allowed now, as JSON for the pill's menu.
@@ -68,6 +95,11 @@ pub enum UiEvent {
     /// Open the settings window (or raise it): only ever after the user's own
     /// [`UiCommand::Settings`] (the tray, the panel's button, `<app> settings`).
     Settings,
+    /// A Stop took effect, with the voice's resting state. The foreground rests
+    /// from here on: the overlay is told its whole resting state again (never a
+    /// difference), and what the stopped turns still send is not shown.
+    /// Followed by `Notice("Stopped.")`.
+    Stopped(VoiceState),
 }
 
 /// Sent from the UI.
@@ -76,7 +108,11 @@ pub enum UiCommand {
     Submit(String),
     /// Start listening once (pipeline) or open/close the live session.
     ToggleVoice,
+    /// [`StopFrom`](Self::StopFrom) with [`StopSource::Unsaid`].
     StopAll,
+    /// Stop everything in the foreground: speech, any listening but for the
+    /// wake word, the turn and its queued steps, its cards.
+    StopFrom(StopSource),
     Confirm {
         id: ConfirmId,
         decision: Decision,

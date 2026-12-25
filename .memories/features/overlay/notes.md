@@ -20,3 +20,6 @@
 - 2026-12-18: streamed replies need no D-Bus change: the pill's transcript holds one exchange and every
   `Caption("assistant", text)` replaces the reply, so the bridge sends the growing text (`ReplyDelta`) and `""` on
   `ReplyAbandoned`. The panel reuses `Transcript::append_partial` (+ `discard_partial`).
+- 2026-12-24: `own.js` (`ownEntries`, pure, `extension/tests/own.test.js`): the pill and the floating pictures come first in `Windows`, so the app
+  refuses the model's input there. No protocol bump (same JSON). Needs a reinstall and a log out. **unverified** in a real shell:
+  `get_transformed_position`/`_size` and `stage.key_focus` were not run there.

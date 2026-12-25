@@ -51,4 +51,17 @@ pub trait AppLauncher: Send + Sync {
 
     /// Open a file, folder or `http(s)` URL (carried as a path) with its default app.
     async fn open(&self, target: &Path) -> Result<()>;
+
+    /// Show `file` in its folder (the file manager, the file selected where
+    /// the desktop can), never opening or running the file itself. By
+    /// default its folder is opened.
+    async fn show_in_folder(&self, file: &Path) -> Result<()> {
+        match file.parent() {
+            Some(dir) => self.open(dir).await,
+            None => Err(crate::CoreError::Desktop(format!(
+                "{} has no folder",
+                file.display()
+            ))),
+        }
+    }
 }

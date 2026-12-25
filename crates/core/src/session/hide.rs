@@ -36,7 +36,8 @@ impl Agent {
 
     /// Ask the user whether the hidden app called `name` may be shown, at most once
     /// per turn. A yes lasts for this request, or for the usual time where there is
-    /// no single request (live voice).
+    /// no single request (live voice). Never asked once the turn was stopped, and
+    /// a Stop while he is asked is a no.
     pub(super) async fn reveal(&self, turn: &mut Turn<'_>, name: &str) -> bool {
         let Some(policy) = &self.privacy else {
             return false;
@@ -52,12 +53,15 @@ impl Agent {
             .filter(|a| a.name == name)
             .map(|a| a.app)
             .collect();
-        if ids.is_empty() {
+        if ids.is_empty() || turn.cancel.is_cancelled() {
             return false;
         }
         turn.status(&format!("{name} is hidden. Waiting for you to allow it…"));
         let asking = Instant::now();
-        let shown = self.confirmer.reveal(turn.worker, name).await;
+        let shown = turn
+            .unless_stopped(self.confirmer.reveal(turn.worker, name))
+            .await
+            .unwrap_or(false);
         turn.waits.review += asking.elapsed();
         if !shown {
             return false;

@@ -6,14 +6,30 @@ use serde_json::json;
 
 #[test]
 fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
-    let out = |message: &str| AgentEvent::ToolOutput {
+    let whole = "I'll do this today at 3 PM: find the ISO at https://a.example, then verify it";
+    let out = |confirm| AgentEvent::ToolOutput {
         worker: 0,
         name: "schedule".into(),
-        message: message.into(),
+        message: whole.into(),
         files: vec![],
+        confirm,
     };
-    assert!(scheduled(&out("I'll remind you today at 3 PM: call")).is_some());
-    assert!(scheduled(&out("Nothing is scheduled.")).is_none());
+    let line = "Okay, I'll find the ISO today at 3 PM.";
+    assert_eq!(
+        confirmation(&out(Confirm::Say(line.into()))).as_deref(),
+        Some(line)
+    );
+    // The message itself is never spoken (this asserted that it was before).
+    assert!(confirmation(&out(Confirm::Model)).is_none());
+    let name = "Okay, I'll remind you today at 3 PM: Call Dr. J. Lee.";
+    assert_eq!(
+        confirmation(&out(Confirm::Say(name.into()))).as_deref(),
+        Some(name)
+    );
+    // Whatever a tool gives, one short sentence is said.
+    let long = confirmation(&out(Confirm::Say(whole.repeat(3)))).unwrap();
+    assert!(long.split_whitespace().count() <= MAX_WORDS, "{long}");
+    assert!(!long.contains("https"), "{long}");
     let started = |worker| AgentEvent::Started {
         worker,
         prompt: "x".into(),
@@ -21,6 +37,58 @@ fn scheduling_is_confirmed_and_scheduled_tasks_start_quietly() {
     let mut n = Narrator::default();
     assert!(n.line(&started(BACKGROUND_BASE)).is_some());
     assert!(n.line(&started(cc_core::workers::SCHEDULED_BASE)).is_none());
+    // The tool that started it said so, perhaps while another one ran.
+    assert!(n.line(&started(cc_core::workers::HANDED_BASE)).is_none());
+}
+
+#[test]
+fn a_say_before_a_tool_the_app_confirms_is_not_spoken() {
+    for (name, args) in [
+        ("background", json!({"request": "x"})),
+        ("schedule", json!({"op": "add"})),
+        ("schedule", json!({"op": "cancel", "id": 1})),
+    ] {
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        let step = with_say(tool(0, name, args), "I'll download FreeBSD.");
+        assert!(n.line(&step).is_none(), "{name}");
+    }
+    let list = with_say(tool(0, "schedule", json!({"op": "list"})), "Looking.");
+    assert_eq!(Narrator::default().line(&list).as_deref(), Some("Looking."));
+}
+
+#[test]
+fn what_the_app_confirmed_needs_no_other_word() {
+    {
+        let confirm = Confirm::Say("Okay.".into());
+        let mut n = Narrator::default();
+        n.line(&start(0));
+        assert!(n.line(&tool(0, "schedule", json!({"op": "add"}))).is_none());
+        let out = AgentEvent::ToolOutput {
+            worker: 0,
+            name: "schedule".into(),
+            message: "m".into(),
+            files: vec![],
+            confirm,
+        };
+        assert!(n.line(&out).is_none());
+        assert!(n.line(&reply("")).is_none(), "no \"say it another way\"");
+    }
+}
+
+#[test]
+fn a_long_say_is_cut() {
+    let say = "I'm going to look for the latest stable production release on the official site and \
+               then download it from https://a.example/x.iso to ~/Downloads and verify its checksum. \
+               After that I will report.";
+    for e in [
+        with_say(tool(0, "web_search", json!({})), say),
+        step(ActionKind::Click, Some(say)),
+    ] {
+        let line = Narrator::default().line(&e).unwrap();
+        assert!(line.split_whitespace().count() <= 20, "{line}");
+        assert!(!line.contains("https") && !line.contains('~'), "{line}");
+    }
 }
 
 fn tool(worker: WorkerId, name: &str, args: serde_json::Value) -> AgentEvent {
@@ -204,10 +272,9 @@ fn background_tasks_announce_the_start_and_failures_only() {
         worker,
         message: "model: request timed out after 60 s. Retry later".into(),
     };
-    assert_eq!(
-        n.line(&failed).as_deref(),
-        Some("Your background task couldn't finish: model: request timed out after 60 s.")
-    );
+    // One short plain sentence (B2): the error's own words are technical
+    // ("model: request timed out"); they are in the panel.
+    assert_eq!(n.line(&failed).as_deref(), Some(BACKGROUND_FAILED));
     let stopped = AgentEvent::Error {
         worker,
         message: CoreError::Cancelled.to_string(),
@@ -243,4 +310,29 @@ fn a_refused_step_is_never_announced() {
     // A step that runs after them still has its say.
     let next = step(ActionKind::Click, Some("I'll open it."));
     assert_eq!(n.line(&next).as_deref(), Some("I'll open it."));
+}
+
+#[test]
+fn a_background_start_is_said_by_default_and_under_the_eyes_free_profile() {
+    // The session speaks the narrator's line when `voice.narrate` and
+    // `background.announce` are on (`session::events`): both are, in the
+    // default config and under the profile.
+    for cfg in [
+        cc_core::config::Config::default(),
+        cc_core::config::parse("profile = \"eyes_free\"").unwrap(),
+    ] {
+        assert!(cfg.voice.narrate && cfg.background.announce);
+        let mut n = if cfg.voice.narrate_steps {
+            Narrator::with_steps()
+        } else {
+            Narrator::default()
+        };
+        let started = AgentEvent::Started {
+            worker: BACKGROUND_BASE,
+            prompt: "download the iso".into(),
+        };
+        let line = n.line(&started).unwrap();
+        assert_eq!(line, "Okay, I'm working on that in the background.");
+        assert!(!line.contains("iso"), "never his words");
+    }
 }

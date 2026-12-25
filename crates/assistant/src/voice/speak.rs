@@ -1,6 +1,7 @@
 //! Spoken replies (streamed, so the first words play while the rest is generated).
 
 use super::Voice;
+use super::hush::Hush;
 use crate::VoiceState;
 use cc_core::config::VoiceMode;
 use cc_core::traits::ChatModel;
@@ -29,25 +30,18 @@ impl Voice {
         self.say(text, true).await;
     }
 
+    /// Say something he must hear that is no reply: it opens no follow-up
+    /// window and "say that again" does not repeat it.
+    pub(crate) async fn inform(&self, text: &str) {
+        self.say(text, false).await;
+    }
+
     /// Say what is happening out of sight ("Searching the web…"). Same voice and
     /// queue as replies, but it does not open the follow-up window.
     pub async fn narrate(&self, text: &str) {
-        self.narrate_cued(text, None).await;
-    }
-
-    /// [`narrate`](Self::narrate), sending on `started` at the line's first
-    /// audio (dropped unsent if it never plays).
-    pub(crate) async fn narrate_cued(&self, text: &str, started: Option<Started>) {
         if self.cfg.voice.narrate {
-            self.say_cued(text, false, started).await;
+            self.say(text, false).await;
         }
-    }
-
-    /// Announce an on-screen step ("Clicking Reply.", `voice.narrate_steps`):
-    /// the same queue as replies, no follow-up window. `started` is sent at
-    /// its first audio, so the step can wait for it (`narrate::cue`).
-    pub(crate) async fn announce(&self, text: &str, started: Option<Started>) {
-        self.say_cued(text, false, started).await;
     }
 
     /// Whether the voice is still saying something (announcements wait).
@@ -68,11 +62,21 @@ impl Voice {
     }
 
     pub(super) async fn say(&self, text: &str, follow_up: bool) {
-        self.say_cued(text, follow_up, None).await;
+        // Read before queueing, so a stop also drops lines still waiting their turn.
+        let generation = self.speech.load(Ordering::SeqCst);
+        self.say_at(text, follow_up, None, generation).await;
     }
 
-    async fn say_cued(&self, text: &str, follow_up: bool, started: Option<Started>) {
-        if text.trim().is_empty() {
+    /// Say `text`, decided on when `speech` was `generation` ([`super::Now`]):
+    /// nothing, when he stopped since.
+    pub(super) async fn say_at(
+        &self,
+        text: &str,
+        follow_up: bool,
+        started: Option<Started>,
+        generation: u64,
+    ) {
+        if text.trim().is_empty() || self.speech.load(Ordering::SeqCst) != generation {
             return;
         }
         self.line_said(text);
@@ -82,12 +86,25 @@ impl Voice {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = tx.send(text.to_string());
         drop(tx);
-        // Read before queueing, so a stop also drops lines still waiting their turn.
-        let generation = self.speech.load(Ordering::SeqCst);
         // "Still working on it." is no answer: never the turn's first audio.
         let timed = text.trim() != super::STILL_WORKING;
         self.speak_from(rx, follow_up, generation, started, timed)
             .await;
+    }
+
+    /// Say `text` as a reply that stops the moment `hush` is silenced, and
+    /// never starts after it (`hush.rs`).
+    pub(super) async fn say_hushed(&self, text: &str, hush: &Hush) {
+        self.line_said(text);
+        self.remember_reply(text);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = tx.send(text.to_string());
+        drop(tx);
+        let generation = self.speech.load(Ordering::SeqCst);
+        if self.speaks() {
+            self.play_lines(rx, true, generation, None, true, Some(hush))
+                .await;
+        }
     }
 
     /// Speak the text arriving on `text` (all at once, or as the model writes it).
@@ -119,6 +136,21 @@ impl Voice {
         first_audio: Option<Started>,
         timed: bool,
     ) -> bool {
+        self.play_lines(text, follow_up, generation, first_audio, timed, None)
+            .await
+    }
+
+    /// [`play_from`](Self::play_from); with `hush`, the line also ends (or never
+    /// starts) once it is silenced, and only its own audio is cleared.
+    pub(super) async fn play_lines(
+        &self,
+        text: tokio::sync::mpsc::UnboundedReceiver<String>,
+        follow_up: bool,
+        generation: u64,
+        first_audio: Option<Started>,
+        timed: bool,
+        hush: Option<&Hush>,
+    ) -> bool {
         let mut first_audio = first_audio;
         let Some(speaker) = &self.speaker else {
             return false;
@@ -128,7 +160,9 @@ impl Voice {
         }
         // Stop (button, Esc, wake word) bumps this; a reply that sees it change stops
         // playing at once and abandons its synthesis instead of draining it.
-        let current = || self.speech.load(Ordering::SeqCst) == generation;
+        let current = || {
+            self.speech.load(Ordering::SeqCst) == generation && !hush.is_some_and(Hush::is_silenced)
+        };
         // One line at a time: a narration finishes before the reply starts.
         let _turn = self.queue.lock().await;
         if !current() {
@@ -141,6 +175,12 @@ impl Voice {
             return false;
         }
         self.talking.store(true, Ordering::SeqCst);
+        // It holds the queue: the speaker now has only this line's audio.
+        // Not cleared if this future is dropped while it plays: whoever
+        // dropped it then clears the speaker (`approval.rs`).
+        if let Some(h) = hush {
+            h.set_playing(true);
+        }
         self.lines.fetch_add(1, Ordering::SeqCst);
         self.line_began();
         // Also when this future is dropped (a spoken question the card answered).
@@ -200,6 +240,13 @@ impl Voice {
             () = cancelled() => (super::stream::Synthesized { text: String::new(), whole: false }, false),
         };
         self.talking.store(false, Ordering::SeqCst);
+        if let Some(h) = hush {
+            h.set_playing(false);
+        }
+        if hush.is_some_and(Hush::is_silenced) && self.speech.load(Ordering::SeqCst) == generation {
+            // Answered while it played: its own audio stops now.
+            speaker.interrupt();
+        }
         if !current() {
             // Interrupted: whoever interrupted decides what happens next.
             return false;

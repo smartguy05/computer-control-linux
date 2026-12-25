@@ -44,6 +44,19 @@ impl AppLauncher for Launcher {
     async fn open(&self, target: &Path) -> Result<()> {
         super::open_path(target).await
     }
+    /// The file selected in Files; its folder when no file manager answers.
+    async fn show_in_folder(&self, file: &Path) -> Result<()> {
+        match super::reveal::show_items(file).await {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                tracing::debug!("{e}; opening the folder");
+                match file.parent() {
+                    Some(dir) => super::open_path(dir).await,
+                    None => Err(e),
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

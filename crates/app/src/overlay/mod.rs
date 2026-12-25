@@ -2,21 +2,27 @@
 //! `dev.cclinux.Overlay1`), what its protocol version can show, and its signals
 //! as commands.
 //!
-//! Every [`UiEvent`] goes through `cc_assistant::overlay::forward`. When the
-//! overlay is running it gets the status, captions, highlights and review
-//! cards, and the GTK panel becomes an optional history window. Without the
-//! extension everything goes to the panel.
+//! Every `UiEvent` goes through `cc_assistant::overlay::forward_linked`. While
+//! the overlay is running it gets the status, captions, highlights and review
+//! cards, and the GTK panel is an optional history window. While it is not
+//! (not installed, the lock screen, the shell starting) everything goes to the
+//! panel; [`run`] connects it each time it appears.
+
+mod keep;
 
 use async_trait::async_trait;
-use cc_assistant::{OverlayCaps, OverlaySink, UiCommand, UiEvent};
+use cc_assistant::overlay::Connected;
+use cc_assistant::{OverlayCaps, OverlayLink, OverlaySink, StopSource, UiCommand};
 use cc_core::session::Decision;
 use cc_core::{CoreError, Result};
 use cc_desktop::shell::overlay::{
-    CARDS_VERSION, MARKS_VERSION, Overlay, OverlaySignal, PRIVACY_VERSION,
+    CARDS_VERSION, MARKS_VERSION, Overlay, OverlaySignal, PRIVACY_VERSION, SERVICE,
 };
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use cc_desktop::shell::watch;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::task::AbortHandle;
 
 /// What an extension of this protocol version can show (`CARDS_VERSION` and
 /// the rest in `cc_desktop::shell::overlay`).
@@ -31,7 +37,7 @@ pub fn caps(version: u32) -> OverlayCaps {
 /// What a signal from the overlay means for the app.
 pub fn command(signal: OverlaySignal) -> Option<UiCommand> {
     Some(match signal {
-        OverlaySignal::Stop => UiCommand::StopAll,
+        OverlaySignal::Stop => UiCommand::StopFrom(StopSource::Button),
         OverlaySignal::Talk => UiCommand::ToggleVoice,
         OverlaySignal::Text(t) if !t.trim().is_empty() => UiCommand::Submit(t),
         OverlaySignal::Text(_) => return None,
@@ -101,6 +107,11 @@ impl OverlaySink for DbusOverlay {
     async fn set_background(&self, count: u32) -> Result<()> {
         dbus(self.0.proxy.set_background(count, "").await)
     }
+    /// The chip's words ("1 background task needs you"): `SetBackground` has
+    /// taken them since protocol v3.
+    async fn set_background_text(&self, count: u32, text: &str) -> Result<()> {
+        dbus(self.0.proxy.set_background(count, text).await)
+    }
     async fn annotate(&self, shapes_json: &str) -> Result<()> {
         dbus(self.0.proxy.annotate(shapes_json).await)
     }
@@ -112,43 +123,64 @@ impl OverlaySink for DbusOverlay {
     }
 }
 
-/// Set when the overlay is connected (the hotkey then skips showing the panel).
-pub type Active = Arc<AtomicBool>;
+/// Longest a connection may take: one that hangs is tried again (`keep`).
+const PATIENCE: Duration = Duration::from_millis(1500);
 
-/// Forward `events` to the overlay (if any) and the GTK panel; overlay signals
-/// become commands.
-pub async fn run(
-    overlay: Option<Overlay>,
-    active: Active,
-    events: async_channel::Receiver<UiEvent>,
-    panel: async_channel::Sender<UiEvent>,
-    commands: UnboundedSender<UiCommand>,
-) {
-    if let Some(o) = &overlay {
-        active.store(true, Ordering::SeqCst);
-        match o.signals().await {
-            Ok(mut rx) => {
-                let commands = commands.clone();
-                tokio::spawn(async move {
-                    while let Some(s) = rx.recv().await {
-                        if let Some(c) = command(s) {
-                            let _ = commands.send(c);
-                        }
-                    }
-                });
+/// Keep `link` connected to the extension whenever it runs (`keep`): its signals
+/// become commands. Ends with the session bus.
+pub async fn run(link: OverlayLink, commands: UnboundedSender<UiCommand>) {
+    let owners = async {
+        let conn = zbus::Connection::session().await?;
+        Ok::<_, anyhow::Error>(watch::owners(&conn, SERVICE).await?)
+    };
+    let owners = match owners.await {
+        Ok(owners) => owners,
+        Err(e) => return tracing::warn!("the overlay is not watched for: {e:#}"),
+    };
+    // The last connection's signals, let go with it: else each would come twice.
+    let signals: Arc<Mutex<Option<AbortHandle>>> = Arc::default();
+    keep::keep_connected(owners, link, || {
+        let (commands, signals) = (commands.clone(), signals.clone());
+        async move {
+            if let Some(last) = signals.lock().unwrap().take() {
+                last.abort();
             }
-            Err(e) => tracing::warn!("overlay signals: {e}"),
+            let (there, task) = tokio::time::timeout(PATIENCE, connect(commands))
+                .await
+                .ok()
+                .flatten()?;
+            *signals.lock().unwrap() = Some(task);
+            Some(there)
         }
-    }
-    let (sink, caps) = sink(overlay.as_ref());
-    cc_assistant::overlay::forward(sink, caps, events, panel).await;
+    })
+    .await;
 }
 
-/// The connected extension (if any) as an [`OverlaySink`], and what it can show.
-pub fn sink(overlay: Option<&Overlay>) -> (Option<Arc<dyn OverlaySink>>, OverlayCaps) {
-    let caps = caps(overlay.map_or(0, |o| o.version));
-    let sink = overlay.map(|o| Arc::new(DbusOverlay(o.clone())) as Arc<dyn OverlaySink>);
-    (sink, caps)
+/// The running extension, listened to; `None` when it does not answer.
+async fn connect(commands: UnboundedSender<UiCommand>) -> Option<(Connected, AbortHandle)> {
+    let overlay = Overlay::connect().await?;
+    let mut rx = overlay
+        .signals()
+        .await
+        .map_err(|e| tracing::warn!("overlay signals: {e}"))
+        .ok()?;
+    let task = tokio::spawn(async move {
+        while let Some(s) = rx.recv().await {
+            if let Some(c) = command(s) {
+                let _ = commands.send(c);
+            }
+        }
+    });
+    let caps = caps(overlay.version);
+    let sink: Arc<dyn OverlaySink> = Arc::new(DbusOverlay(overlay));
+    Some(((sink, caps), task.abort_handle()))
+}
+
+/// Wait up to `patience` for the overlay; whether it is there.
+pub async fn there_within(link: &OverlayLink, patience: Duration) -> bool {
+    let mut changes = link.changes();
+    let there = changes.wait_for(Option::is_some);
+    tokio::time::timeout(patience, there).await.is_ok()
 }
 
 #[cfg(test)]
@@ -185,7 +217,11 @@ mod tests {
 
     #[test]
     fn signals_become_commands() {
-        assert_eq!(command(OverlaySignal::Stop), Some(UiCommand::StopAll));
+        // The pill's button, and Esc twice.
+        assert_eq!(
+            command(OverlaySignal::Stop),
+            Some(UiCommand::StopFrom(cc_assistant::StopSource::Button))
+        );
         assert_eq!(
             command(OverlaySignal::Decided {
                 id: 3,

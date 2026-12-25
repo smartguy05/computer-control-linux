@@ -7,11 +7,15 @@
 //! act on ("yes, delete it" to a payment, "yes?") is asked again, never passed
 //! on as a new request.
 
-use super::explain::explanation;
+use super::explain::explanation_about;
 use cc_core::Action;
+use cc_core::action::about::About;
 use cc_core::action::risk::{Risk, risk_level};
 use cc_core::session::approve::needs_explicit_yes_for;
-use cc_core::session::question::{NOT_CAUGHT, background_question, explicit_question};
+use cc_core::session::question::{
+    NOT_CAUGHT, background_review_question, background_review_reask, explicit_question,
+    is_read_command,
+};
 use cc_core::session::{
     Answer, Decision, interpret, interpret_for, is_silence_artefact, step_verbs,
 };
@@ -38,17 +42,31 @@ pub enum Reply {
 }
 
 /// What `text` (a transcript or typed line, wake word already removed) means for
-/// the background step `action`, whose previous step was `previous`.
-/// `sure_asked`: the "to be sure" question was already asked for this step.
+/// the background step `action`, whose previous step was `previous`; `about`
+/// says what it is for (its question is
+/// `question::background_review_question`, and "what is it" / "why" says
+/// [`About::full`] in the explanation). `sure_asked`: the "to be sure"
+/// question was already asked for this step.
 pub fn background_reply(
     text: &str,
     action: &Action,
     previous: Option<&Action>,
+    about: &About,
     sure_asked: bool,
 ) -> Reply {
+    let question = || background_review_question(action, previous, about);
     let words = text.split_whitespace().count();
     if words == 0 || words > MAX_ANSWER_WORDS || is_silence_artefact(text) {
         return Reply::NotAnAnswer;
+    }
+    // The command itself, only when he asks for it.
+    if is_read_command(text)
+        && let Some(command) = about.command()
+    {
+        return Reply::AskAgain(format!(
+            "The command is: {command}. {}",
+            background_review_reask(action, previous, about)
+        ));
     }
     let risk = risk_level(action, previous);
     let verbs = step_verbs(action, previous);
@@ -56,11 +74,12 @@ pub fn background_reply(
         Answer::Run => Reply::Answer(Decision::Run),
         Answer::Skip => Reply::Answer(Decision::Skip),
         Answer::Stop => Reply::Answer(Decision::Stop),
-        Answer::Repeat => Reply::AskAgain(background_question(action)),
+        Answer::Repeat => Reply::AskAgain(question()),
+        // All of it was just said: asked again without the offer to hear it.
         Answer::Explain => Reply::AskAgain(format!(
             "{} {}",
-            explanation(action, previous, None),
-            background_question(action)
+            explanation_about(action, previous, None, about),
+            background_review_reask(action, previous, about)
         )),
         // A second bare yes: they never said what it does.
         Answer::Unclear if needs_explicit_yes_for(text, risk, &verbs) && sure_asked => {
@@ -70,7 +89,7 @@ pub fn background_reply(
             Reply::ToBeSure(explicit_question(action, previous))
         }
         Answer::Unclear if says_yes(text) => {
-            Reply::AskAgain(format!("{NOT_CAUGHT} {}", background_question(action)))
+            Reply::AskAgain(format!("{NOT_CAUGHT} {}", question()))
         }
         Answer::Unclear => Reply::NotAnAnswer,
     }
@@ -90,8 +109,20 @@ mod tests {
     use super::*;
     use cc_core::session::question;
 
+    use cc_core::action::about::about;
+
     fn step(json: &str) -> Action {
         serde_json::from_str(json).unwrap()
+    }
+
+    /// The reply to `text` for `a` with no step before it.
+    fn reply(text: &str, a: &Action, sure_asked: bool) -> Reply {
+        background_reply(text, a, None, &about(a, None, None), sure_asked)
+    }
+
+    /// The question `a` is asked with.
+    fn asked(a: &Action) -> String {
+        question::background_review_question(a, None, &about(a, None, None))
     }
 
     fn send() -> Action {
@@ -106,23 +137,12 @@ mod tests {
     fn yes_and_no_answer_an_ordinary_step() {
         let a = send();
         for yes in ["yes", "Yes.", "okay", "go ahead", "yes, send it"] {
-            assert_eq!(
-                background_reply(yes, &a, None, false),
-                Reply::Answer(Decision::Run),
-                "{yes}"
-            );
+            assert_eq!(reply(yes, &a, false), Reply::Answer(Decision::Run), "{yes}");
         }
         for no in ["no", "no, don't", "not yet", "yes... no wait"] {
-            assert_eq!(
-                background_reply(no, &a, None, false),
-                Reply::Answer(Decision::Skip),
-                "{no}"
-            );
+            assert_eq!(reply(no, &a, false), Reply::Answer(Decision::Skip), "{no}");
         }
-        assert_eq!(
-            background_reply("stop", &a, None, false),
-            Reply::Answer(Decision::Stop)
-        );
+        assert_eq!(reply("stop", &a, false), Reply::Answer(Decision::Stop));
     }
 
     #[test]
@@ -130,19 +150,19 @@ mod tests {
         let a = pay();
         for bare in ["yes", "yeah", "go ahead", "yes, continue"] {
             assert_eq!(
-                background_reply(bare, &a, None, false),
+                reply(bare, &a, false),
                 Reply::ToBeSure(question::explicit_question(&a, None)),
                 "{bare}"
             );
             assert_eq!(
-                background_reply(bare, &a, None, true),
+                reply(bare, &a, true),
                 Reply::Answer(Decision::Skip),
                 "a second bare yes is a no: {bare}"
             );
         }
         let verb = question::step_verb(&a, None);
         assert_eq!(
-            background_reply(&format!("yes, {verb} it"), &a, None, true),
+            reply(&format!("yes, {verb} it"), &a, true),
             Reply::Answer(Decision::Run)
         );
     }
@@ -152,34 +172,20 @@ mod tests {
         let a = pay();
         for text in ["yes, delete it", "yes?", "yes, pay it?", "open my email"] {
             assert!(
-                !matches!(
-                    background_reply(text, &a, None, false),
-                    Reply::Answer(Decision::Run)
-                ),
+                !matches!(reply(text, &a, false), Reply::Answer(Decision::Run)),
                 "{text}"
             );
         }
-        assert_eq!(
-            background_reply("open my email", &send(), None, false),
-            Reply::NotAnAnswer
-        );
+        assert_eq!(reply("open my email", &send(), false), Reply::NotAnAnswer);
     }
 
     #[test]
     fn an_unclear_yes_is_asked_again_never_a_new_request() {
         let a = pay();
-        let again = Reply::AskAgain(format!(
-            "{} {}",
-            question::NOT_CAUGHT,
-            question::background_question(&a)
-        ));
+        let again = Reply::AskAgain(format!("{} {}", question::NOT_CAUGHT, asked(&a)));
         for text in ["yes, delete it", "yes?", "yes, pay it?", "Okay, what?"] {
             for sure_asked in [false, true] {
-                assert_eq!(
-                    background_reply(text, &a, None, sure_asked),
-                    again,
-                    "{text}"
-                );
+                assert_eq!(reply(text, &a, sure_asked), again, "{text}");
             }
         }
     }
@@ -187,13 +193,10 @@ mod tests {
     #[test]
     fn pardon_and_why_ask_again() {
         let a = send();
-        assert_eq!(
-            background_reply("pardon?", &a, None, false),
-            Reply::AskAgain(question::background_question(&a))
-        );
-        match background_reply("why", &a, None, false) {
+        assert_eq!(reply("pardon?", &a, false), Reply::AskAgain(asked(&a)));
+        match reply("why", &a, false) {
             Reply::AskAgain(line) => {
-                assert!(line.ends_with(&question::background_question(&a)), "{line}")
+                assert!(line.ends_with(&asked(&a)), "{line}")
             }
             other => panic!("why must explain: {other:?}"),
         }
@@ -202,11 +205,105 @@ mod tests {
     #[test]
     fn silence_artefacts_are_not_answers() {
         for text in ["", "  ", "[BLANK_AUDIO]", "Thank you."] {
-            assert_eq!(
-                background_reply(text, &send(), None, false),
-                Reply::NotAnAnswer,
-                "{text:?}"
+            assert_eq!(reply(text, &send(), false), Reply::NotAnAnswer, "{text:?}");
+        }
+    }
+
+    fn typed(text: &str, message: &str) -> Action {
+        Action {
+            action: cc_core::ActionKind::Type,
+            text: Some(text.into()),
+            message: Some(message.into()),
+            ..Action::default()
+        }
+    }
+
+    #[test]
+    fn what_is_it_reads_the_whole_text_then_asks_again() {
+        use cc_core::action::about::Place;
+        let letter = format!(
+            "Dear Sam, {} love, Ann",
+            "it was lovely to see you ".repeat(6)
+        );
+        let t = typed(&letter, "Type the reply");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), Some(Place::Site("mail.example".into())));
+        let question = question::background_review_question(&enter, Some(&t), &ab);
+        for words in ["what is it", "what does it say", "why"] {
+            match background_reply(words, &enter, Some(&t), &ab, false) {
+                Reply::AskAgain(line) => {
+                    assert!(line.contains(&ab.full().unwrap()), "{words}: {line}");
+                    let again = question::background_review_reask(&enter, Some(&t), &ab);
+                    assert!(line.ends_with(&again), "{words}: {line}");
+                }
+                other => panic!("{words}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            background_reply("pardon", &enter, Some(&t), &ab, false),
+            Reply::AskAgain(question)
+        );
+    }
+
+    #[test]
+    fn what_is_it_uses_the_place_and_never_offers_it_again() {
+        use cc_core::action::about::Place;
+        let t = typed("rm -rf ~/old", "Type it");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), Some(Place::App("Terminal".into())));
+        let Reply::AskAgain(line) = background_reply("what is it", &enter, Some(&t), &ab, false)
+        else {
+            panic!("what is it must explain");
+        };
+        assert!(line.contains("It will delete old."), "{line}");
+        assert!(!line.contains("rm -rf"), "never read unasked: {line}");
+        assert!(!line.contains("sending what I typed"), "{line}");
+        // Only "read the command" reads it, then asks again.
+        for words in [
+            "read the command",
+            "Read me the command.",
+            "what's the command",
+        ] {
+            let Reply::AskAgain(line) = background_reply(words, &enter, Some(&t), &ab, false)
+            else {
+                panic!("{words}: must read it");
+            };
+            assert!(line.contains("rm -rf ~/old"), "{words}: {line}");
+            assert!(
+                line.ends_with(&question::background_review_reask(&enter, Some(&t), &ab)),
+                "{line}"
             );
+        }
+        // Long text: read in full, then asked without the offer to hear it.
+        let long = format!(
+            "Dear Sam, {} love, Ann",
+            "it was lovely to see you ".repeat(6)
+        );
+        let t = typed(&long, "Type the reply");
+        let ab = about(&enter, Some(&t), None);
+        assert!(
+            question::background_review_question(&enter, Some(&t), &ab)
+                .contains(question::OFFER_MORE)
+        );
+        let Reply::AskAgain(line) = background_reply("what is it", &enter, Some(&t), &ab, false)
+        else {
+            panic!("what is it must explain");
+        };
+        assert!(line.contains(&ab.full().unwrap()), "{line}");
+        assert!(!line.contains(question::OFFER_MORE), "{line}");
+    }
+
+    #[test]
+    fn what_is_it_never_reads_a_password() {
+        let t = typed("s3cret-Pass", "Type the password");
+        let enter = step(r#"{"action":"key","text":"return"}"#);
+        let ab = about(&enter, Some(&t), None);
+        match background_reply("what is it", &enter, Some(&t), &ab, false) {
+            Reply::AskAgain(line) => {
+                assert!(!line.contains("s3cret"), "{line}");
+                assert!(line.contains("a password"), "{line}");
+            }
+            other => panic!("{other:?}"),
         }
     }
 }

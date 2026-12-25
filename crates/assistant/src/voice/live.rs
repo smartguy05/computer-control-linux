@@ -4,8 +4,8 @@ use super::Voice;
 use crate::{UiEvent, VoiceState};
 use cc_audio::io::resample::{f32_to_i16, i16_to_f32, resample};
 use cc_core::AgentEvent;
-use cc_core::session::Agent;
 use cc_core::session::live::{self, LiveCall};
+use cc_core::session::{Agent, LiveWords};
 use cc_core::traits::RealtimeEvent;
 use cc_core::traits::realtime::RealtimeConfig;
 use tokio::sync::mpsc::UnboundedSender;
@@ -37,9 +37,10 @@ impl std::fmt::Display for Ended {
 impl Voice {
     pub(super) async fn run_live(
         &self,
-        agent: Agent,
+        mut agent: Agent,
         events: UnboundedSender<AgentEvent>,
     ) -> Result<(), Ended> {
+        agent.tools = agent.tools.for_live();
         let provider = match self.cfg.voice.live_provider {
             cc_core::config::LiveProvider::OpenAi => cc_core::config::ProviderKind::OpenAi,
             cc_core::config::LiveProvider::Gemini => cc_core::config::ProviderKind::Gemini,
@@ -88,6 +89,8 @@ impl Voice {
         self.state(VoiceState::Live);
         self.notice("Live: just talk. Click the mic to end.");
         let mut batch: Vec<i16> = Vec::new();
+        // What he asked for himself is not asked again (downloads).
+        let mut words = LiveWords::default();
         let batch_len = session.input_rate() as usize / 10; // 100 ms
         loop {
             tokio::select! {
@@ -100,6 +103,7 @@ impl Voice {
                 }
                 event = incoming.recv() => {
                     let Some(event) = event else { break };
+                    words.follow(&event);
                     match event {
                         RealtimeEvent::Audio(pcm) => speaker.push(&pcm, out_rate),
                         RealtimeEvent::SpeechStarted => speaker.interrupt(),
@@ -111,7 +115,7 @@ impl Voice {
                         }
                         RealtimeEvent::AssistantTranscript(t) => { let _ = self.ui.send(UiEvent::AssistantPartial(t)).await; }
                         RealtimeEvent::ToolCall { call_id, name, arguments } => {
-                            let output = self.live_call(&agent, &mut *session, &name, &arguments, &events).await;
+                            let output = self.live_call(&agent, &mut *session, &name, &arguments, &mut words, &events).await;
                             session.send_tool_result(&call_id, &name, &output).await?;
                         }
                         RealtimeEvent::TurnComplete => { let _ = events.send(AgentEvent::Finished { worker: 0 }); }
@@ -147,6 +151,7 @@ impl Voice {
         session: &mut dyn cc_core::traits::RealtimeSession,
         name: &str,
         arguments: &str,
+        words: &mut LiveWords,
         events: &UnboundedSender<AgentEvent>,
     ) -> String {
         match live::decode(name, arguments) {
@@ -176,7 +181,7 @@ impl Voice {
                     Err(e) => live::look_failed(&e),
                 }
             }
-            LiveCall::Act(action) => live::run_action(agent, 0, *action, events).await,
+            LiveCall::Act(action) => live::run_action(agent, 0, *action, words, events).await,
             LiveCall::Invalid(e) => e,
         }
     }

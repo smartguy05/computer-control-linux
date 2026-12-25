@@ -1,6 +1,6 @@
 //! Text entry, mic and stop buttons.
 
-use crate::{UiCommand, VoiceState};
+use crate::{StopSource, UiCommand, VoiceState};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use tokio::sync::mpsc::UnboundedSender;
@@ -52,7 +52,7 @@ impl InputBar {
             let _ = c.send(UiCommand::ToggleVoice);
         });
         stop.connect_clicked(move |_| {
-            let _ = commands.send(UiCommand::StopAll);
+            let _ = commands.send(UiCommand::StopFrom(StopSource::Button));
         });
         Self { root, entry, mic }
     }

@@ -50,12 +50,25 @@ pub trait BackDeskLife: Send + Sync {
     fn watch_idle(&self);
     /// Stop it now.
     async fn stop(&self);
+    /// Whether all it needs is installed. Without that the assistant never
+    /// chooses the background by itself: the request would end in an error.
+    fn ready(&self) -> bool {
+        true
+    }
+    /// Whether it failed to start the last time it was needed.
+    fn could_not_start(&self) -> bool {
+        false
+    }
 }
 
 /// Desktop notifications with buttons: how a finished background task reaches
 /// the user when the overlay cannot show cards.
 #[async_trait]
 pub trait Notifier: Send + Sync {
+    /// Whether to use it now: not while the overlay shows the cards.
+    fn wanted(&self) -> bool {
+        true
+    }
     /// Show `title` and `summary` with `buttons` (`key=Label`) and wait. The
     /// chosen button's key, or `None` when it was dismissed or cannot be shown.
     async fn notify(&self, title: &str, summary: &str, buttons: &[String]) -> Option<String>;

@@ -84,6 +84,22 @@ pub(super) fn failure_summary(error: &CoreError, steps: &[StepRecord]) -> String
     out
 }
 
+/// What the history keeps of a finished turn: its answer, or, when it ended
+/// without a word because the app said it ("Okay, I'll download FreeBSD at
+/// 7:06 PM."), what its last tool step did, in full. So "what is it?" and
+/// "did you start it?" can be answered.
+pub(super) fn kept_answer(answer: &str, steps: &[StepRecord]) -> String {
+    if !answer.trim().is_empty() {
+        return answer.to_string();
+    }
+    steps
+        .last()
+        .filter(|s| s.action.action == ActionKind::Tool)
+        .and_then(|s| s.outcome.strip_prefix("ok: "))
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// What kind of reply was rejected, in fixed words (never the reply's text).
 pub(super) fn rejected_kind(e: &CoreError) -> &'static str {
     match e {
@@ -141,5 +157,20 @@ mod tests {
             failure_summary(&CoreError::Cancelled, &[]),
             "(Couldn't finish: the user stopped it.)"
         );
+    }
+
+    #[test]
+    fn a_turn_the_app_answered_for_is_remembered_by_what_it_did() {
+        let mut done = steps(&[Action {
+            action: ActionKind::Tool,
+            ..Action::default()
+        }]);
+        done[0].outcome = "ok: Started in the background: find out who won?".into();
+        assert_eq!(
+            kept_answer("", &done),
+            "Started in the background: find out who won?"
+        );
+        assert_eq!(kept_answer("Hi.", &done), "Hi.");
+        assert_eq!(kept_answer("", &steps(&[click(0.5)])), "");
     }
 }

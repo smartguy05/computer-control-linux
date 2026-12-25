@@ -1,5 +1,7 @@
 //! Decide whether a request runs in the background.
 
+use super::asked::opens_with_a_time;
+
 /// Where a request should run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -55,7 +57,7 @@ fn is_question(text: &str) -> bool {
 
 /// "Every morning at eight, …", "in 20 minutes, …", "remind me …": something to
 /// schedule, even if it mentions the background. Only the primary assistant can.
-fn is_for_later(text: &str) -> bool {
+pub(super) fn is_for_later(text: &str) -> bool {
     const EVERY: [&str; 16] = [
         "day",
         "morning",
@@ -96,6 +98,9 @@ pub fn route(request: &str) -> Route {
     }
     for prefix in PREFIXES {
         if let Some(rest) = strip_prefix_ci(trimmed, prefix) {
+            if opens_with_a_time(rest) {
+                break;
+            }
             return Route::Background(rest.trim_start_matches(SEPARATORS).to_string());
         }
     }
@@ -103,6 +108,7 @@ pub fn route(request: &str) -> Route {
     for suffix in SUFFIXES {
         if let Some(rest) = strip_suffix_ci(unpunctuated, suffix)
             && !is_question(rest)
+            && !opens_with_a_time(rest)
         {
             return Route::Background(rest.trim_end_matches(SEPARATORS).to_string());
         }
@@ -142,11 +148,19 @@ mod tests {
             "in the background, check the build every hour",
             "in 20 minutes, look up flights in the background",
             "meanwhile remind me at three to call Sam",
+            "Tomorrow, download the ISO in the background",
+            "At 7:06 tonight download the ISO in the background.",
+            "in the background, tonight at nine look up flights",
         ] {
             assert_eq!(route(r), Route::Primary(r.into()));
         }
         assert!(matches!(
             route("in the background, find every mention of GNOME"),
+            Route::Background(_)
+        ));
+        // A time that is only what to look up.
+        assert!(matches!(
+            route("find flights for tomorrow in the background"),
             Route::Background(_)
         ));
     }

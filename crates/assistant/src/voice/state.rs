@@ -59,7 +59,7 @@ impl Voice {
     }
 
     /// Whether spoken lines are made heard at all (a speaker aside).
-    pub(super) fn says_lines(&self) -> bool {
+    pub(crate) fn says_lines(&self) -> bool {
         self.cfg.voice.speak_replies && self.cfg.voice.mode != VoiceMode::Off
     }
 
@@ -69,6 +69,7 @@ impl Voice {
         if !self.says_lines() {
             return;
         }
+        self.line_is_over();
         self.heard_line(text);
     }
 

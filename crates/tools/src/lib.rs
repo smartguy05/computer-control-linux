@@ -11,9 +11,14 @@
 //! | `find_files`  | finds files in the home folder (read-only)        |
 //! | `recall`      | looks up what is remembered about the user        |
 //! | `schedule`    | reminders and background tasks for later          |
+//! | `background`  | starts a background task now, when he asked for that  |
+//! | `background_tasks` | lists the background tasks, stops one at his word     |
 //! | `hand_off`    | ends a background task with its result (back desk only) |
+//! | `wait_for`    | waits until a file or a folder's download or copy is done |
 
 pub mod apps;
+pub mod background;
+pub mod background_tasks;
 pub mod calculator;
 pub mod chart;
 pub mod diagram;
@@ -24,5 +29,6 @@ pub mod memory;
 pub mod registry;
 pub mod schedule;
 pub mod svg;
+pub mod wait;
 
 pub use registry::{Platform, background_tools, default_tools, output_dir};

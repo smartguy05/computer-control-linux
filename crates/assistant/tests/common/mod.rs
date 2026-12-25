@@ -5,8 +5,12 @@
 #![allow(dead_code)]
 
 pub mod approve;
+pub mod gate;
+pub mod pill;
 mod recorder;
 pub mod report;
+pub mod shown;
+pub mod transfers;
 
 pub use recorder::Recorder;
 
@@ -23,9 +27,11 @@ use cc_core::action::Button;
 use cc_core::config::{ApproveBy, Config, ConfirmPolicy, ProviderKind, VoiceMode};
 use cc_core::memory::Memory;
 use cc_core::privacy::Policy;
-use cc_core::testing::{MockBackDesk, MockDesktop, MockLauncher, MockModel, MockTracker};
+use cc_core::testing::{
+    BackCall, MockBackDesk, MockDesktop, MockFolders, MockLauncher, MockModel, MockTracker,
+};
 use cc_core::traits::{Desktop, IssueTracker};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -39,6 +45,11 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 pub struct Life {
     pub reaped: AtomicUsize,
     pub stopped: AtomicUsize,
+    /// What it needs is missing (`BackDeskLife::ready`).
+    pub missing: bool,
+    /// The back desk that fails to start once a task needs it
+    /// (`BackDeskLife::could_not_start`).
+    pub broken: Option<Arc<MockBackDesk>>,
 }
 
 #[async_trait]
@@ -49,6 +60,13 @@ impl BackDeskLife for Life {
     fn watch_idle(&self) {}
     async fn stop(&self) {
         self.stopped.fetch_add(1, Ordering::SeqCst);
+    }
+    fn ready(&self) -> bool {
+        !self.missing
+    }
+    fn could_not_start(&self) -> bool {
+        let begun = |b: &Arc<MockBackDesk>| b.calls().contains(&BackCall::BeginTask);
+        self.broken.as_ref().is_some_and(begun)
     }
 }
 
@@ -76,21 +94,59 @@ impl PeekSource for NoPeek {
     }
 }
 
-/// A notifier that records the titles it is asked to show and dismisses them.
+/// A notification: its title, summary and buttons.
+pub type Note = (String, String, Vec<String>);
+
+/// A notifier that records what it is asked to show and dismisses it, or
+/// presses the button `choose` names.
 #[derive(Default)]
-pub struct Notes(pub Mutex<Vec<String>>);
+pub struct Notes {
+    shown: Mutex<Vec<Note>>,
+    pub choose: Mutex<Option<String>>,
+    /// Nobody presses a button or closes it.
+    hangs: AtomicBool,
+    waiting: AtomicUsize,
+}
 
 impl Notes {
+    pub fn all(&self) -> Vec<Note> {
+        self.shown.lock().unwrap().clone()
+    }
+
+    pub fn hang(&self) {
+        self.hangs.store(true, Ordering::SeqCst);
+    }
+
+    /// Notifications that wait for a button.
+    pub fn waiting(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
+    }
+
     pub fn titles(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
+        self.all().into_iter().map(|(title, ..)| title).collect()
+    }
+}
+
+/// Counts a notification that waits while it lives.
+struct Waits<'a>(&'a AtomicUsize);
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 #[async_trait]
 impl Notifier for Notes {
-    async fn notify(&self, title: &str, _summary: &str, _buttons: &[String]) -> Option<String> {
-        self.0.lock().unwrap().push(title.to_string());
-        None
+    async fn notify(&self, title: &str, summary: &str, buttons: &[String]) -> Option<String> {
+        let note = (title.into(), summary.into(), buttons.to_vec());
+        self.shown.lock().unwrap().push(note);
+        if self.hangs.load(Ordering::SeqCst) {
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+            let _waits = Waits(&self.waiting);
+            return std::future::pending().await;
+        }
+        self.choose.lock().unwrap().clone()
     }
 }
 
@@ -103,10 +159,22 @@ pub struct Setup {
     pub control: bool,
     /// Offer a back desk (kept only with `control`): background tasks run.
     pub back: bool,
+    /// Something the back desk needs is not installed.
+    pub back_missing: bool,
+    /// The back desk fails to start: no screenshot there.
+    pub back_broken: bool,
+    /// Beginning a task on the back desk waits here (`gate::Gate`).
+    pub gate: Option<Arc<gate::Gate>>,
+    /// The `background` tool (then the only one) returns only once this holds.
+    pub late_tool: Option<gate::Until>,
     /// Connect the recording overlay.
     pub overlay: bool,
     /// Memory on, in a temporary folder, with learning on.
     pub learn: bool,
+    /// A schedule in the temporary folder, and only its tool.
+    pub schedule: bool,
+    /// An overlay that comes and goes (`Shell::link`).
+    pub link: Option<cc_assistant::OverlayLink>,
     /// The overlay shows cards (`OverlayCaps::cards`).
     pub cards: bool,
     /// The overlay's `show_entry` never returns.
@@ -115,6 +183,8 @@ pub struct Setup {
     pub approve_by: ApproveBy,
     /// Spoken approvals' speaker and microphone (`Parts::hearing`).
     pub hearing: Option<Arc<ScriptedHearing>>,
+    /// The same, of the test's own kind.
+    pub own_hearing: Option<Arc<dyn Hearing>>,
     /// `voice.mode` (off by default; there is never a speaker).
     pub voice: Option<VoiceMode>,
     /// `control.confirm` (the default policy otherwise).
@@ -136,6 +206,8 @@ pub struct Setup {
     /// The screen cannot be seen (`MockDesktop::with_blocked`): the computer is
     /// locked, a permission prompt is up.
     pub blocked: Option<cc_core::ScreenBlock>,
+    /// The window in front, as (app, title) (`MockDesktop::with_focused`).
+    pub focused: Option<(&'static str, &'static str)>,
     /// `report.max_per_day` (the default otherwise).
     pub max_per_day: Option<u32>,
     /// Hear the session's lines and tones (`Parts::sounds`).
@@ -146,6 +218,10 @@ pub struct Setup {
     pub patience: Option<cc_assistant::voice::Patience>,
     /// A last change to the config (after everything above).
     pub tweak: Option<fn(&mut Config)>,
+    /// Hear of downloads and copies from these (`Parts::with_transfers`).
+    pub folders: Option<Arc<MockFolders>>,
+    /// Where his home and downloads folders are, for those.
+    pub his: transfers::His,
     /// Run `session::run_restartable` (its end in [`Running::ended`]).
     pub restartable: bool,
 }
@@ -158,6 +234,8 @@ pub struct Running {
     pub model: Arc<MockModel>,
     pub desktop: Arc<MockDesktop>,
     pub back: Arc<MockBackDesk>,
+    /// What opened on his own screen.
+    pub launcher: Arc<MockLauncher>,
     pub life: Arc<Life>,
     pub privacy: Arc<Policy>,
     pub overlay: Arc<Recorder>,
@@ -201,25 +279,42 @@ pub fn start(setup: Setup) -> Running {
     let cfg = config(&setup, dir.path());
     let model = Arc::new(MockModel::new(setup.replies.iter().copied()).delayed(setup.model_delay));
     let (privacy, desktop) = report::screen(&setup);
-    let back = Arc::new(MockBackDesk::default());
-    let life = Arc::new(Life::default());
+    let back = Arc::new(MockBackDesk {
+        screen: if setup.back_broken {
+            MockDesktop::with_capture_error("back desk start: gnome-shell did not come up")
+        } else {
+            MockDesktop::default()
+        },
+        ..MockBackDesk::default()
+    });
+    let life = Arc::new(Life {
+        missing: setup.back_missing,
+        broken: setup.back_broken.then(|| back.clone()),
+        ..Life::default()
+    });
+    let launcher = Arc::new(MockLauncher::default());
     let host = Host {
         desktop: Some(desktop.clone() as Arc<dyn Desktop>),
         back: setup.back.then(|| BackHost {
-            desk: back.clone(),
+            desk: gate::desk(&setup, back.clone()),
             life: life.clone(),
             peek: Arc::new(NoPeek),
         }),
         platform: cc_tools::Platform {
-            launcher: Arc::new(MockLauncher::default()),
+            launcher: launcher.clone(),
             index: None,
         },
         secrets: Arc::new(NoSecrets),
         privacy: privacy.clone(),
     };
     let mut parts = Parts::new(&cfg, host).unwrap();
+    if let Some(folders) = setup.folders.clone() {
+        parts = parts.with_transfers(transfers::host(folders, dir.path(), setup.his));
+    }
     parts.model = model.clone();
-    parts.hearing = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
+    let scripted = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);
+    parts.hearing = setup.own_hearing.clone().or(scripted);
+    parts.tools = gate::tools(&setup, parts.tools);
     parts.sounds = setup.sounds.clone().map(|s| s as Arc<dyn Sounds>);
     if let Some(patience) = setup.patience {
         parts.patience = patience;
@@ -238,6 +333,18 @@ pub fn start(setup: Setup) -> Running {
         .learn
         .then(|| Arc::new(Memory::open(&dir.path().join("memory"), &cfg.memory)));
     parts.memory = memory.clone();
+    if setup.schedule {
+        let schedule = Arc::new(cc_core::schedule::Schedule::open(
+            dir.path().join("schedule.json"),
+        ));
+        parts.schedule = Some(schedule.clone());
+        let tool = cc_tools::schedule::ScheduleTool {
+            schedule,
+            tasks: true,
+            door: Default::default(),
+        };
+        parts.tools = cc_core::session::ToolBox::new(vec![Arc::new(tool)]);
+    }
     let overlay = Arc::new(Recorder::new(setup.overlay_hangs));
     let notes = Arc::new(Notes::default());
     let shell = Shell {
@@ -248,6 +355,7 @@ pub fn start(setup: Setup) -> Running {
             cards: setup.cards,
             ..OverlayCaps::default()
         },
+        link: setup.link.clone(),
         notifier: Some(notes.clone() as Arc<dyn Notifier>),
     };
     let (ui_tx, ui) = async_channel::unbounded();
@@ -275,6 +383,7 @@ pub fn start(setup: Setup) -> Running {
         model,
         desktop,
         back,
+        launcher,
         life,
         privacy,
         overlay,

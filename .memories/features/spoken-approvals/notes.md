@@ -148,3 +148,123 @@
   is Skip; Repeat/Explain (and a cut-off question) use no retry but are capped together; while a
   question is asked the interceptor holds back anything submitted except a stop; a background "stop" is `Decision::Stop` for that step.
 - 2026-12-21 (C7): spoken adjustments ("talk slower", `voice/adjust.rs`) sit in the interceptor after the floor check: never taken while a question is asked (`tests/session_voice_commands.rs`). A spoken stop and StopAll share one stopped tone (`stopped_cue` dedupes). See `../eyes-free/`.
+
+## B2 (2026-12-22): commands in plain words, and an answer that silences its question
+Judgement calls, made on the owner's feedback ("it read out the whole command for approvals instead of
+saying what the command does"; "after clicking approve it still continued to read the long command"):
+- **A command is never read out unasked.** `cc_core::action::command::describe` (a fixed table, pure,
+  table-tested) says what it does in one short sentence; `About::gist` is that sentence, `About::full`
+  its detail (what, where from, where to), `About::command` the command itself, read only after "read the
+  command" (`question::is_read_command`; offered by "what is it": `OFFER_COMMAND`). The card keeps the
+  plain words as its title (large) and the exact command under its warnings, for a helper. This reverses
+  B1's "a command in full up to 240": the tests that required it were changed and say so.
+- **Danger comes only from the whole command**, never wording: `Warning` (deletes, erases a disk, runs a
+  download, admin rights, software, starts a program, outside his folders, permissions, overwrites,
+  restarts, closes programs) from every part of a chain, pipeline, subshell, substitution, `sh -c`,
+  `su -c`, `xargs`, `find -exec`, redirects and `tee`; relative paths count as his own until a `cd`
+  goes elsewhere; a path from a variable or substitution counts as outside. Warnings are always said and
+  shown (also past "and N more steps"). `Warning::danger` raises the step through the existing types:
+  deletions → `Danger::Deletion`, software/downloads run → `Software`, the rest → the new
+  `Danger::Command` ("yes, run it"); `Overwrites` is said but stays Normal. In `risk::danger` the whole
+  command is a fallback after every older check (so a card form's Enter stays a Payment), and a
+  deletion it finds wins over the listed `Software` (`dd` onto a disk is "delete").
+- **Unknown is said as unknown**: "a command I cannot describe simply" with its warnings, never the
+  model's or a page's words. **No independent explainer model** for unknown commands: another model's
+  sentence could still make a step sound harmless, it adds latency and a key to a question he is waiting
+  on, and the plain fallback plus the fixed warnings already fail safe. Revisit only with the rules in the
+  owner's brief (only the quoted command, bounded answer, never able to remove a warning or lower risk,
+  off without a key, fast timeout, a fake in tests).
+- A command's question omits its place ("in Terminal" means nothing to him) and offers no "what is it"
+  (`has_more` is false for commands: short). Normal-risk background questions end "Shall I let it?".
+- A background step's own `say` is never spoken (the model, and the page it reads, must not choose the
+  words he hears before he approves); the background prompt says so.
+- **Hush** (`voice/hush.rs`): every background question, and its repeats from the interceptor, is spoken
+  with its card's `Hush`, silenced by `UiConfirmer::answer`, `stop_where`, `withdraw`, a failed send and
+  the step's future being dropped (`SilenceOnDrop`). A silenced line never starts; one playing stops and
+  clears only its own audio (it holds the speech queue). The foreground `both` race no longer bumps the
+  speech generation when the card wins: a question still waiting its turn is dropped without cutting off
+  the line that is playing.
+
+## Steps that only look (2026-12-23)
+- The owner's report: a background download asked before opening the Downloads folder and before a checksum. Cause:
+  any Enter right after typing was held (`SUBMIT_REASON`), whatever was typed, and the prompt let the model flag
+  anything "hard to undo" without saying what not to flag.
+- `risk::risky_review_after(action, steps)` (used by `plan()` and `approval()` in `session/input.rs`) lets an Enter go
+  only when (1) `harmless/line.rs` proves the place and that its line was empty: Terminal, FilesLocation or
+  AddressBar, from the tool outcomes "ok: Launched X" / "ok: Switched to X, which was already open" (not a terminal) /
+  "ok: Opened URL" and Ctrl+L;
+  and (2) `command/readonly/` accepts the text for that place. Then the flag, the wording and the danger still count.
+- `readonly/lex.rs` is on purpose not `split.rs`: that one finds as many commands as it can to warn about, this one
+  refuses whatever it does not understand completely.
+- To allow a program: a row in `readonly/tools.rs` with only options that cannot write or run, a row in `LOOKS` and its
+  dangerous options in `STILL_ASKS` (`readonly_tables.rs`). It must be known to `describe` too (a test checks).
+- After Enter the terminal's line counts as empty only if the line was read-only or a one-job program
+  (`returns_to_the_prompt`): not after `python3`, `sudo`, `alias`, or an opener (its window takes the keyboard).
+- Review fixes (2026-12-23), each a way half a line could be sent with a harmless one behind it: a terminal opened a
+  second time, or any window opened while typed text was left somewhere, is unknown; Ctrl+Alt+T and Ctrl+S prove
+  nothing ("ok" only says the chord was sent), so the save dialog's place is gone; the "(paused)" note
+  (`action/notes.rs`) makes the place unknown, also for a take-over that began and ended within one step
+  (`CancelFlag::taken_over`); another assistant on the same desktop turns the rule off for the turn (`share_desktop`,
+  kept until the turn ends, since what it typed outlives it).
+- `open_app` says "Launched X" and no more only for a window it knows is new: on his desktop the extension said the app
+  had none and will raise it; on the back desk `BackDesk::opens_new` (not launched since that shell started, and its
+  bus name not owned). Apps on the back desk outlive their task (`gio launch` exits, the app stays), so a second task
+  within the idle time that opens the terminal again asks.
+
+## Wording that only names an installer (2026-12-23)
+- Why: his background FreeBSD download asked three times, all "high risk (install)", because the model's
+  explanation held the noun "installer" ("Find the … installer", "Download the … installer ISO", Ctrl+J "Check the
+  … installer download progress").
+- `risk/fetching.rs` (`only_fetches`; `fetching/clauses.rs` splits, `fetching/lists.rs` holds the words): the nouns of
+  `words::SOFTWARE_FILES` count for nothing when EVERY clause of message and say starts with a looking/fetching verb and
+  holds no acting word. Unknown verb, no verb, "it" after an unknown word, "to" + an unknown word, an unlisted "-ing"
+  word: High. After a comma or "and" only platform and computer words may follow without a verb.
+- Decision: `words::names_program` (.exe, .msi, .deb, …) is NOT relaxed. it stays High, also inside an
+  address (`names_program_anywhere`): such a name is often the label of the file itself. Words for remote access, money and deletion win as
+  before; "Download the AnyDesk installer" is now `RemoteAccess` ("yes, allow it"), no longer `Software`.
+- Superseded the same day for the download itself: see "Downloads he asked for" below.
+- Second pass (`fetching_doubt_tests.rs`): browsers' words for a flagged download, "go to" only a known place, "save
+  to" only a usual folder, "check" only a download or "whether", "download" + "of/notification/…" is the noun, a
+  double click is never relaxed; "-ing" openings of `say`, "show … progress", sizes and "its checksum" are let go.
+- Keys: only `QUIET_CHORDS`, and never right after typing (Ctrl+J is Enter to a terminal).
+- New High: "Open the download" (its page or folder is Normal).
+
+## Downloads he asked for (2026-12-23)
+- The owner: "it's fine to ask if it's ok to download a file but if I specifically asked to download a file I have
+  already given implicit consent. I should only be asked if I haven't given that consent". The rule: `docs/ACTIONS.md`.
+- One notion of his words: `workers::Asked`. `wants_download` reads them with `asked/download.rs`, closed in doubt.
+  A model-worded worker (`is_model_worded`) has none; its consent is `Turn::given` (`Agent::run_task`).
+- Scheduled task: consent is what he said when he scheduled it (`Job::downloads`), not the job's text. He asked for
+  that download then, and nobody may be there at night to answer; the text is the model's, so it cannot say so.
+- `open` on a file's link is asked too (else background.md's own advice was a way round the rule).
+- "Any his words" that name a remote-access tool end the consent, also in a question he answered or the task's text.
+- Against SPEC §5.4 (the phone scam). A program's DOWNLOAD unasked with his consent: the caller makes him say it, so
+  his words prove little. Kept because the harm needs the run, which is always High ("yes, install it"), because
+  known tools never pass (`risk/remote.rs`), and because a question he answers with the caller on the line adds
+  little: he has just said the same words. The path left open: "download the program" for a tool no list knows, from
+  a page that names none; the file is saved silently. "The program HE told me about" is not consent.
+- `confirm = "every"` still shows a consented program download as High (`Ask::new` does not know the consent): stricter.
+- The foreground card counts down like every review (`review_seconds`) and then runs; by voice silence is a no.
+- Review round (tests: `download_doubt_tests.rs` in risk and asked, `core/tests/download_yes.rs`, `live_words.rs`):
+  - Consent is two facts: `download`, and `program` (he asked for a program). Else "save this picture" let a fake
+    "Download PhotoViewerSetup.exe" through. "It" is a program only when his other words name one; "download VLC" (a
+    name, no "the") is taken for one. Not caught: "Download the installer" with an ISO or a picture asked for, since
+    the steps of his own FreeBSD request call the ISO an installer.
+  - His yes to "Should I download this file?" lasts for that download (`Approved`): saves and unnamed steps, no other
+    file name, never a program. The card's countdown running out counts as the yes too: `Decision` cannot tell them apart.
+  - Remote access is `Danger::RemoteAccess` for every step that fetches, by `Action::lets_in` (skipped by serde, set in
+    the loop): the risk is worked out again in five places from the action alone, so the fact must travel on it. The
+    price: saving a letter ABOUT AnyDesk needs "yes, allow it".
+  - `open` on a program's link is High (Software) like a click that names one; it was Normal.
+  - Live voice: `LiveWords` counts nothing he said before from when he starts to speak until the transcript is here,
+    nor after an answer; so a late transcript costs a question, never a wrong download.
+
+## Judged by what it does to the file (2026-12-24)
+- Why: the list of looking verbs met a new harmless wording every day ("Check the latest … installer images", "Open the … installer
+  downloads"). Now a mention of the file is the file, perhaps the file (one image, one download), or a place about it, by the words around it
+  (`fetching/about.rs`), and only acting words count against a place. The old rule (`only_fetches`) stays for the file itself.
+- Rows that changed from High to Normal: "Show the installer", "See the installer". No other must-stay-High row changed.
+- "Click the installer link" is a download for `download::fetch_of`, so it asks when he asked for none.
+- (review) The open verbs let "Open the file in the installer folder" and "Click Upgrade on the installer page" through. What is clicked must be a
+  place itself now (`about.rs` `is_on_a_place`; lists in `about/lists.rs`), and a link in the browser's downloads is the file.
+  Not done: "View the installer" or an unknown noun ("the installer foo page") as Normal; they ask.

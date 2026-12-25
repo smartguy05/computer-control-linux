@@ -19,6 +19,10 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+/// What the overlay extension calls the pill, the cards and the image cards in
+/// the window list (`own.js`, `NAME`): the app's own, though no windows.
+pub const OVERLAY_NAME: &str = "Assistant overlay";
+
 /// The refusal for input on one of the assistant's own windows (a stable
 /// prefix, as the Windows guard's `ccwin window:`).
 pub const OWN_WINDOW: &str = "own window: that is the assistant's own window, which it may not use";
@@ -64,6 +68,12 @@ impl Policy {
         !self.own.is_empty() && normalize(app) == self.own
     }
 
+    /// Whether `w` is a part of the overlay (the pill, a card). It takes input,
+    /// and is no window: it is never blurred, and what is under it shows through.
+    pub fn is_overlay(&self, w: &Window) -> bool {
+        self.is_own(&w.app) && w.name == OVERLAY_NAME
+    }
+
     /// Also count a private window that another process has open (`open`
     /// says whether one is).
     pub fn with_open_elsewhere(mut self, open: OpenElsewhere) -> Self {
@@ -106,7 +116,8 @@ impl Policy {
 
 /// Refuse pointer input at desktop point (`x`, `y`): on a hidden app
 /// ([`crate::CoreError::Hidden`]) or on the top-most window there when it is the
-/// own app ([`OWN_WINDOW`]). `windows` are top-most first.
+/// own app ([`OWN_WINDOW`]), or on the overlay, whatever is under it. `windows`
+/// are top-most first.
 pub fn check_point(
     windows: &[Window],
     policy: &Policy,
@@ -114,11 +125,14 @@ pub fn check_point(
     y: f64,
     now: Instant,
 ) -> Result<()> {
+    let top = windows.iter().find(|w| w.area.contains(x, y));
+    if top.is_some_and(|w| policy.is_overlay(w)) {
+        return Err(CoreError::Desktop(OWN_WINDOW.into()));
+    }
     let hidden = regions::hidden(windows, policy, now);
     if let Some(name) = regions::blocks(x, y, &hidden) {
         return Err(CoreError::Hidden(name.to_string()));
     }
-    let top = windows.iter().find(|w| w.area.contains(x, y));
     match top {
         Some(w) if policy.is_own(&w.app) => Err(CoreError::Desktop(OWN_WINDOW.into())),
         _ => Ok(()),
@@ -127,6 +141,10 @@ pub fn check_point(
 
 /// Refuse typing and keys while a hidden app or the own app has the keyboard.
 pub fn check_keys(windows: &[Window], policy: &Policy, now: Instant) -> Result<()> {
+    // The open text box takes the keys from the window that has the focus.
+    if windows.iter().any(|w| w.focused && policy.is_overlay(w)) {
+        return Err(CoreError::Desktop(OWN_WINDOW.into()));
+    }
     if let Some(name) = regions::focused_hidden(windows, policy, now) {
         return Err(CoreError::Hidden(name));
     }

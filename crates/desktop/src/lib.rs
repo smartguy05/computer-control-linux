@@ -14,6 +14,7 @@ pub mod backdesk;
 pub mod capture;
 pub mod display;
 pub mod files;
+pub mod folders;
 pub mod input;
 pub mod portal;
 pub mod shell;

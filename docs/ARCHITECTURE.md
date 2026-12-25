@@ -51,11 +51,20 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
   The daemon only connects the platform to it:
   ```text
    tray / panel / overlay signals ──UiCommand──┐
-   IPC socket / GlobalShortcuts ───Request─────┴► session::run ──UiEvent──► overlay::forward ─► overlay, panel
+   IPC socket / GlobalShortcuts ───Request─────┴► session::run ──UiEvent──► overlay::forward_linked ─► overlay, panel
   ```
   `Request` is `Toggle` (IPC `toggle`), `TalkKey` (the talk shortcut: voice on → listen, otherwise the
   overlay's text box or the panel) and `Command(UiCommand)` (`talk`, `stop`, `show`, `quit`, `ask …`, the
-  stop shortcut). `Shell` carries the overlay sink, its caps and the notifier (used only without cards).
+  stop shortcut). `Shell` carries the overlay (`link`, one that comes and goes, or a fixed sink with its caps) and
+  the notifier (used only while no overlay shows cards).
+- **An overlay that comes and goes** (GNOME turns extensions off on the lock screen; at login they load after us; the
+  shell restarts): `cc_desktop::shell::watch::owners` watches its name (`NameOwnerChanged`, no polling) ─►
+  `app/overlay/keep.rs` connects (3 s between tries, only while the name has an owner) and subscribes its signals
+  afresh ─► `OverlayLink` ─► `forward_linked` sends `Bridge::snapshot`: the pill's state, the background chip, the
+  hidden apps and the cards that still wait. While it is away everything goes to the panel, also the questions it had
+  up as it went. A review counts down only on the overlay it was first shown on, or in the panel where the extension
+  is not installed: in the panel otherwise, and shown again after an unlock, it waits for an answer (an `Ask` card),
+  since the screen was probably locked and no step runs with nobody looking.
 - **Audio threads**: the microphone backend and cpal's output stream run on their own threads and talk
   through channels. `Microphone` runs a `MicSource` (`audio/io/source.rs`) on its thread: cpal on Linux,
   raw WASAPI on Windows (`audio/io/wasapi/`), which opens a Communications-category stream, asks the
@@ -68,17 +77,85 @@ chooses another) and finds the home folder through `cc_core::home`, never `$HOME
   (`audio/io/wasapi/pump.rs`) drains after every wait, so an unplugged mic ends the thread and closes
   the chunk channel. Software echo cancellation would sit in that seam (not built).
 - UI ⇄ runtime: `async_channel` with `UiEvent` (to the UI) and `UiCommand` (from the UI).
-- The tray (ksni) runs on its own D-Bus connection. If no StatusNotifier host exists, the app keeps
-  running without it.
+- The tray (ksni) runs on its own D-Bus connection. With no StatusNotifier host the app runs without the icon;
+  it is registered each time a host's name appears (`ui/tray.rs`).
+- `status` on the socket is answered without the session: one line of JSON, whether the running copy has its overlay
+  and tray icon (`doctor::running::Status`). `cclinux doctor` asks it.
+
+## Stop
+Every Stop is `UiCommand::StopFrom(StopSource)`: the stop shortcut (`Shortcut`), the pill's and the panel's button and
+Esc twice (`Button`), the tray, `cclinux stop` (`Pipe`), and his words (`Voice`): "stop" to a spoken question, to the
+running turn (as `interpret` takes it), over our own line, going on after a command, or alone with nothing running
+(`is_bare_stop`: "stop", "please stop"; "stop the music" is a request). `session/stop.rs` then, in this order:
+
+0. The waits for downloads and copies (`Transfers::stop`; once more after the voice, for a step that was just beginning one).
+1. `Voice::stop` (`voice/stopping.rs`): the line being said and those waiting, the Talk key's recording, a live
+   session, any spoken question, and what the hands-free loop listens to besides the wake word. That loop awaits its
+   wake check, command, follow-up and carry-on itself, so each runs in `until_stopped`, which drops it there (a
+   recording, a transcription, the turn check, the 4 s wait, "was that for me?"). Words are submitted in
+   `unless_stopped`, under the lock the Stop counts in: before the Stop (which then ends the turn) or never.
+2. The turn and its queue (`Coordinator::cancel_all`) and a task the assistant chose the background for just now
+   (`stop_chosen`). In the turn, `Turn::unless_stopped` ends the model call, a tool and the pause before a step; no
+   card goes up and no step runs after it, also after a yes or a countdown's end; "show this hidden app?" is not
+   asked any more either. A card that went up at that moment is dropped with the wait for it (`confirm/board.rs`).
+3. The foreground's cards, answered Stop (never approved).
+4. `UiEvent::Stopped(resting state)`: the overlay gets its whole resting state again, not a difference (so a second
+   Stop repairs anything stale), and what the stopped turns still send is ignored until they end (`bridge/showing.rs`).
+   The fan-out says none of it either (`session/begun.rs`), nor what the memory learnt from it (kept and shown), and
+   offers no report. Background cards and the chip stay, the count as it is now.
+5. The `stopped` tone (with `voice.state_cues`), "Stopped." and one INFO line in fixed words:
+   `stop (shortcut): ended speech, listening, turn, cards, chosen background task`, or `ended nothing`.
+
+A chosen background task that goes on is told of aloud once (`Coordinator::tell_of_chosen`; shown each time), without
+the follow-up window: after a Stop only the wake word is listened for. "Stop" said while the foreground is at work and
+a background step asks is a Stop; with the foreground at rest it answers that step and ends its task.
+
+A desktop call already begun (a paste, a few typed characters) finishes: cutting it could leave a key held down.
 
 ## A turn (text or pipeline voice)
 `Coordinator::submit(text)` first asks the interceptor ("snooze" or "done" after a reminder, "show me" after a
-hand-off, "stop the background task"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
+hand-off, "stop the background task", "no, do it here"), then `route()` picks the primary assistant or the background queue. Background is chosen when the
 request starts with "in the background", "background task", "meanwhile", "in parallel", "at the same time"
 or "simultaneously", or ends with "in the background". A request for later ("every morning …", "in 20
 minutes …", "remind me …") always goes to the primary assistant, the only one that can schedule. With a back desk, background tasks run one at a
 time, each on a fresh agent (`Coordinator::with_background`). Without one, they run on extra assistants
 that share the screen (at most 3 in total).
+
+"In the background" in the middle of a request, or a request that needed a question first ("Do you mean
+FreeBSD?" / "yes"), reaches the primary assistant. It starts the task itself with the `background` tool, which
+takes the same path (`BackgroundDoor` → `Coordinator::start_background`). `workers::Asked` holds the user's own
+words for the turn, including those before our last (up to 3) questions when he answered them within 5 minutes (a no, a stop, a stopped
+turn or a new request ends it, and "not in the background" takes it back); unless they
+ask for the background the tool starts only what the assistant may choose it for (below), and the step's message reminds the model of the way (`prompt::BACKGROUND_NOTE`).
+`schedule` refuses or redirects there a task for the next 5 minutes when he named no time.
+
+**Background by context** (`background.by_context`, on by default). When the session has a back desk that can run
+(`BackDeskLife::ready`) it sets
+`AgentSettings::by_context` (the prompt's "WHERE TO DO IT") and connects `BackgroundDoor::connect_chosen`.
+`Asked::place()` says where his words put the request (`Where::{Background, Here, NoDesktop, Open}`); only `Open` leaves the
+choice to the model, and only before the turn has worked on his screen. A chosen task runs on `Asked::task()`, his own words, through
+`Coordinator::start_chosen` (`workers/chosen.rs`), which is `None` without a back desk: never an assistant beside him.
+"No, do it here" (`Coordinator::bring_here`, tried in the interceptor before a waiting step's answer) cancels that
+task, also while it waits its turn, but only while his words can be about it (`Coordinator::chosen_heard`), and queues a primary turn (`Agent::run_moved`) that keeps the consent. The task's text travels
+as `session::Carried` beside its consent, because it may quote a question of ours: neither a place nor a
+consent is ever read out of it. A chosen task that ends with a question goes on the same way after his answer.
+**Words the app acts on by itself.** `session/controls.rs` `is_control` says whether the interceptor would take the words at
+once (a stop alone, one that ends the background tasks, "do that here", a yes or no to our question, to the
+waiting step or to the offer of a retry; `Coordinator::{would_take, stops_background}`) and does nothing. The voice asks it (`voice/control.rs`) before the turn check and the
+follow-up check, so neither delays such words. The price: an overheard "stop", "no" or "yes" in the follow-up window
+counts, as it does while a spoken approval listens. Said as he goes on after a command (`voice/carry.rs`), such words are submitted
+too, even when the turn has answered; a yes or no is not, since he began it before the question (`Voice::is_order`).
+**The task list.** `Coordinator::{background_tasks, stop_background_task}` reach the `background_tasks` tool through the
+door (`BackgroundDoor::connect_tasks`, `session/door.rs`). A stop there is a call-off: the task's open card goes and
+nothing more is said of it.
+A task he took back ends with `BackDesk::release_task` instead of `finish_task` (`Coordinator::was_withdrawn`), so its browser
+does not go on downloading. When the back desk did not start (`BackDeskLife::could_not_start`) the fan-out queues the task on his screen
+(`Hub::redo_here`), unless he pressed Stop since (`Coordinator::keep_off_screen`). A turn that goes on with such a task emits `AgentEvent::Carried` after `Started`: its prompt is not
+all his words, so nothing is learnt from it, reported as said or sent again.
+The rule itself is in `docs/ACTIONS.md`, "Where a request is done".
+
+A tool that sets something up says who tells the user (`ToolOutput::confirm`). The line is one sentence of at
+most 15 words that names the thing (`cc_core::spoken`); the whole text goes to the panel and the history.
 
 While the primary assistant is working, a request for it is not queued: it goes into the running turn as a
 note (`CancelFlag::note_if_running`), which the next step shows the model as "The user just said: …"; a stop
@@ -88,6 +165,77 @@ answer, and a turn that fails is kept in the history (`session/recovery.rs`). A 
 (`session/retry.rs`, answered in the interceptor after the spoken-approval check), which
 `Coordinator::submit_strong` runs once on the primary assistant with its model swapped.
 
+### The order of what he hears
+Several tasks speak about one request. Their lines keep an order that makes sense by construction, not by timing:
+- **The promise first.** `Agent::run_tool` holds a `workers::telling::Telling` around the tool. A task the tool hands over
+  (and only that one) begins after the turn sent `AgentEvent::Handed` and the `ToolOutput` with the promise, so all its events follow.
+- **One lock per line** (`voice/order.rs`): whoever says a line about work that may be stopped decides and hands it over under
+  `Voice::deciding`, with `order::begin`, which gives it its place in the voice's queue before it returns. Never spawn
+  `voice.speak` for such a line: the task spawned last can run first. What he said is submitted with the Stops held off
+  (`Voice::unless_stopped`) and may then take this lock, so nothing holding it may wait for a submission: never call `Voice::stop` under it.
+  An answer spoken as it is written takes its place the same way (`Voice::reply_delta`); only the primary assistant's `Reply` ends that
+  line, a background task's end comes after it.
+- **Nothing decided before a Stop is said after it**: `Voice::unless_stopped_since` gives a `Now`, the voice as it was before the Stops
+  were counted. A Stop that comes between the decision and the hand-over still silences what is said with it.
+- **Nothing after "Okay, I stopped that."**: the fan-out may lag (it waits for the back desk to begin a task). It asks
+  `Coordinator::was_called_off` before each line of a background task, its promise too.
+- **A card after the events before it**: a turn's end takes the foreground cards down, so a foreground step's card goes up only once
+  the fan-out has told every event sent before it (`UiConfirmer::after`, 2 s at most); else the late end of the turn before would take it.
+- **Questions after their step's lines**: a spoken question goes to the voice from the agent's own task, so it waits until the
+  fan-out has told every event sent before (`approve::Told::so_far`; 2 s at most in the foreground, 30 s for a background step).
+  Steps are never compared: the model may plan the same one twice.
+- **One end**: "still running" is not said of a task whose end was told (`Coordinator::told_end`). A task that started a download
+  or a copy has its end when that is over (below), and its late card is its own (`HandOffs::deliver_for`).
+
+### When a download is really done
+The turn ends while the browser still downloads. What he hears then is held until the files are whole, and said once
+(`background.tell_when_done`, on by default; the owner, 2026-12-24). No model is asked meanwhile and no screenshot is taken.
+
+```text
+step ─► cc_core::transfer::starts ─► FolderWatcher (inotify) ─► transfer::Tracker ─► cc_assistant::transfers ─► one line,
+        (which step, which folder)   names, sizes, times         (pure: events + clock)   (holds the end line)      notification, panel
+```
+
+- **Which steps** (`core/src/transfer/step.rs`): a click or key that downloads or saves, one on a link named by its file, `open` on a
+  file's link (or one typed in the address bar), a typed `wget`, `curl`, `cp`, `mv`, `rsync`, `unzip -d`, `tar -x -C` (both from the
+  Enter that runs it), or a step
+  with `saves_to`. The folder is the one named, else his downloads folder, which the back desk's Chrome uses too (for a command
+  that names none, his home folder as well).
+- **`FolderWatcher`** (`core/src/traits/folders.rs`; `desktop/src/folders/`): one inotify instance and one sleeping thread for each
+  watch, gone with it. Nothing is watched while nothing is under way. A network drive's changes made elsewhere are not told.
+- **`Tracker`** (`core/src/transfer/tracker.rs`, `tracker/end.rs`): the first file made within 90 s of the step is the step's (a page
+  counts down, a mirror is slow, a save dialog is open; while it waits for his yes, until it ran), and every one within 5 s of the
+  step or of that file. The files of one copy or typed command (`wget a b`) follow each other: one end. A file there before is not its own, except
+  one that nobody was writing and that a copy or command now writes over. Finished: no unfinished file is left and nothing came for 3 s. A
+  partial name (`.crdownload`, `.part` …) or Firefox's empty place holder is never finished. Vanished, no growth for
+  `background.stall_minutes` (5), a full disk (also when the files look whole: `cp` closes half a file too) and 6 hours are ends too. A
+  working file moved to a folder nobody watches did not stop: he hears that it went elsewhere, unless another step's watch saw it come. One
+  that goes with nothing in it was the save dialog's. What a first try lost does not count once a later step brought it.
+- **The files decide, not the model's word.** The sentences of the turn's end about the download (`transfers/reply.rs`) are held and dropped for a
+  fixed line ("Your free BSD ISO download is ready.", "The download stopped partway."); the others are his answer ("It is version 15.2.")
+  and are said at once, as is a question. "It is downloading" is never said as the end: when no file ever came he hears "I didn't see the download
+  start." Other words ("I saved it.") are said after 5 s when no file has shown up, or at the end when all was whole already.
+  An answer that may be held is not spoken as it is written.
+- **When it is said**: once the turn that started it is over, no turn of his runs or waits, no card or spoken question is open, and a
+  question of ours was said and had its time for an answer (the follow-up window, or 6 s without a wake word). While it waits it looks
+  ever more seldom, and at once when something ends. The notification comes as soon as that turn is over, also with the overlay's cards; its "Open folder" shows the file in
+  its folder and never opens it. With `background.announce = false` or no voice it is only shown.
+- **A file's name is untrusted** (a page chose it): never spoken, never in a prompt; in the notification escaped, on one line, cut. An unpacked folder's name is as
+  untrusted: aloud only his downloads, home and usual folders are named.
+- **A Stop**, also "stop the background task", ends the wait and nothing more is said of it; the browser's download is its own. A
+  background task that still works goes on, and so does its watch. Quitting ends all of them.
+- **A background task's** card waits too (`background/results.rs`), the back desk's browser is not closed meanwhile, and the chip still counts
+  the task. A file its browser writes though no step said so holds the browser the same way, with nothing said.
+- **`wait_for`** (`tools/src/wait.rs`) waits only for what the task's own steps began to write (`Transfers` tells it) or in his downloads folders:
+  a page could else have the model find out which files he has. Files from before the step never count and every refusal reads the same.
+  It gives up after 90 s when nothing comes and nothing of the task is being written; a turn waits an hour at most, and after 90 s
+  the one he waits for says once "I'm still waiting for the file."
+- **His folders** are compared as places and named by what the system knows them as (`cc_core::home::HisFolders`): Downloads moved to another
+  disk, whatever its name there, is still "your Downloads folder", and `~/Downloads/x.iso` is looked for where it is now (but not for a typed command: a shell makes a new `~/Downloads`). A path to
+  another computer (`\\server\share` on Windows) that a model wrote is refused before the system is asked about it (`home::is_local`).
+- **Without a watcher** (`Parts::with_transfers` not called; Windows so far) every end line is said at once and there is no `wait_for`.
+- **Programs** are not followed: an app is started through `gio`, whose process is not the app's.
+
 ## The back desk (background tasks)
 ```text
 "in the background, …" ─► Coordinator background queue ─► Agent{BackDesktop, background_tools(Arc<dyn BackDesk>)}
@@ -96,7 +244,7 @@ answer, and a turn that fails is kept in the history (`session/recovery.rs`). A 
                            (private bus, XDG_RUNTIME_DIR, keyfile settings)
                               │ org.gnome.Mutter.{RemoteDesktop,ScreenCast} (no portal, no dialog)
                               └─ PipeWire node on the user's daemon ─► capture::ScreenCapture
-hand_off tool ─► background::Hub ─► card + voice + report page; Show me ─► AppLauncher focus_next + open on the user's screen
+hand_off tool ─► background::Hub ─► card + voice + report page; Show the file ─► AppLauncher show_in_folder, Open the page ─► focus_next + open on the user's screen
 ```
 - `desktop/src/backdesk/`: `process.rs` (start, stop, reap a crashed run's shell from `shell.pid`),
   `mutter.rs` (sessions; they live as long as their D-Bus connection), `desktop.rs` (`Desktop` impl;
@@ -229,7 +377,7 @@ Every other recording of his holds our lines the same way (`Voice::hearing_him`)
 the wake word or the Talk key with its transcription, backlog and graded wait, and a follow-up, up to
 `voice.max_command_secs` + 20 s; a line that begins anyway drops that recording (a command is then
 "didn't catch that"), and "Still working on it." counts him as speaking while his words are
-transcribed. A stop word stops the turn. If the window still holds, `Coordinator::restart_foreground` replaces
+transcribed. A stop word is a Stop (above). If the window still holds, `Coordinator::restart_foreground` replaces
 the turn: `CancelFlag::supersede` refuses, under the same lock the agent takes in `begin_step` before
 every step that acts or answers, once such a step was planned, so a step never runs twice; a replaced
 turn's model call ends at once (`session/ask.rs`) and it ends with `Finished` alone (no error, nothing
@@ -285,7 +433,7 @@ into call mode on every utterance. The pieces in `crates/assistant/src/voice/`:
   `follow_up.rs`), `working` (a foreground `Started`, once, only when no speech is playing: a tone
   still queued, such as `heard`, does not hold it back; it plays after it, `working.rs`), `waiting` (a spoken question listens), `done` (didn't catch that), `failed` (a
   foreground failure, just before its spoken line, `session/events.rs`), `stopped` (once per stop:
-  `StopAll` and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one; the Stop key's
+  the Stop and a spoken "stop" both ask, `approval.rs::stopped_cue` keeps one; the Stop key's
   only with `voice.state_cues`, `stop_key_cue`).
 - `still.rs` + `working.rs` (both only with `voice.state_cues`): "Still working on it." after 6 s of silence in a foreground turn, then at
   most every 20 s (`Patience`); never over speech, a spoken question (asked aloud, it counts as a line),
@@ -361,14 +509,36 @@ type with a card number / ID / key, or completing a card split over typing steps
                 ──► refused: "blocked: … payment card number …" (any policy)
 confirm = never ──► run
 confirm = every ──► Confirmer::confirm_step(Ask)
-confirm = risky ──► risk::risky_review(step, previous)  = review_reason  or  a Risk::High reason
+confirm = risky ──► risk::risky_review_after(step, steps) = review_reason  or  a Risk::High reason,
+                    but not Enter after typing that provably only looks,
+                    then risk::with_consent: a download his own words did not ask for
                     Some(reason) ──► Confirmer::review_step(Ask)   None ──► run
 ```
 An `Ask` carries the step, the step before it (typed text is read back before Enter), the reason and
 `risk_level`. `confirm_step`/`review_step` fall back to the old `confirm`/`review`, so a confirmer
 that only shows a card implements just those.
+`action/risk/harmless.rs` decides "only looks" from the typed text and the turn's own steps, never from
+the model's wording: `harmless/line.rs` follows where the keyboard is and whether the line there is
+empty, `action/command/readonly/` holds the strict line reader (`lex.rs`), the allow-list of programs and
+options (`tools.rs`) and the paths and web addresses (`places.rs`). What is not recognised asks. The list
+of what passes is in `docs/ACTIONS.md`; the `background` task's agent uses the same rules. The proof needs the
+keyboard to have been the turn's alone: `CancelFlag::keyboard_was_ours` is false after a take-over it has not
+noted yet and in a turn that shared the desktop with another assistant (`share_desktop`, set by the
+coordinator); then plain `risk::risky_review` decides. A launch counts as a new window only by the tool's exact
+words, which on the back desk need `BackDesk::opens_new`.
 `action/risk/` classifies clicks and keys from their `message`, `say`, chord and the step before:
 `Risk::High` (with a `Danger`: purchase, payment, money, deletion, software, remote access) or `Normal`.
+Wording that names an installer is High when a clause acts on the file, and Normal when it only looks for it or
+fetches it (`fetching.rs`) or names it for what a page or a list is about (`fetching/about.rs`); the rule and its
+limit are in `docs/ACTIONS.md`.
+`risk/download.rs` adds the owner's rule for downloads: `Consent` comes from his words
+(`workers::Asked::consent`, `asked/download.rs`), is worked out for each step (`session/consent.rs`) and
+travels with a task the model worded (`Agent::run_task`; `BackgroundDoor::start`,
+`Coordinator::{start_background, submit_scheduled}`, `Job::{downloads, programs}`). `run_tool` asks about an
+`open` of a file's link through the same path. A yes to such a question is kept for the turn (`Approved`), and
+the loop marks a step that gets a remote-access tool (`Action::lets_in`), so every surface sees it as High.
+In a live session `session/live_words.rs` keeps his words from the transcripts (`LiveWords`,
+`Agent::perform_live`).
 
 Spoken approvals (SPEC §4, `control.approve_by`, default `card`) are split in two. The pure half is
 in cc-core and done: `session::question` builds what is asked ("Next I'll pay £42.50 to Tesco. This
@@ -397,7 +567,7 @@ step needs approval (foreground)          background step: its card, as before
 wait for our turn: one spoken question at a time (another assistant's question goes first;
                    under both this one's card is already up and answerable)
   ▼
-Floor asking ── the interceptor holds back every submit; a "stop" sends StopAll
+Floor asking ── the interceptor holds back every submit; a "stop" sends StopFrom(Voice)
   ▼                (the Stop key ends the question here, at once, with nothing more said)
 dialogue::converse(Hearing, Question, Rules, Floor)
   say(question)                    the speech queue: after narration, never over it.
@@ -413,7 +583,7 @@ dialogue::converse(Hearing, Question, Rules, Floor)
                                    ─► whisper ─► raw transcript
   without_wake ─► interpret_for(raw, risk, step_verbs(step, previous))
      Run ─► Run          Skip / nothing / silence artefact ─► "Okay, I won't do that." Skip
-     Stop ─► StopAll (the Stop key's path) + `stopped` tone, Stop
+     Stop ─► StopFrom(Voice) (the Stop key's path) + `stopped` tone, Stop
      Repeat / Explain ─► ask again (fixed read-only explanation), at most MAX_REPEATS (3)
      Unclear: bare yes at High ─► "To be sure: should I buy it? Say 'yes, buy it'." (once)
               else "Sorry, I didn't catch that…" up to approve_retries, then Skip
@@ -478,7 +648,23 @@ All of it sits behind the `Desktop` trait in `WaylandDesktop`, so the agent loop
 preview and reports only ever get the blurred picture. Without the extension's window list nothing is
 captured while an app is marked. The model cannot change the policy. Details and limits: `docs/PRIVACY.md`.
 - States: idle, armed, followup, listening, thinking, speaking, acting, live. Armed and followup shrink
-  to a quiet dot.
+  to a quiet dot. While idle or armed with a background task counted, the dot has its own look
+  (`look.js` `dotLook`: `cclinux-background`, gold with a white ring, the slow breathe; the caption
+  says "Working on 1 task in the background", counted, or "A background task needs your answer" while one
+  waits (`needsAnswer`, read from the chip's words), in `background_status`'s words, and never the wake word
+  meanwhile). The extension draws it from `SetBackground`'s count and text, so the
+  protocol is unchanged and an older extension just shows the chip. The chip's words come from
+  `overlay::background_words` ("1 background task needs you" while `UiEvent::BackgroundWaiting`).
+- Review and confirm cards' words are `confirm::review_text` over `cc_core::action::about::About`
+  (`UiEvent::Review` and `UiEvent::Confirm` both carry it; the same for the v3 card, an older
+  overlay's Allow card and the panel's bar): the title says what will happen and where, the detail
+  the content at stake (quoted, bounded, redacted; "a password"), the reason when it adds something,
+  and `PEEK_HINT` only on a background card that has a Peek button (`confirm::Peek::Offered`: the v3
+  card's `peek=Peek`, the panel bar's Peek, which sends `UiCommand::PeekBackground`). The Windows
+  overlay must mirror: cards from `review_text` (with `Peek::NotOffered` unless its card has Peek),
+  the background dot and its caption ("Working on N tasks in the background", "A background task needs your answer" while one waits, no wake word) while
+  idle/armed with tasks counted, `set_background_text`'s words on its chip,
+  and the panel line from `background_status`.
 - Captions with the roles `status` and `notice` show in the pill. The `user` and `assistant` roles go
   to a hidden transcript behind a temporary button, which expands it in the pill and hides itself 30 s
   after things go quiet. The GTK history window keeps the full conversation.
@@ -513,6 +699,11 @@ tray Settings… · panel gear · `cclinux settings` (socket) ─► UiCommand::
 - The session ignores `UiCommand::Settings` while `Coordinator::foreground_running()` and no step waits
   for the user (`SETTINGS_BUSY`): the tray menu is the shell's and the panel is unguarded without the
   extension, so the click could be the model's.
+- The pill, its chip, menu and text box, the cards and the floating pictures are shell actors, not windows. The
+  extension lists them first in `Windows` (`own.js`, under the app's id, named `privacy::OVERLAY_NAME`), so the same check
+  refuses input there. They are never blurred and uncover nothing below them. An extension installed before
+  2026-12-24 does not list them: then such a click goes through, and nothing can tell. Reinstall it, log out and in.
+  The prompt says too that they are not for the model (`templates/own_controls.md`).
 - Without the overlay extension the panel is NOT protected from the model's input (no window list).
   `settings::guard::is_private_path` keeps `open` and `draft_email` off the config folder.
   Nothing model-visible names the writer (`assistant/tests/settings_reach.rs`).

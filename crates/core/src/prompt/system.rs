@@ -6,13 +6,22 @@ const GUIDE: &str = include_str!("templates/guide.md");
 const CONVERSATION: &str = include_str!("templates/conversation.md");
 const TOOLS: &str = include_str!("templates/tools.md");
 const STYLE: &str = include_str!("templates/style.md");
+/// Where a request is done, for the assistant that may choose.
+const PLACE: &str = include_str!("templates/place.md");
 const BACKGROUND: &str = include_str!("templates/background.md");
+/// Who tells him that a download or copy is done, where the app hears of it.
+const WATCHED: &str = include_str!("templates/watched.md");
+/// The rule [`WATCHED`] takes the place of.
+const WAIT_FIRST: &str = " Wait until the download has finished before you hand off.";
 /// The rules for a user who listens instead of looks (also in the live voice's
 /// instructions).
 pub(crate) const LISTENER: &str = include_str!("templates/listener.md");
 /// The scam and password protections every prompt that sees the desktop
 /// states, under every profile (also in the live voice's instructions).
 pub(crate) const PROTECT: &str = include_str!("templates/protect.md");
+/// The assistant's own pill, cards and panel are the user's (also in the live
+/// voice's instructions), wherever it may click.
+pub(crate) const OWN_CONTROLS: &str = include_str!("templates/own_controls.md");
 /// The one rule for a step whose user message says the screen cannot be seen
 /// right now (the computer is locked, a permission prompt is up): in every
 /// desktop prompt and the live voice's instructions.
@@ -34,6 +43,13 @@ pub struct SystemPrompt {
     pub control: bool,
     /// A background task on the back desk (a hidden desktop of its own).
     pub background: bool,
+    /// The assistant he talks to may choose the back desk by context
+    /// (`AgentSettings::by_context`): the rule for where a request is done.
+    pub by_context: bool,
+    /// The app hears by itself when a download or copy is done and tells him
+    /// (the `wait_for` tool is there): no waiting for one, no looking at its
+    /// progress.
+    pub watched: bool,
     pub tools: Vec<ToolDoc>,
     /// The user listens instead of looking (`AgentSettings::listener`): describe
     /// the screen for someone who cannot see it, and state the protections more
@@ -54,9 +70,23 @@ impl SystemPrompt {
             out.push_str(SCREEN_UNSEEN_RULE);
             out.push('\n');
             out.push_str(if self.control { CONTROL } else { GUIDE });
+            if self.control {
+                out.push_str(OWN_CONTROLS);
+            }
             if self.background {
                 out.push('\n');
-                out.push_str(BACKGROUND);
+                if self.watched {
+                    out.push_str(&BACKGROUND.replace(WAIT_FIRST, ""));
+                } else {
+                    out.push_str(BACKGROUND);
+                }
+            } else if self.by_context && self.control {
+                out.push('\n');
+                out.push_str(PLACE);
+            }
+            if self.watched && self.control {
+                out.push('\n');
+                out.push_str(WATCHED);
             }
             if self.listener {
                 out.push('\n');
@@ -99,6 +129,12 @@ mod tests {
         assert!(text.contains("BACKGROUND TASK"));
         assert!(text.contains("hand_off"));
         assert!(text.contains("logged out"));
+        // B2: everyday work goes through the browser, a terminal is a last
+        // resort, the result's file is handed over, and nothing is said.
+        assert!(text.contains("download"), "how to download");
+        assert!(text.contains("last resort"), "the terminal");
+        assert!(text.contains("\"file\""), "the file in the hand-off");
+        assert!(text.contains("never read aloud"), "no say");
         let fg = SystemPrompt {
             screen: true,
             control: true,
@@ -144,7 +180,32 @@ mod tests {
             ..SystemPrompt::default()
         }
         .render();
-        assert!(bg.contains("Want me to send it?"));
+        // B2: a background step's `say` is no longer read as its question
+        // (this asserted the old example question before).
+        assert!(!bg.contains("Want me to send it?"));
+        assert!(bg.contains("never read aloud"));
+    }
+
+    #[test]
+    fn confirmations_and_questions_are_short_in_every_prompt() {
+        // B3: "it read all that", and three sentences where "Do you mean
+        // FreeBSD?" would do.
+        for (screen, background) in [(false, false), (true, false), (true, true)] {
+            let text = SystemPrompt {
+                screen,
+                control: screen,
+                background,
+                ..SystemPrompt::default()
+            }
+            .render();
+            assert!(text.contains("at most about fifteen words"), "{text}");
+            assert!(text.contains("the shortest question that settles it"));
+            // Real answers are not muzzled.
+            assert!(text.contains("may be as long as it needs"));
+        }
+        let live = crate::session::live::live_instructions(true, &[], "now", "", false);
+        assert!(live.contains("at most about fifteen words"), "{live}");
+        assert!(live.contains("the shortest question that settles it"));
     }
 
     #[test]

@@ -12,6 +12,7 @@ use cc_core::session::{
     Agent, AgentSettings, AutoConfirm, CancelFlag, Confirmer, History, ToolBox,
 };
 use cc_core::traits::{ChatModel, Desktop, Tool, TurnContext};
+use cc_core::workers::BackgroundDoor;
 use std::sync::Arc;
 
 /// Shared, reusable pieces (one desktop connection for all assistants).
@@ -57,6 +58,15 @@ pub struct Parts {
     /// How long a foreground turn is quiet before "Still working on it."
     /// (with `voice.state_cues`). The default in the binaries; tests shorten it.
     pub patience: crate::voice::Patience,
+    /// How the session hears that a download or copy is done
+    /// ([`with_transfers`](Self::with_transfers)). `None` (the default): it
+    /// does not, and says every end at once.
+    pub transfers: Option<crate::TransferHost>,
+    /// What the steps started, for the `wait_for` tools; the session fills it.
+    pub(crate) waits: cc_tools::wait::Waits,
+    pub(crate) background: cc_core::config::BackgroundConfig,
+    /// Where a turn starts a background task now; the session connects it.
+    pub(crate) door: BackgroundDoor,
     web_search: Option<Arc<dyn Tool>>,
     output_dir: String,
 }
@@ -103,16 +113,15 @@ fn image_tool(cfg: &Config, secrets: &dyn Secrets) -> Option<Arc<dyn Tool>> {
     Some(Arc::new(tool))
 }
 
-/// The built-in tools, plus picture generation, web search, memory and the schedule. With memory on,
-/// what they open and make is counted.
+/// The built-in tools, plus picture generation, web search, memory and the schedule.
+/// With memory on, what they open and make is counted.
 fn tools(
     cfg: &Config,
     platform: &cc_tools::Platform,
     secrets: &dyn Secrets,
     search: &Option<Arc<dyn Tool>>,
     memory: &Option<Arc<Memory>>,
-    schedule: &Option<Arc<Schedule>>,
-    tasks: bool,
+    schedule: Option<cc_tools::schedule::ScheduleTool>,
 ) -> Vec<Arc<dyn Tool>> {
     let mut tools = cc_tools::default_tools(&cfg.ui.output_dir, platform);
     tools.extend(search.clone());
@@ -127,10 +136,7 @@ fn tools(
         tools.push(Arc::new(cc_tools::memory::Recall(memory.clone())));
     }
     if let Some(schedule) = schedule {
-        tools.push(Arc::new(cc_tools::schedule::ScheduleTool {
-            schedule: schedule.clone(),
-            tasks,
-        }));
+        tools.push(Arc::new(schedule));
     }
     tools
 }
@@ -170,15 +176,29 @@ impl Parts {
             .then(Schedule::open_default)
             .transpose()?
             .map(Arc::new);
-        let tools = tools(
+        let door = BackgroundDoor::default();
+        let mut tools = tools(
             cfg,
             &platform,
             secrets.as_ref(),
             &search,
             &memory,
-            &schedule,
-            back.is_some(),
+            schedule
+                .clone()
+                .map(|schedule| cc_tools::schedule::ScheduleTool {
+                    schedule,
+                    tasks: back.is_some(),
+                    door: door.clone(),
+                }),
         );
+        tools.push(Arc::new(cc_tools::background::BackgroundTool {
+            door: door.clone(),
+        }));
+        if back.is_some() {
+            tools.push(Arc::new(cc_tools::background_tasks::BackgroundTasksTool {
+                door: door.clone(),
+            }));
+        }
         Ok(Self {
             model,
             desktop,
@@ -197,6 +217,10 @@ impl Parts {
             crashed: false,
             note: crate::note::RequestNote::default(),
             patience: crate::voice::Patience::default(),
+            transfers: None,
+            waits: cc_tools::wait::Waits::default(),
+            background: cfg.background.clone(),
+            door,
             web_search: search,
             output_dir: cfg.ui.output_dir.clone(),
         })
@@ -229,12 +253,14 @@ impl Parts {
             Some(self.privacy.clone()),
         );
         tools.extend(self.web_search.clone());
+        tools.extend(self.wait_for());
         // It may look things up, but not save, schedule or count anything.
         if let Some(m) = &self.memory {
             tools.push(Arc::new(cc_tools::memory::Recall(m.clone())));
         }
         let mut settings = self.settings.clone();
         settings.background = true;
+        settings.by_context = false;
         settings.screen_context = true;
         settings.confirm = cc_core::config::ConfirmPolicy::Risky;
         settings.max_steps = settings.max_steps.max(40);

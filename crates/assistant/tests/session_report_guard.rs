@@ -197,8 +197,20 @@ async fn a_request_that_mentions_trouble_still_runs() {
         fail(&s, "open my email").await;
         s.send(UiCommand::Submit(text.into()));
         started(&s, words).await;
-        assert_eq!(hearing.says(), 0, "not asked over the request: {text}");
         s.agent("the turn ending", finished).await;
+        // The request ran instead of being taken as a complaint. Its own turn
+        // then fails too (no replies left), and that second failure may be
+        // offered as soon as it ends, before this line runs: only the
+        // complaint's question ("…that something isn't working?") would
+        // have been asked over the request.
+        assert!(
+            !hearing
+                .said()
+                .iter()
+                .any(|l| l.contains("something isn't working")),
+            "not asked over the request: {text}: {:?}",
+            hearing.said()
+        );
         s.quit().await;
     }
 }

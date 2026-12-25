@@ -4,7 +4,7 @@
 //! - `card` (the default): the [`UiConfirmer`] itself; no voice confirmer is built.
 //! - `voice` / `both`: a `VoiceConfirmer` over the session's voice (or
 //!   `Parts::hearing` in tests), sharing the voice's floor with the hands-free
-//!   loop and the interceptor. A spoken "stop" sends `UiCommand::StopAll`, the
+//!   loop and the interceptor. A spoken "stop" sends `UiCommand::StopFrom`, the
 //!   Stop key's path. With `voice` and the voice off, the user is told every
 //!   step will be skipped (`approve::VOICE_OFF_NOTICE`).
 //! - In a live voice session: the card, with no countdown on any review card
@@ -14,7 +14,7 @@
 use crate::approve::{self, Rules, VoiceConfirmer, VoiceHearing, Wanted};
 use crate::confirm::UiConfirmer;
 use crate::voice::Voice;
-use crate::{Parts, UiCommand, UiEvent};
+use crate::{Parts, StopSource, UiCommand, UiEvent};
 use cc_core::config::Config;
 use cc_core::session::Confirmer;
 use std::sync::Arc;
@@ -35,6 +35,7 @@ pub(super) fn confirmer(
     parts: &Parts,
     cards: &Arc<UiConfirmer>,
     voice: &Arc<Voice>,
+    told: &approve::Told,
     ui: &async_channel::Sender<UiEvent>,
     cmds: &mpsc::UnboundedSender<UiCommand>,
 ) -> Arc<dyn Confirmer> {
@@ -68,9 +69,10 @@ pub(super) fn confirmer(
                 rules,
                 voice.floor(),
             ));
+            confirmer.after(told.clone());
             let cmds = cmds.clone();
             confirmer.on_stop(Arc::new(move || {
-                let _ = cmds.send(UiCommand::StopAll);
+                let _ = cmds.send(UiCommand::StopFrom(StopSource::Voice));
             }));
             confirmer
         }

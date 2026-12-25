@@ -117,9 +117,42 @@ pub struct Job {
     pub kind: JobKind,
     /// What to say, or what to do.
     pub text: String,
+    /// A few words for it ("download FreeBSD"), when it has its own; see
+    /// [`name`](Self::name).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     pub next: Timestamp,
+    /// His own words asked for a download when he scheduled it. The text is the
+    /// model's, so it never says so itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub downloads: bool,
+    /// The download he asked for is a program's
+    /// ([`Consent::program`](crate::action::risk::Consent)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub programs: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
+}
+
+impl Job {
+    /// What it is called wherever it is said or shown short: its title, else
+    /// a few words of its text ([`title`](super::title)). The whole `text` is
+    /// for the card and the panel.
+    pub fn name(&self) -> String {
+        super::title::name(&self.title, &self.text, crate::spoken::TITLE_WORDS)
+    }
+
+    /// The same in at most `max` words, to be said. A reminder's words are
+    /// what he asked to hear: `None` when they would have to be cut into
+    /// something else.
+    pub fn spoken_name(&self, max: usize) -> Option<String> {
+        match self.kind {
+            JobKind::Reminder => crate::spoken::fact(&self.text, max),
+            JobKind::Task => {
+                Some(super::title::name(&self.title, &self.text, max)).filter(|n| !n.is_empty())
+            }
+        }
+    }
 }
 
 #[cfg(test)]

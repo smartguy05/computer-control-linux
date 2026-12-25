@@ -46,7 +46,7 @@
 //!   shown too (a review's countdown is off: `seconds = 0`), and the first answer
 //!   wins; the other is withdrawn. Spoken questions take turns: only one is
 //!   asked and listened for at a time. A spoken "stop" cancels the whole turn
-//!   the way the Stop key does (its stop hook sends `UiCommand::StopAll`).
+//!   the way the Stop key does (its stop hook sends `UiCommand::StopFrom`).
 //!   Background tasks' steps go to the card as before.
 //!
 //! The model can never answer its own approval: the only inputs to
@@ -62,6 +62,7 @@ mod hearing;
 mod listen;
 pub(crate) mod record;
 mod scripted;
+mod told;
 mod voice_hearing;
 pub mod window;
 
@@ -76,6 +77,7 @@ pub use floor::{Asking, Floor, Open, Stops};
 pub use hearing::{Heard, Hearing, Played};
 pub use listen::listen_on;
 pub use scripted::ScriptedHearing;
+pub use told::{Telling, Told, telling};
 pub use voice_hearing::VoiceHearing;
 
 use cc_core::config::{ApproveBy, Config, VoiceMode};

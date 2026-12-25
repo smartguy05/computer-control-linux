@@ -1,12 +1,14 @@
 //! The session's command loop: [`UiCommand`]s from the panel, tray and overlay,
 //! and [`Request`]s from the binary's IPC and global shortcuts.
 
+use super::stop::Stopper;
 use super::{Channels, Ended, Request, Shell};
 use crate::background::Hub;
 use crate::confirm::UiConfirmer;
 use crate::schedule::Reminders;
+use crate::transfers::Transfers;
 use crate::voice::Voice;
-use crate::{Parts, UiCommand, UiEvent};
+use crate::{Parts, StopSource, UiCommand, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::{Config, VoiceMode};
 use cc_core::session::{Confirmer, Decision};
@@ -28,6 +30,7 @@ pub(super) struct Loop {
     pub coordinator: Arc<Coordinator>,
     pub voice: Arc<Voice>,
     pub hub: Option<Arc<Hub>>,
+    pub transfers: Option<Arc<Transfers>>,
     pub reminders: Option<Arc<Reminders>>,
     pub reporter: Option<Arc<crate::report::Reporter>>,
     /// [`UiCommand::Restart`] ends the loop (`run_restartable`).
@@ -65,6 +68,7 @@ impl Loop {
             coordinator,
             voice,
             hub,
+            transfers,
             reminders,
             reporter,
             restartable,
@@ -95,26 +99,31 @@ impl Loop {
                     events_tx.clone(),
                 ),
                 UiCommand::StopAll => {
-                    coordinator.cancel_all();
-                    confirmer.stop_all();
-                    voice.stop();
-                    // After the stop has cleared the speaker; once per stop.
-                    voice.stop_key_cue();
-                    let _ = ui.send(UiEvent::Notice("Stopped.".into())).await;
+                    stopper(&coordinator, &confirmer, &voice, &ui, transfers.as_deref())
+                        .stop(StopSource::Unsaid)
+                        .await
+                }
+                UiCommand::StopFrom(from) => {
+                    stopper(&coordinator, &confirmer, &voice, &ui, transfers.as_deref())
+                        .stop(from)
+                        .await;
                 }
                 UiCommand::Confirm { id, decision } => confirmer.answer(id, decision),
                 UiCommand::Card { id, button } if crate::report::owns_card(id) => {
+                    gone(&ui, id, &button).await;
                     if let Some(r) = &reporter {
                         r.card(id, &button);
                     }
                 }
                 UiCommand::Card { id, button } if Reminders::owns(id) => {
+                    gone(&ui, id, &button).await;
                     if let Some(r) = reminders.clone() {
                         tokio::spawn(async move { r.card(id, &button).await });
                     }
                 }
                 UiCommand::Card { id, button } => match &hub {
                     Some(hub) if Hub::is_handoff(id) => {
+                        gone(&ui, id, &button).await;
                         let hub = hub.clone();
                         tokio::spawn(async move { hub.card(id, &button).await });
                     }
@@ -143,6 +152,9 @@ impl Loop {
                 UiCommand::StopBackground => {
                     coordinator.cancel_background();
                     confirmer.stop_background();
+                    if let Some(hub) = &hub {
+                        hub.stop_waits();
+                    }
                     let _ = ui
                         .send(UiEvent::Notice("Stopped the background task.".into()))
                         .await;
@@ -181,6 +193,9 @@ impl Loop {
                 }
                 UiCommand::Restart => {
                     // Every turn stops; a waiting step is answered Stop: never run.
+                    if let Some(t) = &transfers {
+                        t.stop_all();
+                    }
                     coordinator.cancel_all();
                     coordinator.cancel_background();
                     confirmer.stop_all();
@@ -201,6 +216,9 @@ impl Loop {
                     });
                 }
                 UiCommand::Quit => {
+                    if let Some(t) = &transfers {
+                        t.stop_all();
+                    }
                     coordinator.cancel_all();
                     coordinator.cancel_background();
                     if let Some(hub) = &hub {
@@ -213,6 +231,31 @@ impl Loop {
             }
         }
         Ended::Quit
+    }
+}
+
+fn stopper<'a>(
+    coordinator: &'a Coordinator,
+    confirmer: &'a UiConfirmer,
+    voice: &'a Arc<Voice>,
+    ui: &'a async_channel::Sender<UiEvent>,
+    transfers: Option<&'a Transfers>,
+) -> Stopper<'a> {
+    Stopper {
+        coordinator,
+        confirmer,
+        voice,
+        ui,
+        transfers,
+    }
+}
+
+/// Card `id` was answered with `button`: it is taken down (also one answered
+/// by voice), so an overlay that comes back never shows it again. Peek only
+/// looks: the card stays.
+async fn gone(ui: &async_channel::Sender<UiEvent>, id: u64, button: &str) {
+    if button != "peek" {
+        let _ = ui.send(UiEvent::DismissCard(id)).await;
     }
 }
 
@@ -238,14 +281,13 @@ async fn talk_key(
 ) {
     let voice_on = cfg.voice.mode != VoiceMode::Off;
     if voice_on {
-        if shell.overlay.is_none() {
+        if shell.connected().is_none() {
             let _ = ui.send(UiEvent::Show).await;
         }
         let _ = cmds.send(UiCommand::ToggleVoice);
-    } else if let Some(o) = &shell.overlay {
+    } else if let Some((o, _)) = shell.connected() {
         // In a task of its own: an overlay that stops answering must not hold
         // up Stop, Confirm or Quit behind it.
-        let o = o.clone();
         tokio::spawn(async move {
             let _ = o.show_entry().await;
         });

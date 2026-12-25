@@ -1,9 +1,13 @@
 //! Runs the primary assistant's queue, the background queue (one task at a time
 //! on the back desk) and, without a back desk, extra assistants.
 
-use super::{BACKGROUND_BASE, MAX_WORKERS, Route, SCHEDULED_BASE, route};
+use super::chosen::Talk;
+use super::queue::{Asides, Background, By};
+use super::telling::Told;
+use super::{HANDED_EXTRA_BASE, Handed, MAX_WORKERS, Route, route};
+use crate::action::risk::Consent;
 use crate::event::{AgentEvent, WorkerId};
-use crate::session::{Agent, CancelFlag, Supersede};
+use crate::session::{Agent, CancelFlag, Carried, Supersede};
 use crate::traits::ChatModel;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,6 +23,8 @@ pub type Interceptor = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 struct Queued {
     generation: u64,
     request: String,
+    /// A task he brought here with `request` ([`Coordinator::bring_here`]).
+    moved: Option<Carried>,
     /// Run on the stronger model (a retry the user said yes to).
     strong: bool,
 }
@@ -28,79 +34,22 @@ pub struct Coordinator {
     factory: AgentFactory,
     events: UnboundedSender<AgentEvent>,
     primary: UnboundedSender<Queued>,
-    primary_cancel: CancelFlag,
+    pub(super) primary_cancel: CancelFlag,
     /// Bumped by [`Coordinator::cancel_all`] so queued requests are dropped.
     generation: Arc<AtomicU64>,
+    /// Requests queued on the primary assistant that it has not begun.
+    pub(super) waiting: Arc<AtomicUsize>,
     extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>>,
     next_id: AtomicUsize,
-    background: Option<Background>,
+    next_handed: AtomicUsize,
+    pub(super) background: Option<Background>,
+    /// What passed between him and the primary assistant.
+    pub(super) talk: Talk,
+    /// Questions background tasks ended with, for the primary assistant.
+    asides: Asides,
     intercept: Mutex<Option<Interceptor>>,
     /// The model for a retry the user asked for ([`Coordinator::submit_strong`]).
     strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>>,
-}
-
-/// The back desk's queue. Tasks run one at a time, each on a fresh agent.
-struct Background {
-    queue: UnboundedSender<(WorkerId, String, u64)>,
-    cancel: CancelFlag,
-    /// The task running now (0 = none).
-    current: Arc<AtomicUsize>,
-    /// Tasks submitted and not finished yet (running or queued).
-    pending: Arc<AtomicUsize>,
-    next_id: AtomicUsize,
-    next_scheduled: AtomicUsize,
-    /// Bumped by [`Coordinator::cancel_background`] so queued tasks are dropped.
-    generation: Arc<AtomicU64>,
-}
-
-impl Background {
-    fn start(factory: AgentFactory, events: UnboundedSender<AgentEvent>) -> Self {
-        let (tx, mut rx) = mpsc::unbounded_channel::<(WorkerId, String, u64)>();
-        let cancel = CancelFlag::new();
-        let current = Arc::new(AtomicUsize::new(0));
-        let pending = Arc::new(AtomicUsize::new(0));
-        let generation = Arc::new(AtomicU64::new(0));
-        let (c, cur, pend, gen_now) = (
-            cancel.clone(),
-            current.clone(),
-            pending.clone(),
-            generation.clone(),
-        );
-        tokio::spawn(async move {
-            while let Some((id, request, generation)) = rx.recv().await {
-                if generation == gen_now.load(Ordering::SeqCst) {
-                    c.reset();
-                    cur.store(id, Ordering::SeqCst);
-                    let mut agent = factory();
-                    let _ = agent.run_turn(id, &request, &events, &c).await;
-                    cur.store(0, Ordering::SeqCst);
-                }
-                pend.fetch_sub(1, Ordering::SeqCst);
-            }
-        });
-        Self {
-            queue: tx,
-            cancel,
-            current,
-            pending,
-            next_id: AtomicUsize::new(BACKGROUND_BASE),
-            next_scheduled: AtomicUsize::new(SCHEDULED_BASE),
-            generation,
-        }
-    }
-
-    fn submit(&self, request: String, scheduled: bool) -> WorkerId {
-        let ids = if scheduled {
-            &self.next_scheduled
-        } else {
-            &self.next_id
-        };
-        let id = ids.fetch_add(1, Ordering::SeqCst);
-        self.pending.fetch_add(1, Ordering::SeqCst);
-        let generation = self.generation.load(Ordering::SeqCst);
-        let _ = self.queue.send((id, request, generation));
-        id
-    }
 }
 
 impl Coordinator {
@@ -117,24 +66,38 @@ impl Coordinator {
         background: Option<AgentFactory>,
         events: UnboundedSender<AgentEvent>,
     ) -> Self {
-        let background = background.map(|f| Background::start(f, events.clone()));
+        let asides = Asides::default();
+        let background = background.map(|f| Background::start(f, events.clone(), asides.clone()));
         let (tx, mut rx) = mpsc::unbounded_channel::<Queued>();
         let primary_cancel = CancelFlag::new();
+        let extras: Arc<Mutex<Vec<(WorkerId, CancelFlag)>>> = Arc::default();
+        let beside = extras.clone();
         let generation = Arc::new(AtomicU64::new(0));
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let left = waiting.clone();
         let mut agent = factory();
         let (cancel, gen_now, ev) = (primary_cancel.clone(), generation.clone(), events.clone());
         let strong: Arc<Mutex<Option<Arc<dyn ChatModel>>>> = Arc::default();
-        let (strong_model, requeue) = (strong.clone(), tx.clone());
+        let (strong_model, requeue, told) = (strong.clone(), tx.clone(), asides.clone());
+        let talk = Talk::default();
+        let talked = talk.clone();
         tokio::spawn(async move {
             while let Some(item) = rx.recv().await {
                 if item.generation != gen_now.load(Ordering::SeqCst) {
+                    left.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }
                 cancel.reset();
                 // Stopped between the check and the reset (`cancel_all`,
                 // `restart_foreground` bump the generation first): dropped.
                 if item.generation != gen_now.load(Ordering::SeqCst) {
+                    left.fetch_sub(1, Ordering::SeqCst);
                     continue;
+                }
+                // After the reset: one that starts from here on says so itself
+                // (`spawn_extra`).
+                if !beside.lock().unwrap().is_empty() {
+                    cancel.share_desktop();
                 }
                 // A retry on the stronger model keeps this assistant's history.
                 let swap = item
@@ -142,17 +105,26 @@ impl Coordinator {
                     .then(|| strong_model.lock().unwrap().clone())
                     .flatten();
                 let normal = swap.map(|m| std::mem::replace(&mut agent.model, m));
+                super::queue::tell(&told, &mut agent.history);
                 cancel.start_running();
-                let _ = agent.run_turn(0, &item.request, &ev, &cancel).await;
+                left.fetch_sub(1, Ordering::SeqCst);
+                let _ = match item.moved {
+                    Some(task) => agent.run_moved(0, task, item.request, &ev, &cancel).await,
+                    None => agent.run_turn(0, &item.request, &ev, &cancel).await,
+                };
+                talked.answered(agent.history.ends_with_question());
                 let unread = cancel.finish_running();
                 if let Some(m) = normal {
                     agent.model = m;
                 }
                 // Said as the turn ended: it becomes the next request.
                 if !unread.is_empty() && item.generation == gen_now.load(Ordering::SeqCst) {
+                    talked.requested();
+                    left.fetch_add(1, Ordering::SeqCst);
                     let _ = requeue.send(Queued {
                         generation: item.generation,
                         request: unread.join(" "),
+                        moved: None,
                         strong: false,
                     });
                 }
@@ -164,9 +136,13 @@ impl Coordinator {
             primary: tx,
             primary_cancel,
             generation,
-            extras: Arc::new(Mutex::new(Vec::new())),
+            waiting,
+            extras,
             next_id: AtomicUsize::new(1),
+            next_handed: AtomicUsize::new(HANDED_EXTRA_BASE),
             background,
+            talk,
+            asides,
             intercept: Mutex::new(None),
             strong,
         }
@@ -186,6 +162,22 @@ impl Coordinator {
     /// primary turn or an extra assistant; not the back desk's).
     pub fn foreground_running(&self) -> bool {
         self.primary_cancel.is_running() || self.active_extras() > 0
+    }
+
+    /// Whether anything of the foreground runs or waits its turn (what
+    /// [`cancel_all`](Self::cancel_all) would end).
+    pub fn foreground_pending(&self) -> bool {
+        self.foreground_running() || self.waiting.load(Ordering::SeqCst) > 0
+    }
+
+    /// Whether `said` is him stopping the running foreground turn, as the
+    /// routing of a request would take it (a stop word in what steers it).
+    pub fn stops_foreground(&self, said: &str) -> bool {
+        self.primary_cancel.is_running()
+            && !self.names_background_stop(said)
+            && matches!(route(said), Route::Primary(body)
+                if crate::session::interpret(&body, crate::action::risk::Risk::Normal)
+                    == crate::session::Answer::Stop)
     }
 
     /// Submit a request; returns the worker that will handle it (`0` too when the
@@ -237,8 +229,11 @@ impl Coordinator {
     }
 
     /// Stop the foreground turn and drop its queued requests and unread
-    /// notes (a spoken stop); extra assistants and background tasks go on.
+    /// notes (a spoken stop); extra assistants and background tasks go on, but
+    /// for one the assistant just chose the background for by itself.
     pub fn stop_foreground(&self) {
+        self.stop_chosen(false);
+        self.keep_off_screen();
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
@@ -254,15 +249,25 @@ impl Coordinator {
 
     /// The worker, and whether a new primary turn was queued.
     fn route(&self, request: &str) -> (WorkerId, bool) {
+        // "Cancel the flight search in the background", with several there: for the
+        // assistant and its tool, neither a new task nor a stop of its turn.
+        if self.names_background_stop(request) {
+            let request = request.trim().to_string();
+            let noted = self.primary_cancel.note_if_running(request.clone());
+            if !noted {
+                self.queue_primary(request, false);
+            }
+            return (0, !noted);
+        }
         match route(request) {
             Route::Background(body) if !body.is_empty() && self.background.is_some() => {
                 let b = self.background.as_ref().expect("checked");
-                (b.submit(body, false), false)
+                (b.submit(body, By::User, None), false)
             }
             Route::Background(body)
                 if !body.is_empty() && self.active_extras() + 1 < MAX_WORKERS =>
             {
-                (self.spawn_extra(body), false)
+                (self.spawn_extra(body, None, &self.next_id), false)
             }
             Route::Primary(body) if self.primary_cancel.is_running() => {
                 // While the assistant works, what the user says steers it ("no, the
@@ -287,10 +292,22 @@ impl Coordinator {
     }
 
     fn queue_primary(&self, request: String, strong: bool) {
+        self.queue(request, strong, None);
+    }
+
+    /// Queue `task` on the primary assistant, brought there with `said`.
+    pub(super) fn queue_moved(&self, task: Carried, said: &str) {
+        self.queue(said.trim().to_string(), false, Some(task));
+    }
+
+    fn queue(&self, request: String, strong: bool, moved: Option<Carried>) {
+        self.talk.requested();
         let generation = self.generation.load(Ordering::SeqCst);
+        self.waiting.fetch_add(1, Ordering::SeqCst);
         let _ = self.primary.send(Queued {
             generation,
             request,
+            moved,
             strong,
         });
     }
@@ -311,20 +328,54 @@ impl Coordinator {
         self.queue_primary(request.to_string(), true);
     }
 
-    /// Queue a scheduled task on the back desk. `None` without one.
-    pub fn submit_scheduled(&self, request: &str) -> Option<WorkerId> {
+    /// Queue a scheduled task on the back desk, with what his words allowed
+    /// when he scheduled it. `None` without one.
+    pub fn submit_scheduled(&self, request: &str, consent: Consent) -> Option<WorkerId> {
         let b = self.background.as_ref()?;
-        Some(b.submit(request.trim().to_string(), true))
+        Some(b.submit(request.trim().to_string(), By::Schedule, Some(consent)))
     }
 
-    fn spawn_extra(&self, request: String) -> WorkerId {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+    /// Start `request`, worded by the assistant he talks to, in the background
+    /// now: where "in the background, …" goes ([`route`]), with the same rules
+    /// (its agent's, its approvals). `None` when there is no room for another
+    /// assistant beside him. `consent`: what his words allowed the turn that
+    /// starts it.
+    pub fn start_background(&self, request: &str, consent: Consent) -> Option<Handed> {
+        let request = request.trim().to_string();
+        if let Some(b) = &self.background {
+            let waits = self.background_pending() > 0;
+            let worker = b.submit(request, By::Handed, Some(consent));
+            return Some(Handed { worker, waits });
+        }
+        (self.active_extras() + 1 < MAX_WORKERS).then(|| Handed {
+            worker: self.spawn_extra(request, Some(consent), &self.next_handed),
+            waits: false,
+        })
+    }
+
+    /// An assistant beside the primary one, on the same desktop: neither can
+    /// tell from its own steps what waits on a line (`share_desktop`).
+    /// `consent`: what he allowed it, when `request` is not in his own words.
+    fn spawn_extra(
+        &self,
+        request: String,
+        consent: Option<Consent>,
+        ids: &AtomicUsize,
+    ) -> WorkerId {
+        let id = ids.fetch_add(1, Ordering::SeqCst);
         let cancel = CancelFlag::new();
+        cancel.share_desktop();
         self.extras.lock().unwrap().push((id, cancel.clone()));
+        self.primary_cancel.share_desktop();
         let mut agent = (self.factory)();
         let (events, extras) = (self.events.clone(), self.extras.clone());
+        let told = Told::of(id);
         tokio::spawn(async move {
-            let _ = agent.run_turn(id, &request, &events, &cancel).await;
+            told.wait().await;
+            let _ = match consent {
+                Some(c) => agent.run_task(id, &request, c, &events, &cancel).await,
+                None => agent.run_turn(id, &request, &events, &cancel).await,
+            };
             extras.lock().unwrap().retain(|(w, _)| *w != id);
         });
         id
@@ -340,9 +391,10 @@ impl Coordinator {
     /// Stop the running background task and drop queued ones.
     pub fn cancel_background(&self) {
         if let Some(b) = &self.background {
-            b.generation.fetch_add(1, Ordering::SeqCst);
-            b.cancel.cancel();
+            b.stop_all();
         }
+        // After the generation, so a task ending just now leaves none either.
+        self.asides.lock().unwrap().clear();
     }
 
     /// Hold (or release) the running background task between steps, while the
@@ -384,6 +436,8 @@ impl Coordinator {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.primary_cancel.cancel();
         self.primary_cancel.take_notes();
+        self.keep_off_screen();
+        self.asides.lock().unwrap().clear();
         for (_, flag) in self.extras.lock().unwrap().iter() {
             flag.cancel();
         }

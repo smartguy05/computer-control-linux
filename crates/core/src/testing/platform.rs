@@ -28,6 +28,8 @@ pub enum LaunchCall {
     FocusNext,
     Launch(String),
     Open(PathBuf),
+    /// [`AppLauncher::show_in_folder`]: the file shown in its folder.
+    ShowInFolder(PathBuf),
 }
 
 /// Installed apps from a list; running apps, focus support and failures as set.
@@ -86,6 +88,11 @@ impl AppLauncher for MockLauncher {
     async fn open(&self, target: &Path) -> Result<()> {
         self.log(LaunchCall::Open(target.to_path_buf()));
         self.result(&target.display().to_string())
+    }
+
+    async fn show_in_folder(&self, file: &Path) -> Result<()> {
+        self.log(LaunchCall::ShowInFolder(file.to_path_buf()));
+        self.result(&file.display().to_string())
     }
 }
 
@@ -170,6 +177,13 @@ impl BackDesk for MockBackDesk {
     async fn launch(&self, app: &AppEntry) -> Result<()> {
         self.log(BackCall::Launch(app.id.clone()));
         Ok(())
+    }
+    async fn opens_new(&self, app: Option<&AppEntry>) -> bool {
+        !self.calls().iter().any(|c| match (c, app) {
+            (BackCall::Launch(id), Some(app)) => *id == app.id,
+            (BackCall::OpenBrowser(_), None) => true,
+            _ => false,
+        })
     }
     async fn current_url(&self) -> Option<String> {
         self.log(BackCall::CurrentUrl);

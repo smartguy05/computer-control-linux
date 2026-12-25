@@ -238,6 +238,10 @@ impl ControlConfig {
 pub struct BackgroundConfig {
     /// Run "in the background …" / "meanwhile …" requests on the back desk.
     pub enabled: bool,
+    /// Let the assistant choose the back desk by itself for finding, downloading
+    /// and looking things up when nothing about it is open in view. Off: only
+    /// when the user's words ask for the background.
+    pub by_context: bool,
     /// Size of the back desk's virtual monitor.
     pub width: u32,
     pub height: u32,
@@ -245,16 +249,24 @@ pub struct BackgroundConfig {
     pub idle_minutes: u32,
     /// Say the result aloud when a background task finishes.
     pub announce: bool,
+    /// Tell him when a download or copy he asked for is really done, on his
+    /// own screen too: aloud (with `announce`) and in a notification.
+    pub tell_when_done: bool,
+    /// A download or copy that has not grown for this many minutes stopped.
+    pub stall_minutes: u32,
 }
 
 impl Default for BackgroundConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            by_context: true,
             width: 1920,
             height: 1080,
             idle_minutes: 10,
             announce: true,
+            tell_when_done: true,
+            stall_minutes: 5,
         }
     }
 }

@@ -59,7 +59,7 @@ pub(super) fn describe(action: &Action) -> String {
 }
 
 /// "ctrl+shift+s" → "Ctrl+Shift+S", "return" → "Enter".
-pub(super) fn chord_words(chord: &str) -> String {
+pub(crate) fn chord_words(chord: &str) -> String {
     chord
         .split('+')
         .map(|k| match k.trim().to_lowercase().as_str() {

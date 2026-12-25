@@ -10,9 +10,11 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 mod desktop;
+mod folders;
 mod platform;
 mod tracker;
 pub use desktop::{DesktopCall, MockDesktop};
+pub use folders::{MockFolders, by_another_name};
 pub use platform::{BackCall, LaunchCall, MockBackDesk, MockFileIndex, MockLauncher, app_entry};
 pub use tracker::{MockTracker, TrackerCall};
 

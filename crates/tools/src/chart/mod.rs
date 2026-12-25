@@ -105,7 +105,7 @@ impl Tool for ChartTool {
         Ok(ToolOutput {
             message: format!("Saved the chart to {}", files[0].display()),
             files,
-            finish: false,
+            ..Default::default()
         })
     }
 }

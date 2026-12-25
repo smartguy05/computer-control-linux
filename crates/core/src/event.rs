@@ -1,6 +1,7 @@
 //! Events the agent emits while working. The UI, CLI and logs subscribe to these.
 
 use crate::action::{Action, Point, Rect, Shape};
+use crate::traits::Confirm;
 use std::path::PathBuf;
 
 /// Identifies one assistant (worker). The primary assistant is `0`.
@@ -27,6 +28,10 @@ pub enum StepPlan {
 pub enum AgentEvent {
     /// A turn started for `prompt`.
     Started { worker: WorkerId, prompt: String },
+    /// The turn that just started goes on with a task from the background: its
+    /// prompt may quote a question of ours, so it is not all his own words
+    /// (nothing is learnt from it, or reported as said by him).
+    Carried { worker: WorkerId },
     /// A screenshot was captured and sent to the model (JPEG).
     Screen {
         worker: WorkerId,
@@ -64,12 +69,17 @@ pub enum AgentEvent {
         shapes: Vec<Shape>,
         message: String,
     },
-    /// A tool produced output (message plus any files written).
+    /// The tool now running handed `task` to another assistant. Its
+    /// `ToolOutput`, which tells the user, comes next, and only then anything of `task`.
+    Handed { worker: WorkerId, task: WorkerId },
+    /// A tool produced output (message plus any files written). `confirm` says
+    /// who tells the user what it set up; the message itself is never spoken.
     ToolOutput {
         worker: WorkerId,
         name: String,
         message: String,
         files: Vec<PathBuf>,
+        confirm: Confirm,
     },
     /// More of the final answer while the model is still writing it (the primary
     /// assistant, with `voice.stream_replies`). The `Reply` that follows holds all of it.
@@ -97,11 +107,13 @@ impl AgentEvent {
             | Self::Skipped { worker, .. }
             | Self::Highlight { worker, .. }
             | Self::Annotate { worker, .. }
+            | Self::Handed { worker, .. }
             | Self::ToolOutput { worker, .. }
             | Self::ReplyDelta { worker, .. }
             | Self::ReplyAbandoned { worker }
             | Self::Reply { worker, .. }
             | Self::Error { worker, .. }
+            | Self::Carried { worker }
             | Self::Finished { worker } => *worker,
         }
     }

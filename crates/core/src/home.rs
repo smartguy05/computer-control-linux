@@ -8,11 +8,22 @@
 //!
 //! `cc_core::config::{expand_home, collapse_home}` are these functions.
 
+mod his;
+mod place;
+
+pub use his::HisFolders;
+pub use place::{drive, is_local, is_named_in, is_same_name, is_within, real};
+
 use std::path::{Path, PathBuf};
 
 /// The user's home folder, if the system has one.
 pub fn home_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
+}
+
+/// The user's downloads folder (its own name on his system), if it has one.
+pub fn downloads_dir() -> Option<PathBuf> {
+    directories::UserDirs::new().and_then(|u| u.download_dir().map(Path::to_path_buf))
 }
 
 /// The prefixes that mean "in the home folder". A backslash is an ordinary file

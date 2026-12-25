@@ -1,5 +1,6 @@
 //! The saved jobs, shared by the `schedule` tool, the runner and the CLI.
 
+use super::checked_title;
 use super::job::{Job, JobKind, Repeat};
 use crate::config::data_dir;
 use crate::error::{CoreError, Result};
@@ -32,9 +33,15 @@ struct Doc {
 pub struct NewJob {
     pub kind: JobKind,
     pub text: String,
+    /// A few words for it, or empty ([`checked_title`]).
+    pub title: String,
     /// The first time. `None` works it out from `repeat`.
     pub at: Option<Timestamp>,
     pub repeat: Option<Repeat>,
+    /// See [`Job::downloads`].
+    pub downloads: bool,
+    /// See [`Job::programs`].
+    pub programs: bool,
 }
 
 /// A job whose time has come.
@@ -81,6 +88,7 @@ impl Schedule {
         if text.is_empty() {
             return Err(refuse("text is empty"));
         }
+        let title = checked_title(&new.title, &text);
         if let Some(Repeat::Minutes(m)) = new.repeat {
             let min = match new.kind {
                 JobKind::Task => MIN_TASK_MINUTES,
@@ -107,8 +115,11 @@ impl Schedule {
                 id: doc.last_id,
                 kind: new.kind,
                 text,
+                title,
                 next,
                 repeat: new.repeat,
+                downloads: new.downloads,
+                programs: new.programs,
             };
             doc.jobs.push(job.clone());
             Ok(job)
@@ -176,6 +187,9 @@ mod tests {
         NewJob {
             kind: JobKind::Reminder,
             text: text.into(),
+            title: String::new(),
+            downloads: false,
+            programs: false,
             at: Some(at(t).timestamp()),
             repeat: None,
         }
@@ -209,6 +223,9 @@ mod tests {
         let daily = NewJob {
             kind: JobKind::Task,
             text: "news".into(),
+            title: String::new(),
+            downloads: false,
+            programs: false,
             at: None,
             repeat: Some(Repeat::Weekly {
                 days: Weekday::ALL[..5].to_vec(),
@@ -225,6 +242,54 @@ mod tests {
     }
 
     #[test]
+    fn only_an_honest_title_is_kept() {
+        let text =
+            "Find the latest FreeBSD release on freebsd.org and download its ISO to ~/Downloads.";
+        let (_dir, s) = schedule();
+        let now = at("2026-12-17T14:00");
+        let mut new = once(text, "2026-12-17T15:00");
+        new.title = "download FreeBSD".into();
+        assert_eq!(s.add(new.clone(), &now).unwrap().name(), "download FreeBSD");
+        new.title = "read your mail".into();
+        let job = s.add(new, &now).unwrap();
+        assert_eq!(job.name(), "Find the latest FreeBSD release on freebsd.org");
+        assert_eq!(job.text, text, "the whole task stays");
+    }
+
+    #[test]
+    fn a_schedule_from_before_titles_still_reads() {
+        let job: Job = serde_json::from_str(
+            r#"{"id":1,"kind":"reminder","text":"call Sam","next":"2026-12-17T15:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(job.name(), "call Sam");
+    }
+
+    #[test]
+    fn a_download_he_asked_for_is_kept_and_never_assumed() {
+        let (dir, s) = schedule();
+        let now = at("2026-12-17T14:00");
+        let mut new = once("download the news", "2026-12-17T15:00");
+        s.add(new.clone(), &now).unwrap();
+        new.downloads = true;
+        new.programs = true;
+        s.add(new, &now).unwrap();
+        let again = Schedule::open(dir.path().join("schedule.json"));
+        let kept: Vec<_> = again
+            .jobs()
+            .iter()
+            .map(|j| (j.downloads, j.programs))
+            .collect();
+        assert_eq!(kept, [(false, false), (true, true)]);
+        // One written before the rule says nothing: it asks.
+        let old: Job = serde_json::from_str(
+            r#"{"id":1,"kind":"task","text":"download it","next":"2026-12-17T15:00:00Z"}"#,
+        )
+        .unwrap();
+        assert!(!old.downloads && !old.programs);
+    }
+
+    #[test]
     fn refuses_the_past_and_floods() {
         let (_dir, s) = schedule();
         let now = at("2026-12-17T14:00");
@@ -233,6 +298,9 @@ mod tests {
         let every = |kind, m| NewJob {
             kind,
             text: "x".into(),
+            title: String::new(),
+            downloads: false,
+            programs: false,
             at: None,
             repeat: Some(Repeat::Minutes(m)),
         };

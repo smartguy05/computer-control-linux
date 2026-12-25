@@ -5,6 +5,7 @@ use cc_core::config::{Config, LiveProvider, ProviderKind, VoiceMode, expand_home
 use cc_core::traits::Desktop;
 use cc_desktop::{WaylandDesktop, WaylandOptions};
 
+pub(crate) mod running;
 mod stt;
 pub mod timings;
 
@@ -114,6 +115,14 @@ pub async fn run(
         "",
         "enable the \"Ubuntu AppIndicators\" extension: gnome-extensions enable ubuntu-appindicators@ubuntu.com",
     );
+
+    println!("Running assistant");
+    let wanted = running::Wanted {
+        overlay: cc_desktop::shell::overlay::Overlay::installed(),
+        tray: cfg.ui.tray,
+    };
+    let reply = crate::ipc::status().await;
+    stt::report(&mut r, running::lines(reply.as_deref(), wanted));
 
     println!("Model");
     let key_ok = cfg.model.provider == ProviderKind::Demo
@@ -348,7 +357,7 @@ async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
         "they need a Wayland session and control.screen_context + control.allow_actions",
     );
     r.check(
-        on_path("gnome-shell") && on_path("dbus-run-session"),
+        cc_desktop::backdesk::shell_installed(),
         "gnome-shell and dbus-run-session",
         "",
         "install gnome-shell and dbus (dbus-run-session)",
@@ -357,7 +366,7 @@ async fn check_background(cfg: &Config, r: &mut Report, try_it: bool) {
         cc_desktop::backdesk::browser::binary().is_some(),
         "Chrome or Chromium for web tasks",
         "",
-        "install Google Chrome or Chromium; other apps still work",
+        "install Google Chrome or Chromium; until then nothing runs in the background unless you ask for it",
     );
     if !try_it {
         println!("    (run with --background to start the hidden desktop once)");

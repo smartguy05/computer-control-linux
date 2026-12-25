@@ -29,16 +29,18 @@ pub mod settings;
 #[cfg(test)]
 mod testlog;
 pub mod timing;
+pub mod transfers;
 pub mod voice;
 pub mod wiring;
 
-pub use messages::{ConfirmId, UiCommand, UiEvent, VoiceState};
+pub use messages::{ConfirmId, StopSource, UiCommand, UiEvent, VoiceState};
 
 pub use background::Hub;
 pub use host::{BackDeskLife, BackHost, Host, Notifier};
-pub use overlay::{OverlayCaps, OverlaySink};
+pub use overlay::{OverlayCaps, OverlayLink, OverlaySink};
 pub use peek::{PeekControl, PeekFrame, PeekInput, PeekLink, PeekSource};
 pub use report::{About, ReportHost};
 pub use secrets::{NoSecrets, Secrets};
 pub use session::{Channels, Request, Shell};
+pub use transfers::TransferHost;
 pub use wiring::{Parts, ask_once, back_desk_wanted};
