@@ -5,7 +5,7 @@ use cc_assistant::voice::RecordingSounds;
 use cc_assistant::{TransferHost, UiEvent};
 use cc_core::AgentEvent;
 use cc_core::config::{Config, ConfirmPolicy, VoiceMode};
-use cc_core::testing::MockFolders;
+use cc_core::testing::{MockFolders, by_another_name};
 use cc_core::traits::FileEvent;
 use cc_core::transfer::Rules;
 use std::path::{Path, PathBuf};
@@ -34,13 +34,43 @@ pub fn rules() -> Rules {
     }
 }
 
-pub fn host(watcher: Arc<MockFolders>, home: &Path) -> TransferHost {
-    let downloads = home.join("Downloads");
+/// Where his folders are in the test's own one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum His {
+    /// It is his home folder.
+    #[default]
+    AtHome,
+    /// The app knows them by another spelling than the system uses: through a
+    /// link, on Windows in other letters.
+    Respelled,
+    /// Downloads were moved out of his home folder, to one of another name: a
+    /// folder's Location tab on Windows, `user-dirs.dirs` on Linux.
+    Moved,
+}
+
+impl His {
+    /// His home folder and the one downloads land in, by the system's names.
+    fn folders(self, dir: &Path) -> (PathBuf, PathBuf) {
+        match self {
+            Self::AtHome => (dir.to_path_buf(), dir.join("Downloads")),
+            Self::Respelled => (dir.join("ann"), dir.join("ann").join("Downloads")),
+            Self::Moved => (dir.join("ann"), dir.join("disk").join("Fetched")),
+        }
+    }
+}
+
+pub fn host(watcher: Arc<MockFolders>, dir: &Path, his: His) -> TransferHost {
+    let (mut home, mut downloads) = his.folders(dir);
+    std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&downloads).unwrap();
+    if his == His::Respelled {
+        home = by_another_name(&home);
+        downloads = home.join("Downloads");
+    }
     TransferHost {
         watcher,
         folders: vec![downloads],
-        home: Some(home.to_path_buf()),
+        home: Some(home),
         rules: Some(rules()),
     }
 }
@@ -50,11 +80,13 @@ pub struct Bed {
     pub s: Running,
     pub folders: Arc<MockFolders>,
     pub sounds: Arc<RecordingSounds>,
+    his: His,
 }
 
 pub fn bed(setup: Setup) -> Bed {
     let folders = Arc::new(MockFolders::default());
     let sounds = Arc::new(RecordingSounds::default());
+    let his = setup.his;
     let s = start(Setup {
         control: true,
         confirm: setup.confirm.or(Some(ConfirmPolicy::Never)),
@@ -63,7 +95,12 @@ pub fn bed(setup: Setup) -> Bed {
         folders: Some(folders.clone()),
         ..setup
     });
-    Bed { s, folders, sounds }
+    Bed {
+        s,
+        folders,
+        sounds,
+        his,
+    }
 }
 
 impl Bed {
@@ -73,7 +110,7 @@ impl Bed {
     }
 
     pub fn at(&self, name: &str) -> PathBuf {
-        self.s.dir.path().join("Downloads").join(name)
+        self.his.folders(self.s.dir.path()).1.join(name)
     }
 
     fn partial(&self, name: &str) -> PathBuf {

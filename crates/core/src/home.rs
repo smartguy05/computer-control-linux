@@ -8,6 +8,10 @@
 //!
 //! `cc_core::config::{expand_home, collapse_home}` are these functions.
 
+mod his;
+
+pub use his::{HisFolders, is_local, is_within};
+
 use std::path::{Path, PathBuf};
 
 /// The user's home folder, if the system has one.

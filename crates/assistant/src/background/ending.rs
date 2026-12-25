@@ -146,4 +146,19 @@ mod tests {
             assert_eq!(line, format!("I unpacked it.{place}"));
         }
     }
+
+    /// His Downloads folder is that wherever it is, and whatever its name on
+    /// the disk is (Windows: moved with its Location tab).
+    #[test]
+    fn a_moved_downloads_folder_is_still_his() {
+        let (home, disk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let downloads = disk.path().join("Fetched");
+        std::fs::create_dir(&downloads).unwrap();
+        for folder in [downloads.clone(), downloads.canonicalize().unwrap()] {
+            let file = folder.join("fedora.iso");
+            let dirs = std::slice::from_ref(&downloads);
+            let line = end_line("I saved it.", Some(&file), Some(home.path()), dirs);
+            assert_eq!(line, "I saved it. It is in your Downloads folder.");
+        }
+    }
 }

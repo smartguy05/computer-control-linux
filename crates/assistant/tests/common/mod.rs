@@ -220,6 +220,8 @@ pub struct Setup {
     pub tweak: Option<fn(&mut Config)>,
     /// Hear of downloads and copies from these (`Parts::with_transfers`).
     pub folders: Option<Arc<MockFolders>>,
+    /// Where his home and downloads folders are, for those.
+    pub his: transfers::His,
     /// Run `session::run_restartable` (its end in [`Running::ended`]).
     pub restartable: bool,
 }
@@ -307,7 +309,7 @@ pub fn start(setup: Setup) -> Running {
     };
     let mut parts = Parts::new(&cfg, host).unwrap();
     if let Some(folders) = setup.folders.clone() {
-        parts = parts.with_transfers(transfers::host(folders, dir.path()));
+        parts = parts.with_transfers(transfers::host(folders, dir.path(), setup.his));
     }
     parts.model = model.clone();
     let scripted = setup.hearing.clone().map(|h| h as Arc<dyn Hearing>);

@@ -171,4 +171,42 @@ mod tests {
         let place = Place::of(&get, false, &host).unwrap();
         assert_eq!(place.folders, [home.join("Downloads")]);
     }
+
+    /// The app may be told his folders by another name than the system's: what
+    /// is watched has one name only, or `wait_for` and the words at the end
+    /// take his Downloads folder for somebody else's.
+    #[test]
+    fn what_is_watched_has_the_systems_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap().join("ann");
+        std::fs::create_dir_all(real.join("Downloads")).unwrap();
+        let told = cc_core::testing::by_another_name(&dir.path().join("ann"));
+        let host = host(&told);
+        let get = start(Kind::Download, None);
+        let place = Place::of(&get, false, &host).unwrap();
+        assert_eq!(place.folders, [real.join("Downloads")]);
+        let place = Place::of(&get, true, &host).unwrap();
+        assert_eq!(place.folders, [real.join("Downloads"), real]);
+    }
+
+    /// The model writes the name as it likes; the folder is made as the
+    /// program likes.
+    #[cfg(windows)]
+    #[test]
+    fn the_letters_of_a_name_do_not_matter() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(home.join("Downloads")).unwrap();
+        let host = host(&home);
+        for raw in ["~/trip", r"~\TRIP"] {
+            let copy = start(Kind::Copy, Some(raw));
+            let place = Place::of(&copy, true, &host).unwrap();
+            assert!(place.admits(&home.join("Trip").join("1.jpg")), "{raw}");
+            assert!(!place.admits(&home.join("Tripod.jpg")), "{raw}");
+        }
+        let get = start(Kind::Download, Some("~/downloads/X.iso"));
+        let place = Place::of(&get, true, &host).unwrap();
+        let partial = home.join("Downloads").join("x.ISO.crdownload");
+        assert!(place.admits(&partial));
+    }
 }

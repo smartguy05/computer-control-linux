@@ -125,4 +125,31 @@ mod tests {
             assert_eq!(transfer(command), want, "{command}");
         }
     }
+
+    /// Windows' own paths are whole paths too: `curl` and `cp` are there as
+    /// well (PowerShell, Git Bash).
+    #[test]
+    fn a_windows_path_is_where_it_says() {
+        let copy = |to: &str| Some((Kind::Copy, Some(to.to_string())));
+        let get = |to: &str| Some((Kind::Download, Some(to.to_string())));
+        for (command, want) in [
+            (
+                r"curl -o C:\iso\x.iso https://a.org/x.iso",
+                get(r"C:\iso\x.iso"),
+            ),
+            (
+                "curl -o D:/iso/x.iso https://a.org/x.iso",
+                get("D:/iso/x.iso"),
+            ),
+            (r"cd D:\iso && wget https://a.org/x.iso", get(r"D:\iso")),
+            (r"cp a.txt E:\Backup", copy(r"E:\Backup")),
+            // Another computer's folder: named as it is, so that it is seen
+            // for one and not taken for a folder in his home.
+            (r"cp a.txt \\nas\films", copy(r"\\nas\films")),
+            // Still another computer, not a drive.
+            ("scp a.txt nas:films", None),
+        ] {
+            assert_eq!(transfer(command), want, "{command}");
+        }
+    }
 }

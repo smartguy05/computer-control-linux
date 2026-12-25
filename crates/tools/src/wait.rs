@@ -8,6 +8,7 @@
 //! [`MAX_WAIT`] at most. A file's name is untrusted (it can come from a web
 //! page): the answer names only what the model named itself.
 
+mod drives;
 mod goal;
 mod started;
 
@@ -32,8 +33,6 @@ pub const DEFAULT_MINUTES: u64 = 10;
 /// How often a wait for something that has not begun looks whether anything of
 /// the task is still being written.
 const LOOK: Duration = Duration::from_secs(10);
-/// Where his drives are, each in a folder of its own.
-const DRIVES: &[&str] = &["/media", "/run/media", "/mnt"];
 /// The one refusal, whether or not something is there.
 const NOT_YOURS: &str = "only what a step of yours began to write (into the folder it named), or the user's downloads folder";
 
@@ -61,9 +60,8 @@ pub fn checked_folder(raw: &str, home: &Path) -> Option<PathBuf> {
         return None;
     }
     let real = path.canonicalize().ok().filter(|p| p.is_dir())?;
-    let on_a_drive = |d: &&str| real.starts_with(d) && real != Path::new(d);
     let his =
-        home.canonicalize().is_ok_and(|h| real.starts_with(h)) || DRIVES.iter().any(on_a_drive);
+        home.canonicalize().is_ok_and(|h| real.starts_with(h)) || drives::is_on_one(&real, home);
     (his && !cc_core::settings::guard::is_private_path(&real)).then_some(real)
 }
 

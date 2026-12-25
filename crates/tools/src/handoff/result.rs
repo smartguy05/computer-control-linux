@@ -190,4 +190,37 @@ mod tests {
             "the usb folder"
         );
     }
+
+    /// Downloads moved to another disk (Windows: the folder's Location tab):
+    /// what lands there is his as well, and nothing else there is.
+    #[test]
+    fn a_download_is_found_where_his_downloads_are() {
+        let h = home();
+        let disk = tempfile::tempdir().unwrap();
+        let dir = disk.path().join("Fetched");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("fedora.iso"), b"x").unwrap();
+        std::fs::write(disk.path().join("other.iso"), b"x").unwrap();
+        let since = SystemTime::now() - Duration::from_secs(5);
+        let found = newest_since(std::slice::from_ref(&dir), since, h.path());
+        assert_eq!(found, Some(dir.join("fedora.iso").canonicalize().unwrap()));
+    }
+
+    /// His folder is his by whatever name the app or the watcher has for it
+    /// (Windows' `canonicalize` puts `\\?\` before every path).
+    #[test]
+    fn a_folder_is_the_same_by_each_of_its_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let ann = dir.path().join("ann");
+        std::fs::create_dir_all(ann.join("Downloads")).unwrap();
+        let real = ann.canonicalize().unwrap();
+        let told = cc_core::testing::by_another_name(&ann);
+        for home in [&told, &real] {
+            for file in [&told, &real] {
+                let file = file.join("Downloads").join("x.iso");
+                let words = folder_words(&file, home);
+                assert_eq!(words, "your Downloads folder", "{file:?} {home:?}");
+            }
+        }
+    }
 }
