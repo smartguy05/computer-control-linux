@@ -87,18 +87,24 @@ impl HisFolders {
         self.home.as_deref()
     }
 
-    /// `raw` (`~`, `~/…`, or any other path) as a path. One in a folder that
-    /// was moved out of his home folder (`~/Downloads/x.iso`, as a model
-    /// writes it) is in that folder where it is now.
-    pub fn at(&self, raw: &str) -> PathBuf {
+    /// `raw` (`~`, `~/…`, or any other path) as a path, as a shell takes it.
+    pub fn as_written(&self, raw: &str) -> PathBuf {
         let raw = raw.trim();
-        let Some(home) = self.home() else {
-            return PathBuf::from(raw);
-        };
-        if raw == "~" {
-            return home.to_path_buf();
+        match self.home() {
+            Some(home) if raw == "~" => home.to_path_buf(),
+            home => super::expand_home_in(raw, home),
         }
-        let path = super::expand_home_in(raw, Some(home));
+    }
+
+    /// `raw` as a path, as a model means it: one in a folder that was moved out
+    /// of his home folder (`~/Downloads/x.iso`) is in that folder where it is
+    /// now. Not for what a command says: a shell knows of no such move
+    /// ([`as_written`](Self::as_written)).
+    pub fn at(&self, raw: &str) -> PathBuf {
+        let path = self.as_written(raw);
+        let Some(home) = self.home() else {
+            return path;
+        };
         let moved = self.known.iter().find_map(|(name, at)| {
             let usual = home.join(name);
             let rest = parts_in(&path, &usual)?;

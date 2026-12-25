@@ -4,13 +4,14 @@
 //! only what the task's own steps started is waited for, files from before
 //! those never count, and every refusal is the same.
 
+use super::private::is_private;
 use super::started::Started;
-use super::{NOT_YOURS, failed, whole};
+use super::{NOT_YOURS, failed, is_whole};
 use cc_core::Result;
 use cc_core::home::{HisFolders, is_named_in, is_same_name, real};
 use cc_core::traits::{FileEvent, Seen};
 use cc_core::transfer::{Ended, How, Kind, Rules, Tracker, final_of, is_partial};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// A file of a downloads folder that changed this shortly before the call is
@@ -27,16 +28,6 @@ pub(super) struct Goal {
     is_downloads: bool,
     /// The step that writes it; `None`: in a downloads folder.
     step: Option<Started>,
-}
-
-/// Whether `path` is hidden, in a hidden folder (below his downloads or home
-/// folder, where it is in one), or the app's own.
-fn is_private(path: &Path, home: &Path, downloads: &[PathBuf]) -> bool {
-    let mut his = downloads.iter().map(PathBuf::as_path).chain([home]);
-    let below = his.find_map(|f| path.strip_prefix(f.canonicalize().ok()?).ok());
-    let hidden = |c: Component| c.as_os_str().as_encoded_bytes().starts_with(b".");
-    below.unwrap_or(path).components().any(hidden)
-        || cc_core::settings::guard::is_private_path(path)
 }
 
 impl Goal {
@@ -56,9 +47,18 @@ impl Goal {
         };
         let his = HisFolders::new(Some(home), downloads);
         // Whether or not something is there.
-        let target = whole(raw, &his)
-            .map(|path| real(&path))
-            .filter(|t| !is_private(t, home, downloads))
+        let checked = |path: PathBuf| {
+            let path = is_whole(&path, &his).then(|| real(&path))?;
+            (!is_private(&path, &his, downloads)).then_some(path)
+        };
+        // A command writes where it says, whatever folder of his was moved.
+        let of_a_command = |t: &PathBuf| {
+            let mut only = started.iter().filter_map(|s| s.only.as_deref());
+            only.any(|only| is_named_in(t, only))
+        };
+        let target = checked(his.as_written(raw))
+            .filter(of_a_command)
+            .or_else(|| checked(his.at(raw)))
             .ok_or_else(|| failed(NOT_YOURS))?;
         let folder = if is_file {
             target.parent().unwrap_or(&target)

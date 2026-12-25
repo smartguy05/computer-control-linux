@@ -333,6 +333,7 @@ fn only_his_folders_and_drives_are_watched() {
     let backup = home.path().join("Backup");
     let real = backup.canonicalize().unwrap();
     let his = HisFolders::new(Some(home.path()), &[]);
+    let checked_folder = |raw: &str, his: &HisFolders| checked_folder(&his.at(raw), his);
     for raw in ["~/Backup", "~/Backup/", backup.to_str().unwrap()] {
         assert_eq!(checked_folder(raw, &his), Some(real.clone()), "{raw}");
     }

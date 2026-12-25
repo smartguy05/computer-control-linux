@@ -2,7 +2,8 @@
 //! (separated by `;`, `&&`, `||`, `&`, `|`, new lines and parentheses), each
 //! as its words (quotes removed, and a backslash outside quotes dropped before
 //! the character it escapes, as the shell does: `r\m` is `rm`; only a Windows
-//! path keeps its backslashes) and its output redirections,
+//! path keeps its backslashes; in double quotes only before the few characters it
+//! escapes there) and its output redirections,
 //! plus the text of every substitution (`$(…)`, `` `…` ``, `<(…)`, `>(…)`),
 //! which runs too and is looked at as a command of its own.
 //!
@@ -107,8 +108,8 @@ pub(super) fn split(line: &str) -> Split {
                 while i < chars.len() && chars[i] != '"' {
                     match chars[i] {
                         '\\' if i + 1 < chars.len() => {
+                            quoted_backslash(&mut s.word, &chars[i + 1..]);
                             i += 1;
-                            s.word.push(chars[i]);
                         }
                         '$' if chars.get(i + 1) == Some(&'(') => {
                             i = substitution(&chars, i + 2, &mut s.out.subs);
@@ -216,6 +217,23 @@ pub(super) fn split(line: &str) -> Split {
     }
     s.end_segment(false);
     s.out
+}
+
+/// Add a backslash in double quotes and the character after it, the first of
+/// `rest`, to `word`. Both are always consumed, so where the quotes end and
+/// what runs in them never depends on the word: a guess at that could hide a
+/// command.
+fn quoted_backslash(word: &mut String, rest: &[char]) {
+    let c = rest[0];
+    let keeps = match c {
+        '"' | '\n' => false,
+        // `\\server\share`; four of them are the same, escaped.
+        '\\' => word.is_empty() && rest.get(1) != Some(&'\\'),
+        '$' | '`' => windows_path(word),
+        _ => true,
+    };
+    word.extend(keeps.then_some('\\'));
+    word.extend((c != '\n').then_some(c));
 }
 
 /// The word so far is a Windows path, whose backslashes are its own: `C:`,

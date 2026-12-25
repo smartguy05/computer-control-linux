@@ -30,13 +30,19 @@ pub fn end_line(
     if let Some(folder) = file.and_then(Path::parent)
         && his.is_one(folder)
     {
-        let folder = his.words(folder);
-        let bare = folder
+        let words = his.words(folder);
+        let bare = words
             .trim_start_matches("your ")
             .trim_start_matches("the ")
             .to_lowercase();
-        if !line.to_lowercase().contains(&bare) {
-            line.push_str(&format!(" It is in {folder}."));
+        // The summary may call it by its name on the disk ("Fetched").
+        let on_disk = folder
+            .file_name()
+            .map(|n| format!("{} folder", n.to_string_lossy().to_lowercase()));
+        let line_low = line.to_lowercase();
+        let named = |name: &str| line_low.contains(name);
+        if !named(&bare) && !on_disk.as_deref().is_some_and(named) {
+            line.push_str(&format!(" It is in {words}."));
         }
     }
     line

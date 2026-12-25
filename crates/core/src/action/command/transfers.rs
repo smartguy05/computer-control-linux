@@ -12,6 +12,8 @@ use crate::transfer::Kind;
 /// part that starts one counts.
 pub fn transfer(command: &str) -> Option<(Kind, Option<String>)> {
     let mut cwd: Option<String> = None;
+    // The folders `popd` goes back to.
+    let mut left: Vec<Option<String>> = vec![];
     let mut found = None;
     for seg in split(command).segments {
         let words = wrappers::strip(&seg.words).words;
@@ -19,9 +21,25 @@ pub fn transfer(command: &str) -> Option<(Kind, Option<String>)> {
             continue;
         };
         let name = program_name(raw);
-        if name == "cd" {
-            cwd = args.first().map(|to| within(cwd.as_deref(), to));
-            continue;
+        match name.as_str() {
+            "cd" | "chdir" | "pushd" => {
+                let to = match args {
+                    // cmd's switch to change the drive too.
+                    [switch, to, ..] if switch.eq_ignore_ascii_case("/d") => Some(to),
+                    _ => args.first(),
+                };
+                let to = to.map(|to| within(cwd.as_deref(), to));
+                let before = std::mem::replace(&mut cwd, to);
+                if name == "pushd" {
+                    left.push(before);
+                }
+                continue;
+            }
+            "popd" => {
+                cwd = left.pop().flatten();
+                continue;
+            }
+            _ => {}
         }
         let here = |to: &str| within(cwd.as_deref(), to);
         let to = |to: Option<String>| to.map(|t| here(&t));

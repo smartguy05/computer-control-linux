@@ -6,7 +6,7 @@ use super::TransferHost;
 use cc_core::home::{HisFolders, is_named_in, is_same_name};
 use cc_core::traits::FileEvent;
 use cc_core::transfer::{Kind, Start, final_of, is_partial};
-use cc_tools::wait::checked_folder;
+use cc_tools::wait::{checked_folder, is_a_programs};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -31,13 +31,21 @@ impl Place {
 
     /// Where `start` puts its files, if that may be watched. `typed`: a
     /// command does it, which saves where the terminal is (his home folder,
-    /// when it does not say).
+    /// when it does not say). Nothing is followed for one that names a
+    /// program's own folder.
     pub fn of(start: &Start, typed: bool, host: &TransferHost) -> Option<Self> {
         let home = host.home.as_deref().and_then(|h| h.canonicalize().ok());
-        let named = start
-            .folder
-            .as_deref()
-            .and_then(|raw| Self::named(raw, &host.his()));
+        let his = host.his();
+        // `~/Downloads` in a command is that folder, wherever his Downloads
+        // were moved; the model's own word for it is the one he has now.
+        let path = start.folder.as_deref().map(|raw| match typed {
+            true => his.as_written(raw),
+            false => his.at(raw),
+        });
+        if path.as_deref().is_some_and(|p| is_a_programs(p, &his)) {
+            return None;
+        }
+        let named = path.and_then(|path| Self::named(&path, &his));
         let mut place = match named {
             Some(place) => place,
             // A copy goes nowhere else.
@@ -61,14 +69,13 @@ impl Place {
         (!place.folders.is_empty()).then_some(place)
     }
 
-    /// The folder `raw` names; where it is not there yet, or is a file, the
-    /// folder it comes in.
-    fn named(raw: &str, his: &HisFolders) -> Option<Self> {
-        if let Some(folder) = checked_folder(raw, his) {
+    /// The folder `path`; where it is not there yet, or is a file, the folder
+    /// it comes in.
+    fn named(path: &Path, his: &HisFolders) -> Option<Self> {
+        if let Some(folder) = checked_folder(path, his) {
             return Some(Self::all_of(vec![folder]));
         }
-        let path = Path::new(raw.trim());
-        let folder = checked_folder(path.parent()?.to_str()?, his)?;
+        let folder = checked_folder(path.parent()?, his)?;
         Some(Self {
             only: Some(folder.join(path.file_name()?)),
             folders: vec![folder],

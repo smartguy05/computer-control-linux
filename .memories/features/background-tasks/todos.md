@@ -184,7 +184,9 @@ Done in code and tests (see completed.md); left:
     - `Path::canonicalize` gives `\\?\C:\…`, and `Path`'s `==`/`starts_with` take that, other letters (`c:\users`) and a link for other places.
       Compare folders only with `cc_core::home::{is_within, is_named_in, is_same_name}`. `HisFolders::new(home, downloads)` says which are his and how they are called:
       Downloads, Documents and the like where Windows has them (the known folders: another drive, OneDrive), with his real home folder.
-    - `TransferHost::new` finds the Downloads known folder and `~\Downloads`; `~/Downloads/x.iso`, which the model writes, is looked for where Downloads are now.
+    - `TransferHost::new` finds the Downloads known folder and `~\Downloads`; `~/Downloads/x.iso`, which the model writes, is looked for where Downloads are now
+      (`HisFolders::at`); in a typed command it is the folder it says (`as_written`): `wget -P ~/Downloads` makes a new one in his profile.
+    - Nothing in `AppData`, or in a folder Windows hides, is followed or waited for (`cc_tools::wait::is_a_programs`), also not `%TEMP%`: the line is said at once.
     - The folders given to `FolderWatcher::watch` are canonical (`\\?\C:\…`) and each comes once. **The watcher must name its files by the folder it was given**
       (`folder.join(name)`), in the letters the disk has: events are compared with that name.
     - Drives are the letters other than Windows' and his profile's. A letter for a network folder is not followed (its real name is `\\?\UNC\…`), nor is `\\server\share`:
@@ -192,7 +194,10 @@ Done in code and tests (see completed.md); left:
     - `AppLauncher::show_in_folder` and `open` (the notification's button, the card's Show the file) get such `\\?\C:\…` paths too: `explorer.exe /select,` probably takes
       only `C:\…`, so `WinLauncher` must take the prefix off (**unverified**).
     - A typed command that names no folder has his profile folder watched: `NTUSER.DAT` and its logs there are left out.
-    - Not understood in typed commands yet: `Copy-Item`, `Move-Item`, `robocopy`, `Expand-Archive`, `Invoke-WebRequest -OutFile`, `$env:USERPROFILE\…`, `%USERPROFILE%\…`.
+    - Understood in typed commands: `D:\…`, `D:/…`, `\\server\…`, also in double quotes with spaces; `cd /d`, `chdir`, `pushd`, `popd`.
+    - Not understood in typed commands yet: `Copy-Item`, `Move-Item`, `robocopy`, `Expand-Archive`, `Invoke-WebRequest -OutFile`, `$env:USERPROFILE\…`, `%USERPROFILE%\…`, `Set-Location`,
+      and a quoted path that ends in a backslash (`"D:\iso\"`: a POSIX shell takes the last quote as escaped, cmd and PowerShell do not; what follows is
+      then read as part of the path).
   - **`wait_for` on Windows**: its failure in CI was the paths, not the time. The 90 s, the settle time and the 20 ms for file times (`CLOCK`) held in the VM.
     To look at with the real watcher (**unverified**): Windows' ordinary clock is up to 16 ms coarse (within the 20 ms), a FAT stick keeps
     write times to 2 s, and a name used again within 15 s inherits its creation time (above).

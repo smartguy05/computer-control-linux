@@ -86,3 +86,6 @@
 - 2026-12-24 (CI red on Windows): his folders are his wherever they are and however they are spelled (`core/src/home/{place,his}.rs`), drives by letter,
   Windows paths in typed commands, no look at another computer's path. Tests: core `his_folders.rs`, cc-tools `wait_for_places.rs`, cc-assistant
   `session_transfers_places.rs`; run on Linux and in the Windows 10 VM.
+- 2026-12-24 (review of that): a command's `~/Downloads` is where it says though his were moved, Windows paths in double quotes, `cd /d` and `pushd`,
+  `AppData` and hidden folders are refused, a renamed Downloads folder is named once in the end line. Tests: `split.rs`, `transfers.rs`,
+  `transfers/place.rs`, `wait_for_places.rs`, `ending.rs`.
