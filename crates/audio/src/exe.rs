@@ -1,7 +1,8 @@
 //! Names of the speech programs (`whisper-cli`, `piper`, `espeak-ng`) as the
 //! platform needs them. On Windows a configured path like `C:\x\whisper-cli` must
 //! become `C:\x\whisper-cli.exe` before it is checked with `Path::exists` or run;
-//! elsewhere nothing changes.
+//! elsewhere nothing changes. [`command`] is the one place the shared crates start a
+//! program from (`tests/spawn_scope.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,27 @@ pub fn program_for(bin: &str, windows: bool) -> PathBuf {
         return PathBuf::from(bin);
     }
     PathBuf::from(format!("{bin}.exe"))
+}
+
+/// Windows' `CREATE_NO_WINDOW`: a console program runs without a console window.
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// The process creation flags a helper program is started with on a chosen platform
+/// (pure): [`CREATE_NO_WINDOW`] with `windows`, else 0, which means none are set.
+pub fn creation_flags_for(windows: bool) -> u32 {
+    if windows { CREATE_NO_WINDOW } else { 0 }
+}
+
+/// A command that runs [`program`]`(bin)` as a helper: its output is read by us, so on
+/// Windows it gets no console window (ccwinw.exe has no console to share, so each run
+/// would open one). Arguments, pipes and `kill_on_drop` are the caller's. Not for a
+/// program the user is meant to see.
+pub fn command(bin: &str) -> tokio::process::Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut cmd = tokio::process::Command::new(program(bin));
+    #[cfg(windows)]
+    cmd.creation_flags(creation_flags_for(true));
+    cmd
 }
 
 /// True if the last part of `bin` (after `/` or `\\`) ends in a [`RUNNABLE`] extension.
@@ -131,6 +153,30 @@ mod tests {
     #[test]
     fn program_follows_this_platform() {
         assert_eq!(program("piper"), program_for("piper", cfg!(windows)));
+    }
+
+    #[test]
+    fn a_helper_gets_no_console_window_on_windows() {
+        // The documented value of CREATE_NO_WINDOW, and nothing else with it.
+        assert_eq!(creation_flags_for(true), 0x0800_0000);
+        assert_eq!(creation_flags_for(true), CREATE_NO_WINDOW);
+    }
+
+    #[test]
+    fn no_creation_flags_off_windows() {
+        assert_eq!(creation_flags_for(false), 0);
+    }
+
+    #[test]
+    fn a_command_is_the_platform_s_program_and_nothing_more() {
+        for bin in ["espeak-ng", "/opt/w/whisper-cli", "piper.exe"] {
+            let cmd = command(bin);
+            let cmd = cmd.as_std();
+            assert_eq!(cmd.get_program(), program(bin).as_os_str(), "{bin}");
+            assert_eq!(cmd.get_args().count(), 0, "{bin}");
+            assert_eq!(cmd.get_envs().count(), 0, "{bin}");
+            assert_eq!(cmd.get_current_dir(), None, "{bin}");
+        }
     }
 
     #[test]

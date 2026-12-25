@@ -30,7 +30,10 @@
   needed: `join()` is inherent on the async types. WinRT inits the MTA itself on a thread with no apartment.
 - `tts::system_voice()` / `system_voice_name()`: espeak-ng off Windows, OneCore on Windows. The app's engine order
   is unchanged (cclinux still builds `Fallback(... piper, espeak)` itself).
-- **exe names**: `exe::program(bin)` used by whisper.rs, piper.rs, espeak.rs (`.exe` appended on Windows unless the
+- **Starting programs**: `exe::command(bin)` is the one place (whisper.rs, piper.rs, espeak.rs): `program(bin)`, and on
+  Windows `CREATE_NO_WINDOW`. Arguments, pipes and `kill_on_drop` are the caller's. Not for a program he is to see
+  (those go through `AppLauncher` / `Desktop`).
+- **exe names**: `exe::program(bin)`, used by `exe::command` (`.exe` appended on Windows unless the
   name ends in .exe/.com/.cmd/.bat; unchanged elsewhere). `exe::locate(bin)` = PATH / configured-path check.
 - **State tones** (`tones.rs`, 24 kHz, `glide()` notes with a 15 ms fade-out): heard = 2 rising notes 170 ms,
   working = 3 even pulses 320 ms, waiting = 1 rising glide 280 ms, failed = short + long lower 290 ms,
