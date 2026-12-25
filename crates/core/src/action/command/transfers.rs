@@ -153,6 +153,33 @@ mod tests {
             // Another computer's folder: named as it is, so that it is seen
             // for one and not taken for a folder in his home.
             (r"cp a.txt \\nas\films", copy(r"\\nas\films")),
+            // In quotes, as Windows needs them for a space.
+            (
+                r#"curl -L -o "D:\iso\x.iso" https://a.org/x.iso"#,
+                get(r"D:\iso\x.iso"),
+            ),
+            (
+                r#"cd "C:\Users\Ann Smith\Videos" && curl -LO https://a.org/x.iso"#,
+                get(r"C:\Users\Ann Smith\Videos"),
+            ),
+            (r#"cp a.txt "E:\Backup""#, copy(r"E:\Backup")),
+            (r#"cp a.txt "\\nas\my films""#, copy(r"\\nas\my films")),
+            // cmd's way to change the drive too.
+            (
+                r"cd /d D:\iso && curl -LO https://a.org/x.iso",
+                get(r"D:\iso"),
+            ),
+            (
+                r#"chdir /D "D:\my iso" && curl -LO https://a.org/x.iso"#,
+                get(r"D:\my iso"),
+            ),
+            (r"pushd D:\iso && wget https://a.org/x.iso", get(r"D:\iso")),
+            (
+                r"cd E:\a && pushd D:\iso && popd && wget https://a.org/x.iso",
+                get(r"E:\a"),
+            ),
+            // A folder of that name (Git Bash's drive D).
+            ("cd /d && wget https://a.org/x.iso", get("/d")),
             // Still another computer, not a drive.
             ("scp a.txt nas:films", None),
         ] {

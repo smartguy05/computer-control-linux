@@ -223,6 +223,55 @@ mod tests {
         }
     }
 
+    /// A shell knows nothing of a moved folder: `wget -P ~/Downloads` makes
+    /// one of that name in his home folder.
+    #[test]
+    fn a_command_writes_where_it_says_though_downloads_were_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (home, fetched) = (root.join("ann"), root.join("Fetched"));
+        std::fs::create_dir(&home).unwrap();
+        std::fs::create_dir(&fetched).unwrap();
+        let host = TransferHost {
+            folders: vec![fetched.clone()],
+            ..host(&home)
+        };
+        let get = start(Kind::Download, Some("~/Downloads"));
+        let place = Place::of(&get, true, &host).unwrap();
+        assert_eq!(place.folders, std::slice::from_ref(&home));
+        assert!(place.admits(&home.join("Downloads").join("x.iso")));
+        assert!(!place.admits(&home.join("notes.txt")));
+        // Once it is there.
+        std::fs::create_dir(home.join("Downloads")).unwrap();
+        let place = Place::of(&get, true, &host).unwrap();
+        assert_eq!(place.folders, [home.join("Downloads")]);
+    }
+
+    /// Where Windows' programs keep their own files nothing is followed, also
+    /// not in his downloads instead.
+    #[cfg(windows)]
+    #[test]
+    fn a_programs_own_folder_is_not_watched() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(home.join("Downloads")).unwrap();
+        std::fs::create_dir_all(home.join("AppData").join("Roaming").join("Signal")).unwrap();
+        let host = host(&home);
+        for raw in [
+            "~/AppData/Roaming/Signal",
+            r"~\appdata\roaming\signal",
+            "~/AppData",
+            "~/AppData/Roaming/New",
+        ] {
+            for kind in [Kind::Copy, Kind::Download] {
+                for typed in [true, false] {
+                    let place = Place::of(&start(kind, Some(raw)), typed, &host);
+                    assert_eq!(place, None, "{raw}");
+                }
+            }
+        }
+    }
+
     /// Windows writes his part of the registry in his home folder.
     #[cfg(windows)]
     #[test]

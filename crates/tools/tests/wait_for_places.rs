@@ -4,12 +4,12 @@
 
 use cc_core::testing::{MockFolders, by_another_name};
 use cc_core::traits::{FileEvent, Tool};
-use cc_core::transfer::Rules;
-use cc_tools::wait::{WaitFor, Waits};
+use cc_core::transfer::{Kind, Rules};
+use cc_tools::wait::{Started, WaitFor, Waits};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 struct Bed {
     dir: tempfile::TempDir,
@@ -94,6 +94,72 @@ async fn moved_downloads_are_waited_for_by_their_usual_name() {
     let said = tool.run(json!({"file": file})).await.unwrap().message;
     assert_eq!(said, format!("finished: {file} is completely there."));
     assert_eq!(folders.watched(), [[fetched.canonicalize().unwrap()]]);
+}
+
+/// ... but what a command of its own writes there is where the command said,
+/// also before it has made the folder.
+#[tokio::test(start_paused = true)]
+async fn what_a_command_writes_is_waited_for_where_it_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (home, fetched) = (root.join("ann"), root.join("Fetched"));
+    std::fs::create_dir(&home).unwrap();
+    std::fs::create_dir(&fetched).unwrap();
+    let waits = Waits::default();
+    let step = started(&home, Some(home.join("Downloads")));
+    waits.connect(move |_| vec![step.clone()]);
+    let folders = Arc::new(MockFolders::default());
+    let tool = WaitFor {
+        watcher: folders.clone(),
+        downloads: vec![fetched],
+        home: Some(home.clone()),
+        waits,
+        rules: Rules::default(),
+    };
+    let _ = tool.run(json!({"file": "~/Downloads/x.iso"})).await;
+    assert_eq!(folders.watched(), [[home]]);
+}
+
+/// A typed command that writes into `folder`.
+fn started(folder: &Path, only: Option<PathBuf>) -> Started {
+    Started {
+        kind: Kind::Download,
+        command: true,
+        folders: vec![folder.to_path_buf()],
+        only,
+        since: SystemTime::now(),
+        writing: false,
+    }
+}
+
+/// Where Windows' programs keep their files (`AppData`), and what it hides, is
+/// refused like a dot folder, even if a step said it writes there.
+#[cfg(windows)]
+#[tokio::test(start_paused = true)]
+async fn a_programs_own_folder_is_refused() {
+    let bed = bed();
+    let refused = bed.fetch("~/Documents/a.pdf").await.unwrap_err();
+    let home = bed.dir.path().canonicalize().unwrap().join("ann");
+    let signal = home.join("AppData").join("Roaming").join("Signal");
+    let kept = home.join("Downloads").join("kept");
+    std::fs::create_dir_all(&signal).unwrap();
+    std::fs::create_dir(&kept).unwrap();
+    let hide = std::process::Command::new("attrib")
+        .arg("+h")
+        .arg(kept.to_str().unwrap().trim_start_matches(r"\\?\"))
+        .status();
+    assert!(hide.unwrap().success());
+    let steps = [started(&signal, None), started(&kept, None)];
+    bed.tool.waits.connect(move |_| steps.to_vec());
+    for raw in [
+        "~/AppData/Roaming/Signal",
+        r"~\APPDATA\Roaming\Signal",
+        "~/Downloads/kept",
+    ] {
+        let said = bed.tool.run(json!({"folder": raw})).await;
+        assert_eq!(said.unwrap_err().to_string(), refused, "{raw}");
+    }
+    assert!(bed.folders.watched().is_empty());
 }
 
 /// The model need not write a name in the letters the browser chose.

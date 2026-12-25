@@ -307,6 +307,33 @@ mod tests {
         assert!(s.segments[1].piped_in && !s.segments[2].piped_in);
     }
 
+    /// In double quotes a shell drops a backslash only before a few characters;
+    /// where the quotes end is the same for every word.
+    #[test]
+    fn backslashes_in_double_quotes() {
+        for (line, want) in [
+            (r#"x "D:\iso\x y.iso""#, r"D:\iso\x y.iso"),
+            (r#"x "D:\\iso\\x""#, r"D:\iso\x"),
+            (r#"x "\\nas\films""#, r"\\nas\films"),
+            (r#"x "\\\\nas\\films""#, r"\\nas\films"),
+            (r#"x "D:\$RECYCLE.BIN""#, r"D:\$RECYCLE.BIN"),
+            (r#"x "a \"b\" \$c \`d\` \\ \n""#, r#"a "b" $c `d` \ \n"#),
+            ("x \"a\\\nb\"", "ab"),
+        ] {
+            assert_eq!(words(line), [vec!["x", want]], "{line}");
+        }
+        // Nothing after the quotes is taken for a part of them, or of a
+        // substitution that does not run.
+        for line in [
+            r#"x "D:\$(" ; rm a"#,
+            r#"x "D:\`" ; rm a"#,
+            r#"x "D:\\" ; rm a"#,
+            r#"x "D:\" " ; rm a"#,
+        ] {
+            assert_eq!(words(line)[1], ["rm", "a"], "{line}");
+        }
+    }
+
     #[test]
     fn redirections_and_substitutions() {
         let s = split("echo x > /etc/a 2>&1 >> b < in");

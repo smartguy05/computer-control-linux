@@ -144,6 +144,10 @@ mod tests {
             let dirs = std::slice::from_ref(&downloads);
             let line = end_line("I saved it.", Some(&file), Some(home.path()), dirs);
             assert_eq!(line, "I saved it. It is in your Downloads folder.");
+            // Named by its name on the disk: not said again by another.
+            let said = "I saved the Fedora ISO in your Fetched folder.";
+            let line = end_line(said, Some(&file), Some(home.path()), dirs);
+            assert_eq!(line, said);
         }
     }
 }
