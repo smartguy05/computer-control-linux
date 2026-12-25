@@ -22,6 +22,10 @@ const SPAWNS: [&str; 6] = [
     "ShellExecute",
 ];
 
+/// Setting the creation flags again replaces the helper's (std and tokio do not add
+/// them up), so it is the helper's alone too.
+const FLAGS: &str = "creation_flags";
+
 fn crates() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
@@ -37,8 +41,19 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `file:line: code` of every spawn in the crates Windows builds, comments left out.
-fn spawns() -> Vec<String> {
+/// Whether a line of code, its comment left out, starts a program.
+fn spawns(code: &str) -> bool {
+    SPAWNS.iter().any(|s| code.contains(s))
+}
+
+/// Whether a line of code may stand only in the helper.
+fn only_in_the_helper(code: &str) -> bool {
+    spawns(code) || code.contains(FLAGS)
+}
+
+/// `file:line: code` of every line `wanted` picks in the crates Windows builds,
+/// comments left out.
+fn lines(wanted: fn(&str) -> bool) -> Vec<String> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(crates()).unwrap() {
         let dir = entry.unwrap().path();
@@ -54,7 +69,7 @@ fn spawns() -> Vec<String> {
             let text = std::fs::read_to_string(&file).unwrap();
             for (n, line) in text.lines().enumerate() {
                 let code = line.split("//").next().unwrap_or("");
-                if SPAWNS.iter().any(|s| code.contains(s)) {
+                if wanted(code) {
                     found.push(format!("{rel}:{}: {}", n + 1, code.trim()));
                 }
             }
@@ -66,20 +81,32 @@ fn spawns() -> Vec<String> {
 
 #[test]
 fn programs_are_started_only_through_the_helper() {
-    let outside: Vec<String> = spawns()
+    let outside: Vec<String> = lines(only_in_the_helper)
         .into_iter()
         .filter(|s| !s.starts_with(&format!("{ALLOWED}:")))
         .collect();
     assert!(
         outside.is_empty(),
-        "use cc_audio::exe::command, or Windows opens a console window:\n{}",
+        "use cc_audio::exe::command and leave its creation flags alone, or Windows opens a console window:\n{}",
         outside.join("\n")
     );
 }
 
 #[test]
+fn the_helper_s_flags_are_not_set_again() {
+    for code in [
+        "cmd.creation_flags(0x0000_0200);",
+        "    .creation_flags(BELOW_NORMAL)",
+        "CommandExt::creation_flags(&mut cmd, 0);",
+    ] {
+        assert!(only_in_the_helper(code), "{code}");
+    }
+    assert!(!only_in_the_helper("cmd.kill_on_drop(true);"));
+}
+
+#[test]
 fn the_helper_makes_the_command_in_one_line() {
-    let inside: Vec<String> = spawns()
+    let inside: Vec<String> = lines(spawns)
         .into_iter()
         .filter(|s| s.starts_with(&format!("{ALLOWED}:")))
         .collect();

@@ -17,4 +17,5 @@
 - [ ] **ccwin, when its shared rev moves past the no-terminal fix**: nothing to change to compile; whisper-cli, piper and
   espeak-ng then run without a console window. Check on the real PC (installed copy, ccwinw.exe) that no terminal shows
   when he speaks and when it answers. ccwin's own crates are not covered by `spawn_scope.rs`: a helper started
-  there needs the flag too.
+  there needs the flag too. Optional: let its one-shot commands (`ccwin say`) handle Ctrl+C by dropping the running
+  future, so `kill_on_drop` ends the helper (gotchas: Ctrl+C no longer reaches it).

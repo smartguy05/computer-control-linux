@@ -4,7 +4,8 @@
 //!
 //! The test process may have no console window either (CI), and a child without the
 //! flag would then inherit that: a pass there proves the pipes and that the flag is
-//! accepted. The flag itself is held by the tests in `src/exe.rs`.
+//! accepted. The flag's value is held by the tests in `src/exe.rs`, and that `command`
+//! sets it only by `the_helper_sets_the_flag_on_windows` in `tests/spawn_scope.rs`.
 
 #![cfg(windows)]
 
