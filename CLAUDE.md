@@ -54,7 +54,10 @@ crates/core       cc-core       pure logic + traits. No platform or network I/O.
   config/           Config (serde, TOML), XDG paths (<PREFIX>_CONFIG names another file), tuning (model effort,
                     priority), profile (`profile = "eyes_free"`: defaults under the file's own keys; describe)
   app.rs            AppId (cclinux by default): folder, temp file, thread and command names; set once in main
-  home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home
+  home.rs           home_dir (via `directories`, never $HOME), expand_home (`~/`, and `~\` on Windows), collapse_home;
+                    home/place.rs: is_within, is_named_in, is_local (compare his folders only with these: one place has
+                    several spellings, `\\?\C:\…` on Windows); home/his.rs: HisFolders (where his Downloads … are,
+                    and how they are called)
   timing/           TurnTiming (`turn timing:` line), StepTimes (a step's model/act/paced/review);
                     summary (the `timings` reader: median, worst, count; reads only timing lines)
   memory/           what is remembered: entries, usage, search (select), learning check (cue), guard
@@ -187,7 +190,7 @@ never add `cc-desktop` to `crates/tools/Cargo.toml` or run platform programs (`g
   button by its label, and for a background step where; `confirm::review_text` for the cards and the
   panel, the spoken question says the gist, never the step's own `say`; confirm cards under "every" carry
   the same `About`). Its question falls silent the moment it is answered (`voice::Hush`). A task speaks
-  a short start, its questions and one short end line (`background::handoff::end_line`); "Show me" shows
+  a short start, its questions and one short end line (`background::ending::end_line`); "Show me" shows
   its result: a file selected in its folder (`HandOff::file`, `AppLauncher::show_in_folder`), else its
   page. A background
   card with a Peek button (v3 card, panel bar) says Peek shows the hidden desk, and the place is given only

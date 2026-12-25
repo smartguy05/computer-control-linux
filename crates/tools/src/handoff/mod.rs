@@ -9,6 +9,7 @@ pub mod report;
 pub mod result;
 
 use async_trait::async_trait;
+use cc_core::home::HisFolders;
 use cc_core::traits::{BackDesk, Tool, ToolOutput};
 use cc_core::{CoreError, Result};
 use serde::Deserialize;
@@ -60,13 +61,12 @@ fn web(url: Option<String>) -> Option<String> {
 }
 
 /// Parse the model's arguments (pure, for tests). A `file` is kept only when
-/// it is a real file inside `home` ([`result::checked_file`]).
+/// it is a real file inside `home` or his other folders ([`result::checked_file`]).
 pub fn parse_in(args: serde_json::Value, home: Option<&std::path::Path>) -> Result<HandOff> {
     let file = args["file"].as_str().map(str::to_string);
     let mut h = parse(args)?;
-    h.file = file
-        .zip(home)
-        .and_then(|(f, home)| result::checked_file(&f, home));
+    let his = HisFolders::new(home, &[]);
+    h.file = file.and_then(|f| result::checked_file(&f, &his));
     Ok(h)
 }
 

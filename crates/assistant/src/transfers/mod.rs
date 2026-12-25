@@ -26,6 +26,7 @@ use crate::voice::Voice;
 use crate::{Notifier, Parts, UiEvent};
 use cc_core::config::BackgroundConfig;
 use cc_core::event::WorkerId;
+use cc_core::home::HisFolders;
 use cc_core::traits::{AppLauncher, FolderWatcher, Tool};
 use cc_core::transfer::Rules;
 use cc_core::workers::is_background;
@@ -66,6 +67,11 @@ impl TransferHost {
             home: cc_core::home::home_dir(),
             rules: None,
         }
+    }
+
+    /// His folders, wherever they are.
+    pub(crate) fn his(&self) -> HisFolders {
+        HisFolders::new(self.home.as_deref(), &self.folders)
     }
 
     /// The waits to use with `cfg`.

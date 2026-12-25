@@ -74,6 +74,28 @@ async fn his_downloads_are_waited_for_by_any_name() {
     }
 }
 
+/// Downloads moved to another disk: the model still says `~/Downloads`.
+#[tokio::test(start_paused = true)]
+async fn moved_downloads_are_waited_for_by_their_usual_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, fetched) = (dir.path().join("ann"), dir.path().join("Fetched"));
+    std::fs::create_dir(&home).unwrap();
+    std::fs::create_dir(&fetched).unwrap();
+    let folders = Arc::new(MockFolders::default());
+    let tool = WaitFor {
+        watcher: folders.clone(),
+        downloads: vec![fetched.clone(), home.join("Downloads")],
+        home: Some(home),
+        waits: Waits::default(),
+        rules: Rules::default(),
+    };
+    std::fs::write(fetched.join("x.iso"), b"x").unwrap();
+    let file = "~/Downloads/x.iso";
+    let said = tool.run(json!({"file": file})).await.unwrap().message;
+    assert_eq!(said, format!("finished: {file} is completely there."));
+    assert_eq!(folders.watched(), [[fetched.canonicalize().unwrap()]]);
+}
+
 /// The model need not write a name in the letters the browser chose.
 #[cfg(windows)]
 #[tokio::test(start_paused = true)]

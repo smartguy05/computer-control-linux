@@ -9,8 +9,10 @@
 //! `cc_core::config::{expand_home, collapse_home}` are these functions.
 
 mod his;
+mod place;
 
-pub use his::{HisFolders, is_local, is_within};
+pub use his::HisFolders;
+pub use place::{drive, is_local, is_named_in, is_same_name, is_within, real};
 
 use std::path::{Path, PathBuf};
 

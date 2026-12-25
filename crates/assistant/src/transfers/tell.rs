@@ -225,7 +225,7 @@ impl Transfers {
         let Some(notifier) = self.ways.notifier.clone() else {
             return;
         };
-        let notice = words::notice(ended, self.host.home.as_deref());
+        let notice = words::notice(ended, &self.host.his());
         let file = ended.files.first().cloned();
         let launcher = self.ways.launcher.clone();
         let shown = tokio::spawn(async move {

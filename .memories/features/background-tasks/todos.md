@@ -180,8 +180,22 @@ Done in code and tests (see completed.md); left:
   - `Shell::notifier` is now also used with cards: ccwin passes `None` or must show a toast with one button (`folder=Open folder`). Its
     `AppLauncher::show_in_folder` must select the file and open nothing. The body is plain text with `&lt;` and the like for markup: undo that
     for a toast. `notify` is dropped at quit and after an hour: let go of the toast's handler then.
-  - `checked_folder` (cc-tools `wait.rs`) knows drives as `/media`, `/run/media` and `/mnt`: on Windows only his profile folder is watched until
-    it learns drive letters (upstream, with tests; canonical paths there begin with `\\?\`).
+  - **Windows paths** (done here 2026-12-24, tested in the Windows 10 VM with the made-up watcher; nothing to add in ccwin but what is said below):
+    - `Path::canonicalize` gives `\\?\C:\…`, and `Path`'s `==`/`starts_with` take that, other letters (`c:\users`) and a link for other places.
+      Compare folders only with `cc_core::home::{is_within, is_named_in, is_same_name}`. `HisFolders::new(home, downloads)` says which are his and how they are called:
+      Downloads, Documents and the like where Windows has them (the known folders: another drive, OneDrive), with his real home folder.
+    - `TransferHost::new` finds the Downloads known folder and `~\Downloads`; `~/Downloads/x.iso`, which the model writes, is looked for where Downloads are now.
+    - The folders given to `FolderWatcher::watch` are canonical (`\\?\C:\…`) and each comes once. **The watcher must name its files by the folder it was given**
+      (`folder.join(name)`), in the letters the disk has: events are compared with that name.
+    - Drives are the letters other than Windows' and his profile's. A letter for a network folder is not followed (its real name is `\\?\UNC\…`), nor is `\\server\share`:
+      a copy there is told as before, at once. Paths a model writes go through `home::is_local` before anything looks at them, or the server gets his sign-in.
+    - `AppLauncher::show_in_folder` and `open` (the notification's button, the card's Show the file) get such `\\?\C:\…` paths too: `explorer.exe /select,` probably takes
+      only `C:\…`, so `WinLauncher` must take the prefix off (**unverified**).
+    - A typed command that names no folder has his profile folder watched: `NTUSER.DAT` and its logs there are left out.
+    - Not understood in typed commands yet: `Copy-Item`, `Move-Item`, `robocopy`, `Expand-Archive`, `Invoke-WebRequest -OutFile`, `$env:USERPROFILE\…`, `%USERPROFILE%\…`.
+  - **`wait_for` on Windows**: its failure in CI was the paths, not the time. The 90 s, the settle time and the 20 ms for file times (`CLOCK`) held in the VM.
+    To look at with the real watcher (**unverified**): Windows' ordinary clock is up to 16 ms coarse (within the 20 ms), a FAT stick keeps
+    write times to 2 s, and a name used again within 15 s inherits its creation time (above).
   - Compile: `Action` has `saves_to`, `BackgroundConfig` `tell_when_done` and `stall_minutes`, `SystemPrompt` `watched` (full literals);
     `Hub::{on_speak, poll_downloads}` are gone. Its settings window gets both entries from the shared schema: say there that they do nothing until wired.
   - `ccwin`'s hidden-window and lock rules are not touched: the watcher sees no window and no content.

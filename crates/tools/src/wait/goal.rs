@@ -5,8 +5,9 @@
 //! those never count, and every refusal is the same.
 
 use super::started::Started;
-use super::{NOT_YOURS, failed};
+use super::{NOT_YOURS, failed, whole};
 use cc_core::Result;
+use cc_core::home::{HisFolders, is_named_in, is_same_name, real};
 use cc_core::traits::{FileEvent, Seen};
 use cc_core::transfer::{Ended, How, Kind, Rules, Tracker, final_of, is_partial};
 use std::path::{Component, Path, PathBuf};
@@ -22,36 +23,17 @@ pub(super) struct Goal {
     /// The file or folder it named.
     target: PathBuf,
     is_file: bool,
+    /// It is a downloads folder itself.
+    is_downloads: bool,
     /// The step that writes it; `None`: in a downloads folder.
     step: Option<Started>,
 }
 
-/// `raw` as the place it is, whether or not something is there: its folders
-/// that exist without links. `None` for one that is not named fully.
-fn resolved(raw: &str, home: &Path) -> Option<PathBuf> {
-    let raw = raw.trim();
-    let path = match raw {
-        "~" => home.to_path_buf(),
-        _ => cc_core::home::expand_home_in(raw, Some(home)),
-    };
-    if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
-        return None;
-    }
-    let there = path
-        .ancestors()
-        .find_map(|a| Some((a, a.canonicalize().ok()?)));
-    let (there, real) = there?;
-    let rest = path.strip_prefix(there).ok()?;
-    Some(match rest.as_os_str().is_empty() {
-        true => real,
-        false => real.join(rest),
-    })
-}
-
-/// Whether `path` is hidden, in a hidden folder, or the app's own.
-fn is_private(path: &Path, home: &Path) -> bool {
-    let home = home.canonicalize();
-    let below = home.ok().and_then(|h| path.strip_prefix(h).ok());
+/// Whether `path` is hidden, in a hidden folder (below his downloads or home
+/// folder, where it is in one), or the app's own.
+fn is_private(path: &Path, home: &Path, downloads: &[PathBuf]) -> bool {
+    let mut his = downloads.iter().map(PathBuf::as_path).chain([home]);
+    let below = his.find_map(|f| path.strip_prefix(f.canonicalize().ok()?).ok());
     let hidden = |c: Component| c.as_os_str().as_encoded_bytes().starts_with(b".");
     below.unwrap_or(path).components().any(hidden)
         || cc_core::settings::guard::is_private_path(path)
@@ -72,8 +54,11 @@ impl Goal {
             (None, Some(file)) => (file, true),
             (None, None) => return Err(failed("name a \"file\" or a \"folder\"")),
         };
-        let target = resolved(raw, home)
-            .filter(|t| !is_private(t, home))
+        let his = HisFolders::new(Some(home), downloads);
+        // Whether or not something is there.
+        let target = whole(raw, &his)
+            .map(|path| real(&path))
+            .filter(|t| !is_private(t, home, downloads))
             .ok_or_else(|| failed(NOT_YOURS))?;
         let folder = if is_file {
             target.parent().unwrap_or(&target)
@@ -82,24 +67,29 @@ impl Goal {
         };
         let writes = |s: &Started| {
             let only = s.only.as_deref();
-            only.map_or(s.folders.iter().any(|f| f == folder), |only| {
-                target.starts_with(only)
-            })
+            match only {
+                Some(only) => is_named_in(&target, only),
+                None => s.folders.iter().any(|f| is_same_name(f, folder)),
+            }
         };
+        let is_its = |d: &PathBuf| is_same_name(&real(d), &target);
+        let is_downloads = !is_file && downloads.iter().any(is_its);
         if let Some(step) = started.into_iter().find(writes) {
             return Ok(Self {
                 folders: step.folders.clone(),
                 target,
                 is_file,
+                is_downloads,
                 step: Some(step),
             });
         }
-        let mut his = downloads.iter().filter_map(|d| d.canonicalize().ok());
-        if folder.is_dir() && his.any(|d| folder.starts_with(d)) {
+        let mut dirs = downloads.iter().filter_map(|d| d.canonicalize().ok());
+        if folder.is_dir() && dirs.any(|d| is_named_in(folder, &d)) {
             return Ok(Self {
                 folders: vec![folder.to_path_buf()],
                 target,
                 is_file,
+                is_downloads,
                 step: None,
             });
         }
@@ -108,8 +98,8 @@ impl Goal {
 
     /// Whether `path` is the file, or it while it is written.
     fn is_about(&self, path: &Path) -> bool {
-        let working = || final_of(path).as_deref() == Some(&self.target);
-        path.starts_with(&self.target) || self.is_file && working()
+        let working = || final_of(path).is_some_and(|f| is_same_name(&f, &self.target));
+        is_named_in(path, &self.target) || self.is_file && working()
     }
 
     /// The tracker of what is waited for, with the files `there` now.
@@ -122,7 +112,7 @@ impl Goal {
                 false => tracker,
             };
         }
-        let listed = there.iter().any(|s| s.path == self.target);
+        let listed = there.iter().any(|s| is_same_name(&s.path, &self.target));
         if !self.is_file {
             let recent = |at: SystemTime| at.elapsed().map_or(true, |t| t < RECENT);
             there.retain(|s| recent(s.made) || recent(s.changed));
@@ -149,9 +139,8 @@ impl Goal {
     }
 
     fn kind(&self, there: &[Seen]) -> Kind {
-        let downloads = self.is_file
-            || self.target.ends_with("Downloads")
-            || there.iter().any(|s| is_partial(&s.path));
+        let downloads =
+            self.is_file || self.is_downloads || there.iter().any(|s| is_partial(&s.path));
         if downloads {
             Kind::Download
         } else {
@@ -188,7 +177,7 @@ impl Goal {
                 1 => format!("finished: 1 file came into {named}."),
                 n => format!("finished: {n} files came into {named}."),
             },
-            How::Finished if ended.files.contains(&self.target) => {
+            How::Finished if ended.files.iter().any(|f| is_same_name(f, &self.target)) => {
                 format!("finished: {named} is completely there.")
             }
             How::Finished => "finished, but under another name in the same folder.".into(),

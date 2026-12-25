@@ -230,6 +230,10 @@ step ─► cc_core::transfer::starts ─► FolderWatcher (inotify) ─► tran
   a page could else have the model find out which files he has. Files from before the step never count and every refusal reads the same.
   It gives up after 90 s when nothing comes and nothing of the task is being written; a turn waits an hour at most, and after 90 s
   the one he waits for says once "I'm still waiting for the file."
+- **His folders** are compared as places and named by what the system knows them as (`cc_core::home::HisFolders`): Downloads moved to another
+  disk, whatever its name there, is still "your Downloads folder", and `~/Downloads/x.iso` is looked for where it is now. A path to
+  another computer (`\\server\share` on Windows) that a model wrote is refused before the system is asked about it (`home::is_local`).
+- **Without a watcher** (`Parts::with_transfers` not called; Windows so far) every end line is said at once and there is no `wait_for`.
 - **Programs** are not followed: an app is started through `gio`, whose process is not the app's.
 
 ## The back desk (background tasks)

@@ -3,9 +3,11 @@
 //! (`cc_tools::wait::checked_folder`).
 
 use super::TransferHost;
+use cc_core::home::{HisFolders, is_named_in, is_same_name};
 use cc_core::traits::FileEvent;
 use cc_core::transfer::{Kind, Start, final_of, is_partial};
 use cc_tools::wait::checked_folder;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,37 +37,38 @@ impl Place {
         let named = start
             .folder
             .as_deref()
-            .zip(host.home.as_deref())
-            .and_then(|(raw, home)| Self::named(raw, home));
+            .and_then(|raw| Self::named(raw, &host.his()));
         let mut place = match named {
             Some(place) => place,
             // A copy goes nowhere else.
             None if start.kind == Kind::Copy => return None,
-            None => Self {
-                folders: host
-                    .folders
-                    .iter()
-                    .filter(|f| f.is_dir())
-                    .cloned()
-                    .collect(),
-                ..Self::default()
-            },
+            None => {
+                let real = |f: &PathBuf| f.canonicalize().ok().filter(|f| f.is_dir());
+                Self::all_of(host.folders.iter().filter_map(real).collect())
+            }
         };
         if typed && start.folder.is_none() {
             place.folders.extend(home.clone());
         }
+        // Two names of one folder: it is watched once.
+        let mut seen: Vec<PathBuf> = Vec::new();
+        place.folders.retain(|f| {
+            let new = !seen.iter().any(|s| is_same_name(s, f));
+            seen.extend(new.then(|| f.clone()));
+            new
+        });
         place.hidden = home;
         (!place.folders.is_empty()).then_some(place)
     }
 
     /// The folder `raw` names; where it is not there yet, or is a file, the
     /// folder it comes in.
-    fn named(raw: &str, home: &Path) -> Option<Self> {
-        if let Some(folder) = checked_folder(raw, home) {
+    fn named(raw: &str, his: &HisFolders) -> Option<Self> {
+        if let Some(folder) = checked_folder(raw, his) {
             return Some(Self::all_of(vec![folder]));
         }
         let path = Path::new(raw.trim());
-        let folder = checked_folder(path.parent()?.to_str()?, home)?;
+        let folder = checked_folder(path.parent()?.to_str()?, his)?;
         Some(Self {
             only: Some(folder.join(path.file_name()?)),
             folders: vec![folder],
@@ -81,12 +84,11 @@ impl Place {
     pub fn admits(&self, path: &Path) -> bool {
         let name = path.file_name().unwrap_or_default();
         let hidden = self.hidden.as_deref().is_some_and(|home| {
-            path.parent() == Some(home) && name.as_encoded_bytes().starts_with(b".")
+            path.parent().is_some_and(|p| is_same_name(p, home)) && is_kept_there(name)
         });
-        let only = self
-            .only
-            .as_deref()
-            .is_none_or(|only| path.starts_with(only) || final_of(path).as_deref() == Some(only));
+        let only = self.only.as_deref().is_none_or(|only| {
+            is_named_in(path, only) || final_of(path).is_some_and(|f| is_same_name(&f, only))
+        });
         only && !hidden
     }
 
@@ -109,6 +111,17 @@ impl Place {
             _ => vec![],
         }
     }
+}
+
+/// Whether programs or the system keep `name` in his home folder: a hidden
+/// file, on Windows also his part of the registry (`NTUSER.DAT` and its logs,
+/// written all the time).
+fn is_kept_there(name: &OsStr) -> bool {
+    let registry = || {
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        cfg!(windows) && name.starts_with("ntuser.")
+    };
+    name.as_encoded_bytes().starts_with(b".") || registry()
 }
 
 #[cfg(test)]
@@ -187,6 +200,40 @@ mod tests {
         assert_eq!(place.folders, [real.join("Downloads")]);
         let place = Place::of(&get, true, &host).unwrap();
         assert_eq!(place.folders, [real.join("Downloads"), real]);
+    }
+
+    /// Downloads moved out of his home folder, which the model does not know;
+    /// and one folder told twice.
+    #[test]
+    fn moved_downloads_are_watched_where_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (home, fetched) = (root.join("ann"), root.join("Fetched"));
+        std::fs::create_dir(&home).unwrap();
+        std::fs::create_dir(&fetched).unwrap();
+        let told = cc_core::testing::by_another_name(&fetched);
+        let host = TransferHost {
+            folders: vec![told, fetched.clone()],
+            ..host(&home)
+        };
+        for raw in [None, Some("~/Downloads"), Some("~/Downloads/x.iso")] {
+            let place = Place::of(&start(Kind::Download, raw), false, &host).unwrap();
+            assert_eq!(place.folders, std::slice::from_ref(&fetched), "{raw:?}");
+            assert!(place.admits(&fetched.join("x.iso")), "{raw:?}");
+        }
+    }
+
+    /// Windows writes his part of the registry in his home folder.
+    #[cfg(windows)]
+    #[test]
+    fn the_registry_is_no_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let place = Place::of(&start(Kind::Download, None), true, &host(&home)).unwrap();
+        for name in ["NTUSER.DAT", "ntuser.dat.LOG1", "ntuser.ini"] {
+            assert!(!place.admits(&home.join(name)), "{name}");
+        }
+        assert!(place.admits(&home.join("x.iso")));
     }
 
     /// The model writes the name as it likes; the folder is made as the

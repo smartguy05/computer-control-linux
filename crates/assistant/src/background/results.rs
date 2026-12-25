@@ -6,6 +6,7 @@ use super::handoff::Task;
 use crate::UiEvent;
 use crate::transfers::{Transfers, words};
 use cc_core::event::WorkerId;
+use cc_core::home::HisFolders;
 use cc_core::transfer::{Ended, How};
 use cc_core::workers::{BackgroundTask, stops_the_background};
 use cc_tools::handoff::{HandOff, result};
@@ -85,13 +86,12 @@ impl Hub {
         ended: &Ended,
         line: Option<&str>,
     ) {
-        let home = self.files.lock().unwrap().0.clone();
+        let (home, dirs) = self.files.lock().unwrap().clone();
+        let his = HisFolders::new(home.as_deref(), &dirs);
         let done = ended.how == How::Finished;
         if done {
-            h.file = home
-                .as_deref()
-                .zip(ended.files.first())
-                .and_then(|(home, f)| result::checked_file(&f.to_string_lossy(), home));
+            let file = ended.files.first();
+            h.file = file.and_then(|f| result::checked_file(&f.to_string_lossy(), &his));
         }
         // Its own words were written before the end.
         if !done || words::says_unfinished(&h.summary) {
@@ -100,7 +100,7 @@ impl Hub {
         let title = if done {
             format!("Done: {}", h.title)
         } else {
-            words::notice(ended, home.as_deref()).title
+            words::notice(ended, &his).title
         };
         self.show_card(title, h, task, false);
     }

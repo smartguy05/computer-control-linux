@@ -4,10 +4,10 @@
 //! notification it is plain text on one line, cut when long, after words of
 //! ours.
 
+use cc_core::home::HisFolders;
 use cc_core::spoken;
 use cc_core::transfer::{Ended, How, Kind};
 use cc_tools::handoff::result::folder_words;
-use std::path::Path;
 
 pub(crate) use super::reply::says_unfinished;
 
@@ -130,8 +130,8 @@ fn noun(kind: Kind) -> &'static str {
     }
 }
 
-/// The notification; `home` for the folder's words.
-pub fn notice(ended: &Ended, home: Option<&Path>) -> Notice {
+/// The notification; `his` for the folder's words.
+pub fn notice(ended: &Ended, his: &HisFolders) -> Notice {
     let title = match (ended.how, ended.kind) {
         (How::Finished, Kind::Download) => "Download ready",
         (How::Finished, Kind::Copy) => "Copy finished",
@@ -154,7 +154,7 @@ pub fn notice(ended: &Ended, home: Option<&Path>) -> Notice {
             buttons: vec![],
         };
     };
-    let folder = folder_words(file, home.unwrap_or(Path::new("")));
+    let folder = folder_words(file, his);
     let what = match ended.files.len() {
         1 => shown(
             &file.file_name().unwrap_or_default().to_string_lossy(),

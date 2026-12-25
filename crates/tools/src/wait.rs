@@ -16,12 +16,13 @@ pub use started::{MAX_WAIT, Started, Waits};
 
 use async_trait::async_trait;
 use cc_core::event::WorkerId;
+use cc_core::home::{HisFolders, is_local};
 use cc_core::traits::{FolderWatcher, Tool, ToolOutput};
 use cc_core::transfer::{Ended, Rules, State, WAIT_FOR_TOOL};
 use cc_core::workers::Asked;
 use cc_core::{CoreError, Result};
 use goal::Goal;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -46,23 +47,23 @@ pub struct WaitFor {
     pub rules: Rules,
 }
 
+/// `raw` as a path that may be looked at: it is named fully, and not on
+/// another computer unless that is where a folder of `his` is.
+fn whole(raw: &str, his: &HisFolders) -> Option<PathBuf> {
+    let path = his.at(raw);
+    let named = path.is_absolute() && !path.components().any(|c| c == Component::ParentDir);
+    (named && (is_local(&path) || his.hold(&path))).then_some(path)
+}
+
 /// `raw` (`~/Backup`, an absolute path) as a folder that may be watched: it
-/// exists, lies in `home` or on a drive (`/media`, `/run/media`, `/mnt`), and
-/// is not the app's settings. `None` otherwise.
-pub fn checked_folder(raw: &str, home: &Path) -> Option<PathBuf> {
-    let raw = raw.trim();
-    let path = if raw == "~" {
-        home.to_path_buf()
-    } else {
-        cc_core::home::expand_home_in(raw, Some(home))
-    };
-    if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
-        return None;
-    }
+/// exists, lies in one of `his` or on a drive (`/media`, `/run/media`, `/mnt`;
+/// on Windows another letter), and is not the app's settings. `None` otherwise.
+pub fn checked_folder(raw: &str, his: &HisFolders) -> Option<PathBuf> {
+    let path = whole(raw, his)?;
     let real = path.canonicalize().ok().filter(|p| p.is_dir())?;
-    let his =
-        home.canonicalize().is_ok_and(|h| real.starts_with(h)) || drives::is_on_one(&real, home);
-    (his && !cc_core::settings::guard::is_private_path(&real)).then_some(real)
+    let on_a_drive = || his.home().is_some_and(|h| drives::is_on_one(&real, h));
+    let may = his.hold(&real) || on_a_drive();
+    (may && !cc_core::settings::guard::is_private_path(&real)).then_some(real)
 }
 
 fn failed(why: impl std::fmt::Display) -> CoreError {

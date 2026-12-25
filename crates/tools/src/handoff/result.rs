@@ -4,31 +4,29 @@
 //! the user's own folders (never the app's settings). It is only ever shown in
 //! its folder, never opened or run.
 
+use cc_core::home::{HisFolders, is_local, is_same_name};
 use cc_core::settings::guard::is_private_path;
 use cc_core::transfer::{PARTIAL, is_partial};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// `raw` (from the hand-off: absolute, `~/…`, or relative to the home folder)
-/// as a file that exists inside `home` and is not private; `None` otherwise.
-pub fn checked_file(raw: &str, home: &Path) -> Option<PathBuf> {
+/// as a file that exists inside `his` folders and is not private; `None`
+/// otherwise.
+pub fn checked_file(raw: &str, his: &HisFolders) -> Option<PathBuf> {
     let raw = raw.trim();
     if raw.is_empty() || raw.contains("://") {
         return None;
     }
-    let path = cc_core::home::expand_home_in(raw, Some(home));
-    let path = if path.is_absolute() {
-        path
-    } else {
-        home.join(path)
-    };
+    let mut path = his.at(raw);
+    if !path.is_absolute() {
+        path = his.at(his.home()?.join(raw).to_str()?);
+    }
+    if !is_local(&path) && !his.hold(&path) {
+        return None;
+    }
     let real = path.canonicalize().ok()?;
-    let home = home.canonicalize().ok()?;
-    let ok = real.starts_with(&home)
-        && real != home
-        && real.is_file()
-        && !is_private_path(&real)
-        && !is_partial(&real);
+    let ok = real.is_file() && his.hold(&real) && !is_private_path(&real) && !is_partial(&real);
     ok.then_some(real)
 }
 
@@ -46,7 +44,10 @@ pub fn newest_since(dirs: &[PathBuf], since: SystemTime, home: &Path) -> Option<
                 .then(|| (changed, e.path()))
         })
         .max_by_key(|(changed, _)| *changed)
-        .and_then(|(_, p)| checked_file(&p.to_string_lossy(), home))
+        .and_then(|(_, p)| {
+            let his = HisFolders::new(Some(home), dirs);
+            checked_file(&p.to_string_lossy(), &his)
+        })
 }
 
 /// Files are stamped with a coarser clock than the task's start: one made just
@@ -71,25 +72,11 @@ pub fn partial_since(dirs: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Where `file` is, as said: "your Downloads folder", "your home folder",
-/// "the Trip folder".
-pub fn folder_words(file: &Path, home: &Path) -> String {
-    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
-    let Some(dir) = file.parent() else {
-        return "a folder".into();
-    };
-    if dir == home {
-        return "your home folder".into();
-    }
-    let name = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "a".into());
-    if dir.starts_with(&home) {
-        format!("your {name} folder")
-    } else {
-        format!("the {name} folder")
-    }
+/// Where `file` is, as said ([`HisFolders::words`]): "your Downloads folder",
+/// "your home folder", "the Trip folder".
+pub fn folder_words(file: &Path, his: &HisFolders) -> String {
+    file.parent()
+        .map_or("a folder".into(), |dir| his.words(dir))
 }
 
 /// The folders a task's downloads land in: the user's downloads folder and
@@ -102,7 +89,7 @@ pub fn download_dirs() -> Vec<PathBuf> {
     }
     if let Some(h) = cc_core::home::home_dir() {
         let d = h.join("Downloads");
-        if !dirs.contains(&d) {
+        if !dirs.iter().any(|known| is_same_name(known, &d)) {
             dirs.push(d);
         }
     }
@@ -113,6 +100,18 @@ pub fn download_dirs() -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    fn his(home: &Path) -> HisFolders {
+        HisFolders::new(Some(home), &[])
+    }
+
+    fn checked_file(raw: &str, home: &Path) -> Option<PathBuf> {
+        super::checked_file(raw, &his(home))
+    }
+
+    fn folder_words(file: &Path, home: &Path) -> String {
+        super::folder_words(file, &his(home))
+    }
 
     fn home() -> tempfile::TempDir {
         let h = tempfile::tempdir().unwrap();
@@ -204,6 +203,37 @@ mod tests {
         let since = SystemTime::now() - Duration::from_secs(5);
         let found = newest_since(std::slice::from_ref(&dir), since, h.path());
         assert_eq!(found, Some(dir.join("fedora.iso").canonicalize().unwrap()));
+    }
+
+    /// The hand-off names it as the model knows it.
+    #[test]
+    fn a_file_in_moved_downloads_is_found_by_their_usual_name() {
+        let (h, disk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let file = disk.path().join("fedora.iso");
+        std::fs::write(&file, b"x").unwrap();
+        let his = HisFolders::new(Some(h.path()), &[disk.path().to_path_buf()]);
+        for raw in ["~/Downloads/fedora.iso", "Downloads/fedora.iso"] {
+            let found = super::checked_file(raw, &his);
+            assert_eq!(found, Some(file.canonicalize().unwrap()), "{raw}");
+        }
+    }
+
+    /// Nothing is asked of another computer, whether or not it has the file.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_of_another_computer_is_not_his() {
+        let h = home();
+        let file = h.path().join("Downloads").join("a.iso");
+        std::fs::write(&file, b"x").unwrap();
+        // `C:\…` as the share this computer has for it.
+        let shared = file.to_str().unwrap().replacen(":", "$", 1);
+        for raw in [
+            format!(r"\\localhost\{shared}"),
+            format!("//localhost/{shared}"),
+            r"\\.\C:\Windows\win.ini".into(),
+        ] {
+            assert_eq!(checked_file(&raw, h.path()), None, "{raw}");
+        }
     }
 
     /// His folder is his by whatever name the app or the watcher has for it

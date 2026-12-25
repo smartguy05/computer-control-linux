@@ -56,11 +56,17 @@ pub fn transfer(command: &str) -> Option<(Kind, Option<String>)> {
 /// `to` as seen from the folder `cwd`; from an unknown one, his home folder,
 /// where a terminal begins.
 fn within(cwd: Option<&str>, to: &str) -> String {
-    if to.starts_with(['/', '~']) {
+    if to.starts_with(['/', '~']) || to.starts_with(r"\\") || is_on_a_drive(to) {
         return to.to_string();
     }
-    let cwd = cwd.unwrap_or("~").trim_end_matches('/');
+    let cwd = cwd.unwrap_or("~").trim_end_matches(['/', '\\']);
     format!("{cwd}/{to}")
+}
+
+/// `C:\…` or `C:/…`, a whole path of Windows.
+fn is_on_a_drive(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'/' | b'\\')
 }
 
 /// Where `cp a b to` puts them, when that is on this computer.
@@ -71,9 +77,10 @@ fn copied_to(args: &[String]) -> Option<&str> {
         .filter(|a| !a.starts_with('-'))
         .collect();
     let (to, from) = ops.split_last()?;
-    let remote = to
-        .split_once(':')
-        .is_some_and(|(host, _)| !host.contains('/'));
+    let remote = !is_on_a_drive(to)
+        && to
+            .split_once(':')
+            .is_some_and(|(host, _)| !host.contains('/'));
     (!from.is_empty() && !remote).then_some(to)
 }
 

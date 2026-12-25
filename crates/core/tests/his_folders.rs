@@ -129,6 +129,41 @@ fn without_a_home_folder_only_the_downloads_are_his() {
     assert!(!his.hold(&pc.home.join("Trip")));
 }
 
+/// A model writes `~/Downloads/x.iso` wherever his Downloads are.
+#[test]
+fn a_moved_folder_is_found_by_its_usual_name() {
+    let pc = pc();
+    let fetched = pc.disk.join("Fetched");
+    let his = HisFolders::new(Some(&pc.home), std::slice::from_ref(&fetched));
+    let in_home = pc.home.join("Downloads").join("x.iso");
+    // The one in his home folder is there too.
+    assert_eq!(his.at("~/Downloads/x.iso"), in_home);
+    std::fs::remove_dir(pc.home.join("Downloads")).unwrap();
+    for raw in ["~/Downloads/x.iso", in_home.to_str().unwrap()] {
+        assert_eq!(his.at(raw), fetched.join("x.iso"), "{raw}");
+    }
+    assert_eq!(his.at("~/Downloads"), fetched);
+    assert_eq!(his.at(" ~ "), pc.home);
+    assert_eq!(his.at("~/Trip/a"), pc.home.join("Trip").join("a"));
+    // Nowhere else: as it was written.
+    assert_eq!(
+        his.at("~/Downloads2/a"),
+        pc.home.join("Downloads2").join("a")
+    );
+}
+
+/// The root of a drive has no name.
+#[cfg(windows)]
+#[test]
+fn a_drive_is_called_by_its_letter() {
+    let his = HisFolders::new(None, &[]);
+    for root in [r"E:\", r"\\?\e:\"] {
+        assert_eq!(his.words(Path::new(root)), "the E drive");
+    }
+    let his = HisFolders::new(None, &[r"E:\".into()]);
+    assert_eq!(his.words(Path::new(r"\\?\E:\")), "your Downloads folder");
+}
+
 /// Wherever this computer's user has them (on Windows: the known folders).
 #[test]
 fn this_computers_folders_are_his() {

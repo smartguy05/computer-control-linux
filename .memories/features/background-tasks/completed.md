@@ -83,3 +83,6 @@
   while the turn goes on; the line waits while our question is said and may be answered; no hostile folder name aloud, no escapes in a
   notification; `wait_for` tells nothing of his other files and does not keep a turn silent for hours; waiting costs nothing. Tests: as
   above, `session_transfers_ends.rs`, `transfers/{group,reply,say}.rs`, `voice/answer.rs`, `app/src/notify.rs`.
+- 2026-12-24 (CI red on Windows): his folders are his wherever they are and however they are spelled (`core/src/home/{place,his}.rs`), drives by letter,
+  Windows paths in typed commands, no look at another computer's path. Tests: core `his_folders.rs`, cc-tools `wait_for_places.rs`, cc-assistant
+  `session_transfers_places.rs`; run on Linux and in the Windows 10 VM.

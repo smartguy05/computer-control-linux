@@ -1,6 +1,7 @@
 //! The `wait_for` tool: it hears of the end from the system, within a time,
 //! and never watches what it should not or repeats a name it was not given.
 
+use cc_core::home::HisFolders;
 use cc_core::testing::MockFolders;
 use cc_core::traits::{FileEvent, Tool};
 use cc_core::transfer::Kind;
@@ -331,25 +332,28 @@ fn only_his_folders_and_drives_are_watched() {
     std::fs::write(home.path().join("file.txt"), b"x").unwrap();
     let backup = home.path().join("Backup");
     let real = backup.canonicalize().unwrap();
+    let his = HisFolders::new(Some(home.path()), &[]);
     for raw in ["~/Backup", "~/Backup/", backup.to_str().unwrap()] {
-        assert_eq!(
-            checked_folder(raw, home.path()),
-            Some(real.clone()),
-            "{raw}"
-        );
+        assert_eq!(checked_folder(raw, &his), Some(real.clone()), "{raw}");
     }
     #[cfg(unix)]
     {
         // A link out of his folders is where it leads.
         std::os::unix::fs::symlink("/etc", home.path().join("link")).unwrap();
-        assert_eq!(checked_folder("~/link", home.path()), None);
+        assert_eq!(checked_folder("~/link", &his), None);
     }
     for raw in ["", "/", "/etc", "/proc", "~/file.txt", "~/..", "Backup;ls"] {
-        assert_eq!(checked_folder(raw, home.path()), None, "{raw}");
+        assert_eq!(checked_folder(raw, &his), None, "{raw}");
     }
     let settings = cc_core::config::config_dir().unwrap();
     let owner = cc_core::home::home_dir().unwrap();
-    assert_eq!(checked_folder(&settings.to_string_lossy(), &owner), None);
+    assert_eq!(
+        checked_folder(
+            &settings.to_string_lossy(),
+            &HisFolders::new(Some(&owner), &[])
+        ),
+        None
+    );
 }
 
 /// The model is told that it need not wait to tell him.

@@ -107,3 +107,8 @@
   that is being streamed, and `at_reply` must know that nothing came.
 - (2026-12-24, downloads review) `notify-send` takes C's escapes (`\074`) out of the body: escaping `<` is not enough (`app/src/notify.rs`).
 - (2026-12-24, downloads review) One sentence that says both ("It is version 15.2 and is downloading now.") is held whole: he reads it in the panel only.
+- (2026-12-24, Windows) A folder has several spellings (`\\?\C:\…` from `canonicalize`, other letters, a link): never `==` or `starts_with` on
+  his folders, but `cc_core::home::{is_within, is_named_in, HisFolders}`. CI's three failures on Windows were this; a home folder behind a link had
+  the same bug on Linux. `MockFolders` names files by the folder the watch was given, as real watchers do.
+- (2026-12-24, Windows) `is_within` follows links and asks the system; events are compared with `is_named_in`, which asks nothing (the file may be gone).
+- (2026-12-24, Windows) `settings::guard::is_private_path` still canonicalizes whatever path it is given, also `\\server\share` from the `open` tool.

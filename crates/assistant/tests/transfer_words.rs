@@ -2,6 +2,7 @@
 //! thing, and never a file's name aloud (it can come from a web page).
 
 use cc_assistant::transfers::words::{MAX_NAME, OPEN_FOLDER, notice, spoken, thing};
+use cc_core::home::HisFolders;
 use cc_core::transfer::{Ended, How, Kind};
 use std::path::{Path, PathBuf};
 
@@ -16,7 +17,7 @@ fn ended(how: How, kind: Kind, names: &[&str]) -> Ended {
 }
 
 fn shown(e: &Ended) -> cc_assistant::transfers::words::Notice {
-    notice(e, Some(Path::new("/home/ann")))
+    notice(e, &HisFolders::new(Some(Path::new("/home/ann")), &[]))
 }
 
 #[test]

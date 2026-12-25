@@ -15,10 +15,17 @@ pub(super) fn is_on_one(real: &Path, _home: &Path) -> bool {
     DRIVES.iter().any(on)
 }
 
+/// Whether `real` is on another letter than the system and his `home`. A path
+/// to another computer has none, also behind a letter he gave it: its real
+/// name begins with `\\?\UNC`. It is not followed.
 #[cfg(windows)]
-pub(super) fn is_on_one(_real: &Path, _home: &Path) -> bool {
-    // Not implemented yet: no drive is known here.
-    false
+pub(super) fn is_on_one(real: &Path, home: &Path) -> bool {
+    use cc_core::home::drive;
+    let system = std::env::var_os("SystemDrive")
+        .and_then(|d| drive(Path::new(&d)))
+        .unwrap_or('C');
+    let homes = [drive(home), drive(&cc_core::home::real(home))];
+    drive(real).is_some_and(|d| d != system && !homes.contains(&Some(d)))
 }
 
 #[cfg(test)]

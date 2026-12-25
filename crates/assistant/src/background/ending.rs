@@ -1,36 +1,20 @@
 //! The one short line said when a background task ends: the first sentence
 //! of its summary, and where its file is.
 
+use cc_core::home::HisFolders;
 use cc_core::spoken;
 use std::path::{Path, PathBuf};
 
 /// Most words of a task's summary said when it ends.
 pub const END_WORDS: usize = 20;
 
-/// The folders every home has, named aloud without a doubt.
-const HIS: &[&str] = &["Documents", "Pictures", "Videos", "Music", "Desktop"];
-
-/// Whether the folder of `file` may be named aloud: his home folder, one of
-/// `downloads`, or one of the usual ones in his home. Any other name can be
-/// an archive's or a web page's.
-fn is_known(file: &Path, home: &Path, downloads: &[PathBuf]) -> bool {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    let home = real(home);
-    let Some(folder) = file.parent().map(real) else {
-        return false;
-    };
-    folder == home
-        || downloads.iter().any(|d| real(d) == folder)
-        || HIS.iter().any(|name| home.join(name) == folder)
-}
-
 /// What is said when a background task ends: the first sentence of its
 /// summary (the one that asks him something, when one does), at most
 /// [`END_WORDS`] words and nothing that cannot be listened to
 /// (`cc_core::spoken::brief`), then where its file is ("It is in your
 /// Downloads folder.") unless that sentence says so already, or the folder's
-/// name is not one of his own ([`is_known`]; `downloads`: his downloads
-/// folders). One short line: the rest is on its card.
+/// name is not one of his own (`HisFolders::is_one`: any other name can be an
+/// archive's or a web page's; `downloads`: his downloads folders). One short line: the rest is on its card.
 pub fn end_line(
     summary: &str,
     file: Option<&Path>,
@@ -42,10 +26,11 @@ pub fn end_line(
     if line.is_empty() {
         line = "Your background task is done.".into();
     }
-    if let (Some(f), Some(h)) = (file, home)
-        && is_known(f, h, downloads)
+    let his = HisFolders::new(home, downloads);
+    if let Some(folder) = file.and_then(Path::parent)
+        && his.is_one(folder)
     {
-        let folder = cc_tools::handoff::result::folder_words(f, h);
+        let folder = his.words(folder);
         let bare = folder
             .trim_start_matches("your ")
             .trim_start_matches("the ")
